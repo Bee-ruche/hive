@@ -87,7 +87,8 @@ cp "$HOME/.gitconfig" "$T/gitconfig"
 
 PROTOCOL="$HOME/.hive/protocol"
 mkdir -p "$PROTOCOL/tools/hive"
-cp "$ROOT/tools/hive/hive.py" "$ROOT/tools/hive/Dockerfile" "$ROOT/tools/hive/egress.py" "$PROTOCOL/tools/hive/"
+cp "$ROOT/tools/hive/hive.py" "$ROOT/tools/hive/Dockerfile" "$ROOT/tools/hive/egress.py" "$ROOT/tools/hive/address" "$PROTOCOL/tools/hive/"
+HIVE_REPOSITORY="$(head -n 1 "$ROOT/tools/hive/address")"  # (the hive this tree is: its proof check is fetched from it)
 git -C "$PROTOCOL" init -q && git -C "$PROTOCOL" add -A && git -C "$PROTOCOL" commit -q -m protocol
 
 LAUNCHER="$T/local.sh"
@@ -2200,8 +2201,9 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 # hive's main; every proof project gets the hive's check of a proof file from that same commit, read-only at
 # /hive/proof-check.sh.
 printf 'the user'"'"'s own\n' > "$T/outside-secret.txt"
-git init -q --bare "$T/github/Bee-ruche/hive"
-git -C "$T/github/Bee-ruche/hive" config uploadpack.allowAnySHA1InWant true
+mkdir -p "$T/github/${HIVE_REPOSITORY%/*}"
+git init -q --bare "$T/github/$HIVE_REPOSITORY"
+git -C "$T/github/$HIVE_REPOSITORY" config uploadpack.allowAnySHA1InWant true
 HIVEMAKER="$T/hivemaker"
 git init -q "$HIVEMAKER"
 mkdir -p "$HIVEMAKER/tools/judge/proof/checker" "$HIVEMAKER/tools/hive"
@@ -2219,17 +2221,17 @@ echo "checker/Verify.lean" > "$HIVEMAKER/tools/judge/proof/checker/Verify.lean" 
 blob=$(printf '%s' "$T/outside-secret.txt" | git -C "$HIVEMAKER" hash-object -w --stdin)
 git -C "$HIVEMAKER" update-index --cacheinfo "120000,$blob,tools/judge/proof/allowed-kinds.txt" && git -C "$HIVEMAKER" commit -q -m "a link"
 LINKED=$(git -C "$HIVEMAKER" rev-parse HEAD)
-git -C "$HIVEMAKER" push -q "$T/github/Bee-ruche/hive" "$LINKED:refs/heads/main"
+git -C "$HIVEMAKER" push -q "$T/github/$HIVE_REPOSITORY" "$LINKED:refs/heads/main"
 # A commit the hive's repository serves by its id that is not on its main (as GitHub serves a fork's).
 git -C "$HIVEMAKER" checkout -q --detach "$PIN"
 echo "FROM a-fork" > "$HIVEMAKER/tools/judge/proof/Dockerfile" && git -C "$HIVEMAKER" commit -q -am "another's checker"
 ELSEWHERE=$(git -C "$HIVEMAKER" rev-parse HEAD)
-git -C "$HIVEMAKER" push -q "$T/github/Bee-ruche/hive" "$ELSEWHERE:refs/pull/1/head"
+git -C "$HIVEMAKER" push -q "$T/github/$HIVE_REPOSITORY" "$ELSEWHERE:refs/pull/1/head"
 proof_tip() {  # <the commit its caller names> [with-sandbox]: a commit of the project's with the proof judge's manifest, STARTED on it
   git -C "$MAKER" checkout -q --detach "$ONE"
   mkdir -p "$MAKER/bee/proof" "$MAKER/.github/workflows"
   echo '{"lean": "4.36.0", "statements": ["add_comm"], "seconds": 300, "memory_mb": 4096}' > "$MAKER/bee/proof/project.json"
-  printf 'jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/run.yml@%s # the hive\x27s run\n' "$1" > "$MAKER/.github/workflows/hive.yml"
+  printf 'jobs:\n  hive:\n    uses: %s/.github/workflows/run.yml@%s # the hive\x27s run\n' "${CALLER_HIVE:-$HIVE_REPOSITORY}" "$1" > "$MAKER/.github/workflows/hive.yml"
   [ -z "${2:-}" ] || { mkdir -p "$MAKER/bee/sandbox" && echo "FROM $PINNED AS the-projects-own" > "$MAKER/bee/sandbox/Dockerfile"; }
   git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a proof project"
   PROOF_TIP=$(git -C "$MAKER" rev-parse HEAD)
@@ -2251,8 +2253,9 @@ check "sandbox, a proof project: the proof judge's image built from the hive at 
 check "sandbox, a proof project: its context the checker's five files alone, the rest of the hive's commit left out" eval \
   '! grep -rqs "not the checker" "$HOME/.hive/push"'
 for case in "no commit named" "forty zeros" "one of the project's own commits, which the hive does not hold" "a commit not on the hive's main" \
-    "no second step there" "a link there"; do
+    "no second step there" "a link there" "the run of another hive (a copy of the hive's)"; do
   case "$case" in
+    "the run of another hive (a copy of the hive's)") CALLER_HIVE=copy-owner/hive-copy proof_tip "$PIN"; said="the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: $HIVE_REPOSITORY/" ;;
     "no commit named") proof_tip main; said="the project's commit names no one commit of the hive its run uses" ;;
     "forty zeros") proof_tip 0000000000000000000000000000000000000000; said="the project's commit names no one commit of the hive its run uses" ;;
     "one of the project's own commits, which the hive does not hold") proof_tip "$BASE"; said="the hive's commit the project's run uses ($BASE), or the hive's main, could not be fetched" ;;
@@ -3574,7 +3577,10 @@ check "the docs: every launcher command they give is one the launcher reads, the
 # assistant to is one the guide holds by that heading (the card is read in place of the long texts).
 card_holds() {
   local card="$ROOT/docs/local.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section
-  [ "$(wc -c < "$card")" -le 25900 ] || { echo "the card is $(wc -c < "$card") bytes: more than 25900"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound; lot G1: the check first, the estimate before the ask, the file reader; lot J1: the build's disk bound; lot Q1: a wait no question, and what ends it sooner, the owner's language, words restored after review)
+  # (its three addresses of the hive counted as fourteen bytes each, Bee-ruche/hive's: a copy's name may be longer, docs/fork.md)
+  local bytes; bytes=$(( $(sed "s|$HIVE_REPOSITORY||g" "$card" | wc -c) + 3 * 14 ))
+  [ "$(grep -o "$HIVE_REPOSITORY" "$card" | wc -l)" -eq 3 ] || { echo "the card names the hive other than three times"; return 1; }
+  [ "$bytes" -le 25900 ] || { echo "the card is $bytes bytes: more than 25900"; return 1; }  # (lot D: the owner's path and a home per login said; lot G: the stash and the sandbox's time; lot K: reading the clone, the deadline; lot S: the sandbox's output fenced, its disk bound; lot G1: the check first, the estimate before the ask, the file reader; lot J1: the build's disk bound; lot Q1: a wait no question, and what ends it sooner, the owner's language, words restored after review)
   grep -qxF 'Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.' "$ROOT/docs/join.md" || return 1
   ! grep -q 'on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/enter.md' "$ROOT/docs/join.md" || return 1
   tr '\n' ' ' < "$ROOT/docs/enter.md" | tr -s ' ' | grep -qF 'If the line you were given names this text instead (an older Docker line), follow local.md all the same' || return 1

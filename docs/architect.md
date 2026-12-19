@@ -11,7 +11,7 @@ inviting people, or opening it to any account, is your own decision (step 5), wi
 accounts nobody knows (an age floor, a wait after a deal that ended without an acceptance, a day's count of deals, a
 bound on active members) hold for them, and the judge and the sandbox for everyone. Listing your project in the
 hive's list (`hive/projects.json`) is optional: it serves the hive's health alone, and no project needs it to run or
-to open.
+to open. To run your project on a copy of the hive of your own, with no tie to this repository: [fork.md](fork.md).
 
 ## Your path, in five steps
 

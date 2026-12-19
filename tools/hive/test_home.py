@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -240,6 +241,17 @@ class TestTheChecks(Case):
                          ([], "a run wrote its feed 1.0 hours ago (2 at most); a schedule starts its run"))
         self.assertEqual(found(lambda p: setattr(p, "cadence", none)), ([], "a run wrote its feed 1.0 hours ago (2 at most)"),
                          "runs seen lately, whatever starts them")
+        # A project whose workflows call another hive's run, next run or signal is not listed here, beside a call of this
+        # hive's or not, whatever its feed or its chain of runs says: it is listed on the page of the one hive it runs on.
+        elsewhere = (f"a workflow of its published branch calls a workflow of another hive (copy-owner/hive-copy), not this hive's "
+                     f"({hive.HIVE_REPOSITORY}) alone: a project is listed on the page of the one hive it runs on")
+        for cadence in ({**none, "elsewhere": ["copy-owner/hive-copy"]}, {**none, "next_minutes": 20, "elsewhere": ["copy-owner/hive-copy"]},
+                        {**none, "next_minutes": 20, "calls": True, "elsewhere": ["copy-owner/hive-copy"]},
+                        {**none, "schedule": True, "calls": True, "elsewhere": ["copy-owner/hive-copy"]}):
+            with self.subTest(cadence=cadence):
+                self.assertEqual(found(lambda p: setattr(p, "cadence", cadence)), (["cadence"], elsewhere), "beside a call of this hive's or not")
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {**none, "next_minutes": 20, "calls": True, "elsewhere": []})),
+                         ([], "each run asks for the next one, every 20 minutes (next.yml)"), "none elsewhere")
         self.assertEqual(found(stale(none, "2026-12-02T10:00:00Z"))[0], [], "two hours to the second")
         self.assertEqual(found(stale(none)), (["cadence"], "no workflow of its published branch calls the hive's run, and its feed is 2.0 hours "
                                                            "old (2 hours at most)"))
@@ -385,7 +397,8 @@ class TestTheChecks(Case):
         self.assertEqual(self.failed(self.check()), ["owner", "settings", "alive", "cadence", "needs"])
 
     def test_the_hives_own_organisation_is_the_owner_of_its_address(self):
-        self.assertEqual(self.hive_owners, ("Bee-ruche",))
+        """The owner of the repository tools/hive/address names (Bee-ruche, of Bee-ruche/hive; a copy's own owner)."""
+        self.assertEqual(self.hive_owners, (hive.HIVE_REPOSITORY.partition("/")[0],))
 
     def test_a_project_named_in_delisted_fails_and_the_file_must_be_the_hives(self):
         self.delisted([{"repository": "bee-ruche/TOY", "date": "2026-12-01", "rule": "rule 3, a volunteer's file"}])
@@ -848,10 +861,32 @@ class TestTheHomeWorkflow(unittest.TestCase):
         self.assertNotIn("pages:", build.split("jobs:")[1])
         self.assertNotIn("id-token", build)
         # Built and deployed from the hive's main branch alone, on the schedule (which runs there) and by hand: a start
-        # by hand on another branch builds nothing and deploys nothing.
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main'\n", build)
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
+        # by hand on another branch builds nothing and deploys nothing. And in the hive's own repository alone, the one
+        # its tools/hive/address names: a copy that names another there (the hive it was copied from) makes no page and
+        # deploys nothing; no hive is named in the file itself.
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", build)
+        self.assertIn("    if: needs.build.outputs.home == 'yes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
                       "|| vars.HOME_PAGES == 'true')\n", deploy)
+        self.assertNotIn("bee-ruche", body.lower())
+        self.assertIn("    outputs:\n      home: ${{ steps.address.outputs.home }}\n    permissions:\n", build)
+        steps = build.split("    steps:\n")[1].split("      - ")[1:]
+        self.assertTrue(steps[0].startswith("uses: actions/checkout@"), steps[0])
+        self.assertTrue(steps[1].startswith("name: This repository is the hive its tools/hive/address names (another makes no page)\n"
+                                            "        id: address\n        env:\n          REPOSITORY: ${{ github.repository }}\n"), steps[1])
+        self.assertEqual([step.split("\n")[1] for step in steps[2:]], ["        if: steps.address.outputs.home == 'yes'"] * 2,
+                         "the page and its upload, only there")
+        run = steps[1].split("        run: |\n")[1]
+        for repository, written, made in (("Bee-ruche/hive", b"Bee-ruche/hive\n", True), ("bee-ruche/HIVE", b"Bee-ruche/hive\n", True),
+                                          ("someone/hive", b"someone/hive\n", True), ("someone/hive", b"Bee-ruche/hive\n", False),
+                                          ("Bee-ruche/hive", b"someone/hive\n", False), ("someone/hive", b"", False), ("someone/hive", None, False)):
+            with self.subTest(repository=repository, written=written), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "tools/hive").mkdir(parents=True)
+                if written is not None:
+                    (Path(folder) / "tools/hive/address").write_bytes(written)
+                (Path(folder) / "out").write_text("")
+                ran = subprocess.run(["bash", "-e", "-c", run], cwd=folder, capture_output=True, text=True, timeout=60,
+                                     env={"PATH": os.environ["PATH"], "REPOSITORY": repository, "GITHUB_OUTPUT": str(Path(folder) / "out")})
+                self.assertEqual((ran.returncode, (Path(folder) / "out").read_text()), (0, "home=yes\n" if made else ""), ran.stdout + ran.stderr)
         self.assertEqual(body.count("github.ref == 'refs/heads/main'"), 2, "both jobs")
         for use in re.findall(r"uses: (\S+)", body):
             self.assertRegex(use, r"\Aactions/(checkout|upload-pages-artifact|deploy-pages)@[0-9a-f]{40}\Z")

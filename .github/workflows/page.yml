@@ -4,7 +4,7 @@
 # source to GitHub Actions once. Two jobs. build checks that the repository's Pages take the site from a workflow,
 # reads the project's branch hive-state, two files of its published branch and its backlog when it holds one (each
 # held to its size), and the list of the project's branches (for the forecast: the commit of the branch the hive
-# writes), makes the page with tools/hive/page.py at this workflow's own commit of Bee-ruche/hive, holds it to plain
+# writes), makes the page with tools/hive/page.py at this workflow's own commit of its own repository (a commit of its main, whose tools/hive/address names that repository), holds it to plain
 # files and folders, and
 # uploads it; its token reads, and is written nowhere. deploy hands that upload to GitHub Pages, one deploy at a time:
 # it alone may deploy, and it runs none of the hive's code and reads no file. Neither job writes a branch, and nothing
@@ -31,34 +31,41 @@ jobs:
       contents: read
       pages: read
     steps:
-      - name: This workflow's own repository and commit, on Bee-ruche/hive's main (the hive's code runs from there)
+      - name: This workflow's own repository and commit, on that repository's main (the hive's code runs from there)
         id: protocol
         env:
           REPOSITORY: ${{ job.workflow_repository }}
           COMMIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing runs" >&2; exit 1; }
+          [[ "$REPOSITORY" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "${REPOSITORY#*/}" =~ ^\.+$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow names no repository as owner/name, or no full commit: nothing runs" >&2; exit 1; }
           for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
-            if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+            if state="$(timeout 60 gh api "repos/$REPOSITORY/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
             state="API error or timeout"
             if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
           done
-          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing runs" >&2; exit 1; }
+          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on $REPOSITORY's main ($state): nothing runs" >&2; exit 1; }
+          echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          repository: Bee-ruche/hive
+          repository: ${{ steps.protocol.outputs.repository }}
           ref: ${{ steps.protocol.outputs.commit }}
           path: protocol
           persist-credentials: false
+      - name: The hive's code names that repository as its own (tools/hive/address), or nothing runs
+        env:
+          REPOSITORY: ${{ steps.protocol.outputs.repository }}
+        run: |
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
+          [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - name: The repository's GitHub Pages take the site from a workflow (Settings, Pages, Source GitHub Actions), or nothing is made
         env:
           REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           source="$(timeout 60 gh api "repos/$REPOSITORY/pages" --jq .build_type)" || source="no Pages site, or no answer"
-          [[ "$source" == workflow ]] || { echo "page: this repository's GitHub Pages do not take the site from a workflow ($source): in Settings, Pages, choose the source GitHub Actions (docs/hosting.md of Bee-ruche/hive, \"The project's page, after each run\"); nothing is made" >&2; exit 1; }
+          [[ "$source" == workflow ]] || { echo "page: this repository's GitHub Pages do not take the site from a workflow ($source): in Settings, Pages, choose the source GitHub Actions (the hive's docs/hosting.md, \"The project's page, after each run\"); nothing is made" >&2; exit 1; }
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: hive-state

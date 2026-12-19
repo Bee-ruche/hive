@@ -3345,7 +3345,7 @@ class TestThePageWorkflow(unittest.TestCase):
                     "env": {"REPOSITORY": "${{ github.repository }}", "GH_TOKEN": "${{ github.token }}"},
                     "run": 'source="$(timeout 60 gh api "repos/$REPOSITORY/pages" --jq .build_type)" || source="no Pages site, or no answer"\n'
                            '[[ "$source" == workflow ]] || { echo "page: this repository\'s GitHub Pages do not take the site from a workflow ($source): in '
-                           'Settings, Pages, choose the source GitHub Actions (docs/hosting.md of Bee-ruche/hive, \\"The project\'s page, after each run\\"); '
+                           'Settings, Pages, choose the source GitHub Actions (the hive\'s docs/hosting.md, \\"The project\'s page, after each run\\"); '
                            'nothing is made" >&2; exit 1; }\n'}
     # The most page.py and the hive read of each of the project's two files (test_the_two_files_are_held_to_what_page_py_and_the_hive_read).
     BOUNDS = {"tasks.jsonl": hive.SETTINGS_BYTES, "project.json": page.PROJECT_BYTES}
@@ -3417,7 +3417,7 @@ class TestThePageWorkflow(unittest.TestCase):
         self.maxDiff = None
         self.assertEqual(self.jobs, {
             "build": {"runs-on": "ubuntu-24.04", "timeout-minutes": 10, "permissions": {"contents": "read", "pages": "read"},
-                      "steps": [self.RUN.PROTOCOL, self.RUN.CODE, self.PAGES_SOURCE, self.RUN.STATE_READ, self.PUBLISHED, self.PAGE,
+                      "steps": [self.RUN.PROTOCOL, self.RUN.CODE, self.RUN.ADDRESS, self.PAGES_SOURCE, self.RUN.STATE_READ, self.PUBLISHED, self.PAGE,
                                 {"uses": self.RUN.UPLOAD, "with": {"name": "github-pages", "path": "artifact.tar", "retention-days": 1}}]},
             "deploy": {"needs": "build", "runs-on": "ubuntu-24.04", "timeout-minutes": 15, "permissions": {"pages": "write", "id-token": "write"},
                        "environment": "github-pages", "concurrency": self.CONCURRENCY, "steps": [{"uses": self.DEPLOY}]}})
@@ -3455,9 +3455,9 @@ class TestThePageWorkflow(unittest.TestCase):
                          {"build": {"contents": "read", "pages": "read"}, "deploy": {"pages": "write", "id-token": "write"}})
         self.assertEqual([(name, job.get("environment")) for name, job in self.jobs.items()], [("build", None), ("deploy", "github-pages")])
         self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 2, "the protocol's check and the Pages' source, and nothing else")
-        self.assertEqual([index for index, step in enumerate(self.jobs["build"]["steps"]) if "github.token" in json.dumps(step)], [0, 2])
-        self.assertEqual(self.jobs["build"]["steps"][2], self.PAGES_SOURCE)
-        self.assertEqual(re.findall(r"gh api \"([^\"]*)\"", self.uncommented), ["repos/Bee-ruche/hive/compare/main...$COMMIT", "repos/$REPOSITORY/pages"],
+        self.assertEqual([index for index, step in enumerate(self.jobs["build"]["steps"]) if "github.token" in json.dumps(step)], [0, 3])
+        self.assertEqual(self.jobs["build"]["steps"][3], self.PAGES_SOURCE)
+        self.assertEqual(re.findall(r"gh api \"([^\"]*)\"", self.uncommented), ["repos/$REPOSITORY/compare/main...$COMMIT", "repos/$REPOSITORY/pages"],
                          "two questions, each a read")
         self.assertEqual([step["with"].get("persist-credentials") for step in self.jobs["build"]["steps"] if step.get("uses") == self.RUN.CHECKOUT],
                          [False, False], "no checkout keeps the token")
@@ -3474,8 +3474,8 @@ class TestThePageWorkflow(unittest.TestCase):
         project's branches gives names and commits, and nothing is fetched from a fork,
         a candidate or the hive's own branch: nothing of a contributor's is on the machine, let alone run."""
         build = self.jobs["build"]["steps"]
-        self.assertEqual(build[:2], [self.RUN.PROTOCOL, self.RUN.CODE])
-        self.assertEqual([step["with"] for step in build[2:] if step.get("uses") == self.RUN.CHECKOUT], [self.RUN.STATE_READ["with"]])
+        self.assertEqual(build[:3], [self.RUN.PROTOCOL, self.RUN.CODE, self.RUN.ADDRESS])
+        self.assertEqual([step["with"] for step in build[3:] if step.get("uses") == self.RUN.CHECKOUT], [self.RUN.STATE_READ["with"]])
         runs = "\n".join(step.get("run", "") for job in self.jobs.values() for step in job["steps"])
         self.assertEqual([line.strip() for line in runs.splitlines() if "python3" in line],
                          ['python3 protocol/tools/hive/page.py --state state --out page "--title=$TITLE" --repo-url "https://github.com/$REPOSITORY" \\'])
@@ -3527,7 +3527,7 @@ class TestThePageWorkflow(unittest.TestCase):
         os.chmod(folder / "bin/gh", 0o755)
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "REPOSITORY": "Bee-ruche/toy", "GH_TOKEN": "t", "FAKE_GH_LOG": str(folder / "log"),
                        "FAKE_GH_ANSWER": answer, "FAKE_GH_CODE": str(code)}
-        ran = subprocess.run(["bash", "-e", "-c", self.jobs["build"]["steps"][2]["run"]], env=environment, capture_output=True, text=True, timeout=120)
+        ran = subprocess.run(["bash", "-e", "-c", self.jobs["build"]["steps"][3]["run"]], env=environment, capture_output=True, text=True, timeout=120)
         return ran.returncode, ran.stdout + ran.stderr, (folder / "log").read_text() if (folder / "log").exists() else ""
 
     def test_nothing_is_made_unless_the_repositorys_pages_take_the_site_from_a_workflow(self):
@@ -3634,8 +3634,8 @@ class TestThePageWorkflow(unittest.TestCase):
         """The two steps of build that make the page, as the workflow file writes them: (the published branch's
         files and the list of the branches, the page and its archive). The tests below run these, not a copy."""
         steps = self.jobs["build"]["steps"]
-        self.assertEqual([step.get("name") for step in steps[4:6]], [self.PUBLISHED["name"], self.PAGE["name"]])
-        return steps[4], steps[5]
+        self.assertEqual([step.get("name") for step in steps[5:7]], [self.PUBLISHED["name"], self.PAGE["name"]])
+        return steps[5], steps[6]
 
     def run_steps(self, folder, environment, *steps):
         """Steps of build, run here one after the other as the runner runs a step that names no shell (bash -e), in
@@ -3897,7 +3897,7 @@ class TestThePageWorkflow(unittest.TestCase):
             widest.update(asked)
         branch = self.plain_caller["jobs"]["hive"]["if"]
         self.assertEqual(self.caller["jobs"]["page"], {"needs": "hive", "if": f"${{{{ !cancelled() && {branch} }}}}", "permissions": widest,
-                                                       "uses": "Bee-ruche/hive/.github/workflows/page.yml@" + "0" * 40,
+                                                       "uses": f"{hive.HIVE_REPOSITORY}/.github/workflows/page.yml@" + "0" * 40,
                                                        "with": {"title": "", "site_url": ""}})
         self.assertEqual(widest, {"contents": "read", "pages": "write", "id-token": "write"})
         self.assertLessEqual(set(self.caller["jobs"]["page"]["with"]), set(self.stream["on"]["workflow_call"]["inputs"]))

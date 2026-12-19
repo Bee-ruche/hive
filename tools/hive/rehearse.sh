@@ -57,7 +57,7 @@ if [ -z "$gh" ]; then
 elif ! login="$(api --method GET user --jq .login)" || ! [[ "$login" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
   say CANNOT "github: gh is not signed in here: whether the hive's commit is on its main, and the repository and its branches, are read by the launch itself"
 else
-  if said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)"; then
+  if said_pin="$(api --method GET "repos/$HIVE_REPOSITORY/compare/$pin...main" --jq .status)"; then
     case "$said_pin" in
       ahead|identical) say OK "github-pin: the hive's commit $pin is on the hive's main" ;;
       *) say WRONG "github-pin: the hive's commit $pin is not on the hive's main ($(shown "$said_pin")): write in its place the advised commit of the hive's hive/pins.json, in the three lines that name it" ;;
@@ -122,7 +122,7 @@ else
   runner=""
   [ -z "$bound_here" ] || runner="timeout 150"
   $runner "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
-    --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
+    --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" --hive "$HIVE_REPOSITORY" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
   while IFS= read -r line; do
     word="${line%% *}" rest="${line#* }"
     case "$word" in

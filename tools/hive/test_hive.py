@@ -11312,28 +11312,37 @@ class TestTheRunWorkflow(unittest.TestCase):
     runs in the project's repository with the project's own GITHUB_TOKEN. The four jobs are held whole, word for word
     (test_the_four_jobs_are_exactly_these): whoever changes one of them changes this test in the same commit, in sight
     of a reviewer. The other tests say which rules that text obeys: what each job may do with the token, no secret, no
-    App, no environment, every action pinned, the hive's code at the workflow's own commit of Bee-ruche/hive and of no
-    other repository, each job's time; and the example caller."""
+    App, no environment, every action pinned, the hive's code at the workflow's own commit of its own repository and
+    of no other, each job's time; and the example caller."""
 
     ROOT = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])  # set when the tests run on a copy
     CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09"  # v5.1.0
     UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"  # v7.0.2: the writer tools/hive/artifact.py reads
     DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"  # v8.0.2: in the judging job only, which writes nothing
     TAKE = "python3 protocol/tools/hive/artifact.py take"
-    PROTOCOL = {"name": "This workflow's own repository and commit, on Bee-ruche/hive's main (the hive's code runs from there)", "id": "protocol",
+    PROTOCOL = {"name": "This workflow's own repository and commit, on that repository's main (the hive's code runs from there)", "id": "protocol",
                 "env": {"REPOSITORY": "${{ job.workflow_repository }}", "COMMIT": "${{ job.workflow_sha }}", "GH_TOKEN": "${{ github.token }}"},
-                "run": '[[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive\'s at '
-                       'a full commit: nothing runs" >&2; exit 1; }\n'
+                "run": '[[ "$REPOSITORY" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "${REPOSITORY#*/}" =~ ^\\.+$ '
+                       '&& "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow names no repository as owner/name, or no full commit: nothing runs" >&2; '
+                       'exit 1; }\n'
                        "for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart\n"
-                       '  if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi\n'
+                       '  if state="$(timeout 60 gh api "repos/$REPOSITORY/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi\n'
                        '  state="API error or timeout"\n'
                        "  if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi\n"
                        "done\n"
-                       '[[ "$state" == identical || "$state" == behind ]] || { echo "this workflow\'s commit $COMMIT is not on Bee-ruche/hive\'s main '
+                       '[[ "$state" == identical || "$state" == behind ]] || { echo "this workflow\'s commit $COMMIT is not on $REPOSITORY\'s main '
                        '($state): nothing runs" >&2; exit 1; }\n'
+                       'echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"\n'
                        'echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"\n'}
-    CODE = {"uses": CHECKOUT, "with": {"repository": "Bee-ruche/hive", "ref": "${{ steps.protocol.outputs.commit }}", "path": "protocol",
-                                       "persist-credentials": False}}
+    CODE = {"uses": CHECKOUT, "with": {"repository": "${{ steps.protocol.outputs.repository }}", "ref": "${{ steps.protocol.outputs.commit }}",
+                                       "path": "protocol", "persist-credentials": False}}
+    # The hive's code at that commit names that same repository in its address file (tools/hive/address), or nothing runs: a
+    # copy of the hive that did not write its own there would otherwise run under another hive's name.
+    ADDRESS = {"name": "The hive's code names that repository as its own (tools/hive/address), or nothing runs",
+               "env": {"REPOSITORY": "${{ steps.protocol.outputs.repository }}"},
+               "run": 'address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""\n'
+                      '[[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive\'s code at this commit does not name $REPOSITORY in '
+                      'tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }\n'}
     STATE_READ = {"uses": CHECKOUT, "with": {"ref": "hive-state", "path": "state", "persist-credentials": False}}
     STATE_WRITE = {"uses": CHECKOUT, "with": {"ref": "hive-state", "path": "state"}}  # the job's token is kept: save_state pushes with it
     REPOSITORY = {"REPOSITORY": "${{ github.repository }}"}
@@ -11383,7 +11392,7 @@ class TestTheRunWorkflow(unittest.TestCase):
             "runs-on": "ubuntu-24.04", "timeout-minutes": 30, "permissions": {"contents": "read"},
             "outputs": {"plan_sha256": "${{ steps.plan.outputs.plan_sha256 }}"},
             "steps": [
-                self.PROTOCOL, self.CODE, self.STATE_READ,
+                self.PROTOCOL, self.CODE, self.ADDRESS, self.STATE_READ,
                 {"name": "The project, in full (its branches under refs/remotes/origin)", "env": self.REPOSITORY, "run": self.CLONE},
                 {"name": "Plan (reads the project's settings on its published branch, and the forks, once; only the read-only token gh needs)",
                  "id": "plan", "env": {"GH_TOKEN": "${{ github.token }}", **self.REPOSITORY, "HIVE_COMMIT": "${{ steps.protocol.outputs.commit }}"},
@@ -11394,7 +11403,7 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertEqual(self.jobs["record"], {
             "needs": "plan", "runs-on": "ubuntu-24.04", "timeout-minutes": 10, "permissions": {"contents": "write", "actions": "read"},
             "steps": [
-                self.PROTOCOL, self.CODE,
+                self.PROTOCOL, self.CODE, self.ADDRESS,
                 {"name": "Take the plan (one named file, before the job's token is written anywhere)", "env": {"GH_TOKEN": "${{ github.token }}"},
                  "run": f"mkdir taken\n{self.TAKE} --name plan --member plan.json:67108864 --into taken/plan\n"},
                 self.STATE_WRITE,
@@ -11406,11 +11415,11 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertEqual(self.jobs["judge"], {
             "needs": ["plan", "record"], "runs-on": "ubuntu-24.04", "timeout-minutes": 330, "permissions": {"contents": "read"},
             "steps": [
-                self.PROTOCOL, self.CODE, self.STATE_READ, {"name": "The project", "env": self.REPOSITORY, "run": self.CLONE},
+                self.PROTOCOL, self.CODE, self.ADDRESS, self.STATE_READ, {"name": "The project", "env": self.REPOSITORY, "run": self.CLONE},
                 {"uses": self.DOWNLOAD, "with": {"name": "plan", "path": "taken/plan"}},
                 {"uses": self.DOWNLOAD, "with": {"name": "candidates", "path": "taken/candidates"}},
                 {"name": "The judges' images (with network; the kinds the settings of the run's judge and of its candidates' older judges name, "
-                         "built from the project's own trees, older pins of the hive fetched from Bee-ruche/hive; no candidate's code runs here)",
+                         "built from the project's own trees, older pins of the hive fetched from its own address; no candidate's code runs here)",
                  "env": {"PLAN_SHA256": "${{ needs.plan.outputs.plan_sha256 }}", **self.REPOSITORY},
                  "run": self.HIVE.format(step="image") + ' --state state \\\n  --plan taken/plan/plan.json --plan-sha256 "$PLAN_SHA256" --pins pins\n'},
                 {"name": "Judge the plan's candidates (their code runs only in containers without network)",
@@ -11423,7 +11432,7 @@ class TestTheRunWorkflow(unittest.TestCase):
             "needs": ["plan", "record", "judge"], "if": "${{ !cancelled() && needs.plan.result == 'success' }}",
             "runs-on": "ubuntu-24.04", "timeout-minutes": 30, "permissions": {"contents": "write", "actions": "read"},
             "steps": [
-                self.PROTOCOL, self.CODE,
+                self.PROTOCOL, self.CODE, self.ADDRESS,
                 {"name": "Take the plan, the candidates and the judge's answers (named files, before the job's token is written anywhere)",
                  "env": {"GH_TOKEN": "${{ github.token }}"},
                  "run": "mkdir taken\n"
@@ -11480,16 +11489,17 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertEqual(len(re.findall(r"github\.token", uncommented)), 8, "four for the protocol's check, one to list the forks, two to take "
                                                                             "artifacts, one to push")
 
-    def test_the_hives_code_runs_at_this_workflows_own_commit_of_bee_ruche_hive_and_of_no_other_repository(self):
+    def test_the_hives_code_runs_at_this_workflows_own_commit_of_its_own_repository_and_of_no_other(self):
         """Every job first says which repository and commit this workflow is (job.workflow_repository, job.workflow_sha:
-        the called workflow's own, where the github context is its caller's), refuses to go on unless it is
-        Bee-ruche/hive's at a full commit of its main branch, and checks out the hive's code there, under protocol/;
-        every program the jobs run is that tree's. No other checkout names a repository: the others are the
-        project's own (its branch hive-state)."""
+        the called workflow's own, where the github context is its caller's), refuses to go on unless it is a full
+        commit of that repository's main branch, checks out the hive's code there, under protocol/, and refuses to go
+        on unless that code names that same repository as its own (tools/hive/address): Bee-ruche/hive's names
+        Bee-ruche/hive, a copy of the hive names itself (docs/fork.md). Every program the jobs run is that tree's. No
+        other checkout names a repository: the others are the project's own (its branch hive-state)."""
         for name, job in self.jobs.items():
             with self.subTest(job=name):
-                self.assertEqual(job["steps"][:2], [self.PROTOCOL, self.CODE], "the first two steps of every job")
-                others = [step for step in job["steps"][2:] if step.get("uses") == self.CHECKOUT]
+                self.assertEqual(job["steps"][:3], [self.PROTOCOL, self.CODE, self.ADDRESS], "the first three steps of every job")
+                others = [step for step in job["steps"][3:] if step.get("uses") == self.CHECKOUT]
                 self.assertTrue(others and all(set(step["with"]) <= {"ref", "path", "persist-credentials"} and step["with"]["ref"] == "hive-state"
                                                for step in others), "the state, its branch of the project's repository")
                 for step in job["steps"]:
@@ -11498,6 +11508,8 @@ class TestTheRunWorkflow(unittest.TestCase):
                             self.assertRegex(line, r"\A *python3 protocol/tools/hive/(hive|artifact)\.py ", "the hive's own code, at that commit")
         self.assertEqual(self.text.count("${{ job.workflow_sha }}"), 4)
         self.assertEqual(self.text.count("${{ job.workflow_repository }}"), 4)
+        self.assertEqual(self.text.count("${{ steps.protocol.outputs.repository }}"), 8, "each job's checkout of the hive, and its address's step")
+        self.assertNotIn("bee-ruche", self.text.lower(), "no hive is named: each job's own repository is the one it checks")
         self.assertEqual(len(re.findall(r"\bref\b\s*:", self.text)), 8, "the protocol's commit and the state's branch, in each job: no other ref")
 
     def protocol_step(self, repository, commit, answer="behind", code=0, fails=0, slept=None):
@@ -11524,31 +11536,44 @@ class TestTheRunWorkflow(unittest.TestCase):
             slept += (folder / "log.slept").read_text().split() if (folder / "log.slept").exists() else []
         return ran.returncode, (folder / "out").read_text(), (folder / "log").read_text() if (folder / "log").exists() else ""
 
-    def test_a_job_refuses_to_run_for_another_repository_or_a_commit_that_is_not_on_its_main(self):
-        """The protocol's step, run: Bee-ruche/hive at a full commit that its main holds (the compare API says
-        « identical » or « behind ») goes on, and gives that commit to the checkout that follows. Any other repository
-        (a copy, a fork, the context empty because a runner does not give it), a commit that is not forty hexadecimal
-        digits, a commit the main does not hold, or an API that does not answer: the job stops before anything of the
-        hive's runs, and gives nothing."""
+    def test_a_job_refuses_to_run_for_a_commit_that_is_not_on_its_own_repositorys_main(self):
+        """The protocol's step, run: a full commit that the main of this workflow's own repository holds (the compare
+        API, asked of that repository, says « identical » or « behind ») goes on, and gives that repository and that
+        commit to the checkout that follows: Bee-ruche/hive's, or a copy's (a fork of the hive, under any name), each
+        its own main. A repository that is not owner/name (the context empty because a runner does not give it, or of
+        another shape), a commit that is not forty hexadecimal digits, a commit that main does not hold (another
+        repository's: its own main is the one asked), or an API that does not answer: the job stops before anything of
+        the hive's runs, and gives nothing."""
         commit = "1" * 40
-        for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind")):
+        for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind"),
+                                   ("someone/hive", "behind"), ("someone/hive", "identical"), ("Bee-ruche/hive-copy", "behind"),
+                                   ("a/b", "behind"), ("a-b9/x.y_z", "behind")):
             with self.subTest(repository=repository, answer=answer):
                 self.assertEqual(self.protocol_step(repository, commit, answer),
-                                 (0, f"commit={commit}\n", f"api repos/Bee-ruche/hive/compare/main...{commit} --jq .status\n"))
-        for repository, given, answer, code in (("mallory/hive", commit, "behind", 0), ("Bee-ruche/hive-copy", commit, "behind", 0),
-                                                ("Bee-ruche/registre", commit, "behind", 0), ("", commit, "behind", 0), ("Bee-ruche/hive", "", "behind", 0),
+                                 (0, f"repository={repository}\ncommit={commit}\n", f"api repos/{repository}/compare/main...{commit} --jq .status\n"),
+                                 "its own repository's main, and no other, is asked")
+        for repository, given, answer, code in (("", commit, "behind", 0), ("Bee-ruche", commit, "behind", 0), ("Bee-ruche/hive/x", commit, "behind", 0),
+                                                ("-x/hive", commit, "behind", 0), ("x-/hive", commit, "behind", 0), ("x/..", commit, "behind", 0),
+                                                ("x/.", commit, "behind", 0), ("x/a b", commit, "behind", 0), ("x/$(id)", commit, "behind", 0),
+                                                ("/hive", commit, "behind", 0), ("x/", commit, "behind", 0), ("x/hive\n", commit, "behind", 0),
+                                                ("a" * 40 + "/hive", commit, "behind", 0), ("x/" + "a" * 101, commit, "behind", 0),
+                                                ("Bee-ruche/hive", "", "behind", 0),
                                                 ("Bee-ruche/hive", "1" * 39, "behind", 0), ("Bee-ruche/hive", "A" * 40, "behind", 0),
                                                 ("Bee-ruche/hive", "main", "behind", 0), ("Bee-ruche/hive", commit, "ahead", 0),
                                                 ("Bee-ruche/hive", commit, "diverged", 0), ("Bee-ruche/hive", commit, "", 0),
-                                                ("Bee-ruche/hive", commit, "behind", 1)):
+                                                ("Bee-ruche/hive", commit, "behind", 1), ("someone/hive", commit, "ahead", 0),
+                                                ("someone/hive", commit, "diverged", 0), ("someone/hive", commit, "behind", 1)):
             with self.subTest(repository=repository, commit=given, answer=answer, code=code):
-                stopped, output, _ = self.protocol_step(repository, given, answer, code)
+                stopped, output, asked = self.protocol_step(repository, given, answer, code)
                 self.assertEqual((stopped, output), (1, ""))
+                if not hive.REPO_NAME.fullmatch(repository) or set(repository.partition("/")[2]) <= {"."}:
+                    self.assertEqual(asked, "", "a repository of another shape is never put in an address of GitHub's API")
         # GitHub's compare that fails, or answers nothing, is asked again 10 then 20 seconds later, three times at most; an
         # answer at the second or third try goes on; a definite answer is never asked again; three failures stop the job.
         asked = f"api repos/Bee-ruche/hive/compare/main...{commit} --jq .status\n"
-        for fails, answer, code, expected, pauses in ((1, "behind", 0, (0, f"commit={commit}\n", asked * 2), ["10"]),
-                                                      (2, "identical", 0, (0, f"commit={commit}\n", asked * 3), ["10", "20"]),
+        given = f"repository=Bee-ruche/hive\ncommit={commit}\n"
+        for fails, answer, code, expected, pauses in ((1, "behind", 0, (0, given, asked * 2), ["10"]),
+                                                      (2, "identical", 0, (0, given, asked * 3), ["10", "20"]),
                                                       (1, "ahead", 0, (1, "", asked * 2), ["10"]), (0, "diverged", 0, (1, "", asked), []),
                                                       (3, "behind", 0, (1, "", asked * 3), ["10", "20"]), (0, "", 0, (1, "", asked * 3), ["10", "20"]),
                                                       (0, "behind", 1, (1, "", asked * 3), ["10", "20"])):
@@ -11556,6 +11581,33 @@ class TestTheRunWorkflow(unittest.TestCase):
                 slept = []
                 self.assertEqual(self.protocol_step("Bee-ruche/hive", commit, answer, code, fails=fails, slept=slept), expected)
                 self.assertEqual(slept, pauses)
+
+    def address_step(self, repository, written):
+        """The address's step of a job, run here with bash as the runner runs it, in a folder whose protocol/tools/hive/address
+        holds `written` (bytes; None: no such file): its exit code."""
+        folder = Path(tempfile.mkdtemp(prefix="address-step-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "protocol/tools/hive").mkdir(parents=True)
+        if written is not None:
+            (folder / "protocol/tools/hive/address").write_bytes(written)
+        return subprocess.run(["bash", "-e", "-c", self.ADDRESS["run"]], env={"PATH": os.environ["PATH"], "REPOSITORY": repository},
+                              cwd=folder, capture_output=True, text=True, timeout=60).returncode
+
+    def test_a_job_refuses_to_run_code_of_the_hive_that_names_another_repository_than_its_own(self):
+        """The address's step, run: the hive's code checked out at the commit goes on only where its tools/hive/address
+        names this workflow's own repository (in any case, as GitHub reads names): Bee-ruche/hive's at Bee-ruche/hive, a
+        copy's at the copy. A copy that still names the hive it was copied from, a file that names another, an empty
+        one, or none: the job stops before anything of the hive's runs."""
+        for repository, written in (("Bee-ruche/hive", b"Bee-ruche/hive\n"), ("Bee-ruche/hive", b"bee-ruche/HIVE\n"), ("someone/hive", b"someone/hive\n"),
+                                    ("Someone/Hive", b"someone/hive\n"), ("someone/hive", b"someone/hive")):
+            with self.subTest(repository=repository, written=written):
+                self.assertEqual(self.address_step(repository, written), 0)
+        for repository, written in (("someone/hive", b"Bee-ruche/hive\n"), ("Bee-ruche/hive", b"someone/hive\n"), ("someone/hive", b"someone/hive-x\n"),
+                                    ("someone/hive", b"someone\n"), ("someone/hive", b""), ("someone/hive", b"\n"), ("someone/hive", None)):
+            with self.subTest(repository=repository, written=written):
+                self.assertEqual(self.address_step(repository, written), 1)
+        self.assertEqual((self.ROOT / "tools/hive/address").read_bytes(), (hive.HIVE_REPOSITORY + "\n").encode(),
+                         "the hive's own file: one line, the repository its tools name")
 
     def test_no_text_becomes_code_and_every_action_is_pinned(self):
         """No expression in a run line (a value reaches a step through its env); each step runs a command or uses an
@@ -11579,10 +11631,10 @@ class TestTheRunWorkflow(unittest.TestCase):
             takes = [i for i, step in enumerate(steps) if "artifact.py" in step.get("run", "")]
             kept = [i for i, step in enumerate(steps) if step == self.STATE_WRITE]
             pushes = [i for i, step in enumerate(steps) if "TOKEN" in step.get("env", {})]
-            self.assertEqual((takes, kept, pushes), ([2], [3], [5] if name == "apply" else []), "the code, then the files, then the token")
-            taken[name] = re.findall(r"protocol/tools/hive/artifact\.py take --name (\S+) --member (\S+)\s+(?:\\\s+)?--into (\S+)", steps[2]["run"])
-            self.assertEqual(steps[2]["run"].count("artifact.py"), len(taken[name]))
-            later = "\n".join(step.get("run", "") for step in steps[3:])
+            self.assertEqual((takes, kept, pushes), ([3], [4], [6] if name == "apply" else []), "the code, then the files, then the token")
+            taken[name] = re.findall(r"protocol/tools/hive/artifact\.py take --name (\S+) --member (\S+)\s+(?:\\\s+)?--into (\S+)", steps[3]["run"])
+            self.assertEqual(steps[3]["run"].count("artifact.py"), len(taken[name]))
+            later = "\n".join(step.get("run", "") for step in steps[4:])
             self.assertEqual(re.findall(r"--(plan|bundle|verdicts) (\S+)", later),
                              [(option, path) for option, path in (("plan", "taken/plan/plan.json"), ("bundle", "taken/candidates/candidates.bundle"),
                                                                  ("verdicts", "taken/verdicts/verdicts.json")) if f"--{option} " in later],
@@ -11612,12 +11664,12 @@ class TestTheRunWorkflow(unittest.TestCase):
         kept = [(name, step["with"]["ref"]) for name, job in self.jobs.items() for step in job["steps"]
                 if step.get("uses") == self.CHECKOUT and step["with"].get("persist-credentials") is not False]
         self.assertEqual(kept, [("record", "hive-state"), ("apply", "hive-state")])
-        self.assertEqual(sorted(re.findall(r"\bsteps\b(?!:)\W*\w+", self.text)), ["steps.plan"] + ["steps.protocol"] * 6,
+        self.assertEqual(sorted(re.findall(r"\bsteps\b(?!:)\W*\w+", self.text)), ["steps.plan"] + ["steps.protocol"] * 14,
                          "(`steps:`, the list of a job's steps, aside)")
         self.assertEqual([index for index, step in enumerate(self.jobs["judge"]["steps"]) if "github.token" in json.dumps(step)], [0])
         published = {"PLAN_SHA256": "${{ needs.plan.outputs.plan_sha256 }}", **self.REPOSITORY}
-        self.assertEqual([step["env"] for step in self.jobs["judge"]["steps"][1:] if "env" in step], [self.REPOSITORY, published, published],
-                         "the job that runs contributors' code is given the repository's name and the plan's digest, and nothing else")
+        self.assertEqual([step["env"] for step in self.jobs["judge"]["steps"][1:] if "env" in step], [self.ADDRESS["env"], self.REPOSITORY, published, published],
+                         "the job that runs contributors' code is given the hive's and the project's names, and the plan's digest, and nothing else")
         for step in self.jobs["judge"]["steps"][-3:-1]:  # the image and the judging: the plan they read is the one its own job published
             self.assertIn('--plan taken/plan/plan.json --plan-sha256 "$PLAN_SHA256"', step["run"])
         header = [step for job in self.jobs.values() for step in job["steps"] if "extraheader" in step.get("run", "")]
@@ -11658,7 +11710,7 @@ class TestTheRunWorkflow(unittest.TestCase):
         self.assertEqual(list(self.caller["jobs"]), ["hive", "next"])
         job = self.caller["jobs"]["hive"]
         self.assertEqual(set(job), {"if", "permissions", "uses"})
-        self.assertRegex(job["uses"], r"\ABee-ruche/hive/\.github/workflows/run\.yml@[0-9a-f]{40}\Z")
+        self.assertRegex(job["uses"], rf"\A{re.escape(hive.HIVE_REPOSITORY)}/\.github/workflows/run\.yml@[0-9a-f]{{40}}\Z")
         self.assertEqual(job["uses"].split("@")[1], "0" * 40, "the example names no commit: a project writes the one of main it runs")
         widest = {}
         for asked in (job["permissions"] for job in self.jobs.values()):
@@ -11777,15 +11829,15 @@ exit 0
     # Its first step: the run's own check of which repository and commit this workflow is (TestTheRunWorkflow.PROTOCOL),
     # with nothing written for a later step, which needs no commit; GitHub's compare asked three times at most, and an
     # API that never answers said as an error of the job, in its log and its summary.
-    CHECK = {"name": "This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is asked)",
+    CHECK = {"name": "This workflow's own repository and commit, on that repository's main (or nothing is asked)",
              "env": TestTheRunWorkflow.PROTOCOL["env"],
              "run": TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[0] + r"""for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
-  if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+  if state="$(timeout 60 gh api "repos/$REPOSITORY/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
   state=""
   if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
 done
 if [[ -z "$state" ]]; then
-  said="next run: GitHub's API did not answer whether this workflow's commit $COMMIT is on Bee-ruche/hive's main, three times: the chain of next runs stops here (the schedule, or a run by hand, starts it again)"
+  said="next run: GitHub's API did not answer whether this workflow's commit $COMMIT is on $REPOSITORY's main, three times: the chain of next runs stops here (the schedule, or a run by hand, starts it again)"
   echo "::error::$said"
   [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$said" >> "$GITHUB_STEP_SUMMARY"
   exit 1
@@ -11843,10 +11895,11 @@ fi
                      "concurrency", "uses:", "outputs"):
             self.assertNotIn(word, self.uncommented, word)
 
-    def test_it_asks_for_nothing_unless_it_is_bee_ruche_hives_own_workflow_at_a_commit_of_its_main(self):
-        """The first step, run: Bee-ruche/hive at a full commit its main holds goes on; another repository, a commit
-        that is not forty hexadecimal digits, one the main does not hold, or an API that does not answer stops the
-        job there (continue-on-error: the run is not failed), and the step that asks never runs."""
+    def test_it_asks_for_nothing_unless_it_is_at_a_commit_of_its_own_repositorys_main(self):
+        """The first step, run: a full commit the main of this workflow's own repository holds goes on (Bee-ruche/hive's,
+        or a copy's, each asked of its own main); a repository that is not owner/name, a commit that is not forty
+        hexadecimal digits, one that main does not hold, or an API that does not answer stops the job there
+        (continue-on-error: the run is not failed), and the step that asks never runs."""
         commit, folder = "1" * 40, Path(tempfile.mkdtemp(prefix="next-check-"))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
@@ -11867,10 +11920,12 @@ fi
             slept = (folder / "sleep.log").read_text().split() if (folder / "sleep.log").exists() else []
             return ran.returncode, asked, slept, ran.stdout, (folder / "summary").read_text() if (folder / "summary").exists() else ""
 
-        for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind")):
+        for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind"), ("someone/hive", "behind")):
             self.assertEqual(check(repository, commit, answer)[:3], (0, 1, []), (repository, answer))
-        for repository, given, answer in (("mallory/hive", commit, "behind"), ("", commit, "behind"), ("Bee-ruche/hive", "1" * 39, "behind"),
-                                          ("Bee-ruche/hive", "main", "behind"), ("Bee-ruche/hive", commit, "ahead"), ("Bee-ruche/hive", commit, "diverged")):
+            self.assertEqual((folder / "gh.log").read_text(), f"api repos/{repository}/compare/main...{commit} --jq .status\n", "its own main")
+        for repository, given, answer in (("", commit, "behind"), ("someone", commit, "behind"), ("x/..", commit, "behind"), ("x/a b", commit, "behind"),
+                                          ("Bee-ruche/hive", "1" * 39, "behind"), ("Bee-ruche/hive", "main", "behind"), ("Bee-ruche/hive", commit, "ahead"),
+                                          ("Bee-ruche/hive", commit, "diverged"), ("someone/hive", commit, "ahead"), ("someone/hive", commit, "diverged")):
             code, _, _, said, summary = check(repository, given, answer)
             self.assertEqual((code, "::error::" in said, summary), (1, False, ""), (repository, given, answer))
         # An API that fails is asked again, 10 then 20 seconds later; an answer at the second or third try goes on.
@@ -24242,6 +24297,7 @@ class TestTheDoctor(Base):
         (folder / "tools/hive").mkdir(parents=True)
         (folder / ".github/workflows").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/hive.py", folder / "tools/hive/hive.py")
+        shutil.copy(REGISTRY / "tools/hive/address", folder / "tools/hive/address")
         shutil.copy(REGISTRY / ".github/workflows/page.yml", folder / ".github/workflows/page.yml")
         shutil.copy(REGISTRY / ".github/workflows/next.yml", folder / ".github/workflows/next.yml")
         shutil.copy(REGISTRY / ".github/workflows/signal.yml", folder / ".github/workflows/signal.yml")
@@ -24527,6 +24583,48 @@ class TestTheDoctor(Base):
                 code, lines = self.doctor()
                 self.assertEqual((code, self.word(lines, "caller")), (1, said), lines)
                 self.assertFalse(self.said(lines, "hive-commit"), "no commit to look for")
+
+    def test_a_caller_of_another_hive_is_wrong_and_names_both_hives(self):
+        """A project whose caller calls the run of another hive (a copy of this one, docs/fork.md) is no project of this
+        hive's: WRONG, never MISSING, both hives named; that hive's own doctor reads it. Its commit is not looked for
+        on this hive's main."""
+        self.healthy()
+        self.published_file(self.CALLER, self.caller().replace(f"uses: {hive.HIVE_REPOSITORY}/", "uses: copy-owner/hive-copy/"))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "caller")), (1, [("WRONG", f".github/workflows/hive.yml calls copy-owner/hive-copy's run.yml, another "
+                                                                   f"hive's: this doctor is {hive.HIVE_REPOSITORY}'s, and reads a project that runs on it "
+                                                                   "alone; a project on copy-owner/hive-copy is read by that hive's own doctor (docs/fork.md)")]), lines)
+        self.assertFalse(self.said(lines, "hive-commit"), "no commit to look for")
+        # Beside a call of this hive's run, a job that calls another hive's next run or signal is WRONG all the same: a
+        # project runs on one hive. A call of a workflow of another name, or a commented line, is no hive's.
+        for name in ("next", "signal", "run"):
+            with self.subTest(name=name):
+                self.published_file(self.CALLER, self.caller() + f"  other:\n    needs: hive\n    uses: Copy-Owner/hive-copy/.github/workflows/{name}.yml@{'a' * 40}\n"
+                                    "  page:\n    uses: copy-owner/hive-copy/.github/workflows/build.yml@main\n"
+                                    f"  # uses: copy-owner/hive-copy/.github/workflows/run.yml@{'a' * 40}\n")
+                code, lines = self.doctor()
+                said = self.said(lines, "caller")
+                self.assertEqual((code, sorted(word for word, _ in said)), (1, ["OK", "WRONG"]), lines)
+                self.assertIn(f".github/workflows/hive.yml calls Copy-Owner/hive-copy's {name}.yml, another hive's: this doctor is "
+                              f"{hive.HIVE_REPOSITORY}'s", [text for word, text in said if word == "WRONG"][0])
+
+    def test_the_doctor_of_a_copy_of_the_hive_reads_a_project_of_that_copy(self):
+        """The doctor of a copy of the hive (its tools/hive/address naming the copy), run as an architect runs it, its own
+        hive.py by its path: the project's caller of the copy's run, in any case, is its caller (OK, and its commit read
+        on the hive's clone); one of the hive it was copied from is another hive's, WRONG, both named."""
+        copy = copy_of_the_hive(Path(self.tmp.name) / "a-copy", "copy-owner/hive-copy")
+        self.healthy()
+        for written, words in (("copy-owner/hive-copy", ["OK"]), ("Copy-Owner/HIVE-copy", ["OK"]), (hive.HIVE_REPOSITORY, ["WRONG"])):
+            with self.subTest(written=written):
+                self.published_file(self.CALLER, self.caller().replace(f"uses: {hive.HIVE_REPOSITORY}/", f"uses: {written}/"))
+                ran = subprocess.run([sys.executable, "-I", str(copy / "tools/hive/hive.py"), "doctor", "--project", "Bee-ruche/toy", "--repo", str(self.clone()),
+                                      "--registry", str(self.registry)], capture_output=True, text=True, timeout=600)
+                lines = ran.stdout.splitlines()
+                self.assertEqual([word for word, _ in self.said(lines, "caller")], words, ran.stdout + ran.stderr)
+                self.assertEqual(bool(self.said(lines, "hive-commit")), words == ["OK"])
+        self.assertEqual(self.text(lines, "caller"), f".github/workflows/hive.yml calls {hive.HIVE_REPOSITORY}'s run.yml, another hive's: this doctor is "
+                                                     f"copy-owner/hive-copy's, and reads a project that runs on it alone; a project on {hive.HIVE_REPOSITORY} "
+                                                     "is read by that hive's own doctor (docs/fork.md)")
 
     def test_the_callers_job_must_carry_the_guard_and_a_guard_this_command_cannot_read_is_said(self):
         """The guard is the « if: » of the job that calls the run, never another job's: none is WRONG (the example and
@@ -36179,12 +36277,12 @@ class TestTheSignal(unittest.TestCase):
 class TestTheSignalWorkflow(unittest.TestCase):
     """.github/workflows/signal.yml (docs/hosting.md, "The signal: one issue, kept by the run"): a reusable workflow a
     project's caller may call after the run. One job, given issues: write and nothing else, that fails no run; its first
-    step stops it unless it is Bee-ruche/hive's at a commit of its main; the token reaches two steps alone, which run
+    step stops it unless it is at a commit of its own repository's main; the token reaches two steps alone, which run
     nothing but tools/hive/signal.sh; the step that reads the project and runs due is handed none, and due runs offline.
     The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / ".github/workflows/signal.yml"
-    SHA256 = "f5deb2a6e4d9c7298c13ec8088480d4a220d89291e321c38399a8f8bced273ac"
+    SHA256 = "3f8ddd401b007643d3f274e7cd66be444b7c87f2631b9ba5f4bedcbc833d38b3"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
@@ -36197,8 +36295,13 @@ class TestTheSignalWorkflow(unittest.TestCase):
         self.assertIn("    continue-on-error: true\n    permissions:\n      issues: write\n    steps:\n", text)
         steps = text.split("      - name: ")[1:]
         self.assertEqual(len(steps), 5)
-        self.assertIn("this workflow is not Bee-ruche/hive's at a full commit: nothing is done", steps[0])
-        self.assertIn('gh api "repos/Bee-ruche/hive/compare/main...$COMMIT"', steps[0])
+        self.assertIn("this workflow names no repository as owner/name, or no full commit: nothing is done", steps[0])
+        self.assertIn('gh api "repos/$REPOSITORY/compare/main...$COMMIT"', steps[0])
+        # (its own repository's main, and that repository's code, which names it: tools/hive/address; no hive is named here)
+        self.assertIn('git clone --quiet "https://github.com/$HIVE" protocol', steps[1])
+        self.assertIn('[[ -n "$address" && "${address,,}" == "${HIVE,,}" ]] || {', steps[1])
+        self.assertIn("HIVE: ${{ steps.protocol.outputs.repository }}", steps[1])
+        self.assertNotIn("bee-ruche", text.lower())
         holding = [step for step in steps if "GH_TOKEN" in step]
         self.assertEqual(len(holding), 3)
         for step in holding[1:]:
@@ -36212,6 +36315,222 @@ class TestTheSignalWorkflow(unittest.TestCase):
         self.assertIn("due --offline", due[0])
         self.assertNotIn("uses:", text, "no action: git and gh alone")
 
+
+
+def copy_of_the_hive(folder, address):
+    """A copy of the hive's tree, as an architect's own copy holds it (docs/fork.md): its tools, its list of settings, its
+    texts and its workflows, its tools/hive/address naming `address` (a line owner/name). Returns the folder."""
+    shutil.copytree(REGISTRY / "tools/hive", folder / "tools/hive", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    shutil.copytree(REGISTRY / ".github/workflows", folder / ".github/workflows")
+    for name in ("hive/settings.json", "hive/pins.json", "docs/join.md"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REGISTRY / name, folder / name)
+    (folder / "tools/hive/address").write_text(address + "\n")
+    return folder
+
+
+class TestACopyOfTheHive(unittest.TestCase):
+    """A project may run on a copy of the hive (docs/fork.md): the hive's address is written in one file,
+    tools/hive/address, read by hive.hive_address and by the same lines in bash in each script, and every tool names
+    the hive from it; the workflows name none, and check their own repository's main and that its code names that
+    repository. A copy here is the hive's own tree with another address written in that file, its tools run as a person
+    runs them (its own hive.py, by its path): what they build and what they take names the copy, and the hive it was
+    copied from is another hive to them. With the hive's own file, nothing of this changes for its projects."""
+
+    COPY = "copy-owner/hive-copy"
+    SHA = "1" * 40
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="copy-of-the-hive-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.copy = copy_of_the_hive(self.tmp / "copy", self.COPY)
+
+    def in_the_copy(self, code):
+        """What `code` prints as JSON (its last line), run by the copy's own Python modules: their address is the copy's."""
+        ran = subprocess.run([sys.executable, "-I", "-c", "import json, sys; sys.path.insert(0, sys.argv[1]); import hive, listing, home, page\n" + code,
+                              str(self.copy / "tools/hive")], capture_output=True, text=True, timeout=120, cwd=self.tmp)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        return json.loads(ran.stdout.splitlines()[-1])
+
+    def test_this_hives_file_names_bee_ruche_hive(self):
+        """This repository is Bee-ruche/hive: its file names it, written here as a literal, so that no change of the file
+        alone passes the tests. A copy's rewrite (docs/fork.md, step 1) changes this line with the file, to the copy's own
+        name."""
+        self.assertEqual((REGISTRY / "tools/hive/address").read_bytes(), b"Bee-ruche/hive\n")
+        self.assertEqual(hive.HIVE_REPOSITORY, "Bee-ruche/hive")
+
+    def test_the_file_is_one_line_and_hive_py_reads_it_or_stops(self):
+        self.assertEqual(hive.hive_address(), hive.HIVE_REPOSITORY)
+        self.assertEqual((hive.HIVE_ADDRESS, hive.HIVE_DOCS), (f"https://github.com/{hive.HIVE_REPOSITORY}", f"https://github.com/{hive.HIVE_REPOSITORY}/blob/main/"))
+        self.assertEqual(hive.ADDRESS_FILE, REGISTRY / "tools/hive/address")
+        for written, read in ((b"someone/hive\n", "someone/hive"), (b"someone/hive", "someone/hive"), (b"someone/hive\r\n", "someone/hive"),
+                              (b"a/b.c_d-e\n", "a/b.c_d-e"), (b"Some-One/Hive\n", "Some-One/Hive")):
+            (self.tmp / "address").write_bytes(written)
+            self.assertEqual(hive.hive_address(self.tmp / "address"), read, written)
+        for written in (b"", b"\n", b"someone/hive\n\n", b"someone\n", b"someone/hive/x\n", b"-x/hive\n", b"x/..\n", b"x/.\n", b"x/a b\n",
+                        b" someone/hive\n", b"caf\xc3\xa9/x\n", b"someone/hive\x00\n", b"a" * 40 + b"/x\n", b"x/" + b"a" * 101 + b"\n", b"x/y" * 100):
+            with self.subTest(written=written):
+                (self.tmp / "address").write_bytes(written)
+                with self.assertRaises(hive.HiveError):
+                    hive.hive_address(self.tmp / "address")
+        with self.assertRaises(hive.HiveError):
+            hive.hive_address(self.tmp / "none")
+        # A tool whose file is missing stops at once, and says why: no hive is taken for another.
+        (self.copy / "tools/hive/address").unlink()
+        ran = subprocess.run([sys.executable, "-I", str(self.copy / "tools/hive/hive.py"), "--help"], capture_output=True, text=True, timeout=120)
+        self.assertEqual((ran.returncode, ran.stdout), (1, ""))
+        self.assertTrue(ran.stderr.startswith("hive: the hive's address ("), ran.stderr)
+
+    def test_every_script_reads_it_with_the_same_lines_and_as_hive_py_reads_it(self):
+        """hive_address in bash (each script's own copy, between « # BEGIN address » and « # END address »): one text in
+        every script, reading what hive.py reads, refusing what it refuses; and each script that names the hive reads
+        its address with it, beside itself or beside the protocol's tools."""
+        texts = {}
+        for path in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            text = path.read_text(encoding="utf-8")
+            if "# BEGIN address" in text:
+                texts[path.name] = text.split("# BEGIN address\n", 1)[1].split("# END address\n", 1)[0]
+        self.assertEqual(sorted(texts), ["controller-tick.sh", "cutter.sh", "due-tick.sh", "launch.sh", "local.sh", "role.sh", "settings.sh", "watchdog.sh"])
+        self.assertEqual(len(set(texts.values())), 1, "one text, in each")
+        for name in texts:
+            self.assertRegex((REGISTRY / "tools/hive" / name).read_text(encoding="utf-8"), r"(?m)^ *(HIVE_REPOSITORY|hive_repository)=\"?\$\(hive_address ", name)
+        reader = self.tmp / "reader.sh"
+        reader.write_text(texts["local.sh"])
+        for written in (b"someone/hive\n", b"someone/hive", b"someone/hive\r\n", b"Bee-ruche/hive\n", b"a/b.c_d-e\n", b"", b"\n", b"someone/hive\n\n",
+                        b"someone\n", b"-x/hive\n", b"x/..\n", b"x/a b\n", b" someone/hive\n", b"caf\xc3\xa9/x\n", b"a" * 40 + b"/x\n", b"x/y" * 100,
+                        b"someone/hive\x00garbage\n", b"someone/hive\x00", b"someone/hive\n\x00", b"\x00someone/hive\n"):
+            with self.subTest(written=written):
+                (self.tmp / "address").write_bytes(written)
+                ran = subprocess.run([shutil.which("bash"), "-c", '. "$1" && hive_address "$2"', "reader", str(reader), str(self.tmp / "address")],
+                                     capture_output=True, text=True, timeout=60, env={"PATH": "/nonexistent"})  # (bash alone: no program)
+                try:
+                    expected = (0, hive.hive_address(self.tmp / "address") + "\n")
+                except hive.HiveError:
+                    expected = (1, "")
+                self.assertEqual((ran.returncode, ran.stdout), expected, ran.stderr)
+
+    def test_no_tool_and_no_workflow_names_a_hive_but_by_its_address(self):
+        """The hive's name is in its address file alone, among its tools and workflows: every other is built from it
+        (the tests and the texts aside: a copy rewrites those with one command, docs/fork.md). The examples a project
+        copies, and the lines the texts give to paste, name this hive's address."""
+        named = []
+        for path in sorted([*(REGISTRY / "tools").rglob("*.py"), *(REGISTRY / "tools").rglob("*.sh"), *(REGISTRY / ".github/workflows").glob("*.yml")]):
+            if not path.name.startswith("test_") and "bee-ruche/hive" in path.read_text(encoding="utf-8", errors="replace").lower():
+                named.append(str(path.relative_to(REGISTRY)))
+        self.assertEqual(named, [], "named outside tools/hive/address")
+        for path in sorted((REGISTRY / "examples").rglob("*.yml")):
+            for found in re.finditer(r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/\.github/workflows/(?:run|next|signal|page)\.yml@", path.read_text(encoding="utf-8")):
+                self.assertEqual(found.group(1), hive.HIVE_REPOSITORY, path)
+        self.assertEqual(sorted({found.group(1) for found in hive.HIVE_TAKEN.finditer((REGISTRY / "docs/join.md").read_text(encoding="utf-8"))
+                                 for found in [re.search(r"https://github\.com/(\S+) afresh", found.group(0))]}), [hive.HIVE_REPOSITORY])
+
+    def test_its_lines_its_link_and_its_readings_name_the_copy(self):
+        """The lines a person pastes (the bee's, the architect's), the warning's link, the share line of the progress
+        page, and the patterns that read a project's calls, made by the copy's own tools: each names the copy. A caller
+        of the copy is its project's; one of the hive it was copied from is another hive's, named as such."""
+        caller = "jobs:\n  hive:\n    if: github.ref == 'refs/heads/main'\n    uses: {hive}/.github/workflows/run.yml@" + self.SHA + "\n"
+        said = self.in_the_copy(f"""
+own, other = {caller.format(hive=self.COPY)!r}, {caller.format(hive=hive.HIVE_REPOSITORY)!r}
+both = own + {"  signal:" + chr(10) + "    uses: " + hive.HIVE_REPOSITORY + "/.github/workflows/signal.yml@" + self.SHA + chr(10)!r}
+print(json.dumps({{"repository": hive.HIVE_REPOSITORY, "entry": listing.ENTRY_LINE, "start": home.START_LINE, "lines": [line for _, line in home.ENTRY_LINES],
+    "warning": home.WARNING_LINK, "join": page.DEFAULT_JOIN_URL, "share": hive.share_line(sys.argv[1] + "/../..", "a/b"),
+    "trusted": hive.share_line(sys.argv[1] + "/../..", "a/b", "trusted"), "owners": list(listing.HIVE_OWNERS),
+    "uses": [bool(hive.CALLER_USES.fullmatch(line)) for line in (own.splitlines()[3], own.splitlines()[3].replace({self.COPY!r}, {self.COPY.upper()!r}), other.splitlines()[3])],
+    "cadence": [hive.run_cadence([("hive.yml", text.splitlines())], "main")["calls"] for text in (own, other)],
+    "elsewhere": [hive.run_elsewhere([("hive.yml", text.splitlines())]) for text in (own, other, both)]}}))
+""")
+        url = f"https://github.com/{self.COPY}"
+        self.assertEqual(said["repository"], self.COPY)
+        for key in ("entry", "start", "share", "trusted"):
+            self.assertIn(f" take {url} afresh into ", said[key], key)
+        for line in said["lines"]:
+            self.assertIn(f" take {url} afresh into ", line)
+        self.assertEqual((said["warning"], said["join"]), (f"{url}/blob/main/docs/join.md",) * 2)
+        self.assertEqual(said["owners"], ["copy-owner"])
+        self.assertEqual(said["uses"], [True, True, False], "its own run, in any case; never the run of the hive it was copied from")
+        self.assertEqual(said["cadence"], [True, False])
+        self.assertEqual(said["elsewhere"], [[], [hive.HIVE_REPOSITORY], [hive.HIVE_REPOSITORY]],
+                         "the hive it was copied from is another hive to it, beside a call of its own too")
+        for key in ("entry", "start", "share", "trusted", "warning", "join"):
+            self.assertNotIn(hive.HIVE_REPOSITORY, said[key], key)
+        # The same, here, with the hive's own file: the lines are the texts' own, and the copy is another hive.
+        self.assertEqual(hive.share_line(REGISTRY, "a/b"), (REGISTRY / "docs/join.md").read_text(encoding="utf-8").split(
+            "## On a machine of yours, through Docker\n", 1)[1].split("\n```text\n", 1)[1].split("\n```\n", 1)[0].replace("<owner/project>", "a/b"))
+        self.assertTrue(hive.CALLER_USES.fullmatch(caller.format(hive=hive.HIVE_REPOSITORY).splitlines()[3]))
+        self.assertFalse(hive.CALLER_USES.fullmatch(caller.format(hive=self.COPY).splitlines()[3]))
+        self.assertEqual(hive.run_elsewhere([("hive.yml", caller.format(hive=self.COPY).splitlines())]), [self.COPY])
+
+    def test_its_workflows_run_from_its_own_main_and_its_own_code_alone(self):
+        """The run's first steps, run as the runner runs them, for the copy's repository: its commit is asked of its own
+        main (a commit off it stops the job), and its code goes on only where its address names it (the copy's file at
+        the copy, never at the hive it was copied from; the hive's file at the copy stops it)."""
+        run = TestTheRunWorkflow()
+        run.addCleanup = self.addCleanup
+        self.assertEqual(run.protocol_step(self.COPY, self.SHA, "behind"),
+                         (0, f"repository={self.COPY}\ncommit={self.SHA}\n", f"api repos/{self.COPY}/compare/main...{self.SHA} --jq .status\n"))
+        for answer in ("ahead", "diverged", ""):
+            self.assertEqual(run.protocol_step(self.COPY, self.SHA, answer)[:2], (1, ""), answer)
+        address = (self.copy / "tools/hive/address").read_bytes()
+        self.assertEqual([run.address_step(repository, address) for repository in (self.COPY, hive.HIVE_REPOSITORY)], [0, 1])
+        self.assertEqual(run.address_step(self.COPY, (REGISTRY / "tools/hive/address").read_bytes()), 1, "a copy that kept the hive's name runs nothing")
+        for name in ("run.yml", "next.yml", "signal.yml", "page.yml", "home.yml"):
+            self.assertEqual((self.copy / ".github/workflows" / name).read_bytes(), (REGISTRY / ".github/workflows" / name).read_bytes(),
+                             f"{name}: the same file serves the hive and its copies")
+
+    def test_the_copy_reads_the_pins_its_own_main_advises_and_no_other_hives(self):
+        """The copy's due and doctor, run by its own hive.py: a clone of the copy (its origin the copy's address) gives its
+        main, and the copy's own hive/pins.json there advises against a pin it lists among its holes; the same clone
+        taking its main from the hive the copy was copied from gives no main at all, so nothing that hive advises is
+        read."""
+        clone = self.tmp / "the-copys-clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=self.tmp)
+        (clone / "notes.txt").write_text("an older commit\n")
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "an older commit of the copy", cwd=clone)
+        pin = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        (clone / "hive").mkdir()
+        (clone / "hive/pins.json").write_text(json.dumps({"advised": None, "holes": [pin]}))
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "the copy advises against it", cwd=clone)
+        main = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        sh("git", "remote", "add", "origin", f"https://github.com/{self.COPY}.git", cwd=clone)
+        reading = f"""
+main = hive.due_hive_main({str(clone)!r})
+print(json.dumps([main, (hive.pin_reading({str(clone)!r}, {pin!r}, main, hive.now()) or {{}}).get("why") if main else None]))
+"""
+        self.assertEqual(self.in_the_copy(reading), [main, "hole"])
+        sh("git", "remote", "set-url", "origin", f"https://github.com/{hive.HIVE_REPOSITORY}", cwd=clone)
+        self.assertEqual(self.in_the_copy(reading), [None, None], "another hive's main, never read")
+
+    def test_the_pins_are_read_on_the_hives_own_main_alone(self):
+        """due and the doctor read what the hive advises (hive/pins.json) on its main as its clone here holds it: a clone
+        that takes its main from another hive's repository on GitHub gives no main (due_hive_main), and the doctor says
+        which (on_the_hives_main); one of this hive's address, in any of git's spellings, or a folder of this machine, is
+        read."""
+        clone = self.tmp / "clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=self.tmp)
+        (clone / "hive").mkdir()
+        (clone / "hive/pins.json").write_text(json.dumps({"advised": None, "holes": []}))
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "the hive", cwd=clone)
+        main = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        self.assertEqual(hive.due_hive_main(clone), main, "no origin: a clone made here")
+        sh("git", "remote", "add", "origin", "https://github.com/x/y", cwd=clone)
+        for url, other in ((f"https://github.com/{hive.HIVE_REPOSITORY}", None), (f"https://github.com/{hive.HIVE_REPOSITORY}.git", None),
+                           (f"https://github.com/{hive.HIVE_REPOSITORY.upper()}/", None), (f"git@github.com:{hive.HIVE_REPOSITORY}.git", None),
+                           (f"ssh://git@github.com/{hive.HIVE_REPOSITORY}", None), ("/a/folder/of/this/machine", None), (f"file://{clone}", None),
+                           (f"https://github.com/{self.COPY}", self.COPY), (f"https://someone@github.com/{self.COPY}.git", self.COPY),
+                           (f"git@github.com:{self.COPY}", self.COPY), (f"https://github.com/{hive.HIVE_REPOSITORY}-copy", f"{hive.HIVE_REPOSITORY}-copy")):
+            with self.subTest(url=url):
+                sh("git", "remote", "set-url", "origin", url, cwd=clone)
+                self.assertEqual(hive.other_hive_origin(clone), other)
+                self.assertEqual(hive.due_hive_main(clone), None if other else main)
+                word, said = hive.on_the_hives_main(clone, main)
+                if other:
+                    self.assertEqual(word, "CANNOT")
+                    self.assertTrue(said.startswith(f"the hive's clone here takes its main from {other}, another hive than this one ({hive.HIVE_REPOSITORY})"), said)
+                else:
+                    self.assertNotIn("another hive", said)
 
 
 class TestTheCutterSteps(unittest.TestCase):
@@ -36330,6 +36649,7 @@ sys.exit(int(mode("code", "0")))
         (seed / "tools/hive").mkdir(parents=True)
         shutil.copy(self.SCRIPT, seed / "tools/hive/cutter.sh")
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", seed / "tools/hive/bounded.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")
         (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
         quick_sleep(self.bin)  # (bounded_group's rounds: each question to gh bounded, none costing a whole second)
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
@@ -37348,6 +37668,7 @@ print("{}")
         sh("git", "commit", "--quiet", "-m", "before the controller", cwd=seed)
         self.old = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
         shutil.copy(self.SCRIPT, seed / "tools/hive/controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")  # (the hive the tick takes, beside it)
         sh("git", "add", "-A", cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the controller", cwd=seed)
         self.advised = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
@@ -37608,6 +37929,34 @@ print("{}")
                 self.assertEqual((code, out.split(":")[0]), (2, "CANNOT advised"), (why, out, err))
                 self.assertEqual(self.docker_calls("run"), [])
         self.pins(self.advised, push=True)
+        self.assertEqual(self.tick()[0], 10)
+
+    def test_the_hive_runs_only_at_a_commit_that_names_the_hive_it_took(self):
+        """The advised commit names, in its tools/hive/address, the hive this tick took (the one beside its script, whose
+        address it fetched): one that names another hive, or none (a commit older than the address), is refused before
+        anything of it is checked out, and the clone stays where it was; nothing runs."""
+        self.assertEqual(self.tick()[0], 10)
+        clone = self.home / ".hive/controller/hive"
+        head = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        for written, why in (("copy-owner/hive-copy\n", "another hive"), (None, "none")):
+            with self.subTest(why=why):
+                if written is None:
+                    (self.seed / "tools/hive/address").unlink()
+                else:
+                    (self.seed / "tools/hive/address").write_text(written)
+                sh("git", "add", "-A", cwd=self.seed)
+                sh("git", "commit", "--quiet", "-m", f"names {why}", cwd=self.seed)
+                self.pins(sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip(), push=True)
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                code, out, err = self.tick()
+                self.assertEqual((code, out), (2, f"CANNOT advised: the advised commit names another hive than {hive.HIVE_REPOSITORY} in its "
+                                                  "tools/hive/address, or none: the controller waits until the hive advises one that names it\n"), err)
+                self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip(), head, "nothing of it checked out")
+                self.assertEqual(self.docker_calls("run"), [])
+        shutil.copy(REGISTRY / "tools/hive/address", self.seed / "tools/hive/address")
+        sh("git", "add", "-A", cwd=self.seed)
+        sh("git", "commit", "--quiet", "-m", "names the hive again", cwd=self.seed)
+        self.pins(sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip(), push=True)
         self.assertEqual(self.tick()[0], 10)
 
     def test_what_the_tick_writes_is_written_by_a_rename_and_it_leaves_nothing_behind(self):
@@ -37999,6 +38348,7 @@ print("{}")
         self.tick()
         other = self.tmp / "controller-tick.sh"
         other.write_text(self.SCRIPT.read_text() + "# a line the advised commit does not have\n")
+        shutil.copy(REGISTRY / "tools/hive/address", self.tmp / "address")
         (self.tmp / "due.log").unlink()
         code, out, err = self.run_tick(self.P, "--digest", self.digest(), script=other)
         self.assertEqual((code, self.file("out").split(":")[0]), (11, f"WAIT tick hive={self.advised}"), (out, err))
@@ -38646,7 +38996,7 @@ class TestTheRoles(unittest.TestCase):
         # (a clone of the hive, as the controller's: role.sh names the tool image by its own commit's Dockerfile; and a docker
         # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
         self.hive_dir = self.tmp / "hive"
-        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
+        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/address", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
                      ".claude/skills/bee-cutter/SKILL.md", "docs/controller.md"):
             (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive_dir / name)
@@ -39393,6 +39743,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         (hive_dir / "docs/roles").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", hive_dir / "tools/hive/address")
         (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
         sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
         sh("git", "add", "-A", cwd=hive_dir)
@@ -40272,6 +40623,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.hive / "tools/hive/bounded.sh")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.hive / "tools/hive/controller-settings.json")
         shutil.copy(TestTheControllerTick.SCRIPT, self.hive / "tools/hive/controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", self.hive / "tools/hive/address")
         shutil.copy(REGISTRY / "docs/controller.md", self.hive / "docs/controller.md")
         (self.bin / "fake-ai").write_text(self.AI)
         os.chmod(self.bin / "fake-ai", 0o755)
@@ -40886,6 +41238,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", self.tmp / "address")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.tmp / "bounded.sh")
@@ -41547,6 +41900,7 @@ esac
         seed = self.tmp / "seed"
         (seed / "tools/hive").mkdir(parents=True)
         shutil.copy(self.SCRIPT, seed / "tools/hive/due-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")
         (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
         sh("git", "add", "-A", cwd=seed)
@@ -42227,7 +42581,11 @@ class TestTheWatchdog(unittest.TestCase):
                                           ("larger, and the signal's", {"a.yml": caller + "#" + "x" * (1 << 20) + "\n", "b.yml": signal}, "yes"),
                                           ("its line taken out by a comment", {"hive.yml": caller + "#" + signal.replace("\n", "\n#")[:-1]}, "no"),
                                           ("in another file", {"hive.yml": caller, "other.yaml": signal}, "yes"),
-                                          ("a file of another kind", {"hive.yml": caller, "notes.md": signal}, "no")):
+                                          ("a file of another kind", {"hive.yml": caller, "notes.md": signal}, "no"),
+                                          ("an owner whose name ends with the hive's", {"hive.yml": caller + signal.replace("Bee-ruche/HIVE", "xBee-ruche/HIVE")}, "no"),
+                                          ("another hive's", {"hive.yml": caller + signal.replace("Bee-ruche/HIVE", "copy-owner/hive-copy")}, "no"),
+                                          ("quoted", {"hive.yml": caller + signal.replace("uses: Bee-ruche/HIVE", "uses: 'Bee-ruche/HIVE")
+                                                                                   .replace("1" * 40 + "\n", "1" * 40 + "'\n")}, "yes")):
             with self.subTest(case):
                 self.assertEqual(self.read(self.project(workflows=workflows)).splitlines()[2], f"signal={expected}")
 
@@ -42299,14 +42657,16 @@ class TestTheWatchdogWorkflow(unittest.TestCase):
     project's own workflow, on a schedule of its own each hour and apart from the run. Its token writes issues and reads
     contents, nothing else; it reaches one step alone, which runs nothing but tools/hive/watchdog.sh; the steps before it
     take the hive at a commit of its main and the project with no account, and due runs offline with python3 -I; no
-    value is written into a script. The file is held by its SHA-256: whoever changes a line changes this test in the same
-    commit."""
+    value is written into a script. The file is held by its SHA-256, the hive's address in it written « <the hive> » (a
+    copy of the hive writes its own there, docs/fork.md): whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / "examples/project/.github/workflows/watchdog.yml"
-    SHA256 = "969c833ad37bd9b196b7ac4f5c32339535a788d2f2f54c507ba5d1d71eacf94a"
+    SHA256 = "2f05fb7563788088c47debccf7b2fa4e65c525da408f7d857b29a61137658fb1"
 
     def test_the_file_is_this_one(self):
-        self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
+        text = self.PATH.read_bytes()
+        self.assertEqual(text.count(hive.HIVE_REPOSITORY.encode()), 6, "the hive's address, where the example names it")
+        self.assertEqual(hashlib.sha256(text.replace(hive.HIVE_REPOSITORY.encode(), b"<the hive>")).hexdigest(), self.SHA256)
 
     def test_its_guard_still_refuses_the_forty_zeros_once_every_forty_zeros_are_the_pin(self):
         """The file holds the forty zeros once, on its COMMIT: line: its guard names none. A copy whose every forty zeros
@@ -43312,12 +43672,16 @@ if bare == repo and method == "GET":''')
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a workflow")
         git("checkout", "--quiet", "-f", "main")
         self.assertIn("hive-state holds .github/", self.launch()[2])
-        self.make_clone(self.FILE)
-        (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: evil-bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}\n")
-        git("add", "-A")
-        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "elsewhere")
-        git("branch", "-f", "hive", "main")
-        self.assertIn("names the hive by other than one commit of forty hexadecimal digits", self.launch()[2])
+        # (an owner whose name ends with the hive's, and another hive: no pin of this hive's, whose address the launch names)
+        for elsewhere in ("evil-bee-ruche/hive", "xBee-ruche/hive", "copy-owner/hive-copy"):
+            self.make_clone(self.FILE)
+            (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: {elsewhere}/.github/workflows/run.yml@{'a' * 40}\n")
+            git("add", "-A")
+            git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "elsewhere")
+            git("branch", "-f", "hive", "main")
+            said = self.launch()[2]
+            self.assertIn("names the hive by other than one commit of forty hexadecimal digits", said, elsewhere)
+            self.assertIn(f"(the hive is {hive.HIVE_REPOSITORY}, whose tools these are;", said, elsewhere)
         self.make_clone(self.FILE)
         (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: 'Bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}'\n")
         git("add", "-A")
@@ -43701,7 +44065,7 @@ sys.exit(0)
         TestTheLaunch.setUp(self)  # (the stand-ins of gh and git, GitHub's state, the clone: make_clone below)
         self.tools = self.tmp / "hive/tools/hive"
         self.tools.mkdir(parents=True)
-        for name in ("launch.sh", "settings.sh", "rehearse.sh", "rehearse.py"):
+        for name in ("launch.sh", "settings.sh", "rehearse.sh", "rehearse.py", "address"):
             shutil.copy(REGISTRY / "tools/hive" / name, self.tools / name)
         (self.tools / "hive.py").write_text(self.HIVE_PY)
         for name, text in (("docker", self.DOCKER),):
@@ -44082,11 +44446,11 @@ sys.exit(0)
             self.assertIn("nested more than 64 levels deep", str(caught.exception))
             self.assertFalse(caught.exception.unread)
         with mock.patch.object(rehearse, "read_yaml", side_effect=RecursionError):
-            self.assertEqual(rehearse.check_workflows([(".github/workflows/a.yml", "on: push\n")], "main", "judge", self.PIN, "", True)[0],
+            self.assertEqual(rehearse.check_workflows([(".github/workflows/a.yml", "on: push\n")], "main", "judge", self.PIN, "", True, hive.HIVE_REPOSITORY)[0],
                              ("WRONG", "workflow-yaml", ".github/workflows/a.yml: nested too deep: GitHub refuses it; mend it in main"))
         check = (REGISTRY / "examples/project/.github/workflows/judge-check.yml").read_text().replace("0" * 40, self.PIN)
         check = check.replace("  pull_request:\n", "  pull_request:\n    types: [[opened]]\n")
-        lines = rehearse.check_workflows([(".github/workflows/judge-check.yml", check)], "main", "judge", self.PIN, "", True)
+        lines = rehearse.check_workflows([(".github/workflows/judge-check.yml", check)], "main", "judge", self.PIN, "", True, hive.HIVE_REPOSITORY)
         self.assertIn(("WRONG", "check-events", ".github/workflows/judge-check.yml on pull_request: its types are not a list of event types: no check would "
                        "come on the pause's pull request (it changes hive/project.json alone), which the launch waits for; take that filter out, or let "
                        "main and hive/project.json in"), lines)

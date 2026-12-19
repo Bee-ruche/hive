@@ -4,7 +4,8 @@
 # branch, with the forty zeros of both uses lines replaced by the commit of Bee-ruche/hive's main that the project
 # runs (forty zeros name no commit, and nothing runs until one is written there), and the branch of both if lines set
 # to the project's default branch. The run is the reusable workflow at that commit: its four jobs, their timeouts and
-# what each may do are written there, and each refuses to run unless it is Bee-ruche/hive's, at a commit of its main.
+# what each may do are written there, and each refuses to run unless it is at a commit of its own repository's main,
+# whose code names that repository (tools/hive/address).
 # tools/hive/test_hive.py (TestTheRunWorkflow, TestTheNextRunWorkflow) holds this example.
 name: Hive
 on:

@@ -80,6 +80,23 @@ line() {  # line WORD "name=value…" "hint" CODE: the one line, then the exit c
   exit "$4"
 }
 refused() { line REFUSED "" "$1" 2; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  # (read whole, to its end: a read that stops before it, on a NUL or past 256 bytes, is a file of another shape)
+  ! IFS= read -r -d '' -n 257 text_ < "$1" || return 1
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+# (the hive the container takes, and whose calls the pins are read on: the one this clone names, beside this script)
+HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s' "${BASH_SOURCE[0]%/*}" ;; (*) printf . ;; esac)/address")" || line CANNOT "" "the hive's clone holds no tools/hive/address beside cutter.sh (one line owner/name): take the hive again" 2
 
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
@@ -257,7 +274,7 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
   trap '"$docker" kill '"$name"' > /dev/null 2>&1; "$docker" rm -f '"$name"' > /dev/null 2>&1; rm -rf "$work"; exit 4' TERM INT
   MSYS_NO_PATHCONV=1 "$docker" run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g \
     --pids-limit 4096 --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL \
-    --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$hive_commit" -e LIMIT="$seconds" \
+    --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$HIVE_REPOSITORY" -e HIVE_COMMIT="$hive_commit" -e LIMIT="$seconds" \
     ${environment[@]+"${environment[@]}"} -w /tmp "$image" \
     sh -c 'mkdir /tmp/in && head -c 50331648 | tar -x -f - -C /tmp/in && exec sh /tmp/in/run.sh' \
     < "$work/in.tar" > "$out" 2> "$err" &
@@ -286,7 +303,7 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
 START='set -u
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
 hive() { bounded python3 -I /tmp/hive/tools/hive/hive.py "$@"; }
-bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 bounded git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state || exit 13
 cd /tmp/repo'
@@ -365,7 +382,8 @@ for file in charter.md backlog.jsonl project.json; do
   git cat-file -e "HEAD:hive/$file" 2> /dev/null || continue
   git cat-file blob "HEAD:hive/$file" > "/tmp/out/$file" 2> /dev/null || rm -f "/tmp/out/$file"
 done
-pins="$(git grep -h -o -i -E "bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" HEAD -- .github/workflows 2> /dev/null | sed "s/.*@//" | sort -u)"
+named="$(printf "%s" "$HIVE_REPOSITORY" | sed "s/[.]/[.]/g")"  # (the hive this container took, a dot of its name a dot alone)
+pins="$(git grep -h -o -i -E "(^|[^A-Za-z0-9_.-])$named/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" HEAD -- .github/workflows 2> /dev/null | sed "s/.*@//" | sort -u)"
 probes=no
 case "$pins" in ""|*[!0-9a-f]*) ;; *) git -C /tmp/hive merge-base --is-ancestor 776c20b8e1fb5f3765cfea74a0350d93680d299b "$pins" 2> /dev/null && probes=yes ;; esac
 echo "$probes" > /tmp/out/probes.txt

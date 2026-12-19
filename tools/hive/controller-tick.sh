@@ -213,11 +213,11 @@ run_due() {  # run_due DAILY (main's variables): due in one container kept for t
   TICK_CONTAINER="$name"
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
+    -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$hive_repository" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
     > /dev/null 2>> "$err" || { code=2; return; }
   exec_bounded "$deadline" "$name" "$out" "$err" /dev/null "$name" sh -c '
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
-bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 mkdir /tmp/answers'
   if [ "$code" != 0 ]; then  # (the clones failed, or ran out of time: a failed tick, never a quiet one)
@@ -521,6 +521,7 @@ main() {
   local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
+  local hive_repository
   TICK_START="$(date +%s)"
   umask 077  # (what the tick writes, the copies of the config and the check among them, is the person's alone)
   while [ $# -gt 0 ]; do
@@ -550,6 +551,10 @@ main() {
   if [[ "${HIVE_CONTROLLER_ORIGIN:-}" == /* ]] && [ -d "$HIVE_CONTROLLER_ORIGIN" ] && [ ! -L "$HIVE_CONTROLLER_ORIGIN" ]; then
     tests_hive="$HIVE_CONTROLLER_ORIGIN"
   fi
+  # The hive this tick takes: the one its own clone names, beside this script (tools/hive/address), fetched from its
+  # address alone; the advised commit names the same, or nothing is done (below).
+  hive_repository="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s' "${BASH_SOURCE[0]%/*}" ;; (*) printf . ;; esac)/address")" \
+    || { refuse "hive" "no address of the hive beside this script (tools/hive/address, one line owner/name): remove the clone, take the hive again"; return 2; }
   trap cleanup EXIT
   trap 'cleanup; exit 4' TERM INT
   # The names the tick reads are its own: a link planted at one is removed, and read as nothing (never followed).
@@ -704,7 +709,7 @@ main() {
   TICK_LOCK="$dir/hive.lock" TICK_TOKEN="$$-$RANDOM$RANDOM-$(date +%s)"
   take_lock "$TICK_LOCK" "$TICK_TOKEN" "$(upto $(( (STALE_MINUTES + 1) * 60 )))" || { TICK_TOKEN=""; refuse "lock" "another tick held $TICK_LOCK too long"; return 2; }
   # (the hive's own address; the hive's tests' own repository alone stands for it: tests_hive, above)
-  origin="${tests_hive:-https://github.com/Bee-ruche/hive}"
+  origin="${tests_hive:-https://github.com/$hive_repository}"
   if [ ! -d "$hive/.git" ]; then
     [ ! -e "$hive" ] || { refuse "hive" "$hive is there and is no clone of the controller's: move it aside"; return 2; }
     bounded_run "$seconds" env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TICK_WORK/no-config" git -c core.hooksPath="$TICK_WORK/no-hooks" \
@@ -721,6 +726,10 @@ main() {
   hgit merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null || { refuse "advised" "the advised commit is not one of the hive's main"; return 2; }
   tool_blob="$(hgit rev-parse --verify --quiet "$advised:tools/hive/controller-tick.sh" 2>/dev/null)" \
     || { refuse "advised" "the hive advises a commit older than its controller: the controller waits until the hive advises one that holds it"; return 2; }
+  # (the advised commit names the hive this tick took, as its clone does, before anything of it is checked out: never
+  # another hive's code under this one's name; a commit older than the address names none, and waits as an older one does)
+  hgit show "$advised:tools/hive/address" > "$TICK_WORK/address" 2> /dev/null && [ "$(hive_address "$TICK_WORK/address")" = "$hive_repository" ] \
+    || { refuse "advised" "the advised commit names another hive than $hive_repository in its tools/hive/address, or none: the controller waits until the hive advises one that names it"; return 2; }
   hgit checkout --quiet --force --detach "$advised" && hgit clean -ffdx --quiet || { refuse "hive" "the advised commit could not be checked out"; return 2; }
   if [ "$self_blob" != "$tool_blob" ]; then  # (this tick is not the advised one: the clone held another, now reset; nothing acted on)
     printf 'WAIT tick hive=%s: this tick ran another script than the advised commit'"'"'s (the clone is now at it): the next tick runs the advised one\n' "$advised" | put "$notes.out"
@@ -1042,8 +1051,24 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
   }'
 }
 
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  # (read whole, to its end: a read that stops before it, on a NUL or past 256 bytes, is a file of another shape)
+  ! IFS= read -r -d '' -n 257 text_ < "$1" || return 1
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot check_item kill_group upto hgit clone_config_holds pins_advised " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

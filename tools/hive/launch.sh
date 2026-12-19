@@ -72,6 +72,21 @@ stop() {
 }
 shown() { printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 300; }  # (printable ASCII alone: no control, no reordering mark)
 said_gh() { shown "$(head -c 600 "$scratch/said")"; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  # (read whole, to its end: a read that stops before it, on a NUL or past 256 bytes, is a file of another shape)
+  ! IFS= read -r -d '' -n 257 text_ < "$1" || return 1
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
 PAUSE="${HIVE_LAUNCH_PAUSE:-20}" WAIT="${HIVE_LAUNCH_WAIT:-1800}"  # (seconds between two readings of a check or a run; the longest wait)
 [[ "$PAUSE" =~ ^[0-9]{1,4}$ && "$WAIT" =~ ^[0-9]{1,5}$ ]] || stop "HIVE_LAUNCH_PAUSE and HIVE_LAUNCH_WAIT: numbers of seconds"
 rehearse="" plugin_here="" rehearsing=""
@@ -118,6 +133,8 @@ gitc() {
     -c core.askPass= -c credential.helper= -c core.commitGraph=false -C "$clone" "$@"
 }
 here="$(cd "$(dirname "$0")" && pwd -P)" || stop "the hive's tools cannot be found"
+# (the hive this script is: its tools/hive/address, beside it; the caller's pin is read on its calls, and on its main)
+HIVE_REPOSITORY="$(hive_address "$here/address")" || stop "no address of the hive beside this script (tools/hive/address, one line owner/name): take the hive afresh"
 settings_sh="$here/settings.sh"
 [ -f "$settings_sh" ] || stop "settings.sh is not beside this script: take the hive afresh"
 [ -z "$rehearse" ] || [ -f "$here/rehearse.sh" ] || stop "rehearse.sh is not beside this script: take the hive afresh"
@@ -176,9 +193,9 @@ done
 gitc cat-file -e "$local_P:hive/project.json" 2>/dev/null || stop "$published holds no hive/project.json: your AI writes the project's files first"
 caller="$(gitc cat-file blob "$local_P:.github/workflows/hive.yml" 2>/dev/null)" || stop "$published holds no .github/workflows/hive.yml: your AI writes the project's files first"
 case "$caller" in *@0000000000000000000000000000000000000000*) stop "the caller on $published still names forty zeros: your AI writes the pin (the hive's commit) first" ;; esac
-pin="$(printf '%s\n' "$caller" | grep -i -E "^[[:space:]-]*uses:[[:space:]]*['\"]?bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@" \
+pin="$(printf '%s\n' "$caller" | grep -i -E "^[[:space:]-]*uses:[[:space:]]*['\"]?${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@" \
   | sed -E "s/.*@([^[:space:]'\"]*).*/\1/" | LC_ALL=C sort -u)"
-[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits: $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || stop "the caller on $published names the hive by other than one commit of forty hexadecimal digits (the hive is $HIVE_REPOSITORY, whose tools these are; a call of another hive's workflows names none of its commits): $(shown "$(printf '%s' "$pin" | tr '\n' ' ')")"
 # The hive's branch made from the published one; or behind it, as in a clone whose published branch alone was pulled after a
 # mend merged on GitHub (a launch run again): then it is pushed nowhere (read below, once GitHub's is known), and step 6
 # brings GitHub's forward.
@@ -200,7 +217,7 @@ if [ -n "$rehearse" ]; then
 fi
 
 # ---- what GitHub holds ------------------------------------------------------------------------------------------------
-said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)" || stop "the hive's commit the caller names ($pin) could not be read on GitHub: $(said_gh)"
+said_pin="$(api --method GET "repos/$HIVE_REPOSITORY/compare/$pin...main" --jq .status)" || stop "the hive's commit the caller names ($pin) could not be read on GitHub: $(said_gh)"
 case "$said_pin" in ahead|identical) ;; *) stop "the hive's commit the caller names ($pin) is not on the hive's main: your AI pins a commit of it" ;; esac
 login="$(api --method GET user --jq .login)" || stop "gh is not signed in (gh auth login --scopes workflow, in your own terminal): $(said_gh)"
 [[ "$login" =~ ^[A-Za-z0-9-]{1,39}$ ]] || stop "gh's account does not read"

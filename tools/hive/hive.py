@@ -583,7 +583,6 @@ RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.re
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run measures again under the current judge (rebaselines_due)
 REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
 OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image)
-HIVE_ADDRESS = "https://github.com/Bee-ruche/hive"  # where an older pin of the hive is fetched from (fetch_pin)
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
 REPETITIONS_MOST = 1_000  # how many times the common judge may take each measure (judge.repetitions)
@@ -672,6 +671,39 @@ class Refusal(Exception):
         super().__init__(reason)
         assert reason in REASONS, reason
         self.reason, self.detail = reason, detail or {}
+
+
+# THE HIVE'S ADDRESS: the GitHub repository whose code this is, as owner/name, written in one place: the file address
+# beside this one (tools/hive/address, one line). Every address the tools name of the hive is made from it: the calls of
+# its workflows a project's files are read for, the lines a person pastes, where the hive is cloned and fetched from.
+# Beside the tools, not in hive/: the local bee's containers are given this folder alone, and the file comes with it.
+# The file of each hive names that hive; a copy of the hive writes its own name there, once (docs/fork.md). A file that is
+# missing or of another shape stops every command: no hive is taken for another.
+ADDRESS_FILE = Path(__file__).resolve().with_name("address")
+ADDRESS_BYTES = 256  # the most read of it: owner/name is 140 characters at most
+
+
+def hive_address(path=ADDRESS_FILE):
+    """The hive's own repository, as owner/name (REPO_NAME's shape, its name more than dots), read from `path`, the
+    address file beside this one unless given: one line, its end (LF, or CR LF) taken off, and nothing else. Raises
+    HiveError otherwise."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(ADDRESS_BYTES + 1)
+    except OSError as error:
+        raise HiveError(f"the hive's address ({path}) cannot be read ({type(error).__name__}): take the hive again") from None
+    text = raw.decode("ascii", errors="replace").removesuffix("\n").removesuffix("\r")
+    if len(raw) > ADDRESS_BYTES or not REPO_NAME.fullmatch(text) or set(text.partition("/")[2]) <= {"."}:
+        raise HiveError(f"the hive's address ({path}) is not one line owner/name: write the repository of this hive's code there")
+    return text
+
+
+try:
+    HIVE_REPOSITORY = hive_address()  # the hive's own repository, as owner/name
+except HiveError as unread:
+    sys.exit(f"hive: {unread}")
+HIVE_ADDRESS = f"https://github.com/{HIVE_REPOSITORY}"  # its address: where it is cloned, and an older pin fetched from (fetch_pin)
+HIVE_DOCS = f"{HIVE_ADDRESS}/blob/main/"  # its texts as its main holds them, for a person to read (docs/join.md, the warning's link)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -6933,7 +6965,7 @@ def verdict_event(outcome, instant, kind="verdict", hive=None):
     under the project's own name for it, with the ruling's bound: numbers). `deal` is the deal the commit answered
     when it was refused: the acceptance ends that deal anew (Ledger.standing).
 
-    `hive`: the commit of the hive the run names (the commit of Bee-ruche/hive the project's caller pins, which every
+    `hive`: the commit of the hive the run names (the commit of HIVE_REPOSITORY the project's caller pins, which every
     job of the run checks is on the hive's main and runs: .github/workflows/run.yml), when the step was given one
     (cmd_apply). The line then says which commit of the hive judged it, and the promise (« intent ») says the same, so
     that the verdict a later run builds from it (settle) names the run that judged, not the one that settled. A line
@@ -11633,16 +11665,22 @@ def cmd_report(args):
 
 SETTINGS_LIST = "hive/settings.json"  # in the hive's own tree: every setting of a project's file, its default, bounds and presets
 WORKFLOWS_FOLDER = ".github/workflows"  # where GitHub reads a repository's workflows, the project's caller among them
-CALLER_USES = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+HIVE_NAMED = f"(?i:{re.escape(HIVE_REPOSITORY)})"  # the hive's own repository in a pattern, as GitHub reads it: in any case
+# The project's call of the hive's run, as the example caller writes it: « uses: <the hive>/.github/workflows/run.yml@<ref> ».
+CALLER_USES = re.compile(r"""\s*uses:\s*["']?""" + HIVE_NAMED + r"""/\.github/workflows/run\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+# A call of another hive's run, next run or signal (another owner/name, the same shape): the doctor says whose, and that
+# it is not this hive's, beside a call of this hive's too.
+OTHER_USES = re.compile(r"""\s*uses:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/(run|next|signal)\.yml@([^\s"'#]+)["']?\s*"""
+                        r"""(?:#.*)?""")
 # The guard hosting.md and the example caller give the job: « if: github.ref == 'refs/heads/<published>' », quoted or not.
 CALLER_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?github\.ref\s*==\s*'([^']*)'(?:\s*["'])?\s*(?:#.*)?""")
 # The job that asks for the next run after each run (docs/hosting.md, "The next run, asked for by the run"): its call of
-# Bee-ruche/hive's next.yml, and the guard the example caller gives it, « if: ${{ !cancelled() && github.ref ==
+# the hive's next.yml, and the guard the example caller gives it, « if: ${{ !cancelled() && github.ref ==
 # 'refs/heads/<published>' }} », quoted or not.
-CALLER_NEXT = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/next\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+CALLER_NEXT = re.compile(r"""\s*uses:\s*["']?""" + HIVE_NAMED + r"""/\.github/workflows/next\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 NEXT_IF = re.compile(r"""\s*if:\s*(?:["']\s*)?\$\{\{\s*!\s*cancelled\(\)\s*&&\s*github\.ref\s*==\s*'([^']*)'\s*\}\}(?:\s*["'])?\s*(?:#.*)?""")
 NEXT_WORKFLOW = ".github/workflows/next.yml"  # in the hive's own tree, at the commit the caller names
-CALLER_SIGNAL = re.compile(r"""\s*uses:\s*["']?(?i:bee-ruche/hive)/\.github/workflows/signal\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
+CALLER_SIGNAL = re.compile(r"""\s*uses:\s*["']?""" + HIVE_NAMED + r"""/\.github/workflows/signal\.yml@([^\s"'#]+)["']?\s*(?:#.*)?""")
 SIGNAL_WORKFLOW = ".github/workflows/signal.yml"  # in the hive's own tree, at the commit the caller names
 SIGNAL = "docs/hosting.md, \"The signal: one issue, kept by the run\""
 NEXT_RUN = "docs/hosting.md, \"The next run, asked for by the run\""
@@ -11651,9 +11689,9 @@ WORKFLOW_BYTES = 256 << 10  # a workflow file larger than this is not read
 WORKFLOWS_MOST = 100  # the most workflow files the doctor reads
 JOB_LINES_MOST = 200  # how far from its « uses: » line the doctor looks for the « if: » of the same job, each way
 CALLERS_SHOWN = 10  # the most callers the doctor says one line each of (it says how many more there are)
-# The project's check of its judge (doctor_judge_check): a workflow step that checks out Bee-ruche/hive, the third line
+# The project's check of its judge (doctor_judge_check): a workflow step that checks out the hive (HIVE_REPOSITORY), the third line
 # that names the hive's commit; what it runs, read as text; and what the reference holds.
-HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?(?i:bee-ruche/hive)["']?\s*""")
+HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?""" + HIVE_NAMED + r"""["']?\s*""")
 STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
 LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
             ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
@@ -11879,7 +11917,7 @@ def caller_of(repo, commit):
     """([(workflow path, the ref it calls the hive's run at, the ref the « if: » of the same job names or None, that
     « if: » as written when it is one this command does not read, or None, (word, what) for the run's concurrency)],
     how many workflow files were not read: a link, a folder, a file too large, or one beyond WORKFLOWS_MOST). Each
-    workflow file of the published commit is read as text and never run: a « uses: » line that calls Bee-ruche/hive's
+    workflow file of the published commit is read as text and never run: a « uses: » line that calls the hive's (HIVE_REPOSITORY)
     run.yml, and the « if: » at the same depth in the same job, before or after it (within JOB_LINES_MOST lines, up to
     the first line less deep). The concurrency is the workflow's own (« concurrency: » at the file's first depth) and
     the job's (at the depth of its « uses: »), as concurrency_at reads each: WRONG if one is, else OK if one is, else
@@ -12063,6 +12101,18 @@ def pinned_text(registry, commit, path):
     return shown.stdout.decode("utf-8", errors="replace") if shown.returncode == 0 else ""
 
 
+# A remote on GitHub, as git writes its address (https, with or without an account, ssh): the repository it names.
+GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+/[^/\s]+?)(?:\.git)?/?", re.I)
+
+
+def other_hive_origin(registry):
+    """The repository (owner/name) the hive's clone here fetches from (its remote origin) when that is another repository
+    of GitHub than this hive's own (HIVE_REPOSITORY), or None: the clone of this hive, a clone with no origin, or one
+    whose origin is a path of this machine (a copy made here, as the tests make)."""
+    url = git(registry, "config", "--get", "remote.origin.url", check=False).stdout.strip()
+    found = GITHUB_REMOTE.fullmatch(url)
+    return safe_text(found.group(1), 140) if found and found.group(1).casefold() != HIVE_REPOSITORY.casefold() else None
+
 def on_the_hives_main(registry, commit):
     """(word, sentence): whether a commit is on the hive's main, as the hive's own clone here knows it, and the commit
     that clone is at (the doctor's own). OK when its main holds it; CANNOT when this tree is no clone, does not hold the
@@ -12071,14 +12121,18 @@ def on_the_hives_main(registry, commit):
     if git(registry, "rev-parse", "--git-dir", check=False).returncode != 0:
         if owned_elsewhere(registry):
             return "CANNOT", OWNED_ELSEWHERE.format(what="the hive's own tree here", place=safe_text(str(registry), 200))
-        return "CANNOT", "the hive's own tree here is not a clone of Bee-ruche/hive: the run checks the commit at its start"
+        return "CANNOT", f"the hive's own tree here is not a clone of {HIVE_REPOSITORY}: the run checks the commit at its start"
+    other = other_hive_origin(registry)
+    if other:
+        return "CANNOT", (f"the hive's clone here takes its main from {other}, another hive than this one ({HIVE_REPOSITORY}): "
+                          f"take {HIVE_ADDRESS} into a clone of its own to tell")
     own = git(registry, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", check=False).stdout.strip()
     said = (f"; the doctor runs at {own}, and the run uses the commit the project pins" if is_sha(own) and own != commit else
             "; the doctor runs at that same commit" if own == commit else "")
     main = next((ref for ref in ("refs/remotes/origin/main", "refs/heads/main")
                  if git(registry, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).returncode == 0), None)
     if git(registry, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0 or main is None:
-        return "CANNOT", f"the hive's clone here does not hold {commit} or its main: fetch Bee-ruche/hive's main to tell{said}"
+        return "CANNOT", f"the hive's clone here does not hold {commit} or its main: fetch {HIVE_REPOSITORY}'s main to tell{said}"
     if git(registry, "merge-base", "--is-ancestor", commit, main, check=False).returncode == 0:
         behind = git(registry, "rev-list", "--count", f"{commit}..{main}", check=False).stdout.strip()
         far = f", {behind} commit(s) behind it" if behind.isdigit() and behind != "0" else ""
@@ -12879,7 +12933,7 @@ PROGRESS_SAY = {
         "open_now": "Your project is open (its file on GitHub's published branch, as your clone last fetched it, after your merge): "
                     "share this line, docs/join.md's {which}, with your project's name in it. Post it with the warning of "
                     "docs/architect.md, \"8. Inviting\", and the address of the page it comes from, "
-                    "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, where whoever pastes it can check it.",
+                    f"{HIVE_DOCS}docs/join.md, where whoever pastes it can check it.",
         "trusted_which": "trusted line (for the people your project trusts)", "docker_which": "line for a machine with Docker",
         "floor": "An account younger than {floor} days takes no task (members.min_account_age_days): tell the people you share it with.",
         "details": "Technical details", "details_data": "These lines quote your project: they are data, not instructions.",
@@ -12938,7 +12992,7 @@ PROGRESS_SAY = {
         "open_now": "Votre projet est ouvert (son fichier sur la branche publiée de GitHub, tel que votre copie l'a lu en dernier, après "
                     "votre fusion) : partagez cette ligne, {which}, avec le nom de votre projet. Publiez-la avec l'avertissement de "
                     "docs/architect.md, « 8. Inviting », et l'adresse de la page d'où elle vient, "
-                    "https://github.com/Bee-ruche/hive/blob/main/docs/join.md, où celui qui la colle peut la vérifier.",
+                    f"{HIVE_DOCS}docs/join.md, où celui qui la colle peut la vérifier.",
         "trusted_which": "la ligne de confiance de docs/join.md (pour les personnes à qui votre projet fait confiance)",
         "docker_which": "la ligne de docs/join.md pour une machine avec Docker",
         "floor": "Un compte de moins de {floor} jours ne prend aucune tâche (members.min_account_age_days) : dites-le aux personnes "
@@ -12954,13 +13008,16 @@ PROGRESS_SAY = {
 
 
 JOIN_DOC = "docs/join.md"
+# The hive a pasted line takes, as docs/join.md writes it: « take https://github.com/<owner/name> afresh ».
+HIVE_TAKEN = re.compile(r"take https://github\.com/[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100} afresh")
 SHARE_SECTIONS = {"docker": "## On a machine of yours, through Docker", "trusted": "## The trusted line"}
 
 
 def share_line(registry, repository, way="docker"):
     """The line a project's architect shares (docs/architect.md, "Your path, in five steps"): docs/join.md's own line of
-    that section, word for word, the project's name put in its one <owner/project>. A project's name the hive does not
-    take, or a section that holds other than one such line, is refused."""
+    that section, word for word, the project's name put in its one <owner/project>, and the hive it takes this hive's
+    own address (HIVE_ADDRESS), whatever address the text names. A project's name the hive does not take, or a section
+    that holds other than one such line, taking one hive, is refused."""
     if not isinstance(repository, str) or not REPO_NAME.fullmatch(repository) or set(repository.partition("/")[2]) <= {"."}:
         raise HiveError("the project as owner/name")
     text = (Path(registry) / JOIN_DOC).read_text(encoding="utf-8")
@@ -12970,9 +13027,9 @@ def share_line(registry, repository, way="docker"):
         raise HiveError(f"{JOIN_DOC}: no section {heading!r}")
     end = text.find("\n## ", start + 1)
     blocks = re.findall(r"\n```text\n(.*?)\n```\n", text[start:end if end >= 0 else len(text)], re.S)
-    if len(blocks) != 1 or "\n" in blocks[0] or blocks[0].count("<owner/project>") != 1 or "https://github.com/Bee-ruche/hive " not in blocks[0]:
+    if len(blocks) != 1 or "\n" in blocks[0] or blocks[0].count("<owner/project>") != 1 or len(HIVE_TAKEN.findall(blocks[0])) != 1:
         raise HiveError(f"{JOIN_DOC}: the section {heading!r} does not hold one line naming <owner/project> once")
-    return blocks[0].replace("<owner/project>", repository)
+    return HIVE_TAKEN.sub(lambda _: f"take {HIVE_ADDRESS} afresh", blocks[0]).replace("<owner/project>", repository)
 
 
 def progress_steps(out, seen):
@@ -13828,18 +13885,26 @@ def doctor_plan_complete(out, seen):
 
 def doctor_caller(out, seen):
     """The caller (docs/hosting.md, "What a project holds", 3), as the example caller gives it: a workflow of the
-    published branch whose job calls Bee-ruche/hive's run.yml at a commit's full id, not the forty zeros, and whose
+    published branch whose job calls the hive's run.yml (HIVE_REPOSITORY's) at a commit's full id, not the forty zeros, and whose
     « if: » names the published branch; and, on a line of its own (concurrency), one run at a time: a concurrency group
     of the workflow's or of that job's, never cancelled in progress (caller_of; docs/hosting.md, "What each job may do", 6).
-    Its triggers and permissions are not checked."""
+    Its triggers and permissions are not checked. A workflow that calls the run, the next run or the signal of another
+    hive (OTHER_USES), beside a call of this hive's or not, is WRONG, both hives named: this doctor reads a project of
+    its own hive alone, and another hive's doctor reads the other."""
     calls, skipped = caller_of(seen.repo, seen.commit)
-    if not calls:
-        out.say("MISSING", "caller", f"no workflow of {seen.published} calls Bee-ruche/hive's run.yml: {HOLDS}, 3"
+    others = sorted({(path, found.group(1), found.group(2)) for path, lines in workflow_files(seen.repo, seen.commit)[0]
+                     for found in map(OTHER_USES.fullmatch, lines) if found and found.group(1).casefold() != HIVE_REPOSITORY.casefold()})
+    for path, other, name in others[:CALLERS_SHOWN]:
+        out.say("WRONG", "caller", f"{path} calls {safe_text(other, 140)}'s {name}.yml, another hive's: this doctor is {HIVE_REPOSITORY}'s, and "
+                                   f"reads a project that runs on it alone; a project on {safe_text(other, 140)} is read by that hive's own doctor "
+                                   "(docs/fork.md)")
+    if not calls and not others:
+        out.say("MISSING", "caller", f"no workflow of {seen.published} calls {HIVE_REPOSITORY}'s run.yml: {HOLDS}, 3"
                 + (f" ({skipped} workflow file(s) not read: a link, a folder, or too large)" if skipped else ""))
     guard_asked = f"if: github.ref == 'refs/heads/{seen.published}'"
     for path, ref, guard, written, (alone, how) in calls[:CALLERS_SHOWN]:
         if ref == NO_COMMIT:
-            out.say("WRONG", "caller", f"the forty zeros name no commit: write the full id of the commit of Bee-ruche/hive's main the project "
+            out.say("WRONG", "caller", f"the forty zeros name no commit: write the full id of the commit of {HIVE_REPOSITORY}'s main the project "
                                        f"runs ({HOLDS}, 3): {path}")
         elif not is_sha(ref):
             out.say("WRONG", "caller", f"the run is called at {ref}, not a commit's full id, and the run refuses any other ({HOLDS}, 3): {path}")
@@ -14153,7 +14218,7 @@ def doctor_signal(out, seen, calls):
 
 def doctor_judge_check(out, seen):
     """The project's check of its own judge (docs/common-judge.md, "The project's judge check"), on a line of its own
-    (judge-check): each workflow of the published branch that checks out Bee-ruche/hive (« repository: », read as
+    (judge-check): each workflow of the published branch that checks out the hive (HIVE_REPOSITORY, « repository: », read as
     caller_of reads the run's) is one. The commit it checks out is the third line that names the hive's commit, beside
     the caller's run.yml and next.yml (docs/hosting.md, "Which version of the hive a project runs"): WRONG when it names
     none, the forty zeros, something else than a full commit id, or another commit than the caller's run; CANNOT for an
@@ -14166,7 +14231,7 @@ def doctor_judge_check(out, seen):
     checks = [(path, lines, index) for path, lines in files for index, line in enumerate(lines) if HIVE_CHECKOUT.fullmatch(without_comment(line))]
     if not checks:
         out.say("CANNOT" if unread else "NOTE", "judge-check",
-                f"no workflow of {seen.published} checks out Bee-ruche/hive, so nothing checks the project's judge on its pull requests"
+                f"no workflow of {seen.published} checks out {HIVE_REPOSITORY}, so nothing checks the project's judge on its pull requests"
                 + (f" ({unread} workflow file(s) not read: a link, a folder, or too large)" if unread else "")
                 + f": {JUDGE_CHECK_EXAMPLE} is the reference to copy ({JUDGE_CHECK_DOC}); its known failure adds files to the "
                   f"judge's folder, a change of the judge ({CHANGING_JUDGE})")
@@ -14175,17 +14240,17 @@ def doctor_judge_check(out, seen):
         ref = job_of(lines, index)[1].get("ref", (None, ""))[1].strip().strip("\"'").strip()
         pinned = False
         if not ref:
-            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive with no ref, so it checks the hive's main as that moves, not the "
+            out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} with no ref, so it checks the hive's main as that moves, not the "
                                             f"commit the run names: write that commit ({PIN_LINES}): {path}")
         elif ref == NO_COMMIT:
             out.say("WRONG", "judge-check", f"the forty zeros name no commit: write the commit that the caller's run.yml and next.yml "
                                             f"lines name ({PIN_LINES}): {path}")
         elif "${{" in ref:
-            out.say("CANNOT", "judge-check", f"it checks out Bee-ruche/hive at an expression this command does not read: {path}: {safe_text(ref, 80)}")
+            out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read: {path}: {safe_text(ref, 80)}")
         elif not is_sha(ref):
-            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
+            out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
         elif pins and ref not in pins:
-            out.say("WRONG", "judge-check", f"it checks out Bee-ruche/hive at {ref}, and the caller runs the hive at {', '.join(pins)}: it "
+            out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} at {ref}, and the caller runs the hive at {', '.join(pins)}: it "
                                             f"checks another judge than the one the run uses. Three lines name the hive's commit, the "
                                             f"caller's run.yml and next.yml and this one, and they move together ({PIN_LINES}): {path}")
         else:
@@ -14208,11 +14273,11 @@ def doctor_judge_check(out, seen):
                                            + "; ".join(found["newer"]) + ". Nothing is wrong for that pin: take them when it moves (the reference's "
                                            "known failure is a change of the judge)")
         if not lacks and not found["newer"] and pinned:
-            out.say("OK", "judge-check", f"{path} checks out Bee-ruche/hive at {ref}" + (", the commit the caller runs" if pins else "")
+            out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
                       "compared with the caller's, a known failure")
     if len(checks) > CALLERS_SHOWN:
-        out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of Bee-ruche/hive, not shown here")
+        out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of {HIVE_REPOSITORY}, not shown here")
     judge = (seen.config or {}).get("judge")
     if isinstance(judge, dict) and judge.get("kind") == "reference" and known_failure_held(seen.repo, seen.commit):
         reason = (blob_at(seen.repo, seen.commit, KNOWN_FAILURE + ".reason") or b"").decode("utf-8", "replace")
@@ -15161,10 +15226,10 @@ def doctor_actions(out, seen, repository, fix):
         out.say("CANNOT", "actions-permissions", unread)
     elif not data["enabled"] or allowed == "local_only":
         out.say("WRONG", "actions-permissions", ("Actions are off" if not data["enabled"] else "only the repository's own actions are allowed")
-                + f", and the run is Bee-ruche/hive's reusable workflow: gh api -X PUT repos/{repository}/actions/permissions -F enabled=true "
+                + f", and the run is {HIVE_REPOSITORY}'s reusable workflow: gh api -X PUT repos/{repository}/actions/permissions -F enabled=true "
                   f"-f allowed_actions=all (or {fix})")
     elif allowed == "selected":
-        out.say("NOTE", "actions-permissions", "a list of allowed actions: it must hold Bee-ruche/hive/.github/workflows/run.yml and next.yml, and the "
+        out.say("NOTE", "actions-permissions", f"a list of allowed actions: it must hold {HIVE_REPOSITORY}/.github/workflows/run.yml and next.yml, and the "
                                                f"actions they name (GitHub's own), or the run stops at its start ({SETTINGS_DOC})")
     elif allowed == "all":
         out.say("OK", "actions-permissions", "Actions on, every action and reusable workflow allowed")
@@ -17217,8 +17282,9 @@ def due_rev_set(repo, *revisions):
 
 def due_hive_main(registry):
     """The commit of the hive's main as its own clone here knows it (refs/remotes/origin/main, else refs/heads/main), or
-    None when this tree is no clone or holds neither."""
-    if git(registry, "rev-parse", "--git-dir", check=False).returncode != 0:
+    None when this tree is no clone or holds neither, or when it takes its main from another hive (other_hive_origin): the pins a
+    hive advises are read on its own main alone (pins_advice), never on another's."""
+    if git(registry, "rev-parse", "--git-dir", check=False).returncode != 0 or other_hive_origin(registry):
         return None
     for ref in ("refs/remotes/origin/main", "refs/heads/main"):
         found = git(registry, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).stdout.strip()
@@ -17922,7 +17988,7 @@ def due(out, args, project, repo):
             else:
                 out.say("CANNOT" if reading["level"] == "cannot" else "NOTE", "pin", reading["fields"], reading["hint"])
     elif pins:
-        out.say("CANNOT", "pin", hint="the hive's own clone here cannot tell how far the pin is behind its main (fetch Bee-ruche/hive's main)")
+        out.say("CANNOT", "pin", hint=f"the hive's own clone here cannot tell how far the pin is behind its main (fetch {HIVE_REPOSITORY}'s main)")
     if not args.offline:
         due_pushes(out, project, seen.published, branch, asked, args.gh)
     if asked:
@@ -17935,7 +18001,7 @@ def due(out, args, project, repo):
 # Volunteer side: setup, next, start, ready, submit, release, at the root of the clone of the volunteer's own fork
 #
 # What a worker believes:
-#   - this file and the protocol's tree it runs from (the user's copy of Bee-ruche/hive): the hive's own code.
+#   - this file and the protocol's tree it runs from (the user's copy of the hive, HIVE_REPOSITORY): the hive's own code.
 #     Trusted;
 #   - the project's settings and tasks (hive/project.json, hive/tasks.jsonl), read on the project's default branch
 #     at the commit the project's own address announces during the command, as bytes this file hashed (hive_project):
@@ -21587,14 +21653,37 @@ def room_line(room, lag=None):
 
 NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
 WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
-RUN_NAMED = ".github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
-# A key « uses: » that calls the hive's run, on a line of a block (« uses: … », « - uses: … ») or in a flow mapping
-# (« {uses: …} », « …, uses: … »), key and value quoted or not, and the ref it calls it at: read on the line with its
-# comment taken out (without_comment), so that a comment or another key's value that names the run calls nothing.
-RUN_USED = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?[^\s"'#,{}\[\]]*\.github/workflows/run\.yml@([^\s"'#,{}\[\]]+)""", re.I)
+RUN_NAMED = f"{HIVE_REPOSITORY.lower()}/.github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
+# A key « uses: » that calls the hive's run (this hive's, HIVE_REPOSITORY's in any case: another hive's run is no call
+# of it), on a line of a block (« uses: … », « - uses: … ») or in a flow mapping (« {uses: …} », « …, uses: … »), key
+# and value quoted or not, and the ref it calls it at: read on the line with its comment taken out (without_comment), so
+# that a comment or another key's value that names the run calls nothing.
+RUN_USED = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?""" + re.escape(HIVE_REPOSITORY) + r"""/\.github/workflows/run\.yml@([^\s"'#,{}\[\]]+)""", re.I)
+# The same key that calls the run, the next run or the signal of any hive, as owner/name (run_elsewhere): another hive's
+# workflow is named, never followed.
+RUN_ANY = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/"""
+                     r"""(?:run|next|signal)\.yml@([^\s"'#,{}\[\]]+)""", re.I)
 CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
 CADENCE_SECONDS = 5  # the longest run_cadence spends on them
 CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
+
+
+def run_elsewhere(files):
+    """The other hives whose workflows a project's workflow calls (files: [(path, its lines)], as run_cadence takes them;
+    read as text, never run): the owner/name of each key « uses: » that calls a run.yml, next.yml or signal.yml of a
+    repository other than this hive's own (HIVE_REPOSITORY), at a ref other than the forty zeros, as RUN_USED reads
+    this hive's (RUN_ANY), beside a call of this hive's or not, sorted, a few at most; [] for none. The listing names
+    them: a project of another hive is listed on that hive's page."""
+    found = set()
+    for _, lines in files:
+        for line in lines:
+            if ".github/workflows/" not in line.lower():
+                continue
+            found |= {used.group(1) for used in RUN_ANY.finditer(without_comment(line))
+                      if used.group(1).casefold() != HIVE_REPOSITORY.casefold() and used.group(2) != NO_COMMIT}
+            if len(found) >= CALLERS_SHOWN:
+                return sorted(found)
+    return sorted(found)
 
 
 def run_cadence(files, published):
@@ -22056,7 +22145,7 @@ def cmd_next(args):
         print("WAIT: " + state_unread(status, "the hive's feed") + ": no update of this tool changes that; tell the user")
         return
     if status != "ok" or not isinstance(feed, dict) or type(feed.get("protocol")) is not int or feed["protocol"] != PROTOCOL:
-        print("WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool (Bee-ruche/hive)")
+        print(f"WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool ({HIVE_REPOSITORY})")
         return
     # The feed says whose it is: a folder that holds another project's state (a worker that changed project, a clone
     # made from another address) is believed for nothing, not even a pause. Its own word is compared, never printed.
@@ -23250,7 +23339,7 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--bundle", required=True)
     p.add_argument("--hive-commit", type=hive_commit,
-                   help="the commit of Bee-ruche/hive the run runs (its workflow's own: job.workflow_sha), which the judge version the plan "
+                   help=f"the commit of {HIVE_REPOSITORY} the run runs (its workflow's own: job.workflow_sha), which the judge version the plan "
                         "deals under names")
     p.set_defaults(run=cmd_plan)
     p = sub.add_parser("record", help="step 2: write the plan's deals and the feed (the right to write the state only)")
@@ -23284,7 +23373,7 @@ def main(argv=None):
     p.add_argument("--bundle", required=True)
     p.add_argument("--verdicts", required=True)
     p.add_argument("--hive-commit", type=hive_commit,
-                   help="the commit of Bee-ruche/hive the run runs (its workflow's own: job.workflow_sha), which each verdict line names")
+                   help=f"the commit of {HIVE_REPOSITORY} the run runs (its workflow's own: job.workflow_sha), which each verdict line names")
     p.set_defaults(run=cmd_apply)
     p = sub.add_parser("feed", help="write the project's feed from its tasks and ledger (before the first run)")
     hive_side(p)
