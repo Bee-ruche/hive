@@ -20,7 +20,9 @@ say: the project's architect writes that state, and the checks believe it as far
   license     its license, as GitHub's API names it (license.spdx_id), is one of LICENSES (approved by the OSI): a
               license GitHub does not recognise fails, whatever its text.
   owner       the account or organisation that owns it was created OWNER_DAYS_LEAST days ago at least (GitHub's API):
-              a speed bump against a project made for the day, not a proof of anyone's identity.
+              a speed bump against a project made for the day, not a proof of anyone's identity. The hive's own
+              organisation (HIVE_OWNERS, the owner of this repository) is not held to it: its projects are listed
+              whatever its age.
   settings    its public state, as the hive's own « health » reads it (hive.read_public_state, then hive.health): its
               settings load with the hive's own loader on its published branch, its judge is of a kind the hive holds
               (hive.JUDGES), and its ledger and tasks can be read.
@@ -89,6 +91,9 @@ import hive  # noqa: E402  (read_public_state, health, the loader, safe_text: th
 LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "GPL-2.0", "GPL-3.0", "LGPL-2.1",
             "LGPL-3.0", "AGPL-3.0", "Unlicense")  # as GitHub's API spells them (license.spdx_id)
 OWNER_DAYS_LEAST = 90
+# (the hive's own organisation, the owner of this repository: its projects are listed whatever its age, the speed bump
+# being for projects of others; the founder's word of 19 December 2026)
+HIVE_OWNERS = (hive.HIVE_ADDRESS.rstrip("/").split("/")[-2],)
 ALIVE_HOURS = 24
 # How old the feed of a project where no job asks for the next run (next.yml) may be for its runs to be seen to come:
 # about the wait of « One task now » (90 minutes), and a run's quiet span.
@@ -326,7 +331,9 @@ class Listing:
         status, body = self.api(f"users/{owner}")
         data = json_of(body) if status == 200 else None
         created = instant_of(data.get("created_at")) if isinstance(data, dict) else None
-        if created is None:
+        if owner.lower() in {name.lower() for name in HIVE_OWNERS}:
+            results["owner"] = (True, f"the hive's own organisation ({owner}): listed whatever its age")
+        elif created is None:
             results["owner"] = (False, "its creation date could not be read" + ("" if status == 200 else f" ({status or 'no answer'})"))
         else:
             days = (self.instant - created).days

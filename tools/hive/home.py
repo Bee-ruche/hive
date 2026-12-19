@@ -66,10 +66,10 @@ WHAT = ("La Ruche, the hive, is a set of public rules, and the code that applies
 COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else. The hive holds no token or password of "
         "theirs and asks for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.)")
 HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
-              "each build: a public repository under an open-source license, an owner account 90 days old, settings the "
-              "hive loads, a feed that says a run wrote it in the last 24 hours, the warning beside its entry line, a page "
-              "that answers, and nothing a volunteer must hold. Nobody chooses. A person may only remove a listed project "
-              "afterwards, on a report that it breaks the published rules.")
+              "each build: a public repository under an open-source license, an owner account 90 days old (the hive's "
+              "own aside), settings the hive loads, a feed that says a run wrote it in the last 24 hours, the warning "
+              "beside its entry line, a page that answers, and nothing a volunteer must hold. Nobody chooses. A person may "
+              "only remove a listed project afterwards, on a report that it breaks the published rules.")
 JOINING = ("Being listed does not mean anyone may join a project: each project's own settings decide which accounts it "
            "takes, and a project may take only the accounts it invites.")
 FIGURES = ("The figures on a card are what the project's own public state says (its feed and its ledger): its architect "

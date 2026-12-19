@@ -1353,15 +1353,20 @@ class TestIntegration(Base):
 
     def test_a_tasks_family_is_the_whole_tree_its_parent_links_make(self):
         """A task's family is the tree its `parent` links make: the first task of the chain and every task cut from it, at
-        any depth, siblings and cousins included; never a task outside the tree. A line the file no longer holds links
-        nothing: a task taken out by hand cuts the family there. A cycle (which the file's own check refuses) ends."""
+        any depth, siblings and cousins included; never a task outside the tree. A task taken out of the file by hand is
+        still the root of the tasks that name it as their parent, which stay one family, its id and the work refused on it
+        included; only the chain above it is cut off. A cycle (which the file's own check refuses) ends."""
         tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {},
                  "g": {"parent": "d"}}
         tree = {"a", "b", "c", "d", "e", "g"}
         self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "d", "g", "e", "f")], [tree] * 5 + [{"f"}],
                          "ancestors, descendants, siblings (b, d) and cousins (c, g), whichever task is asked about")
-        self.assertEqual(hive.task_family({"p": {}, "g": {"parent": "c1"}, "c2": {"parent": "p"}}, "g"), {"c1", "g"},
-                         "c1 taken out of the file: its family ends there")
+        gone = {"p": {}, "g": {"parent": "c1"}, "h": {"parent": "c1"}, "c2": {"parent": "p"}}  # (c1, cut from p, taken out of the file)
+        self.assertEqual([hive.task_family(gone, t) for t in ("g", "h", "p", "c2")], [{"c1", "g", "h"}] * 2 + [{"p", "c2"}] * 2,
+                         "c1's two children stay one family, c1's id with them; only the chain above c1 (p, c2) is cut off")
+        held = ({"under_c1": [("c1", 7, False)], "on_g": [("g", 7, False)], "on_p": [("p", 7, False)]}, set())
+        self.assertEqual([hive.copy_refusal(held, changes, 8, "h", hive.task_family(gone, "h")) for changes in ("under_c1", "on_g", "on_p")],
+                         ["copied_family", "copied_family", None], "work refused under c1 or on its other child is held on h; above c1, not")
         self.assertEqual([hive.task_family({"x": {"parent": "x"}, "y": {"parent": "z"}, "z": {"parent": "y"}}, t) for t in ("x", "y")],
                          [{"x"}, {"y", "z"}])
         known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)], "w": [("c", 7, False)]}, {"z"})
@@ -14437,6 +14442,77 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
             self.one_line(self.begin("toy-0001", NOW), larger.format(found="showing that the work tree holds its tip's files took more than 3 seconds"))
         self.assertLess(hive.time.monotonic() - began, 20, "it is stopped once the time is up")
         self.assertEqual(self.started(NOW), self.start)
+
+    def test_a_tip_whose_files_weigh_more_than_start_writes_out_is_refused_before_its_checkout(self):
+        """Before « start » writes the tip out, what its checkout will write is weighed as git lists the tip's tree, each
+        file's size as its object declares it (a few bytes of a pack can declare gigabytes), at each path that holds it:
+        past TIP_BYTES together, one line, and nothing of the clone changed, its work tree nor its HEAD; at the bound, the
+        task starts. So it is past TIP_ENTRIES files and folders, past a record of the listing longer than PIECE_BYTES,
+        and past PROOF_SECONDS: each refused before the checkout writes anything."""
+        work = self.alice.work
+        listed = [line.split() for line in sh("git", "ls-tree", "-r", "-t", "-l", self.start, cwd=work).stdout.splitlines()]
+        blobs = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        # (Its blobs, and what the project's own rules may add as the checkout writes them out: see the next test.)
+        weight = hive.tip_weight(hive.Clone(work.resolve(), {}), self.start)
+        self.assertGreaterEqual(weight, blobs)
+        larger = "the project is larger than this tool reads ({found}). The task is not started: stop, and tell the user"
+        before, head = self.work_tree(), (work / ".git/HEAD").read_text()
+
+        def unchanged():
+            self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
+        with mock.patch.object(hive, "TIP_BYTES", weight - 1):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip's files weigh more than {weight - 1} bytes together"))
+        unchanged()
+        with mock.patch.object(hive, "TIP_ENTRIES", len(listed) - 1), mock.patch.object(hive, "tip_entries", side_effect=AssertionError("not reached")):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip holds more than {len(listed) - 1} files and folders"))
+        unchanged()
+        with mock.patch.object(hive, "PIECE_BYTES", 16):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found="its tip names a file by a path longer than this tool reads"))
+        unchanged()
+        real = subprocess.Popen
+
+        def never_lists(command, **options):
+            return real(["sleep", "30"], **options) if list(command[-6:-1]) == ["ls-tree", "-r", "-t", "-l", "-z"] else real(command, **options)
+        began = hive.time.monotonic()
+        with mock.patch.object(hive.subprocess, "Popen", side_effect=never_lists), mock.patch.object(hive, "PROOF_SECONDS", 2):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found="showing that the work tree holds its tip's files took more than 2 seconds"))
+        self.assertLess(hive.time.monotonic() - began, 20, "the listing is stopped once the time is up")
+        unchanged()
+        with mock.patch.object(hive, "TIP_BYTES", weight):
+            self.assertEqual(self.started(NOW), self.start)
+
+    def test_what_the_tips_own_rules_write_is_weighed_as_written(self):
+        """The checkout follows the tip's own rules (its .gitattributes), which may write a file otherwise than its blob:
+        a commit's id in each « $Id$ » (ident), another encoding (working-tree-encoding), CRLF for LF (eol=crlf). So start
+        weighs what the checkout writes: a file that ident or an encoding rewrites is weighed as git writes it out, one
+        whose line ends become CRLF counts twice. A blob of 100 000 bytes that its rules write out as 3 840 000 is
+        weighed so, and refused past the bound with nothing of the clone changed, though its blobs weigh less; within
+        it, the files start writes are within the weight, which counts no more than the CRs it could not see."""
+        work = self.alice.work
+        tip = self.project_holds({".gitattributes": "big.txt ident working-tree-encoding=UTF-32LE\ncr.txt eol=crlf\n",
+                                  "big.txt": "$Id$\n" * 20000, "cr.txt": "a\nb\nc\n"})
+        listed = [line.split() for line in sh("git", "ls-tree", "-r", "-l", tip, cwd=work).stdout.splitlines()]
+        blobs = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        larger = "the project is larger than this tool reads ({found}). The task is not started: stop, and tell the user"
+        before, head = self.work_tree(), (work / ".git/HEAD").read_text()
+        with mock.patch.object(hive, "TIP_BYTES", blobs * 2):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip's files weigh more than {blobs * 2} bytes together"))
+        self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
+        real, weighed = hive.tip_weight, []
+
+        def weighs(clone, commit):
+            weighed.append(real(clone, commit))
+            return weighed[-1]
+        with mock.patch.object(hive, "tip_weight", side_effect=weighs):
+            self.assertEqual(self.started(NOW), tip)
+        written = 0
+        for folder, folders, names in os.walk(work):
+            folders[:] = [name for name in folders if not (Path(folder) == work and name == ".git")]
+            written += sum(os.lstat(os.path.join(folder, name)).st_size for name in names if os.path.isfile(os.path.join(folder, name))
+                           and not os.path.islink(os.path.join(folder, name)))
+        self.assertEqual(((work / "big.txt").stat().st_size, (work / "cr.txt").read_bytes()), (3_840_000, b"a\r\nb\r\nc\r\n"),
+                         "the tip's rules wrote both files otherwise than their blobs")
+        self.assertEqual(weighed, [written + 3], "within the weight: cr.txt counted twice (12 bytes), written as 9")
 
     def test_a_file_is_hashed_in_pieces_as_git_names_it_and_only_if_it_gives_as_many_bytes_as_its_size(self):
         """A file of the work tree is hashed as git names a file's bytes (their size first, then the bytes), piece by

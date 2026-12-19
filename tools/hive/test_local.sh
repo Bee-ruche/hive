@@ -158,7 +158,24 @@ if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
   echo "\$((\$1 / 2)) 2048"
 else exec $(command -v stat) "\$@"; fi
 STUBS
-chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat"
+# A process of another account's, which kill -0 is not permitted to ask about, as ps -p sees it: STUB_PS_ALIVE names its
+# number; else ps itself, where the machine has one.
+REAL_PS=$(command -v ps 2>/dev/null || true)
+cat > "$T/bin/ps" <<STUBS
+#!/usr/bin/env bash
+if [ "\$1" = -p ] && [ -n "\${STUB_PS_ALIVE:-}" ] && [ "\$2" = "\$STUB_PS_ALIVE" ]; then exit 0; fi
+if [ -n "$REAL_PS" ]; then exec "$REAL_PS" "\$@"; fi
+exit 1
+STUBS
+# The system's kill, asked why kill -0 failed: of the process STUB_KILL_EPERM names, « not permitted », as of a process
+# of another account's; of any other, gone.
+cat > "$T/bin/kill" <<'STUBS'
+#!/usr/bin/env bash
+if [ "$1" = -0 ] && [ -n "${STUB_KILL_EPERM:-}" ] && [ "$2" = "$STUB_KILL_EPERM" ]; then echo "kill: ($2): Operation not permitted" >&2; exit 1; fi
+echo "kill: ($2): No such process" >&2
+exit 1
+STUBS
+chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill"
 
 cat > "$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -204,6 +221,8 @@ case "${1:-}" in
       exit 1
     fi
     [ "${*: -1}" = - ] || cat "${*: -1}/Dockerfile" > "$S/built.Dockerfile"
+    # (The context's files as the build was given them, and those of them that may be run.)
+    [ "${*: -1}" = - ] || { (cd "${*: -1}" && find . -type f | LC_ALL=C sort) > "$S/built.context"; (cd "${*: -1}" && find . -type f -perm -u=x | LC_ALL=C sort) > "$S/built.exec"; }
     [ "${STUB_SWAP_ON:-}" != build ] || swap
     touch "$S/built"; exit 0 ;;
   buildx)
@@ -1585,7 +1604,7 @@ ODD_DIR='with space, and: colon'
 LF_DIR=$'l\nf' LF_END=$'e\n' CR_DIR=$'c\rr'
 odd_files() {  # <folder>
   mkdir -p "$1/$ODD_DIR" "$1/docs" "$1/rules" "$1/sub" "$1/q\"d" && echo odd > "$1/$ODD_DIR/CLAUDE.md" && echo "the guide" > "$1/docs/guide.md" \
-    && echo "a rule" > "$1/rules/one.mdc" && ln -s docs/guide.md "$1/AGENTS.md" && ln -s ../rules "$1/sub/.cursor" && echo quoted > "$1/q\"d/CLAUDE.md" \
+    && echo "a rule" > "$1/rules/one.mdc" && echo "one.mdc export-ignore" > "$1/rules/.gitattributes" && ln -s docs/guide.md "$1/AGENTS.md" && ln -s ../rules "$1/sub/.cursor" && echo quoted > "$1/q\"d/CLAUDE.md" \
     && mkdir -p "$1/rules2" "$1/sub2" "$1/ro" "$1/$LF_DIR" "$1/$LF_END" "$1/$CR_DIR" && echo "a rule" > "$1/rules2/one.mdc" && ln -s one.mdc "$1/rules2/two.mdc" \
     && ln -s ../rules2 "$1/sub2/.cursor" && echo ro > "$1/ro/CLAUDE.md" && echo lf > "$1/$LF_DIR/CLAUDE.md" && echo end > "$1/$LF_END/CLAUDE.md" \
     && echo cr > "$1/$CR_DIR/CLAUDE.md"
@@ -1620,12 +1639,12 @@ check "sandbox: a path with a space, a comma and a colon shown by a mount whose 
 source=$(aside_file "$ODD_DIR/CLAUDE.md")
 target=/work/$ODD_DIR/CLAUDE.md
 readonly" ] && [ ! -e "$CLONE/$ODD_DIR/CLAUDE.md" ]'
-check "sandbox: links shown from copies of what they lead to in the tip, staged for the run and removed after it" eval \
+check "sandbox: links shown from copies of what they lead to in the tip, as git holds it (a .gitattributes there changes nothing), staged for the run and removed after it" eval \
   '[ "$(csv_fields "$(grep -F "target=/work/AGENTS.md\"" "$STUB_DIR/mounts.sandbox")")" = "type=bind
 source=$HOME/.hive/staged/Bee-ruche/toy/AGENTS.md
 target=/work/AGENTS.md
 readonly" ] && grep -qx "type=bind,\"source=$HOME/.hive/staged/Bee-ruche/toy/sub/.cursor\",\"target=/work/sub/.cursor\",readonly" "$STUB_DIR/mounts.sandbox" \
-   && [ "$(cat "$STUB_DIR/staged.seen/AGENTS.md")" = "the guide" ] && [ "$(cat "$STUB_DIR/staged.seen/sub/.cursor/one.mdc")" = "a rule" ] \
+   && [ "$(cat "$STUB_DIR/staged.seen/AGENTS.md")" = "the guide" ] && [ "$(cat "$STUB_DIR/staged.seen/sub/.cursor/one.mdc")" = "a rule" ] && [ -f "$STUB_DIR/staged.seen/sub/.cursor/.gitattributes" ] \
    && [ ! -L "$STUB_DIR/staged.seen/AGENTS.md" ] && [ ! -L "$STUB_DIR/staged.seen/sub/.cursor" ] && [ "$(grep -c . "$STUB_DIR/sandbox-saw")" -eq 2 ] \
    && ! grep -q "source=$CLONE/AGENTS.md" "$STUB_DIR/mounts.sandbox" && [ ! -e "$CLONE/AGENTS.md" ] && [ ! -L "$CLONE/AGENTS.md" ] \
    && [ ! -e "$CLONE/sub/.cursor" ] && [ -L "$(aside_file AGENTS.md)" ] && no_leftovers'
@@ -2596,7 +2615,7 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
 for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-clone-$$-2" \
-    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another"; do
+    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5" "hive-clone-999997-6"; do
   role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
   case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
   c="${c%%:*}"
@@ -2607,13 +2626,17 @@ mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
 touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
   "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
-STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+# (Of a process of another account's, kill -0 says « not permitted »: 999997 as ps cannot see it, /proc mounted hidepid,
+# and 999998 as ps sees it.)
+STUB_KILL_EPERM=999997 STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
 check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
   '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
    && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
+check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
+  '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
   '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
@@ -3027,6 +3050,23 @@ context_at "zeros:198" "b:0"
 launch "${SANDBOX[@]}"
 check "a project's bee/sandbox within its bound (3 files, 300 bytes): built" eval '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
 LAUNCHER="$saved_launcher"
+# Each file of bee/sandbox written into the context from its blob, as git holds it and as it was weighed: a .gitattributes
+# of its own changes nothing of what is written (no export-subst, no export-ignore), and a file git keeps executable stays
+# so.
+git -C "$MAKER" checkout -q --detach "$BASE"
+printf 'Dockerfile export-subst\nextra export-ignore\n' > "$MAKER/bee/sandbox/.gitattributes"
+printf 'FROM %s\nRUN echo $Format:%%H$\n' "$PINNED" > "$MAKER/bee/sandbox/Dockerfile"
+echo x > "$MAKER/bee/sandbox/extra" && printf '#!/bin/sh\n' > "$MAKER/bee/sandbox/run.sh" && chmod +x "$MAKER/bee/sandbox/run.sh"
+git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "the sandbox's files, with rules of their own"
+SUBST_TIP=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/subst"
+git -C "$MAKER" checkout -q --detach "$BASE"
+echo "STARTED hive/work/toy-0001 at $SUBST_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/built.Dockerfile" "$STUB_DIR/built.context" "$STUB_DIR/built.exec"
+launch "${SANDBOX[@]}"
+check "the project's bee/sandbox written blob by blob: its own .gitattributes changes nothing (export-subst, export-ignore), an executable stays so" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(sed -n 2p "$STUB_DIR/built.Dockerfile")" = "RUN echo \$Format:%H\$" ] \
+   && [ "$(tr "\n" " " < "$STUB_DIR/built.context")" = "./.gitattributes ./Dockerfile ./extra ./run.sh " ] && [ "$(cat "$STUB_DIR/built.exec")" = "./run.sh" ]'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"

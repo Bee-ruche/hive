@@ -5952,10 +5952,12 @@ def known_work(repo, tip, ledger):
 
 def task_family(tasks, task_id, children=None):
     """The ids of a task's family, as the project's task file links them (`parent`): the whole tree those links make,
-    its root (the first task up the chain that names no parent of the file's) and every task that descends from it,
-    at any depth. The task's ancestors and descendants, then, and its siblings and cousins too, which may be cut from
-    one closed task on the same files; not a task that only shares its files. A line the file no longer holds links
-    nothing: a task taken out by hand (the cutter's gate never takes a published one out) cuts its family there.
+    its root (the last id up the chain: a task that names no parent, or the id of one the file no longer holds) and
+    every task that descends from it, at any depth. The task's ancestors and descendants, then, and its siblings and
+    cousins too, which may be cut from one closed task on the same files; not a task that only shares its files. A
+    task taken out of the file by hand (the cutter's gate never takes a published one out) is still the root of the
+    tasks that name it as their parent, which stay one family, its id and the work refused on it included; only the
+    part of the chain above it, whose link its line held, is cut off.
     `children`: {task id: the ids of the tasks that name it as their parent}, made once by a caller that asks for
     many."""
     if children is None:
@@ -18103,6 +18105,8 @@ HOST_FILES = (".github", ".claude", "AGENTS.md", "CLAUDE.md")
 ON_THE_HOST = tuple(name.lower().encode() for name in (os.path.dirname(SANDBOX), *TOOL_FILES, *HOST_FILES))
 SUBMODULE_MODE = 0o160000  # the mode of an entry that is a sub-module: a commit of another repository
 TIP_ENTRIES = 200_000  # a project whose tip holds more files and folders than this is larger than « start » reads
+TIP_BYTES = 4 << 30  # a project whose tip's files weigh more than this together as its checkout writes them (4 GiB, well
+# past what a project's own checkout weighs) is larger than « start » writes out (tip_weight)
 PROOF_SECONDS = 240  # how long « start » may take to show that the work tree holds the tip's files (less than OBJECTS_SECONDS)
 PIECE_BYTES = 1 << 20  # a file of the work tree is read, hashed and compared this many bytes at a time
 # Where git would look instead of the folders a worker command names: never taken from the environment.
@@ -20029,6 +20033,178 @@ def link_stays_inside(path, target):
             if not plain or plain == b".git" or name.lower() == b"git~1":
                 return False
     return True
+
+
+def tip_weight(clone, tip):
+    """What the checkout of the tip writes at most, weighed before « start » writes any of it, and held to its bounds:
+    the bytes its files weigh as their blobs, as git itself lists the tip's tree (tip_listing: each file's size as its
+    object declares it, its bytes never unpacked, so a few bytes of a pack that declare gigabytes weigh gigabytes
+    here), counted at each path that holds them; then, if the tip holds rules (a .gitattributes, or the clone's
+    .git/info/attributes), the files those rules write otherwise than their blobs, weighed again as written (as_written).
+    Past TIP_ENTRIES entries (files and folders, as tip_entries counts them), past TIP_BYTES together, past a record
+    of the listing longer than PIECE_BYTES, or past PROOF_SECONDS, as the proof after the checkout is held to:
+    TIP_TOO_LARGE, one line, and nothing of the clone has changed. What git itself cannot list here is not this
+    function's to stop on: the checkout and work_tree_proof, after it, stop on what they cannot write or show.
+    Returns the weight."""
+    deadline, counted = time.monotonic() + PROOF_SECONDS, {"entries": 0, "bytes": 0, "rules": False}
+
+    def count(mode, kind, sha, size, path):
+        counted["entries"] += 1
+        if counted["entries"] > TIP_ENTRIES:
+            raise HiveError(TIP_TOO_LARGE.format(found=f"its tip holds more than {TIP_ENTRIES} files and folders"))
+        if kind == b"blob" and mode != b"120000" and size is not None:
+            counted["bytes"] += size
+            if counted["bytes"] > TIP_BYTES:
+                raise HiveError(TIP_TOO_LARGE.format(found=f"its tip's files weigh more than {TIP_BYTES} bytes together"))
+        if path.rpartition(b"/")[2] == b".gitattributes":
+            counted["rules"] = True
+    tip_listing(clone, tip, deadline, count)
+    if not counted["rules"] and not os.path.lexists(os.path.join(clone.git_dir, "info", "attributes")):
+        return counted["bytes"]
+    return as_written(clone, tip, counted["bytes"], deadline)
+
+
+def tip_listing(clone, tip, deadline, each):
+    """The project's tip as git itself lists its tree (ls-tree -r -t -l -z: every entry, folders included, each file
+    with the size its object declares), read as it comes: each(mode, kind, id, size, path) is called for every entry
+    in git's order, as bytes (size None where git gives none: a folder, a sub-module), and may raise to end it. Past a
+    record longer than PIECE_BYTES (no path git can write is that long), or past the deadline: TIP_TOO_LARGE. What git
+    itself cannot list ends the listing there, and nothing is said."""
+    late = threading.Event()
+    try:
+        process = subprocess.Popen(clone.command("ls-tree", "-r", "-t", "-l", "-z", f"{need_sha(tip)}^{{tree}}"), stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, env=clone.environment(), cwd=clone.root, preexec_fn=bounded)
+    except OSError:
+        return
+    alarm = threading.Timer(max(0.0, deadline - time.monotonic()), lambda: (late.set(), process.kill()))
+    alarm.start()
+    waiting = b""
+    try:
+        while True:
+            chunk = process.stdout.read(PIECE_BYTES)
+            if not chunk:
+                break
+            *records, waiting = (waiting + chunk).split(b"\0")
+            for record in records:
+                head, _, path = record.partition(b"\t")
+                fields = head.split()
+                if len(fields) == 4:
+                    each(fields[0], fields[1], fields[2], int(fields[3]) if fields[3].isdigit() else None, path)
+                else:
+                    each(None, None, None, None, path)
+            if len(waiting) > PIECE_BYTES:
+                raise HiveError(TIP_TOO_LARGE.format(found="its tip names a file by a path longer than this tool reads"))
+    finally:
+        alarm.cancel()
+        process.kill()
+        process.stdout.close()
+        process.wait()
+    if late.is_set() and process.returncode != 0:
+        in_time(deadline)
+
+
+CONVERTING = ("text", "eol", "crlf", "ident", "working-tree-encoding")  # the rules by which a checkout writes a file otherwise than its blob
+UNWEIGHED = "a file of its tip cannot be weighed as its own rules write it out"
+
+
+def as_written(clone, tip, weight, deadline):
+    """What the tip's files weigh as its checkout writes them, under the tip's own rules (its .gitattributes, as
+    --attr-source=<tip> has git read them, and .git/info/attributes), given `weight`, what they weigh as their blobs.
+    For each file of the tip, as git lists them again (tip_listing), git itself is asked which of those rules apply to
+    it (check-attr, one file at a time): a file whose line ends the checkout writes as CRLF (eol=crlf; with this
+    machine's own line ends too, where those are CRLF) is counted twice, since a CR is the most a checkout adds before
+    each byte; a file into which git writes a text of its own (ident: a commit's id in each « $Id$ ») or that it writes
+    in another encoding (working-tree-encoding) is weighed as git writes it (measured). No filter runs: a worker's
+    clone defines none. Past TIP_BYTES together, or past the deadline: TIP_TOO_LARGE; and so too, past a file whose
+    rules git cannot apply here (UNWEIGHED), which a checkout could not write either."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        # (An index of their own, and empty: the rules are the tip's, and git reads no index of the clone's to apply them.)
+        return weighed_as_written(clone, tip, weight, deadline, clone.environment(env={"GIT_INDEX_FILE": os.path.join(folder, "index")}))
+
+
+def weighed_as_written(clone, tip, weight, deadline, own):
+    """as_written, its git commands run in the environment `own`."""
+    total, answer, late = weight, b"", threading.Event()
+    native_crlf = os.name == "nt"
+    try:
+        asked = subprocess.Popen(clone.command("check-attr", "--stdin", "-z", *CONVERTING, attributes=tip), stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=own, cwd=clone.root, preexec_fn=bounded)
+    except OSError:
+        raise HiveError(TIP_TOO_LARGE.format(found=UNWEIGHED)) from None
+    alarm = threading.Timer(max(0.0, deadline - time.monotonic()), lambda: (late.set(), asked.kill()))
+    alarm.start()
+
+    def weighed(mode, kind, sha, size, path):
+        nonlocal total, answer
+        if kind != b"blob" or mode == b"120000" or size is None:
+            return
+        try:
+            asked.stdin.write(path + b"\0")
+            asked.stdin.flush()
+            while answer.count(b"\0") < 3 * len(CONVERTING):
+                more = asked.stdout.read1(PIECE_BYTES)
+                if not more:
+                    raise OSError
+                answer += more
+        except OSError:
+            if late.is_set():
+                in_time(deadline)
+            raise HiveError(TIP_TOO_LARGE.format(found=UNWEIGHED)) from None
+        *fields, answer = answer.split(b"\0", 3 * len(CONVERTING))
+        if fields[0::3] != [path] * len(CONVERTING) or tuple(fields[1::3]) != tuple(name.encode() for name in CONVERTING):
+            raise HiveError(TIP_TOO_LARGE.format(found=UNWEIGHED))
+        rule = dict(zip(CONVERTING, fields[2::3]))
+        if rule["ident"] == b"set" or rule["working-tree-encoding"] not in (b"unspecified", b"unset", b"set"):
+            written = measured(clone, tip, sha, path, deadline, TIP_BYTES - total + size, own)
+            if written is None:
+                raise HiveError(TIP_TOO_LARGE.format(found=UNWEIGHED))
+            total += written - size
+        elif rule["eol"] == b"crlf" or (native_crlf and rule["eol"] != b"lf" and (rule["text"] in (b"set", b"auto") or rule["crlf"] == b"set")):
+            total += size
+        if total > TIP_BYTES:
+            raise HiveError(TIP_TOO_LARGE.format(found=f"its tip's files weigh more than {TIP_BYTES} bytes together"))
+    try:
+        tip_listing(clone, tip, deadline, weighed)
+    finally:
+        alarm.cancel()
+        asked.kill()
+        for pipe in (asked.stdin, asked.stdout):
+            try:
+                pipe.close()
+            except OSError:
+                pass  # git ended first
+        asked.wait()
+    return total
+
+
+def measured(clone, tip, sha, path, deadline, most, own):
+    """The bytes git writes out for the tip's file at `path` (id `sha`), under the tip's own rules as a checkout reads
+    them (cat-file --filters, --attr-source=<tip>), counted as git gives them and never more than most + 1 of them
+    read; None if git could not write it out. Past the deadline: TIP_TOO_LARGE. own: the environment git runs in."""
+    late, written = threading.Event(), 0
+    try:
+        process = subprocess.Popen(clone.command("cat-file", "--filters", f"--path={os.fsdecode(path)}", need_sha(sha.decode()), attributes=tip),
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=own, cwd=clone.root, preexec_fn=bounded)
+    except (OSError, UnicodeDecodeError):
+        return None
+    alarm = threading.Timer(max(0.0, deadline - time.monotonic()), lambda: (late.set(), process.kill()))
+    alarm.start()
+    try:
+        while written <= most:
+            chunk = process.stdout.read(PIECE_BYTES)
+            if not chunk:
+                break
+            written += len(chunk)
+    finally:
+        alarm.cancel()
+        process.kill()
+        process.stdout.close()
+        process.wait()
+    if written > most:
+        return written
+    if late.is_set():
+        in_time(deadline)
+    return written if process.returncode == 0 else None
 
 
 def tip_link_leaving(clone, tip):
@@ -22263,7 +22439,11 @@ def cmd_start(args):
 
     A tip that holds a link leading out of the work tree, or into its .git, is refused before anything changes
     (tip_link_leaving, link_stays_inside): the agent opens the files by their path on the host, where a link is
-    followed. « hive: STOP: … », exit code 3."""
+    followed. « hive: STOP: … », exit code 3. So is, before its checkout writes any of it, a tip larger than this
+    tool writes out (tip_weight): more than TIP_ENTRIES entries, or files that weigh more than TIP_BYTES together as
+    the checkout writes them (as their objects declare their sizes, since a few bytes of a pack can declare gigabytes,
+    and as the tip's own rules write them out, as_written). One line, exit code 2. Both writes below follow the tip's
+    own rules (--attr-source), as that weight does."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
@@ -22282,6 +22462,9 @@ def cmd_start(args):
     # The commit the task starts from is the one the project's own address announces now, fetched if the clone lacks it:
     # never the clone's own reference for it (refs/remotes/upstream/<branch>), which is whatever ran in the clone last.
     tip = project_tip(clone, project_address(config["repo"], args.upstream_url), config["branch"])
+    # A tip larger than this tool writes out, by its entries or by what its files weigh as its checkout writes them
+    # (their objects' sizes, and what the tip's own rules write otherwise), refused before its checkout writes any of it.
+    tip_weight(clone, tip)
     # A link of the tip that leads out of the work tree, or into its .git, would lead the agent, who reads and edits the
     # files by their path on the host, to files that are not the project's: refused before anything of the clone changes.
     leaving = tip_link_leaving(clone, tip)
@@ -22363,8 +22546,9 @@ def cmd_start(args):
         if untracked(clone) or left:
             raise HiveError("the work tree still holds files an earlier run left, which git could not set aside or remove: tell the user")
         # (The tip is named in a form no branch can take: « checkout » reads a bare word as a branch's name before it
-        # reads it as a commit's id, and a clone may hold a branch whose name is those forty letters.)
-        clone.git("checkout", "--quiet", "--force", "-l", "-B", branch, f"{need_sha(tip)}^{{commit}}", env=who)
+        # reads it as a commit's id, and a clone may hold a branch whose name is those forty letters.) Under the tip's own
+        # rules, named (--attr-source), as tip_weight weighed what it writes.
+        clone.git("checkout", "--quiet", "--force", "-l", "-B", branch, f"{need_sha(tip)}^{{commit}}", env=who, attributes=tip)
         # git writes a file again only if the index says it changed, and the index is a file of .git like any other: it
         # may say of a file « do not look », or hold the size and the date of bytes an earlier run wrote. So the index is
         # made anew from the tip, and every file of the tip is written out again, under the tip's own rules.

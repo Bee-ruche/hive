@@ -89,6 +89,7 @@ CLONE_KB=2097152            # how large a fork the launcher clones, at most, as 
 CONTEXT_FILES=1000          # how many files a project's bee/sandbox may hold, at most (its image's context)
 CONTEXT_BYTES=67108864      # what they may weigh together, at most (64 MiB)
 STAGED_BYTES=67108864       # what the copies staged for one command in the sandbox may weigh together, at most (staged_copy)
+STAGED_FILES=1000           # how many files they may hold together, at most
 INNER="hive-inner"          # the network with no route out, on which the tool's containers sit
 EGRESS_PORT=3128
 CLOCK_SKEW=60               # seconds between this machine's clock and Docker's, at most
@@ -1425,10 +1426,19 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
 SWEPT=""
+alive() {  # <process number>: true if a process of that number runs, whoever's: kill -0 answers for this account's own;
+  # of another account's, the system's kill (a program, as ps is) says « not permitted » (EPERM), which it never says
+  # of a process that is gone, even where ps cannot see the other account's processes (/proc mounted hidepid); ps -p,
+  # last, where kill says neither
+  kill -0 "$1" 2>/dev/null && return 0
+  case "$(env LC_ALL=C kill -0 "$1" 2>&1)" in *"not permitted"*) return 0 ;; esac
+  ps -p "$1" >/dev/null 2>&1
+}
 sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
   # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its
   # labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
-  # project's or another's, is left; Docker that does not answer here leaves them all to the next run
+  # project's or another's, this account's or another's (alive), is left; Docker that does not answer here leaves them
+  # all to the next run
   local role ids id name pid
   install_token
   [ -z "$SWEPT" ] || return 0
@@ -1441,7 +1451,7 @@ sweep_left() {  # the containers a launcher of this install left running as it w
       name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
       [[ $name =~ ^/hive-$role-([0-9]+)-[0-9]+$ ]] || continue
       pid="${BASH_REMATCH[1]}"
-      [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
+      [ "$pid" != "$$" ] && ! alive "$pid" || continue
       docker_said rm -f "$id" >/dev/null
     done
   done
@@ -2572,31 +2582,47 @@ remove_placeholders() {  # the empty placeholders of a run, removed (one that ho
   [ -z "$STAGE" ] || rm -rf "$STAGE"
   STAGE=""
 }
-staged_copy() {  # <path> <bytes left>: a copy of what the tip's link at <path> leads to in the tip, below STAGE, if it
-  # weighs <bytes left> at most, as git gives its blobs' sizes before anything is written (many links of the tip may lead
-  # to one large tree, and hive.py bounds none of the tip's blobs: the tip is the project's commit); « <bytes> <copy> »
-  # printed; 1 if none
-  local path="$1" left="$2" said sha kind size listing
+blobs_written() {  # <tree-ish> <path in it, or nothing> <folder>: each file below that path (ls-tree -r -z) written below
+  # the folder at its path, from its blob as git holds it, executable if git keeps it so; 1 if one could not be. Not
+  # through git archive, whose output follows the tree's own .gitattributes (export-subst, export-ignore) and so may
+  # differ from what was listed: these are the very bytes git listed, and weighed. (Plain files alone, as the caller held
+  # them: no link, no submodule.)
+  local record meta path sha mode
+  while IFS= read -r -d '' record; do
+    meta="${record%%$'\t'*}" path="${record#*$'\t'}"
+    mode="${meta%% *}" sha="${meta##* }"
+    case "$mode" in 100644|100755) ;; *) return 1 ;; esac
+    (LC_ALL=C; [[ $sha =~ $SHA_RE ]]) && case "/$path/" in */../*|*/./*|//) false ;; *) true ;; esac || return 1
+    mkparent "$3/$path" && store_git cat-file blob "$sha" > "$3/$path" 2>/dev/null || return 1
+    if [ "$mode" = 100755 ]; then chmod 755 "$3/$path"; else chmod 644 "$3/$path"; fi || return 1
+  done < <(store_git ls-tree -r -z "$1" ${2:+-- "$2"} 2>/dev/null)
+}
+staged_copy() {  # <path> <bytes left> <files left>: a copy of what the tip's link at <path> leads to in the tip, below
+  # STAGE, if it weighs <bytes left> at most and holds <files left> files at most, as git lists its blobs before anything
+  # is written (many links of the tip may lead to one large tree, and hive.py bounds none of the tip's blobs: the tip is
+  # the project's commit); each file written from its blob (blobs_written); « <bytes> <files> <copy> » printed; 1 if none
+  local path="$1" left="$2" files_left="$3" said sha kind size files=1 listing
   said=$(printf '%s\n' "$TIP:$path" | store_git cat-file --batch-check --follow-symlinks 2>/dev/null)
   sha=${said%% *} kind=$(printf '%s' "$said" | cut -d' ' -f2) size=$(printf '%s' "$said" | cut -d' ' -f3)
   (LC_ALL=C; [[ $sha =~ $SHA_RE ]]) || return 1
   case "$kind" in
-    blob) [[ $size =~ ^[0-9]{1,15}$ ]] && [ "$size" -le "$left" ] || return 1
+    blob) [[ $size =~ ^[0-9]{1,15}$ ]] && [ "$size" -le "$left" ] && [ "$files_left" -ge 1 ] || return 1
           mkparent "$STAGE/$path" && store_git cat-file blob "$sha" > "$STAGE/$path" 2>/dev/null || return 1 ;;
     tree)
-      # (Plain files alone: a link in it would be written by some tar, Git Bash's, as a copy of what it leads to here.)
+      # (Plain files alone: a link in it would be written as a copy of what it leads to here.)
       listing=$(store_git ls-tree -r -l "$sha" 2>/dev/null) || return 1
       [ -z "$(printf '%s\n' "$listing" | grep -Ev '^$|^100(644|755) blob ')" ] || return 1
-      size=$(printf '%s\n' "$listing" | LC_ALL=C awk -v most="$left" 'NF { s += $4 } END { if (s <= most) printf "%.0f\n", s }')
-      [[ $size =~ ^[0-9]+$ ]] || return 1
-      mkparent "$STAGE/$path" && mkdir -p "$STAGE/$path" && store_git archive --format=tar "$sha" 2>/dev/null | tar -x -C "$STAGE/$path" 2>/dev/null || return 1 ;;
+      said=$(printf '%s\n' "$listing" | LC_ALL=C awk -v most="$left" -v count="$files_left" 'NF { s += $4; n++ } END { if (s <= most && n <= count) printf "%.0f %d\n", s, n }')
+      [[ $said =~ ^([0-9]+)\ ([0-9]+)$ ]] || return 1
+      size="${BASH_REMATCH[1]}" files="${BASH_REMATCH[2]}"
+      mkparent "$STAGE/$path" && mkdir -p "$STAGE/$path" && blobs_written "$sha" "" "$STAGE/$path" || return 1 ;;
     *) return 1 ;;
   esac
-  printf '%s %s' "$size" "$STAGE/$path"
+  printf '%s %s %s' "$size" "$files" "$STAGE/$path"
 }
 sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount may show (sandbox_shown makes their
   # placeholders, within the command line's bound); NOT_SHOWN: the others. Every entry whose file is there stays recorded.
-  local path rel from source host word dir MADE="" stamp="$$-$RANDOM" moved=0 staged=0 copied
+  local path rel from source host word dir MADE="" stamp="$$-$RANDOM" moved=0 staged=0 staged_files=0 copied
   while [ -e "$HIVE/$ASIDE_FILES/$stamp" ] || [ -L "$HIVE/$ASIDE_FILES/$stamp" ]; do stamp="$$-$RANDOM"; done  # (a folder of its own)
   [ -f "$ASIDE_RECORD" ] && [ ! -L "$ASIDE_RECORD" ] || return 0
   STAGE="$HIVE/staged/$OWNER/$NAME"
@@ -2633,9 +2659,11 @@ sandbox_view() {  # SHOWN_PATHS, SHOWN_WORDS and SHOWN_SOURCES: those a mount ma
     esac
     case "$rel" in
       "$ASIDE_FILES/"*)
-        # (A link's copy, within what all the copies of this run may weigh together: past it, not shown.)
+        # (A link's copy, within what all the copies of this run may weigh and hold together: past it, not shown.)
         if [ -L "$from" ]; then
-          if copied=$(staged_copy "$path" "$((STAGED_BYTES - staged))"); then staged=$((staged + ${copied%% *})) source="${copied#* }"; else source=""; fi
+          if copied=$(staged_copy "$path" "$((STAGED_BYTES - staged))" "$((STAGED_FILES - staged_files))"); then
+            staged=$((staged + ${copied%% *})) copied="${copied#* }"; staged_files=$((staged_files + ${copied%% *})) source="${copied#* }"
+          else source=""; fi
         elif [ -f "$from" ] || [ -d "$from" ]; then source="$from"; fi
         if [ -n "$source" ]; then
           source=$(below_hive "$source" "a file set aside") || exit 2
@@ -3018,13 +3046,16 @@ case "$COMMAND" in
       # link as a copy of what it leads to on this machine, a file of the user's among them, into the context that a
       # build with network then reads; a submodule names another repository. (git quotes an odd name: no line is forged.)
       # And all of them together held to CONTEXT_FILES files and CONTEXT_BYTES bytes, as git lists their sizes (ls-tree
-      # -l): a few bytes of a pack can unfold into gigabytes, which tar would write here before Docker sees any of it.
+      # -l): a few bytes of a pack can unfold into gigabytes, which would be written here before Docker sees any of it.
+      # Then each written from its own blob, as git holds it (blobs_written): no attribute of the tip's changes what is
+      # written, so the context is what was weighed.
       modes=$(store_git_within /dev/null ls-tree -r -l "$TIP" -- bee/sandbox 2>/dev/null) || die "the project's bee/sandbox could not be listed: run the command again"
       [ -z "$(printf '%s\n' "$modes" | grep -Ev '^$|^100(644|755) blob ')" ] \
         || die "the project's bee/sandbox holds an entry that is no plain file (a link or a submodule): its sandbox's image is not built here"
       printf '%s\n' "$modes" | LC_ALL=C awk -v files="$CONTEXT_FILES" -v most="$CONTEXT_BYTES" 'NF { n++; s += $4 } END { exit !(n <= files && s <= most) }' \
         || die "the project's bee/sandbox holds more than $CONTEXT_FILES files, or more than $CONTEXT_BYTES bytes: its sandbox's image is not built here. Tell the user"
-      store_git_within /dev/null archive --format=tar "$TIP" bee/sandbox 2>/dev/null | tar -x -C "$CONTEXT_DIR" 2>/dev/null
+      blobs_written "$TIP" bee/sandbox "$CONTEXT_DIR" \
+        || die "the project's bee/sandbox could not be written into the build's context as git holds it (a name this machine cannot write, or no room): its sandbox's image is not built here. Tell the user"
       [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
       # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
       # give a-b/c and a/b-c one tag, and may be longer than a tag may be).

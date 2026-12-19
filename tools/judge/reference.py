@@ -78,17 +78,23 @@ SHARED = []              # the manifest's reference paths a candidate's build al
 # assembly, called by name or through a macro's fragment (RUST_FORMS), or named in a use statement, as is any fragment
 # there (RUST_USE_NAMES); the keyword extern, in any form; a module read from another file; an attribute made from a
 # macro's fragment; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or places a symbol for the
-# linker, links a library or reads a module from another path, or a macro's fragment (RUST_ATTRIBUTE_WORDS). Every scan
-# is linear in the text; the text is RUST_TEXT_MOST characters at most, and the whole rule has RUST_CHECK_SECONDS.
+# linker, links a library or reads a module from another path, or a macro's fragment (RUST_ATTRIBUTE_WORDS). And a
+# macro's definition (macro_rules, a macro item): a declarative macro can put any of those calls together from separate
+# tokens, so a unit defines none (it may call the skeleton's and the language's). Every scan is linear in the
+# text; the text is RUST_TEXT_MOST characters at most, and the whole rule has RUST_CHECK_SECONDS.
 RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
-RUST_ENVIRONMENT = ("env", "option_env")  # (what reads the build's environment at compile time: refused as calls, never as a module's name)
+# What reads the build's environment at compile time: refused as calls, and named in a use statement (`use std::env`
+# brings in the macro with the module, renamed or not): a unit that reads the environment when it runs writes the whole
+# path, std::env::var(...), with no use. A plain identifier of that name (a variable env) is none.
+RUST_ENVIRONMENT = ("env", "option_env")
 RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)"
                         r"|\$\s*\w+\s*!(?!=)"
                         r"|\bextern\b"
                         r"|#\s*(?:!\s*)?\$"
-                        r"|\bmod\s+(?:r#|\$\s*)?\w+\s*;")
+                        r"|\bmod\s+(?:r#|\$\s*)?\w+\s*;"
+                        r"|\bmacro_rules\b|\bmacro\b")  # (a unit defines no macro: one can put any call together from tokens)
 RUST_USE = re.compile(r"\buse\b")
-RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b|\$")
+RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\b|\$")
 RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
 # The same, read on a file's whole text (rust_hit's second reading), where comments and literals are words of prose: no
@@ -97,10 +103,10 @@ RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_se
 # a string may hold.
 # A fragment called as a macro is refused there too (a name, never a number: « $5! » in prose is none), and so are the
 # names no prose holds, even with no « ! » after them (RUST_WORDS_TEXT): a macro's name given to a fragment as a word.
-RUST_WORDS_TEXT = ("include_str", "include_bytes", "option_env", "global_asm", "naked_asm")
+RUST_WORDS_TEXT = ("include_str", "include_bytes", "option_env", "global_asm", "naked_asm", "macro_rules")
 RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;"
                              r"|\$\s*[A-Za-z_]\w*\s*!(?!=)|\b(?:" + "|".join(RUST_WORDS_TEXT) + r")\b")
-RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b")
+RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\b")
 RUST_ATTRIBUTE_WORDS_TEXT = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section)\b")
 
 # Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space where the rule reads.
