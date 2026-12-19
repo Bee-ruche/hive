@@ -264,6 +264,10 @@ JUDGE_ATTEMPTS = 3  # a deal whose candidates fail the judge, or the hive's own 
 RUN_KEY = re.compile(r"[0-9a-f]{32}\Z")
 PLAN_MAX_AGE_HOURS = 24  # the write step applies no plan older than this
 UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer, for no fault it can pin on the candidate: not_answered
+# What the write step says, once, when a deal ends so and the one before it, of the same member on the same task, did too:
+# the task is then kept from that member for BACKOFF_MAX_HOURS (Ledger.kept_awhile), and dealt to others meanwhile.
+UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row ended without an answer (not_answered): it goes to "
+                    "other members, and to that account again after {hours} hours")
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
@@ -646,6 +650,11 @@ class HiveError(Exception):
     """An error of the hive's own side (configuration, environment): nothing is judged or recorded."""
 
 
+class TimedOut(HiveError):
+    """A git of the hive's own that did not answer within its time (git, git_raw, git_capped, blob_bytes): told from a
+    git that failed by what it is, never by its words, which a candidate's paths or refs may fill."""
+
+
 class Refusal(Exception):
     """A candidate is refused: .reason is a key of REASONS."""
 
@@ -766,8 +775,12 @@ NETWORK_PAUSES = (10, 20)  # the seconds before its second try, and before its t
 # and NETWORK_TRY_LEAST seconds for it (its call's own time, if shorter), and it has its call's own time or what is
 # left, whichever is less (retry_time). 300 s where the job has room: the plan's fall within its command's deadline
 # (PLAN_SECONDS, from before its first listing: 60 + 600 + 300 s of 1320), the image step's within the judging job's
-# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: the workflow's compare asked three
-# times (210 s at most), the first listing (60 s), the state's push (180 s) and RECORD_RETRY_SECONDS (120 s): 570 s.
+# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: what this bounds there is what the
+# tries again add, RECORD_RETRY_SECONDS (120 s), which with the workflow's compare asked three times (210 s at most),
+# the first listing (60 s) and one push of the state (180 s) make 570 s. The rest is the job's own, as before this
+# bound: the plan taken, the project cloned, and the rounds save_state pushes again when another writer saves to
+# hive-state at the same moment (STATE_PUSHES). A record job stopped at its 10 minutes leaves nothing half done: the
+# state is one commit, pushed whole or not at all, and what the plan dealt and was not recorded is dealt at a next run.
 NETWORK_RETRY_SECONDS = 300
 RECORD_RETRY_SECONDS = 120
 NETWORK_TRY_LEAST = 60
@@ -829,7 +842,7 @@ def retry_time(seconds, pause=0):
 
 def unanswered(error):
     """True for a HiveError of git()'s whose git did not answer in time (not one that could not start)."""
-    return isinstance(error.__cause__, subprocess.TimeoutExpired)
+    return isinstance(error, TimedOut)
 
 
 def asked_again(args, run, own):
@@ -877,7 +890,7 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
             return subprocess.run(["git", *GIT_BASE, *source, "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
                                   timeout=seconds, env=environment, errors="replace", preexec_fn=bounded)
         except subprocess.TimeoutExpired as e:
-            raise HiveError(f"git {args[0]}: timeout after {seconds} s") from e
+            raise TimedOut(f"git {args[0]}: timeout after {seconds} s") from e
         except LAUNCH_FAILURES as e:
             raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
@@ -896,6 +909,19 @@ def git_failed(args, result):
     if VOLUNTEER_SIDE:
         return HiveError(f"git {args[0]} failed ({result.returncode})")
     return HiveError(f"git {args[0]} failed ({result.returncode}): {safe_text(result.stderr.strip(), 300)}")
+
+
+# The head of what a git call of the hive's raises, in the hive's own words: its command, then « failed » and its exit
+# code, or the time it did not answer within, or the kind of error that kept it from starting (git_failed, git, git_raw,
+# git_capped). What follows is git's, which may quote a candidate's paths and refs.
+GIT_CALL_SAID = re.compile(r"git [!-~]+(?: failed(?: \(-?[0-9]+\))?|: timeout after [0-9]+ s|: [A-Za-z]+)")
+
+
+def git_call_said(error):
+    """What the log says of an error of the hive's on a candidate: the head of a git call's in the hive's own words
+    (GIT_CALL_SAID), never git's words; and of any other, that its words are not repeated."""
+    said = GIT_CALL_SAID.match(str(error))
+    return said.group() if said else "the hive could not derive it (its words are not repeated)"
 
 
 def git_capped(repo, *args, limit, timeout=300, env=None):
@@ -918,7 +944,7 @@ def git_capped(repo, *args, limit, timeout=300, env=None):
     finally:
         timer.cancel()
     if late:
-        raise HiveError(f"git {args[0]}: timeout after {timeout} s")
+        raise TimedOut(f"git {args[0]}: timeout after {timeout} s")
     if len(data) > limit:
         return None
     if code != 0:
@@ -933,7 +959,7 @@ def git_raw(repo, *args, stdin=b"", timeout=120):
         return subprocess.run(["git", *GIT_BASE, "-C", str(repo), *args], input=stdin, capture_output=True, timeout=timeout,
                               env=isolated_environment(), preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
-        raise HiveError(f"git {args[0]}: timeout after {timeout} s") from e
+        raise TimedOut(f"git {args[0]}: timeout after {timeout} s") from e
     except LAUNCH_FAILURES as e:
         raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
@@ -2184,6 +2210,24 @@ class Ledger:
                 vain.add(e.get("task"))
         return vain
 
+    def kept_awhile(self, member_id, instant):
+        """The tasks kept from a member for a while (plan): {task: until when}. Those on which its last two deals both
+        ended without an answer (« not_answered »: runs spent on its candidates, at no fault the hive could pin on
+        them), the later less than BACKOFF_MAX_HOURS ago, the longest wait the hive gives. Such an ending costs nothing
+        and keeps no task from anyone; twice in a row on one task, that task goes to others for a while, and the
+        member is dealt the rest, at no other cost (UNANSWERED_TWICE)."""
+        ends = {}
+        for e in self.events:
+            if e.get("member_id") == member_id and isinstance(e.get("task"), str) and e.get("deal") \
+                    and (e.get("type") == "expired" or (e.get("type") == "verdict" and e.get("ruling") is None)):
+                ends.setdefault(e["task"], []).append((e.get("type") == "verdict" and e.get("reason") == "not_answered", e.get("at")))
+        kept = {}
+        for task, ended in ends.items():
+            last = instant_text(ended[-1][1]) if len(ended) >= 2 and ended[-1][0] and ended[-2][0] else None
+            if last is not None and instant < parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS):
+                kept[task] = iso(parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS))
+        return kept
+
     def marks(self, task, member_id, deal):
         """The runs the hive spent on a deal's candidates without an answer: [(kind, unproven)]. Counted for the deal,
         not for the commit: putting another commit in place of one that failed starts nothing afresh.
@@ -2775,7 +2819,7 @@ def blob_bytes(repo, sha, limit):
         read = subprocess.run(["git", *GIT_BASE, "-C", str(repo), "cat-file", "blob", sha], capture_output=True, timeout=120,
                               env=isolated_environment(), preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
-        raise HiveError("git cat-file: timeout after 120 s") from e
+        raise TimedOut("git cat-file: timeout after 120 s") from e
     if read.returncode != 0:
         raise Refusal("special_file")
     return read.stdout
@@ -2799,9 +2843,9 @@ def folder_entries(repo, tree, theirs=False):
                     raise Refusal("special_file")  # one name twice in a folder: git never writes that, it was crafted
                 entries[name] = (mode, sha)
     except (HiveError, ValueError) as error:
-        if theirs and "timeout" not in str(error):
+        if theirs and not isinstance(error, TimedOut):
             raise Refusal("special_file") from None
-        raise HiveError(f"a folder the hive cannot list: {safe_text(error, 100)}") from None
+        raise (TimedOut if isinstance(error, TimedOut) else HiveError)(f"a folder the hive cannot list: {safe_text(error, 100)}") from None
     return entries, listed
 
 
@@ -5097,7 +5141,8 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         # 2026); nor one it gave back because its assistant would not do it, nor a probe it let run out (Ledger.kept_from).
         # In the ordinary and the conditional deal alike.
         answered = ledger.kept_from(member_id, tasks)
-        mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered
+        awhile = ledger.kept_awhile(member_id, instant)  # (two of its deals on a task in a row unanswered: others first, for a while)
+        mine = [t for t in dealable if int(tasks[t].get("tier", 1)) <= tier and t not in answered and t not in awhile
                 and (tasks[t].get("kind") != "probe" or member_id in established)]
         if not mine:
             continue
@@ -6105,10 +6150,10 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
         except AssertionError:
             raise  # (an invariant of the hive's own that does not hold: never a candidate's doing, and never quiet)
         except HiveError as error:  # (git's failures on the candidate, a git that cannot start among them: LAUNCH_FAILURES)
-            log(f"{entry['sha'][:12]}: {error}")
+            log(f"{entry['sha'][:12]}: {git_call_said(error)}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
-            if "timeout" in str(error):
+            if isinstance(error, TimedOut):
                 outcome.update(result="error", kind="hive", unproven=True)  # a slow machine proves nothing about a candidate
             elif derives(repo, tip, config):
                 outcome.update(result="error", kind="hive")
@@ -7109,6 +7154,10 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     # so that a step that stops leaves both answers or neither.
     answered = {o["sha"] for o in kept if o.get("admit") and o["result"] in ("accepted", "refused", "void")}
     ledger.append(events_of(kept, instant, run, hive) + voids + unused + void_lines(void_rulings, run, instant, answered))
+    for o in kept:  # (said once, by the step that writes the second such ending; the plans keep the task from its member)
+        if o["result"] == "refused" and o.get("reason") == "not_answered" and not o.get("admit") \
+                and o["task"] in ledger.kept_awhile(o["member_id"], instant):
+            log(UNANSWERED_TWICE.format(task=o["task"], hours=BACKOFF_MAX_HOURS))
     # A member whose candidate was answered in this run gets the task the plan had kept for it.
     # The deals the plan found over are written here too, should the recording step not have run: a task is never
     # dealt (below) on the strength of an expiry the ledger does not hold.

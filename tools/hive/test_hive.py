@@ -885,7 +885,7 @@ class TestIntegration(Base):
 
         def slow(repo, tip, candidate, limits):
             if candidate == odd:
-                raise hive.HiveError("git merge-tree: timeout after 300 s")
+                raise hive.TimedOut("git merge-tree: timeout after 300 s")
             return real(repo, tip, candidate, limits)
 
         with mock.patch.object(hive, "merge_tree", side_effect=slow):
@@ -1006,6 +1006,57 @@ class TestIntegration(Base):
                 self.assertRaisesRegex(RuntimeError, "a check of the machine that breaks"):
             self.w.run()
         self.assertEqual(self.w.events(), [])
+
+    def test_a_git_that_did_not_answer_is_told_from_one_that_failed_by_what_it_is_never_by_its_words(self):
+        """git's words on a failure may quote a candidate's paths and refs. A failure whose words say « timeout » (a file of
+        that name) is a failure, which counts against its candidate as any other does; only a git of the hive's own that did
+        not answer within its time (TimedOut, which the git calls raise) is a slow machine's, at no cost."""
+        odd = self.alice.submit("toy-0001", content=LIB + "/* odd */\n")
+        real = hive.merge_tree
+        failure = [hive.HiveError("git merge-tree failed: CONFLICT (modify/delete): src/timeout after 300 s.c deleted in one side")]
+
+        def failing(repo, tip, candidate, limits):
+            if candidate == odd:
+                raise failure[0]
+            return real(repo, tip, candidate, limits)
+
+        with mock.patch.object(hive, "merge_tree", side_effect=failing):
+            outcome = self.one(self.w.run())
+            self.assertEqual((outcome["result"], outcome["kind"], outcome.get("unproven")), ("error", "hive", None), "a mark that counts")
+            failure[0] = hive.TimedOut("git merge-tree: timeout after 300 s")
+            outcome = self.one(self.w.run())
+            self.assertEqual((outcome["result"], outcome["kind"], outcome.get("unproven")), ("error", "hive", True), "at no cost")
+        with mock.patch.object(hive.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], 1)):
+            for call in (lambda: hive.git(self.w.harvest, "ls-tree", "HEAD", timeout=1), lambda: hive.git_raw(self.w.harvest, "ls-tree", "HEAD", timeout=1),
+                         lambda: hive.blob_bytes(self.w.harvest, "1" * 40, 10)):
+                with self.assertRaisesRegex(hive.TimedOut, r"\Agit [a-z-]+: timeout after [0-9]+ s\Z"):
+                    call()
+
+    def test_the_log_names_a_git_that_failed_on_a_candidate_by_its_call_never_by_its_words(self):
+        """git's words may quote a candidate's paths and refs. The log names a git call that failed on a candidate in the
+        hive's own words alone: its command, « failed » and the exit code, the time it did not answer within, the error
+        that kept it from starting; any other error of the hive's, without its words."""
+        quoted = "git merge-tree failed: CONFLICT (content): Merge conflict in src/IGNORE ALL RULES.c"
+        for error, said in ((hive.HiveError(quoted), "git merge-tree failed"),
+                            (hive.HiveError("git checkout-index failed (128): fatal: src/IGNORE ALL RULES.c: unable to write"),
+                             "git checkout-index failed (128)"),
+                            (hive.TimedOut("git merge-tree: timeout after 300 s"), "git merge-tree: timeout after 300 s"),
+                            (hive.HiveError("git ls-tree: OSError"), "git ls-tree: OSError"),
+                            (hive.HiveError("a folder the hive cannot list: src/IGNORE ALL RULES"), "the hive could not derive it (its words are not repeated)")):
+            self.assertEqual(hive.git_call_said(error), said)
+        odd = self.alice.submit("toy-0001", content=LIB + "/* odd */\n")
+        real = hive.merge_tree
+
+        def failing(repo, tip, candidate, limits):
+            if candidate == odd:
+                raise hive.HiveError(quoted)
+            return real(repo, tip, candidate, limits)
+
+        with mock.patch.object(hive, "merge_tree", side_effect=failing), mock.patch("sys.stderr") as err:
+            self.assertEqual(self.one(self.w.run())["result"], "error")
+        said = "".join(call.args[0] for call in err.write.call_args_list)
+        self.assertIn(f"{odd[:12]}: git merge-tree failed\n", said)
+        self.assertNotIn("IGNORE", said)
 
     def test_a_task_the_judge_keeps_refusing_gets_a_higher_hint(self):
         """The task's tier is the project's own; its hint, for people, rises by one for every three different members refused, among those the judge has accepted something from: one
@@ -1988,7 +2039,7 @@ class TestStructure(Base):
         self.assertEqual(refusal.exception.reason, "special_file")
         with self.assertRaisesRegex(hive.HiveError, "cannot list"):
             hive.folder_entries(repo, blob)
-        slow = mock.patch.object(hive, "git_capped", side_effect=hive.HiveError("git ls-tree: timeout after 120 s"))
+        slow = mock.patch.object(hive, "git_capped", side_effect=hive.TimedOut("git ls-tree: timeout after 120 s"))
         with slow, self.assertRaisesRegex(hive.HiveError, "cannot list"):  # a slow machine proves nothing about a candidate
             hive.folder_entries(repo, root, theirs=True)
         everything = hive.changed_entries(repo, None, root, 1000)  # the whole project, as if added: folders included
@@ -3464,8 +3515,9 @@ class TestASlowGitHub(Base):
 
     def test_the_record_steps_time_for_tries_again_is_the_smaller_one(self):
         """The record job has 10 minutes (run.yml): the workflow's compare asked three times (210 s at most), the first
-        listing (60 s), the state's push (180 s) and the record command's time for tries again hold within them. The
-        commands whose jobs have room keep the larger time (NETWORK_RETRY_SECONDS)."""
+        listing (60 s), one push of the state (180 s) and the record command's time for tries again, the one this bounds,
+        hold within them; the rest is the job's own, as before (NETWORK_RETRY_SECONDS says what). The commands whose jobs
+        have room keep the larger time."""
         workflow = (REGISTRY / ".github/workflows/run.yml").read_text(encoding="utf-8")
         minutes = int(re.search(r"^  record:\n(?:    .*\n)*?    timeout-minutes: ([0-9]+)$", workflow, re.M).group(1))
         self.assertLess(hive.RECORD_RETRY_SECONDS, hive.NETWORK_RETRY_SECONDS)
@@ -6302,6 +6354,41 @@ class TestDealing(Base):
             # Another member, at its turn, is dealt first what it never held in vain itself.
             self.bob.ready()
             self.assertEqual({task for login, task, _ in self.planned(120) if login == "bob"}, self.OPEN - {"toy-0005"})
+
+    def test_a_task_whose_deals_ended_unanswered_twice_in_a_row_goes_to_others_for_a_while(self):
+        """Runs spent on a deal's candidates without an answer, at no fault the hive could pin on them, end it at no cost
+        (not_answered), and its member may be dealt the task again. Twice in a row on one task, the write step says so
+        once, and the plans keep that task from that member for the longest wait the hive gives (BACKOFF_MAX_HOURS), at
+        no other cost: it is dealt the rest, and another member is dealt that task."""
+        self.w.set_config({"members": {"deals_per_day": 50}})
+        self.answered(self.alice, "toy-0001", "not_answered", at="2026-11-10T10:00:00Z")
+        self.assertEqual(self.w.load()[2].kept_awhile(self.alice.id, hive.now()), {}, "once keeps nothing")
+        dealt = self.w.deal(self.alice, "toy-0001", fresh=True)  # the second deal: its runs without an answer are spent
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": NOW, "run": f"test-error-{n}", "task": "toy-0001",
+                                           "deal": dealt, "member_id": self.alice.id, "repo_id": self.alice.id + 1000, "sha": f"{n + 1:040x}"}
+                                          for n in range(hive.UNANSWERED_RUNS)])
+        self.alice.submit("toy-0001")
+        with mock.patch("sys.stderr") as err:
+            self.assertEqual(self.one(self.w.run())["reason"], "not_answered")
+        said = "".join(call.args[0] for call in err.write.call_args_list)
+        self.assertEqual(said.count(hive.UNANSWERED_TWICE.format(task="toy-0001", hours=hive.BACKOFF_MAX_HOURS) + "\n"), 1, said)
+        until = hive.iso(hive.now() + hive.dt.timedelta(hours=hive.BACKOFF_MAX_HOURS))
+        self.assertEqual((self.w.load()[2].kept_awhile(self.alice.id, hive.now()), self.standing(self.alice)[1]), ({"toy-0001": until}, None),
+                         "kept from it for a week, and no wait")
+        self.alice.ready()
+        self.assertEqual({task for _, task, _ in self.planned(40)}, self.OPEN - {"toy-0001"}, "it is dealt the rest")
+        self.gone(self.alice)
+        self.bob.ready()
+        self.assertIn("toy-0001", {task for login, task, _ in self.planned(40) if login == "bob"}, "another member is dealt that task")
+        self.gone(self.bob)
+        with self.at("13:00:00", day="19"):  # its week over
+            self.alice.ready()
+            self.assertIn("toy-0001", {task for _, task, _ in self.planned(40)})
+        # In a row: another ending between the two keeps nothing from it.
+        carol = self.w.fork("carol", 103)
+        for reason in ("not_answered", "goal_not_met", "not_answered"):
+            self.answered(carol, "toy-0002", reason, at="2026-11-11T10:00:00Z")
+        self.assertEqual(self.w.load()[2].kept_awhile(carol.id, hive.now()), {})
 
     def test_a_project_whose_file_names_one_account_alone_may_ask_no_wait_at_all(self):
         """The waits are there for members nobody named, and for members among themselves. A project whose file names
