@@ -29420,13 +29420,20 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertIn('<p class="figure">80 %</p>', text, "four steps whole, at the fifth (13 of 14 points): four fifths")
         self.assertIn('<progress class="sr" value="80" max="100">80 %</progress>', text)
         self.assertIn("<p>Points done: 13 of 14.</p>", text)
-        self.assertIn('<div class="head"><h2>1. Does it fit?</h2><span class="pct">100 %</span></div>\n'
+        self.assertIn('<summary><h2>1. Does it fit?</h2> <span class="pct">100 %</span></summary>\n<div class="in">\n'
                       f'<progress class="sr" value="1" max="1">100 %</progress>{hive.progress_svg(1, 0, 1)}<p class="soft">1 of 1 done, and 1 for you to check</p>', text,
                       "the prerequisites, which the doctor does not read, said beside the bar")
-        self.assertIn('<div class="head"><h2>3. The files and the first run</h2><span class="pct">100 %</span></div>\n'
+        self.assertIn('<summary><h2>3. The files and the first run</h2> <span class="pct">100 %</span></summary>\n<div class="in">\n'
                       f'<progress class="sr" value="7" max="7">100 %</progress>{hive.progress_svg(7, 0, 7)}<p class="soft">7 of 7 done</p>', text)
-        self.assertIn('<div class="head"><h2>5. Opening</h2><span class="pct">0 %</span></div>\n'
+        self.assertIn('<summary><h2>5. Opening</h2> <span class="pct">0 %</span></summary>\n<div class="in">\n'
                       f'<progress class="sr" value="0" max="1">0 %</progress>{hive.progress_svg(0, 0, 1)}<p class="soft">0 of 1 done</p>', text)
+        # The five steps in a row at the top, and below, every step folded but the one in progress.
+        self.assertIn('<ol class="stepper" aria-label="The five steps">\n' + "".join(
+            f'<li class="done">{name}<span class="at">done</span></li>\n' for name in ("Does it fit?", "The judge", "The files and the first run", "The controller"))
+            + '<li class="current" aria-current="step">Opening<span class="at">in progress, 0 of 1</span></li>\n</ol>', text)
+        self.assertEqual(re.findall(r'<details class="step( current)?"( open)?>\n<summary><h2>([^<]+)</h2>', text),
+                         [("", "", "1. Does it fit?"), ("", "", "2. The judge"), ("", "", "3. The files and the first run"), ("", "", "4. The controller"),
+                          (" current", " open", "5. Opening")])
         self.assertIn("comes after step 5, the opening, your own decision.", text)
         self.assertNotIn("share-line", text)
         self.assertNotIn("founder", text)
@@ -29437,7 +29444,10 @@ class TestTheDoctorAndTheMembers(Base):
         line = hive.share_line(REGISTRY, "Bee-ruche/toy")
         self.assertIn(f'<pre><code id="share-line">{html.escape(line, quote=True)}</code></pre><button type="button" data-copy="share-line" '
                       'data-done="Copied" data-fail="Select the text to copy it" hidden>Copy</button>', text)
-        self.assertGreater(text.index('id="share-line"'), text.index('<section class="step'), "the line to share comes after the steps")
+        self.assertGreater(text.index('id="share-line"'), text.index('<details class="step'), "the line to share comes after the steps")
+        stepper = re.search(r'<ol class="stepper"[^>]*>(.*?)</ol>', text, re.S).group(1)
+        self.assertEqual((stepper.count('<li class="done">'), text.count("aria-current"), text.count('" open>')), (5, 0, 0),
+                         "every step done: each marked so, none in progress, none open")
         self.assertIn("https://github.com/Bee-ruche/hive/blob/main/docs/join.md", text)
         self.assertIn("<p>An account younger than 90 days takes no task (members.min_account_age_days): tell the people you share it with.</p>", text)
         self.assertIn('<progress class="sr" value="100" max="100">100 %</progress>', text)
@@ -29849,6 +29859,9 @@ class TestTheDoctorAndTheMembers(Base):
                           f'hidden>{html.escape(say["copy"], quote=True)}</button>', text)
         french = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang="fr")
         for said in ("Ce que vous faites maintenant", "<p><strong>Étape 2 sur 5 : Le juge.</strong></p>", "Les cinq étapes", "Durée : 1 à 3 heures",
+                     '<li class="done">Est-ce que ça convient ?<span class="at">fait</span></li>',
+                     '<li class="current" aria-current="step">Le juge<span class="at">en cours, 1 sur 3</span></li>',
+                     '<li class="later">Le contrôleur<span class="at">ensuite</span></li>',
                      '<code id="next-sentence">Où en est l&#x27;étape 2 de la ruche (Le juge) ? Dites-moi la suite, et attendez ma réponse '
                      "avant tout ce qui demande mon accord.</code>", ">Copier</button>"):
             self.assertIn(said, french)
@@ -29858,9 +29871,14 @@ class TestTheDoctorAndTheMembers(Base):
         seen.ledger = type("L", (), {"events": []})()
         with mock.patch.object(hive, "blob_at", return_value=b'{"generated_at": "2026-11-12T10:00:00Z"}'):
             for lang in hive.PROGRESS_LANGUAGES:
-                now = self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang))
+                text = hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang)
+                now = self.now(text)
                 self.assertIn(f'<code id="next-line">{html.escape(hive.share_line(REGISTRY, "Bee-ruche/toy", "trusted"), quote=True)}</code>', now)
                 self.assertIn(html.escape(hive.PROGRESS_SAY[lang]["bee"], quote=True), now)
+                # (the controller's points are done ahead of its turn: the row says « later », as the figure counts it)
+                self.assertIn(f'<li class="later">{hive.PROGRESS_STEP_SAID["The controller"][lang][0]}<span class="at">'
+                              f'{hive.PROGRESS_SAY[lang]["timeline_later"]}</span></li>', text)
+                self.assertIn('<li class="current" aria-current="step">', text)
             seen.registry = None
             self.assertNotIn("next-line", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))), "no hive tree: no line, the AI asked")
 

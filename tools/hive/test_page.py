@@ -102,13 +102,15 @@ def tree(root):
 
 
 class Seen(HTMLParser):
-    """What a browser would see in a page: the elements, their attributes, the rows of its tables, its styles, the
-    anchors it defines, and the text of its body."""
+    """What a browser would see in a page: the elements, their attributes, the rows of its tables, the items of its
+    lists, its styles, the anchors it defines, its headings, and the text of its body (folded or not)."""
 
     def __init__(self, text):
         super().__init__(convert_charrefs=True)
         self.tags, self.attributes, self.hrefs, self.rows, self.cell = [], [], [], [], None
         self.styles, self.ids, self.metas, self.open, self.words, self.heads, self.links = [], [], {}, [], [], [], []
+        self.lists, self.listing = [], []  # (each list: its class and the text of each item; the lists open, innermost last)
+        self.tables = []  # (each table's rows, its head first: the same rows as in `rows`)
         self.feed(text)
         self.close()
 
@@ -123,15 +125,24 @@ class Seen(HTMLParser):
             self.metas[dict(attrs).get("property") or dict(attrs).get("name") or dict(attrs).get("http-equiv")] = dict(attrs).get("content")
             return
         self.open.append(tag)
-        if tag in ("h1", "h2"):
+        if tag in ("h1", "h2", "h3"):
             self.heads.append("")
         if tag == "style":
             self.styles.append("")
+        elif tag == "table":
+            self.tables.append([])
         elif tag == "tr":
             self.rows.append([])
+            if self.tables:
+                self.tables[-1].append(self.rows[-1])
         elif tag in ("td", "th") and self.rows:
             self.rows[-1].append("")
             self.cell = True
+        elif tag in ("ul", "ol"):
+            self.lists.append((dict(attrs).get("class") or "", []))
+            self.listing.append(len(self.lists) - 1)
+        elif tag == "li" and self.listing:
+            self.lists[self.listing[-1]][1].append("")
 
     def handle_endtag(self, tag):
         if tag in self.open:
@@ -139,19 +150,31 @@ class Seen(HTMLParser):
                 pass
         if tag in ("td", "th"):
             self.cell = None
+        if tag in ("ul", "ol") and self.listing:
+            self.listing.pop()
 
     def handle_data(self, data):
         if self.open and self.open[-1] == "style":
             self.styles[-1] += data
         elif "body" in self.open and "svg" not in self.open:
             self.words.append(data)
-            if "h1" in self.open or "h2" in self.open:
+            if "h1" in self.open or "h2" in self.open or "h3" in self.open:
                 self.heads[-1] += data
+            if "li" in self.open and self.listing and self.lists[self.listing[-1]][1]:
+                self.lists[self.listing[-1]][1][-1] += data
         if self.cell:
             self.rows[-1][-1] += data
 
     def row(self, first):
         return next((row for row in self.rows if row and row[0] == first), None)
+
+    def items(self, look):
+        """The text of each item of the first list of that class, or None when there is no such list."""
+        return next((items for css, items in self.lists if look in css.split()), None)
+
+    def table(self, head):
+        """The rows of the first table whose head is `head`, its head left out; None when there is no such table."""
+        return next((rows[1:] for rows in self.tables if rows and rows[0] == head), None)
 
     @property
     def said(self):
@@ -328,9 +351,7 @@ class TestFigures(Case):
                          [("2026-11-12", "toy-0004", "carol", sha(5012)), ("2026-11-10", "toy-0002", "alice-new", sha(5007)),
                           ("2026-11-01", "toy-0001", "alice-new", sha(5001))])
         # The page says the same.
-        self.assertEqual(seen.rows[seen.rows.index(seen.row("alice-new")) - 1], ["Member", "Accepted contributions", "To show"])
-        self.assertEqual(seen.row("alice-new"), ["alice-new", "2", "card · badge"])
-        self.assertEqual(seen.row("carol"), ["carol", "1", "card · badge"])
+        self.assertEqual(seen.items("members"), ["alice-new 2 accepted · card · badge", "carol 1 accepted · card · badge"])
         self.assertEqual(seen.row("claude-fable-5-2"), ["claude-fable-5-2", page.TOO_FEW, "1", page.TOO_FEW])
         self.assertEqual(seen.row("gpt-x"), ["gpt-x", page.TOO_FEW, "0", page.TOO_FEW])
         self.assertEqual(seen.row("undeclared"), ["undeclared", page.TOO_FEW, "2", page.TOO_FEW])
@@ -346,6 +367,7 @@ class TestFigures(Case):
         data, seen = self.summary(files), self.harmless(files)
         self.assertEqual([(m["id"], m["login"], m["integrations"]) for m in data["members"]], [(101, "alice-new", 2), (103, "carol", 1)])
         self.assertIsNone(seen.row("alice"), "the former login has no row")
+        self.assertEqual([item.split()[0] for item in seen.items("members")], ["alice-new", "carol"], "nor a place in the members' list")
         self.assertIn("https://github.com/alice-new", seen.hrefs)
         self.assertNotIn("https://github.com/alice", seen.hrefs)
         self.assertEqual(sorted(name for name in files if name.startswith("members/")),
@@ -371,8 +393,8 @@ class TestFigures(Case):
         self.assertEqual([(m["id"], m["login"]) for m in self.summary(files)["members"]], [(105, "Alice"), (101, None)],
                          "an account without a login is listed after those that have one")
         seen = self.harmless(files)
-        self.assertEqual(seen.hrefs.count("https://github.com/Alice"), 3, "the first screen, the integrations and the members' table, for account 105 only")
-        self.assertIsNotNone(seen.row("account 101"))
+        self.assertEqual(seen.hrefs.count("https://github.com/Alice"), 3, "the first screen, the integrations and the members' list, for account 105 only")
+        self.assertIn("account 101 1 accepted · card · badge", seen.items("members"))
 
     def test_this_week_moves_with_the_instant(self):
         self.assertEqual(self.summary(self.make("--now", "2026-11-19T10:00:00Z"))["week"]["integrations"], 1)
@@ -397,10 +419,10 @@ class TestFigures(Case):
         self.assertEqual([m["integrations"] for m in data["members"]], [60 - member for member in listed])
         self.assertNotIn([m["integrations"] for m in data["members"]], (sorted(range(1, 61)), sorted(range(1, 61), reverse=True)),
                          "the order is not the order of the counts, either way")
-        shown = [row for row in seen.rows if len(row) == 3 and row[0].startswith("m")]
-        self.assertEqual(shown, [[login(member), str(60 - member), "card · badge"] for member in listed], "the table lists every one of them: no cut")
+        self.assertEqual(seen.items("members"), [f"{login(member)} {60 - member} accepted · card · badge" for member in listed],
+                         "the list names every one of them: no cut")
         self.assertEqual([i for i in seen.ids if i.startswith("member-")], [f"member-{1000 + member}" for member in listed],
-                         "each row has its anchor, made from the account's number")
+                         "each item has its anchor, made from the account's number")
         self.assertEqual([h for h in seen.hrefs if h.startswith("members/")],
                          [f"members/{1000 + member}{end}.svg" for member in listed for end in ("", "-badge")], "and says where its card and badge are")
         self.assertEqual([(m["card"], m["badge"]) for m in data["members"]],
@@ -442,7 +464,7 @@ class TestFigures(Case):
     PREFER_HEAD = ["Date", "Task dealt", "What the ask preferred, and what the hive did"]
 
     def prefer_rows(self, seen):
-        return seen.rows[seen.rows.index(self.PREFER_HEAD) + 1:] if self.PREFER_HEAD in seen.rows else None
+        return seen.table(self.PREFER_HEAD)
 
     def test_a_deal_whose_ask_named_a_part_is_told_in_one_sentence_and_no_member_is_named(self):
         self.ledger([dealt(1, "2026-11-01T09:00:00Z", "alice", 101, "toy-0001", {"file": "lib.c", "kept": True}),
@@ -512,7 +534,7 @@ class TestFigures(Case):
         seen, data = self.harmless(files), self.summary(files)
         self.assertEqual((data["preferences"], self.prefer_rows(seen)), ({"named": 0, "kept": 0, "not_kept": [], "recent": []}, None))
         self.assertNotIn("preferred", seen.said)
-        self.assertEqual(seen.heads[-3:], ["What was refused, and why", "Three measures", "How to take part"])
+        self.assertEqual(seen.heads[-3:], ["Models", "Three measures", "How to take part"])
         self.ledger([{**lines[0], "prefer": "lib.c"}, lines[1]])  # a field of another shape says nothing
         self.assertEqual({name: text for name, text in self.make().items() if name != "summary.json"},
                          {name: text for name, text in files.items() if name != "summary.json"})
@@ -831,18 +853,17 @@ class TestRefusals(Case):
         self.assertEqual(data["refusals"], [{"reason": "conflict", "count": 1}, {"reason": "judge_refused", "count": 1}])
         self.assertEqual(data["ended_by_hive"], [{"reason": "not_answered", "count": 1}, {"reason": "task_closed", "count": 2}])
         self.assertEqual({key: data["totals"][key] for key in ("verdicts", "refused", "ended_by_hive")}, {"verdicts": 5, "refused": 2, "ended_by_hive": 3})
-        head = seen.rows.index(["Reason", "Candidates", "What it means"])
-        self.assertEqual(seen.rows[head + 1:], [[reason, "1", hive.REASONS[reason]] for reason in ("conflict", "judge_refused")],
+        self.assertEqual(seen.table(["Reason", "Candidates", "What it means"]), [[reason, "1", hive.REASONS[reason]] for reason in ("conflict", "judge_refused")],
                          "the table of what was refused holds the candidates' refusals and no other")
         self.assertIn("A refusal says something about the candidate, not about its member."
                       "Ended by the hive, at no cost to the member: 3. These candidates were not refused: "
-                      f"not_answered (1), {hive.REASONS['not_answered']}; task_closed (2), {hive.REASONS['task_closed']}.Three measures", seen.said)
+                      f"not_answered (1), {hive.REASONS['not_answered']}; task_closed (2), {hive.REASONS['task_closed']}.Models", seen.said)
 
     def test_with_nothing_refused_the_page_says_so_and_still_says_what_the_hive_ended(self):
         data, seen = self.refused("task_closed")
         self.assertEqual((data["refusals"], data["totals"]["refused"], data["totals"]["ended_by_hive"]), ([], 0, 1))
         self.assertIn(f"No candidate has been refused yet.Ended by the hive, at no cost to the member: 1. These candidates were not refused: "
-                      f"task_closed (1), {hive.REASONS['task_closed']}.Three measures", seen.said)
+                      f"task_closed (1), {hive.REASONS['task_closed']}.Models", seen.said)
         data, seen = self.refused("conflict")
         self.assertEqual((data["ended_by_hive"], data["totals"]["ended_by_hive"]), ([], 0))
         self.assertNotIn("Ended by the hive", seen.said)
@@ -877,7 +898,7 @@ class TestRefusals(Case):
         return self.summary(files), self.harmless(files), files
 
     def short_rows(self, seen):
-        return seen.rows[seen.rows.index(self.SHORT_HEAD) + 1:] if self.SHORT_HEAD in seen.rows else None
+        return seen.table(self.SHORT_HEAD)
 
     def test_a_probes_answer_is_counted_and_listed_as_measured_never_as_refused(self):
         """A probe's answer (hive.probe_answer: the line says « probe ») is what the judge measured of a correct candidate
@@ -1077,9 +1098,8 @@ class TestNobodyIsRanked(Case):
                          "as a dictionary lists the logins, case ignored; an account without a login comes after")
         self.assertEqual({key for member in data["members"] for key in member},
                          {"id", "login", "integrations", "first_integration", "last_integration", "card", "badge"})
-        head = seen.rows.index(["Member", "Accepted contributions", "To show"])
-        self.assertEqual(seen.rows[head + 1:head + 6], [[who, count, "card · badge"] for who, count in (
-            ("alice", "3"), ("bob", "1"), ("Carol", "2"), ("Zoe", "5"), ("account 206", "4"))], "the table says the same, and nothing more")
+        self.assertEqual(seen.items("members"), [f"{who} {count} accepted · card · badge" for who, count in (
+            ("alice", "3"), ("bob", "1"), ("Carol", "2"), ("Zoe", "5"), ("account 206", "4"))], "the list says the same, and nothing more")
         self.assertEqual(data["members_without_integration"], 1, "counted, not named")
         self.assertEqual((data["totals"]["judged"], data["totals"]["refused"], data["totals"]["integrations"]), (146, 131, 15), "the project's own figures")
         # No file says how many candidates of one person were judged or refused, nor a rate of theirs.
@@ -1304,7 +1324,7 @@ class TestHostile(Case):
             self.assertEqual([attribute for attribute in seen.attributes if attribute.startswith("on") or attribute in ("src", "style")], [], name)
             self.assertEqual(seen.styles, [str(page.CSS)] + [str(page.CARD_CSS)] * name.startswith("wins/"), name)
             for href in seen.hrefs:
-                self.assertTrue(href in (JOIN, "#join", "../index.html") or re.match(r"https://github\.com/[A-Za-z0-9%._~-]*\Z", href)
+                self.assertTrue(href in (JOIN, "#join", "#recent", "#members", "../index.html") or re.match(r"https://github\.com/[A-Za-z0-9%._~-]*\Z", href)
                                 or (LOCAL_HREF.match(href) and href in files) or (BESIDE_HREF.match(href) and f"wins/{href}" in files), (name, href))
         for name, content in files.items():
             self.assertTrue(NAMED.fullmatch(name), name)
@@ -2173,13 +2193,22 @@ class TestGoal(Case):
 
 
 class TestFirstScreen(Case):
-    """index.html opens on what this is, in one sentence, the latest contribution the judge accepted, with the figure
-    it measured and who it is credited to, and how to take part. The counters and the tables come after."""
+    """index.html opens on what this is, in one sentence; how far the project is, beside how to take part; and the
+    latest contribution the judge accepted, with the figure it measured and who it is credited to. This week, the recent
+    integrations and the members come after; then, folded, the rest, each block under its heading."""
+
+    TOP = "La Ruche" "Integrations" "Members" "Take part"  # the kicker, then the links to the page's own parts
+
+    @staticmethod
+    def beside(progress):
+        """The two boxes of the first screen: how far the project is (`progress`, as said), and how to take part, whose
+        link leads down to the block at the end."""
+        return "Progress" + progress + "Take part with your AI" + page.JOIN_WORDS + "How to take part"
 
     def opening(self, *options):
-        files = self.make(*options)
-        seen = self.harmless(files)
-        return seen, seen.said[:seen.said.index("Progress")]
+        self.files = self.make(*options)
+        seen = self.harmless(self.files)
+        return seen, seen.said[:seen.said.index("This week")]
 
     def test_the_page_opens_on_what_was_gained_by_whom_and_how_to_take_part(self):
         self.ledger([report_verdict(1, {"gain_a": 0.5, "sure_a": 1}), verdict(2, "2026-11-10T09:00:00Z", "bob", 102, "toy-0002", report=MINIZ),
@@ -2187,25 +2216,52 @@ class TestFirstScreen(Case):
         self.put("feed.json", feed({"toy-0001": "done", "toy-0002": "done", "toy-0003": "open"}))
         goals = self.tasks([task("toy-0002", gain_goal("gain_compression_throughput_n6"))])
         seen, opening = self.opening("--title", "A toy, made faster.", "--tasks", goals)
-        self.assertEqual(opening, "La Ruchetoy" "A toy, made faster." + page.WHAT + "Latest accepted contribution" "3.7 %better · compression throughput n6"
-                         "toy-0002 Title of toy-0002" "by bob · 10 Nov 2026 · what the judge measured" "How to take part")
-        self.assertEqual(seen.hrefs[:3], ["https://github.com/bob", f"wins/{sha(5002)}.html", "#join"])
+        progress = "2 of 3 tasks done" "2 done" "0 being worked on" "1 open" "0 closed" "A task is done when the judge accepted a candidate for it."
+        self.assertEqual(opening, self.TOP + "toy" "A toy, made faster." + page.WHAT + self.beside(progress) + "Latest accepted contribution"
+                         "3.7 %better · compression throughput n6" "toy-0002 Title of toy-0002" "by bob · 10 Nov 2026 · what the judge measured")
+        self.assertEqual(seen.items("legend"), ["2 done", "0 being worked on", "1 open", "0 closed"], "each part of the bar, its number beside it")
+        self.assertEqual(seen.hrefs[:6], ["#recent", "#members", "#join", "#join", "https://github.com/bob", f"wins/{sha(5002)}.html"],
+                         "the page's own parts, how to take part, then the latest contribution's member and its page")
         self.assertNotIn("carol", opening, "a refusal is not what the page opens on")
-        # After it, the counters and the tables, in this order; the block on how to take part closes the page.
-        self.assertEqual(seen.heads, ["toy", "Progress", "Tasks that need attention", "The map of the tasks", "This week", "Recent integrations",
-                                      "Members", "Models", "What was refused, and why", "Three measures", "How to take part"],
-                         "(the tasks that need attention and their map come with the task file, after the progress)")
+        # After it, the counters and the tables, in this order; then the rest, folded, each under its heading (the tasks
+        # that need attention and their map come with the task file); the block on how to take part closes the page.
+        self.assertEqual(seen.heads, ["toy", "Progress", "Take part with your AI", "This week", "Recent integrations", "Members",
+                                      "For the curious, and for the architect", "Tasks that need attention", "The map of the tasks",
+                                      "What was refused, and why", "Models", "Three measures", "How to take part"])
+        self.assertEqual(re.findall(r'<details id="([a-z]+)"><summary><h3>([^<]+)</h3><span class="soft"> · ([^<]+)</span></summary>', self.files["index.html"]),
+                         [("attention", "Tasks that need attention", "nothing left to do"), ("map", "The map of the tasks", "1 task"),
+                          ("refused", "What was refused, and why", "1 refused"), ("models", "Models", "declared by each worker"),
+                          ("measures", "Three measures", "yield 67 %")], "each folded block keeps its heading, and says in a few words what it holds")
+        self.assertEqual(self.files["index.html"].count("<details"), 5, "nothing else is folded")
         self.assertTrue(seen.said.endswith("How to take part" + page.JOIN_WORDS + "How to joinMade from the project's public ledger, as of "
                                            f"{NOW}. No script, no tracker, nothing loaded from elsewhere."), seen.said)
         self.assertEqual(seen.ids.count("join"), 1)
+        self.assertEqual([link["href"] for link in seen.links if link["href"].startswith("http") and "rel" not in link], [JOIN],
+                         "the block at the end alone leads to the join page")
         self.assertEqual(seen.row("2026-11-10"), ["2026-11-10", "toy-0002 Title of toy-0002", "3.7 % better · compression throughput n6", "bob", sha(5002)[:10]],
                          "the measured gain is on the page, in the table too")
         self.assertEqual(seen.row("2026-11-01"), ["2026-11-01", "toy-0001 Title of toy-0001", "50.0 % better · a", "alice", sha(5001)[:10]])
         # Without a title and without the task file: the sentence that says what this is, and the largest sure gain.
         _, opening = self.opening()
-        self.assertEqual(opening, "La Ruchetoy" + page.WHAT + "Latest accepted contribution" "5.2 %better · compression throughput n9"
-                         "toy-0002 Title of toy-0002" "by bob · 10 Nov 2026 · what the judge measured" "How to take part")
+        self.assertEqual(opening, self.TOP + "toy" + page.WHAT + self.beside(progress) + "Latest accepted contribution" "5.2 %better · compression throughput n9"
+                         "toy-0002 Title of toy-0002" "by bob · 10 Nov 2026 · what the judge measured")
         self.assertNotRegex(page.WHAT, r"[0-9<>&]")
+
+    def test_the_latest_ten_integrations_are_listed_and_the_others_of_the_thirty_folded(self):
+        """The table of the recent integrations lists the latest RECENT_LISTED; the others of the latest RECENT_SHOWN are
+        folded under it, each row as it was, its date still the link to its page."""
+        self.ledger([verdict(n, f"2026-11-{n:02d}T09:00:00Z", "alice", 101, "toy-0001") for n in range(1, 13)])
+        files = self.make()
+        seen = self.harmless(files)
+        self.assertEqual(page.RECENT_LISTED, 10)
+        recent = files["index.html"].split('<section id="recent">', 1)[1].split("</section>", 1)[0]
+        shown, folded = recent.split("<details>", 1)
+        self.assertEqual(re.findall(r'<a href="wins/[0-9a-f]{40}\.html">(2026-11-[0-9]{2})</a>', shown), [f"2026-11-{n:02d}" for n in range(12, 2, -1)])
+        self.assertEqual(re.findall(r'<a href="wins/[0-9a-f]{40}\.html">(2026-11-[0-9]{2})</a>', folded), ["2026-11-02", "2026-11-01"])
+        self.assertIn("<summary>2 earlier integrations</summary>", folded)
+        self.assertEqual(len([row for row in seen.rows if row[0].startswith("2026-11-")]), 12, "every row of the latest thirty is on the page")
+        self.ledger([verdict(n, f"2026-11-{n:02d}T09:00:00Z", "alice", 101, "toy-0001") for n in range(1, 11)])
+        self.assertNotIn("<details>", self.make()["index.html"].split('<section id="recent">', 1)[1].split("</section>", 1)[0], "ten: nothing folded")
 
     def test_of_two_integrations_recorded_at_the_same_instant_the_later_line_is_the_latest(self):
         """The hive dates every answer of one run with the same instant, and integrates them in the ledger's order."""
@@ -2221,13 +2277,15 @@ class TestFirstScreen(Case):
     def test_the_opening_says_only_what_the_ledger_holds(self):
         self.ledger([verdict(1, "2026-11-03T09:00:00Z", "alice", 101, "nothing", commit="not one"), verdict(2, "2026-11-02T09:00:00Z", "Alice", 105, "toy-0002")])
         seen, opening = self.opening()
-        self.assertEqual(opening, "La Ruchetoy" + page.WHAT + "Latest accepted contributionAccepted by the judgeby account 101 · 3 Nov 2026How to take part",
+        unpublished = "The project's task list is not published yet."
+        self.assertEqual(opening, self.TOP + "toy" + page.WHAT + self.beside(unpublished) + "Latest accepted contributionAccepted by the judgeby account 101 · 3 Nov 2026",
                          "no figure, no task that is one, a login that is another account's, no commit to link: none is invented")
-        self.assertEqual(seen.hrefs[0], "#join")
+        latest = re.search(r'<div class="latest">.*?</div>', self.files["index.html"], re.S).group(0)
+        self.assertNotIn("href", latest, "nothing in it to link")
         self.ledger([verdict(1, "2026-11-01T09:00:00Z", "bob", 102, "toy-0001", "refused", reason="judge_refused")])
         seen, opening = self.opening()
-        self.assertEqual(opening, "La Ruchetoy" + page.WHAT + "Nothing has been integrated yet. The first contribution the judge accepts will appear here."
-                         "How to take part")
+        self.assertEqual(opening, self.TOP + "toy" + page.WHAT + self.beside(unpublished)
+                         + "Nothing has been integrated yet. The first contribution the judge accepts will appear here.")
         self.assertNotIn("bob", seen.said)
 
 
@@ -2560,12 +2618,14 @@ class TestEndToEnd(test_hive.Base):
                        "--tasks", str(self.w.tasks_file)])  # the project's own task file, as a run has it
         text, data = (out / "index.html").read_text(encoding="utf-8"), json.loads((out / "summary.json").read_text())
         seen = Seen(text)
-        self.assertEqual(seen.row("alice"), ["alice", "1", "card · badge"])
+        self.assertEqual(seen.items("members"), ["alice 1 accepted · card · badge"])
         self.assertIsNone(seen.row("bob"))
         self.assertEqual(seen.row("2026-11-12"), ["2026-11-12", "toy-0001 Make f0 faster", "no figure", "alice", self.w.tip()[:10]])
         self.assertTrue(seen.said.startswith(
-            "La Ruchetoy" + "A toy project" + page.WHAT + "Latest accepted contributionAccepted by the judgetoy-0001 Make f0 faster"
-            "by alice · 12 Nov 2026 · what the judge measuredHow to take partProgress"), seen.said)
+            TestFirstScreen.TOP + "toy" + "A toy project" + page.WHAT + TestFirstScreen.beside(
+                "1 of 5 tasks done" "1 done" "1 being worked on" "2 open" "1 closed" "A task is done when the judge accepted a candidate for it.")
+            + "Latest accepted contributionAccepted by the judgetoy-0001 Make f0 faster" "by alice · 12 Nov 2026 · what the judge measured"
+            "This week"), seen.said)
         self.assertIn("https://github.com/alice", seen.hrefs)
         self.assertIn(f"https://github.com/Bee-ruche/toy/commit/{self.w.tip()}", seen.hrefs)
         self.assertEqual(seen.row("judge_refused"), ["judge_refused", "1", hive.REASONS["judge_refused"]])
@@ -2850,10 +2910,24 @@ class TestAttention(Case):
         self.assertIsNotNone(self.summary(files)["map"], "up to the bound, counted")
 
 
+def fold_of(files, anchor):
+    """index.html's folded block of that id, its markup whole (with the folds inside it), or None when there is none."""
+    text = files["index.html"]
+    start, depth = text.find(f'<details id="{anchor}">'), 0
+    if start < 0:
+        return None
+    for found in re.finditer(r"<(/?)details\b", text[start:]):
+        depth += -1 if found.group(1) else 1
+        if not depth:
+            return text[start:start + found.end()]
+    return None
+
+
 def forecast_section(files):
-    """The text of index.html's section on the forecast, as a browser shows it, or None when there is none."""
-    found = re.search(r"<section><h2>Forecast</h2>(.*?)</section>", files["index.html"], re.S)
-    return None if found is None else html.unescape(re.sub(r"<[^>]+>", " ", found.group(1)))
+    """The text of index.html's block on the forecast, below its summary, as a browser shows it unfolded, or None when
+    there is none."""
+    block = fold_of(files, "forecast")
+    return None if block is None else html.unescape(re.sub(r"<[^>]+>", " ", block.split("</summary>", 1)[1]))
 
 
 class TestTheForecast(Case):
@@ -2920,21 +2994,25 @@ class TestTheForecast(Case):
         self.assertIn({"code": "prove_backlog", "count": 1}, said["suggestions"])
         self.assertIn({"code": "stuck_tasks", "count": 1}, said["suggestions"])
         lines = hive.forecast_lines("Bee-ruche/toy", said, NOW)
-        section = forecast_section(files)
+        section, block = forecast_section(files), fold_of(files, "forecast")
+        self.assertIn('<summary><h3>Forecast</h3><span class="soft"> · level urgent</span></summary>', block, "the level, read while the block is folded")
         self.assertEqual(" ".join(section.split())[:len("Level urgent")], "Level urgent", "the level first")
         self.assertIn(page.LEVEL_WORDS["urgent"], section)
         for line in lines:
             self.assertIn(line.partition(": ")[2] if line.startswith("SUGGEST ") else line, section)
-        told = section.index(lines[0])
         suggested = section.index("Suggested")
-        self.assertTrue(all(section.index(line) < suggested for line in lines if not line.startswith("SUGGEST ")), "the suggestions after the lines")
-        self.assertLess(told, suggested)
+        self.assertTrue(all(suggested < section.index(line) for line in lines if not line.startswith("SUGGEST ")), "the suggestions before the lines")
+        self.assertLess(section.index(page.LEVEL_WORDS["urgent"]), suggested)
+        raw = re.search(r"<details><summary>The forecast&#x27;s lines, as « hive.py forecast » prints them</summary><div class=\"in lines\">(.*?)</div></details>",
+                        block, re.S)
+        self.assertEqual(re.findall(r"<p>(.*?)</p>", raw.group(1)), [html.escape(line) for line in lines if not line.startswith("SUGGEST ")],
+                         "the hive's own lines, folded")
         box = re.search(r'<div class="none"><p><strong>Suggested</strong></p>(.*?)</div>', files["index.html"], re.S).group(1)
         self.assertEqual(re.findall(r"<p><code>([^<]*)</code>: ", box), [line.partition(": ")[0][len("SUGGEST "):] for line in lines if line.startswith("SUGGEST ")])
         self.assertIn("<code>cut_now (3)</code>: ", box)
         self.assertNotIn("SUGGEST", section, "each suggestion in the box, once, under its code")
         seen = self.harmless(files)
-        self.assertLess(seen.said.index("Forecast"), seen.said.index("Tasks that need attention"), "beside the tasks that need attention")
+        self.assertEqual(seen.heads[seen.heads.index("Tasks that need attention") + 1], "Forecast", "beside the tasks that need attention")
         self.assertNotIn("login", section + json.dumps(said), "no member is named")
         for title in ("Ten", "Eleven", "Thirteen", "Published already"):
             self.assertNotIn(title, section, "nothing of the backlog's text")
@@ -3656,7 +3734,7 @@ class TestThePageWorkflow(unittest.TestCase):
         forecast = json.loads(packed["./summary.json"])["forecast"]
         self.assertEqual((forecast["stock"]["cleared"], forecast["stock"]["proven"], forecast["stock"]["waiting"]), (1, 0, 0),
                          f"the tip known (no answer about it: none proven): {said}")
-        self.assertIn("<h2>Forecast</h2>", packed["./index.html"].decode())
+        self.assertIn('<details id="forecast"><summary><h3>Forecast</h3>', packed["./index.html"].decode())
         self.assertNotIn("page: the forecast is left out", said)
         self.assertEqual(page.read_heads(str(folder / "published/heads.txt"), "hive"), self.head("hive"))
         folder, environment = self.forecasting(backlog=False)

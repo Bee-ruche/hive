@@ -12,13 +12,13 @@ It reads ledger.jsonl, feed.json and stats.json and writes static files that a G
 show. The hive deals each open task to one member at a time; the page shows how the tasks stand, what the judge
 accepted, and how many dealt candidates wait for the judge (from the feed's deals):
 
-  index.html              one page: what this is, the latest accepted contribution and how to take part; then
-                          progress, the project's forecast (with --tasks and --project: hive.forecast, as
-                          `hive.py forecast` prints it), the tasks that need attention and the map of the tasks (with
-                          --tasks: the hive's tally, the tree of cuts and what each task needs), this week, the
-                          recent integrations, the members, the models, what was refused
-                          (and, for the candidates refused for a figure, what the judge measured), the parts of the
-                          project that asks preferred and what the hive did, three measures
+  index.html              one page: what this is; progress beside how to take part; the latest accepted
+                          contribution; this week, the recent integrations, the members; then, folded for the curious
+                          and for the architect, the tasks that need attention and the map of the tasks (with --tasks:
+                          the hive's tally, the tree of cuts and what each task needs), the project's forecast (with
+                          --tasks and --project: hive.forecast, as `hive.py forecast` prints it), what was refused (and,
+                          for the candidates refused for a figure, what the judge measured), the models, the parts of
+                          the project that asks preferred and what the hive did, three measures; how to take part again
   wins/<commit>.svg       a card for every integration, named by the integrated commit's 40-hex id: the task, the
                           member, the date and one figure beyond the judge's noise: the one the task asked for when
                           --tasks says which and the report holds it so, else the largest gain beyond the noise;
@@ -110,7 +110,7 @@ WIN_PAGE_NAME = re.compile(r"wins/[0-9a-f]{40}\.html\Z")
 METRIC = re.compile(r"[A-Za-z0-9_]{1,60}\Z")  # the <name> of a report's gain_<name> and sure_<name>
 FIXED_NAMES = ("index.html", "badge.svg", "summary.json")
 NAMES = (CARD_NAME, BADGE_NAME, WIN_NAME, WIN_PAGE_NAME)  # with FIXED_NAMES, every name this tool writes a file under
-DEFAULT_JOIN_URL = "https://github.com/Bee-ruche/registre/blob/main/docs/join.md"
+DEFAULT_JOIN_URL = "https://github.com/Bee-ruche/hive/blob/main/docs/join.md"
 ID_MAX = 2 ** 63 - 1  # an account's numeric id: a whole number in this range, never a string
 TASK_ID_MAX, PROJECT_MAX, LINE_MAX = 64, hive.ID_CHARS, 1_000_000  # (a project's id: as long as the hive's health prints one)
 STATUSES = ("done", "dealt", "open", "closed")  # the bar's order
@@ -118,7 +118,8 @@ STATUS_WORDS = {"done": "done", "dealt": "being worked on", "open": "open", "clo
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 WEEK = dt.timedelta(days=7)
 YEARS = (2000, 2999)  # an instant outside these years is not one
-MODELS_SHOWN, RECENT_SHOWN = 30, 30  # rows of two of index.html's tables; the members' table and the cards are not capped
+MODELS_SHOWN, RECENT_SHOWN = 30, 30  # rows of two of index.html's tables; the members' list and the cards are not capped
+RECENT_LISTED = 10  # of the recent integrations, those index.html lists unfolded; the others of RECENT_SHOWN are folded below them
 # How many candidates of a model were judged, next to how many were accepted, says how many were refused. With few
 # members behind a model, that is a figure about them: the page of an accepted contribution names its member and the
 # model it declared. So a model's judged count and its rate are shown once this many accounts stand behind them.
@@ -1219,8 +1220,8 @@ class Link(str):
     """An address this file built itself: el() accepts no other value for href."""
 
 
-TAGS = frozenset("html head meta title style body header main footer section div span p a h1 h2 table thead tbody tr th td "
-                 "code strong svg rect path text".split())
+TAGS = frozenset("html head meta title style body header main footer section nav div span p a h1 h2 h3 table thead tbody tr th td "
+                 "ul li details summary code strong b svg rect path text".split())
 VOID = frozenset(("meta",))
 ATTRIBUTE = re.compile(r"[A-Za-z][A-Za-z0-9-]*\Z")
 FORBIDDEN_ATTRIBUTES = frozenset(("style", "src", "srcdoc", "srcset", "action", "formaction", "data", "poster", "ping", "background"))
@@ -1285,12 +1286,16 @@ def commit_link(repo_url, commit):
 # #1a1a19) for colour-blind and normal vision; two of them are faint on the light surface, which is why each part's
 # number is written beside its swatch. Text never wears a data colour: it is --ink or --ink2, which stand at 19:1 and
 # 7.4:1 on the light page and surface, 16:1 and 9.6:1 on the dark ones (the tests compute them).
-# Narrow screens (40rem and less): a « stack » table shows each row as a block, see table().
+# Narrow screens (40rem and less): a « stack » table shows each row as a block, see table(); the two boxes of the first
+# screen stand one above the other.
+# What a stranger reads first is unfolded; what the architect reads most is folded (« details »), with its heading in
+# its « summary », so that a folded block keeps its title (render_html()). --tint, behind the latest contribution,
+# holds --ink and --ink2 at 7:1 or more, light and dark.
 CSS = Markup("""
-:root{color-scheme:light dark;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:#e1e0d9;--honey:#a86d00;
+:root{color-scheme:light dark;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:#e1e0d9;--honey:#a86d00;--tint:#fbf3e1;
 --s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100}
 @media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--line:#2c2c2a;
---honey:#e9ab22;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500}}
+--honey:#e9ab22;--tint:#262017;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:break-word}
@@ -1298,23 +1303,45 @@ main,header,footer{max-width:60rem;margin:0 auto;padding:0 1rem}
 .one main,.one header,.one footer{max-width:40rem}
 header{padding-top:1.5rem}
 footer{padding:1.5rem 1rem 3rem;color:var(--ink2);font-size:.85rem}
-.hive{margin:0;color:var(--ink2);font-size:.85rem;letter-spacing:.08em;text-transform:uppercase}
+.hive,.kicker{margin:0;color:var(--ink2);font-size:.85rem;letter-spacing:.08em;text-transform:uppercase}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.2rem 1rem;margin-bottom:.6rem}
+nav{display:flex;flex-wrap:wrap;gap:.2rem 1.1rem;font-size:.92rem}
 h1{margin:.1rem 0 .3rem;font-size:2rem;line-height:1.2;overflow-wrap:anywhere}
 h2{margin:0 0 .8rem;font-size:1.15rem}
+h2.kicker{margin:0 0 .2rem}
+h3{margin:0;font-size:1.05rem}
 p{margin:.4rem 0}
 .lead{margin:0;font-size:1.05rem;overflow-wrap:anywhere}
 .what{margin:.3rem 0 0;color:var(--ink2);overflow-wrap:anywhere}
 .none,.latest{margin:1rem 0 0;padding:.7rem 1rem;border:1px solid var(--line);border-left:4px solid var(--honey);border-radius:6px;background:var(--surface)}
+.latest{background:var(--tint)}
 .latest p{margin:.2rem 0;overflow-wrap:anywhere}
 .figure{margin:.1rem 0 .2rem;font-size:2.3rem;font-weight:700;line-height:1.1;overflow-wrap:anywhere}
 .figure span{display:block;margin-top:.2rem;font-size:1.1rem;line-height:1.3}
 h1.figure{margin:.3rem 0 .6rem;font-size:3.4rem;line-height:1.05}
 h1.figure span{margin-top:.3rem;font-size:1.25rem}
 .story{overflow-wrap:anywhere}
-.steps{margin:.9rem 0 0}
 section{margin:1.5rem 0;padding:1.1rem 1.1rem 1.2rem;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1rem;margin:1.5rem 0 0}
+.hero>section{margin:0}
+.hero>.join{border-left:1px solid var(--line);border-top:4px solid var(--honey)}
+.big{margin:.3rem 0 0;font-size:2.4rem;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.big span{font-size:1.1rem;font-weight:400;color:var(--ink2)}
+ul.legend{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;margin:.3rem 0;padding:0;list-style:none;font-size:.92rem}
+ul.members{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .6rem;padding:0;list-style:none}
+ul.members li{padding:.25rem .8rem;border:1px solid var(--line);border-radius:999px;background:var(--page);font-size:.92rem}
+h2.more{margin:2.2rem 0 .4rem}
+details{margin:.8rem 0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+summary{cursor:pointer;padding:.8rem 1.1rem}
+summary h3{display:inline}
+details[open]>summary{border-bottom:1px solid var(--line)}
+details>.in{padding:.4rem 1.1rem 1.1rem}
+section details,details details{background:var(--page)}
+section details>summary,details details>summary{padding:.55rem .9rem}
+.lines p{margin:.2rem 0;font:.84rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 a{color:inherit;text-decoration:underline;text-decoration-color:var(--honey);text-decoration-thickness:2px;text-underline-offset:3px}
 a:hover{text-decoration-color:var(--ink)}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--honey);outline-offset:2px;border-radius:4px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.9rem 1.2rem}
 .label{color:var(--ink2);font-size:.85rem}
 .value{font-size:1.7rem;font-weight:600;line-height:1.25}
@@ -1345,6 +1372,7 @@ overflow-wrap:anywhere;user-select:all}
 .go:hover{border-color:var(--ink)}
 @media (min-width:40.01rem){.stack th,.stack td a,.stack td code{white-space:nowrap}.stack td{overflow-wrap:anywhere}.stack table{min-width:27rem}}
 @media (max-width:40rem){
+.hero{grid-template-columns:1fr}
 .stack table,.stack tbody,.stack tr,.stack th,.stack td{display:block}
 .stack thead{display:none}
 .stack tr{padding:.55rem 0;border-bottom:1px solid var(--line)}
@@ -1563,18 +1591,20 @@ LEVEL_WORDS = {  # what each level of the forecast means (hive.forecast; docs/cu
 
 
 def forecast_block(said, lines):
-    """The section on the project's forecast (read_forecast): its level first, with what it means, then the forecast's
-    own lines (hive.forecast_lines), as `hive.py forecast` prints them, and the suggestions apart, in a box of their own,
-    each with the setting or the file it names. Numbers, codes, dates, the project's repository and the hive's fixed
-    sentences: nothing else is in them."""
+    """The block on the project's forecast (read_forecast): its level first, with what it means (render_html() says the
+    level in the block's summary too); then the suggestions apart, in a box of their own, each with the setting or the
+    file it names; then the forecast's own lines (hive.forecast_lines), as `hive.py forecast` prints them, folded. Numbers,
+    codes, dates, the project's repository and the hive's fixed sentences: nothing else is in them."""
     told = [line for line in lines if not line.startswith("SUGGEST ")]
     asked = [line.partition(": ") for line in lines if line.startswith("SUGGEST ")]
-    block = [el("div", tile("Level", said["level"], LEVEL_WORDS[said["level"]]), class_="tiles"), [el("p", line) for line in told]]
+    block = [el("div", tile("Level", said["level"], LEVEL_WORDS[said["level"]]), class_="tiles")]
     if asked:
         block.append(el("div", el("p", el("strong", "Suggested")), [el("p", el("code", head[len("SUGGEST "):]), ": ", rest) for head, _, rest in asked],
                         class_="none"))
     elif said["level"] != "paused":
         block.append(el("p", "Nothing is suggested.", class_="soft"))
+    block.append(el("details", el("summary", "The forecast's lines, as « hive.py forecast » prints them"),
+                    el("div", [el("p", line) for line in told], class_="in lines")))
     block.append(el("p", "Read after each run from the ledger, the tasks and the backlog of the published branch, as the hive's "
                          "« hive.py forecast » prints it: it decides nothing. « At the fastest » is the quick end of the probable range "
                          "of the pace. No member is named.", class_="note"))
@@ -1628,41 +1658,61 @@ def map_block(found):
     return block
 
 
+def fold(anchor, heading, hint, *content):
+    """A block for the curious and for the architect (render_html()): folded, its heading in its summary, so that the
+    folded block keeps its title, and after it a few words of this file's that say what the block holds."""
+    return el("details", el("summary", el("h3", heading), el("span", f" · {hint}", class_="soft")), el("div", content, class_="in"), id=anchor)
+
+
+def plural(count, word):
+    return f"{count:,} {word}{'' if count == 1 else 's'}"
+
+
 def render_html(data, title, repo_url, join):
-    """index.html: what this is, the latest accepted contribution, how to take part; then the counters and the tables."""
+    """index.html. The first screen, on a phone too: what this is, in one sentence; how far the project is, beside how
+    to take part (the block whose link leads to the join page is at the end of the page); the latest contribution the
+    judge accepted, with the figure it measured and who it is credited to. Then this week, the recent integrations and
+    the members. Then, folded for the curious and for the architect, each block under its heading: the tasks that need
+    attention, the forecast, the map of the tasks, what was refused, the models, the parts of the project that asks
+    preferred, three measures. How to take part closes the page."""
     project = data["project"] or "A hive project"
     totals, week, measures, tasks = data["totals"], data["week"], data["measures"], data["tasks"]
     integrations = totals["integrations"]
-    sections = []
 
     if tasks is None:
         progress = el("p", "The project's task list is not published yet.", class_="soft")
     else:
-        progress = [el("div", [tile(STATUS_WORDS[status].capitalize(), tasks[status], swatch=f"s{position}")
-                               for position, status in enumerate(STATUSES, 1)], class_="tiles"),
+        progress = [el("p", f"{tasks['done']:,}", el("span", f" of {tasks['total']:,} tasks done"), class_="big"),
                     progress_bar(tasks) if tasks["total"] else None,
-                    el("p", f"Tasks in all: {tasks['total']}. A task is done when the judge accepted a candidate for it.", class_="note")]
+                    el("ul", [el("li", el("span", class_=f"sw s{position}"), f"{tasks[status]:,} {STATUS_WORDS[status]}")
+                              for position, status in enumerate(STATUSES, 1)], class_="legend"),
+                    el("p", "A task is done when the judge accepted a candidate for it.", class_="note")]
     base = data["trusted_base"]
-    if base is not None:  # the project bounds its active members (read_base())
-        progress = [*(progress if isinstance(progress, list) else [progress]),
-                    el("p", f"Members: {base['active']:,} active (holding a task, or with a contribution accepted in the last "
-                                      f"{base['active_days']:,} days); the project takes {base['cover']:,} at most. "
-                                      + ("A new member is dealt a task now." if base["takes_new"] else "A new member is dealt a task once there is room."),
-                                 class_="note")]
-    sections.append(el("section", el("h2", "Progress"), progress))
-    if data.get("forecast") is not None and data.get("_forecast_lines"):
-        sections.append(el("section", el("h2", "Forecast"), forecast_block(data["forecast"], data["_forecast_lines"])))
-    if data.get("attention") is not None:
-        sections.append(el("section", el("h2", "Tasks that need attention"), attention_block(data["attention"])))
-    if data.get("map") is not None:
-        sections.append(el("section", el("h2", "The map of the tasks"), map_block(data["map"])))
+    takes = None if base is None else el(  # (the project bounds its active members: read_base())
+        "p", f"Members: {base['active']:,} active (holding a task, or with a contribution accepted in the last {base['active_days']:,} days); "
+             f"the project takes {base['cover']:,} at most. "
+             + ("A new member is dealt a task now." if base["takes_new"] else "A new member is dealt a task once there is room."), class_="note")
+    hero = el("div", el("section", el("h2", "Progress", class_="kicker"), progress, id="progress"), join_block(None, takes, top=True),
+              class_="hero")
 
-    sections.append(el("section", el("h2", "This week"), el("div", [
+    if data["recent"]:
+        item = data["recent"][0]
+        own = win_page_link(item["commit"])
+        opening = el("div", el("p", "Latest accepted contribution", class_="label"),
+                     el("p", gain_text(item["figure"]["gain"]), el("span", better(item["figure"]["metric"])), class_="figure") if item["figure"]
+                     else el("p", "Accepted by the judge", class_="figure"),
+                     el("p", el("code", item["task"]), " ", el("span", item["title"], class_="soft")) if item["task"] else None,
+                     el("p", "by ", member_cell(item["login"], item["member_id"]), f" · {date(item['at'])}",
+                        [" · ", el("a", "what the judge measured", href=own)] if own is not None else None), class_="latest")
+    else:
+        opening = el("p", "Nothing has been integrated yet. The first contribution the judge accepts will appear here.", class_="none")
+
+    this_week = el("section", el("h2", "This week"), el("div", [
         tile("Integrations", week["integrations"], "in the last 7 days"),
         tile("Members with an integration", week["members"]),
         tile("Candidates judged", week["judged"]),
         tile("Acceptance rate", percent(week["acceptance_rate"]), f"{week['accepted']} accepted of {week['judged']} judged"),
-    ], class_="tiles")))
+    ], class_="tiles"), id="week")
 
     if data["recent"]:
         rows = []
@@ -1674,20 +1724,22 @@ def render_html(data, title, repo_url, join):
             when = el("a", day(item["at"]), href=own) if own is not None else day(item["at"])
             rows.append([when, task, figure_words(item["figure"]) if item["figure"] else el("span", "no figure", class_="soft"),
                          member_cell(item["login"], item["member_id"]), el("a", short, href=link, rel="nofollow noopener") if link is not None else short])
-        recent = [table([("Date", False), ("Task", False), ("Measured", False), ("Member", False), ("Commit", False)], rows),
+        head = [("Date", False), ("Task", False), ("Measured", False), ("Member", False), ("Commit", False)]
+        earlier = rows[RECENT_LISTED:]  # (the latest first, a few of them; those before them folded)
+        recent = [table(head, rows[:RECENT_LISTED]),
+                  el("details", el("summary", plural(len(earlier), "earlier integration")), el("div", table(head, earlier), class_="in")) if earlier else None,
                   el("p", "A date links to the contribution's own page, wins/<commit>.html: everything the judge measured, how to check it, and its "
                           "card, wins/<commit>.svg. « Measured » is the figure the task asked for when this page was told which, else the largest "
                           "gain beyond the noise.", class_="note")]
     else:
         recent = el("p", "Nothing has been integrated yet.", class_="soft")
-    sections.append(el("section", el("h2", "Recent integrations"), recent))
 
     if data["members"]:
         count = len(data["members"])
-        rows = [[member_cell(m["login"], m["id"]), m["integrations"],
-                 [el("a", "card", href=Link(card_name(m["id"]))), " · ", el("a", "badge", href=Link(badge_name(m["id"])))]] for m in data["members"]]
-        members = [table([("Member", False), ("Accepted contributions", True), ("To show", False)], rows,
-                         ids=[f"member-{m['id']}" for m in data["members"]]),
+        listed = [el("li", member_cell(m["login"], m["id"]), " ", el("b", f"{m['integrations']:,}"), " accepted ",
+                     el("span", "· ", el("a", "card", href=Link(card_name(m["id"]))), " · ", el("a", "badge", href=Link(badge_name(m["id"]))),
+                        class_="soft"), id=f"member-{m['id']}") for m in data["members"]]
+        members = [el("ul", listed, class_="members"),
                    el("p", f"{count} member{' has' if count == 1 else 's have'} a contribution the judge accepted. They are listed in the "
                            "alphabetical order of their logins: nobody is ranked, and this page adds up what was refused for the project, "
                            "not for a member. It hides nothing: the hive's ledger is public and records every answer, refused ones included, "
@@ -1697,22 +1749,21 @@ def render_html(data, title, repo_url, join):
                            "they stay right when an account is renamed.", class_="note")]
     else:
         members = el("p", "No member has an integration yet.", class_="soft")
-    sections.append(el("section", el("h2", "Members"), members))
 
-    if data["models"]:
-        def named(row):
-            return el("code", row["model"]) if row["model"] is not None else el("span", "undeclared", class_="soft")
-        told = [m for m in data["models"] if not m["too_few_members"]]
-        shown, rest = told[:MODELS_SHOWN], told[MODELS_SHOWN:]
-        rows = [[named(m), m["judged"], m["accepted"], percent(m["acceptance_rate"])] for m in shown]
-        if rest:
-            judged, accepted = sum(m["judged"] for m in rest), sum(m["accepted"] for m in rest)
-            rows.append([el("span", f"{len(rest)} others", class_="soft"), judged, accepted, percent(rate(accepted, judged))])
-        rows += [[named(m), TOO_FEW, m["accepted"], TOO_FEW] for m in data["models"] if m["too_few_members"]]
-        models = table([("Model", False), ("Judged", True), ("Accepted", True), ("Rate", True)], rows)
-    else:
-        models = el("p", "No candidate has been judged yet.", class_="soft")
-    sections.append(el("section", el("h2", "Models"), models, el("p", "Declared by each worker: a statistic, not a proof. " + MODELS_NOTE, class_="note")))
+    # For the curious and for the architect: folded, each under its heading, with a few words that say what it holds.
+    folds = []
+    attention = data.get("attention")
+    if attention is not None:
+        stuck = len(attention["stuck"]) + attention["stuck_left_out"]
+        folds.append(fold("attention", "Tasks that need attention",
+                          "nothing left to do" if attention["starving"] else plural(stuck, "stuck task") if stuck else "no stuck task",
+                          attention_block(attention)))
+    if data.get("forecast") is not None and data.get("_forecast_lines"):
+        folds.append(fold("forecast", "Forecast", f"level {data['forecast']['level']}", forecast_block(data["forecast"], data["_forecast_lines"])))
+    if data.get("map") is not None:
+        found = data["map"]
+        folds.append(fold("map", "The map of the tasks", plural(found["tasks"], "task") + (f", {found['cut']:,} cut again" if found["cut"] else ""),
+                          map_block(found)))
 
     if data["refusals"]:
         rows = [[el("code", r["reason"]) if r["reason"] else el("span", "unknown", class_="soft"), r["count"],
@@ -1748,29 +1799,45 @@ def render_html(data, title, repo_url, join):
                             "is its answer, whatever it measured: these were short of the probe's goal, and were neither refused nor "
                             "integrated. One answer from one member is weak evidence. No member is named."
                             + (f" Earlier ones, not listed: {left:,}." if left else ""), class_="note")]
-    sections.append(el("section", el("h2", "What was refused, and why"), refusals))
+    folds.append(fold("refused", "What was refused, and why", f"{totals['refused']:,} refused" if totals["refused"] else "none refused", refusals))
+
+    if data["models"]:
+        def named(row):
+            return el("code", row["model"]) if row["model"] is not None else el("span", "undeclared", class_="soft")
+        told = [m for m in data["models"] if not m["too_few_members"]]
+        shown, rest = told[:MODELS_SHOWN], told[MODELS_SHOWN:]
+        rows = [[named(m), m["judged"], m["accepted"], percent(m["acceptance_rate"])] for m in shown]
+        if rest:
+            judged, accepted = sum(m["judged"] for m in rest), sum(m["accepted"] for m in rest)
+            rows.append([el("span", f"{len(rest)} others", class_="soft"), judged, accepted, percent(rate(accepted, judged))])
+        rows += [[named(m), TOO_FEW, m["accepted"], TOO_FEW] for m in data["models"] if m["too_few_members"]]
+        models = table([("Model", False), ("Judged", True), ("Accepted", True), ("Rate", True)], rows)
+    else:
+        models = el("p", "No candidate has been judged yet.", class_="soft")
+    folds.append(fold("models", "Models", "declared by each worker", models,
+                      el("p", "Declared by each worker: a statistic, not a proof. " + MODELS_NOTE, class_="note")))
 
     preferences = data["preferences"]
     if preferences["named"]:  # what the hive did with the part of the project an ask preferred: line by line, and no member
         rows = [[day(item["at"]), task_cell(item), prefer_words(item)] for item in preferences["recent"]] \
             or [[el("span", "none to list", class_="soft"), "", ""]]
         why = "; ".join(f"{PREFER_WORDS[r['because']]} ({r['count']:,})" for r in preferences["not_kept"])
-        sections.append(el("section", el("h2", "Parts of the project that asks preferred"),
-                           el("p", f"Deals whose ask named a part of the project: {preferences['named']:,}. Kept: {preferences['kept']:,}."
-                                   + (f" Not kept: {why}." if why else "")),
-                           table([("Date", False), ("Task dealt", False), ("What the ask preferred, and what the hive did", False)], rows),
-                           el("p", "A member may say which part of the project it prefers: one of the files the project's tasks name. The hive "
-                                   "follows it only when its own rules lose nothing by it: the member's last deal was accepted, and at least "
-                                   "two tasks of that part were among those it could be dealt anyway. A preference never changes who is "
-                                   "served first, and chooses no task. The "
-                                   f"latest {PREFERS_SHOWN} are listed, and no member is named. A deal whose preference waits for its "
-                                   "member's first accepted deal, or for the next one, is counted above and not listed: the task of a row "
-                                   "may be one a member is named for elsewhere on this page, which says nothing refused of a person.",
-                              class_="note")))
+        folds.append(fold("preferred", "Parts of the project that asks preferred", f"named in {plural(preferences['named'], 'deal')}",
+                          el("p", f"Deals whose ask named a part of the project: {preferences['named']:,}. Kept: {preferences['kept']:,}."
+                                  + (f" Not kept: {why}." if why else "")),
+                          table([("Date", False), ("Task dealt", False), ("What the ask preferred, and what the hive did", False)], rows),
+                          el("p", "A member may say which part of the project it prefers: one of the files the project's tasks name. The hive "
+                                  "follows it only when its own rules lose nothing by it: the member's last deal was accepted, and at least "
+                                  "two tasks of that part were among those it could be dealt anyway. A preference never changes who is "
+                                  "served first, and chooses no task. The "
+                                  f"latest {PREFERS_SHOWN} are listed, and no member is named. A deal whose preference waits for its "
+                                  "member's first accepted deal, or for the next one, is counted above and not listed: the task of a row "
+                                  "may be one a member is named for elsewhere on this page, which says nothing refused of a person.",
+                             class_="note")))
 
     waiting = measures["waiting"]
     runs = measures["judge_runs_per_integration"]
-    sections.append(el("section", el("h2", "Three measures"), el("div", [
+    folds.append(fold("measures", "Three measures", f"yield {percent(measures['yield'])}", el("div", [
         tile("Yield", percent(measures["yield"]), f"{totals['accepted']} accepted of {totals['judged']} judged"),
         tile("Time to an answer", "n/a", "the ledger records when a candidate was answered, not when it was pushed"
              + (f"; {waiting['count']} waiting now, the oldest for {duration(waiting['oldest_seconds'])}" if waiting else "")),
@@ -1779,8 +1846,6 @@ def render_html(data, title, repo_url, join):
              f"{totals['judge_runs'] - totals['judge_answers']} did not; integrations: {integrations}"),
     ], class_="tiles")))
 
-    sections.append(join_block(join))
-
     left_out = data["ledger"]["unreadable_lines"] + data["ledger"]["events_left_out"]
     odd = "".join(f" {words}: {data['ledger'][key]}." for key, words in (
         ("lines_after_now", "Ledger lines dated after that instant, left out until then"),
@@ -1788,24 +1853,14 @@ def render_html(data, title, repo_url, join):
     head = el("head", el("meta", charset="utf-8"), el("meta", name="viewport", content="width=device-width, initial-scale=1"),
               el("meta", http_equiv="Content-Security-Policy", content=CSP), el("meta", name="referrer", content="no-referrer"),
               el("title", f"{project} · La Ruche"), el("style", CSS))
-    # The first screen, on a phone too: what this is, in one sentence; the latest contribution the judge accepted, with
-    # the figure it measured and who it is credited to; how to take part (the block is at the end of the page). The
-    # counters and the tables come after.
-    if data["recent"]:
-        item = data["recent"][0]
-        own = win_page_link(item["commit"])
-        opening = el("div", el("p", "Latest accepted contribution", class_="label"),
-                     el("p", gain_text(item["figure"]["gain"]), el("span", better(item["figure"]["metric"])), class_="figure") if item["figure"]
-                     else el("p", "Accepted by the judge", class_="figure"),
-                     el("p", el("code", item["task"]), " ", el("span", item["title"], class_="soft")) if item["task"] else None,
-                     el("p", "by ", member_cell(item["login"], item["member_id"]), f" · {date(item['at'])}",
-                        [" · ", el("a", "what the judge measured", href=own)] if own is not None else None), class_="latest")
-    else:
-        opening = el("p", "Nothing has been integrated yet. The first contribution the judge accepts will appear here.", class_="none")
+    nav = el("nav", el("a", "Integrations", href=Link("#recent")), el("a", "Members", href=Link("#members")), el("a", "Take part", href=Link("#join")),
+             aria_label="This page")
     body = el("body",
-              el("header", el("p", "La Ruche", class_="hive"), el("h1", project), el("p", title, class_="lead") if title else None,
-                 el("p", WHAT, class_="what"), opening, el("p", el("a", "How to take part", href=Link("#join"), class_="go"), class_="steps")),
-              el("main", sections),
+              el("header", el("div", el("p", "La Ruche", class_="hive"), nav, class_="top"), el("h1", project),
+                 el("p", title, class_="lead") if title else None, el("p", WHAT, class_="what")),
+              el("main", hero, opening, this_week, el("section", el("h2", "Recent integrations"), recent, id="recent"),
+                 el("section", el("h2", "Members"), members, id="members"),
+                 el("h2", "For the curious, and for the architect", class_="kicker more"), folds, join_block(join)),
               el("footer", el("p", f"Made from the project's public ledger, as of {data['generated_at']}. No script, no tracker, nothing loaded from elsewhere."
                               + (f" Ledger lines that could not be read and are left out: {left_out}." if left_out else "") + odd)))
     return "<!DOCTYPE html>\n" + el("html", head, body, lang="en") + "\n"
@@ -2050,8 +2105,16 @@ LOCAL_JOIN = Link("join.html")  # --join: the join page is beside index.html, so
 UP = Link("../index.html")  # the project's page, from a page under wins/
 
 
-def join_block(join, more=None):
-    """How to take part, in the same words on every page: what happens, and one link. No counter, no deadline."""
+def join_block(join, more=None, top=False):
+    """How to take part, in the same words on every page: what happens, and one link. No counter, no deadline.
+
+    At the end of every page, the block whose link leads to the join page, `more` after it (on the page of an
+    integration, the way back to the project's). The project's page shows it at its top too (`top`), beside its
+    progress: under a heading of its own, with `more` (what the project says of new members, when it bounds them) and a
+    link down to the block at the end; no anchor, and no second link to the join page."""
+    if top:
+        return el("section", el("h2", "Take part with your AI"), el("p", JOIN_WORDS), more,
+                  el("p", el("a", "How to take part", href=Link("#join"), class_="go")), class_="join")
     return el("section", el("h2", "How to take part"), el("p", JOIN_WORDS), el("p", el("a", "How to join", href=join, class_="go")),
               el("p", more) if more is not None else None, class_="join", id="join")
 

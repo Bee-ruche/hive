@@ -4,11 +4,11 @@
     python3 tools/hive/home.py --out <folder> [--registry <the hive's repository>]
 
 It checks every project hive/projects.json names, as `listing.py check --all` does (and prints the same lines), and
-writes one file, <folder>/index.html: a card for each project that passes every check, and none for the others. Above
-the cards, "Start your own project": the five steps of docs/architect.md for a person who is no developer, with the
-progress page's own times and percentages, and the line to give one's AI, docs/architect.md's own. No
-person chooses what is listed; a person may only remove a listed project afterwards, on a report under
-docs/listing.md (hive/delisted.json).
+writes one file, <folder>/index.html: what the hive is, two doors (work for a project, or start one), a card for each
+project that passes every check, and none for the others. Below the cards, "Start your own project": the five steps
+of docs/architect.md for a person who is no developer, with the progress page's own times (and its percentages,
+folded), and the line to give one's AI, docs/architect.md's own. No person chooses what is listed; a person may only
+remove a listed project afterwards, on a report under docs/listing.md (hive/delisted.json).
 
 One project never stops the page: whatever goes wrong while a project is checked fails that project's checks, and
 the build goes on, within BUILD_SECONDS in all (a project not reached by then is « not checked in time »). When
@@ -107,22 +107,49 @@ CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
        + base64.b64encode(hashlib.sha256(SCRIPT.encode("utf-8")).digest()).decode("ascii")
        + "'; base-uri 'none'; form-action 'none'")
 # The same sober style as the architect's progress page (hive.SOBER_CSS), so that both read as one product, and what
-# this page adds: the banner, the projects' cards, the path's steps.
+# this page adds: a wider column for the cards (the text in it no wider than the progress page's), the bar at the top,
+# the two doors, the banner, the projects' cards, the path's steps. The mark is drawn by an inline SVG, hidden from
+# screen readers, in the accent.
 CSS = hive.SOBER_CSS + """
+main{max-width:62rem}
+main>p,section>p,.door p{max-width:46rem}
+header.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.3rem 1rem;max-width:62rem;margin:0 auto;padding:.9rem 1rem 0}
+.brand{display:flex;align-items:center;gap:.45rem;margin:0;font-weight:700}
+.brand svg{width:1.5rem;height:1.5rem}
+.rim{fill:none;stroke:var(--accent);stroke-width:3}
+.core{fill:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:.2rem 1.1rem;font-size:.92rem}
+.lead{font-size:1.1rem}
+.doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:1rem;margin:1.2rem 0}
+.doors .door{display:flex;flex-direction:column;margin:0;border-top:4px solid var(--accent)}
+.door .go{margin-top:auto}
+.who{margin:0;color:var(--ink2);font-size:.85rem;font-weight:600}
+.go a{display:inline-block;padding:.45rem .9rem;border:2px solid var(--accent);border-radius:6px;font-weight:600;text-decoration:none}
 .banner{padding:.6rem .9rem;font-weight:600;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px}
 .plain{padding:0;background:none;border:0}
+.plain details{margin:.6rem 0;padding:.6rem .9rem;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(26rem,100%),1fr));gap:1rem;margin-top:1rem}
+.cards .card{margin:0}
+.card h3 a{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .card dl{display:grid;grid-template-columns:max-content 1fr;gap:.1rem 1rem;margin:.6rem 0}
 .card dt{color:var(--ink2)}
 .card dd{margin:0}
 .entry{margin:.6rem 0 .2rem}
 .entry p{margin:.4rem 0 .2rem;color:var(--ink2);font-size:.9rem}
 .warning{padding-left:.7rem;color:var(--ink2);font-size:.9rem;border-left:3px solid var(--accent)}
+.split{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1.5rem;margin-top:1rem}
+.panel{padding:1rem 1.1rem;background:var(--page);border:1px solid var(--line);border-radius:10px}
+.begin{margin-top:1.2rem;padding-top:.8rem;border-top:1px solid var(--line)}
 ol.path{margin:.6rem 0;padding:0;list-style:none}
 ol.path li{margin:.9rem 0}
 ol.path li p{margin:.2rem 0}
 ul.needs{margin:.4rem 0;padding-left:1.2rem}
 footer ul{padding-left:1.2rem}
+@media (max-width:44rem){.split{grid-template-columns:1fr}}
 """
+LISTED = "How a project gets listed, and what being listed means"  # the folded texts' summary: HOW_LISTED, JOINING, FIGURES
+MARK = ('<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path class="rim" d="M16 2 28 9v14l-12 7-12-7V9z"/>'
+        '<path class="core" d="M16 10l6 3.5v7L16 24l-6-3.5v-7z"/></svg>')  # the hive's mark: a hexagon, and its core
 # "Start your own project": for a person who is no developer. The steps, their times and what each is are the progress
 # page's own (hive.PROGRESS_STEP_SAID), and the percentage each ends at is the progress page's own count (START_SCALE),
 # so that the two pages say the same; the line to give one's AI is docs/architect.md's, word for word (test_home.py).
@@ -147,6 +174,12 @@ START_HOW = ("Start your AI assistant in a folder that holds no copy of your pro
 # docs/architect.md, "With your own AI": the line a person gives their AI to begin (test_home.py holds it to that text).
 START_LINE = ("Help me put <owner/project> in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect and "
               "follow its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.")
+# The percentages of the progress page, step by step: folded under this summary (the founder decides whether they stay).
+START_SHARES = "The percentage your progress page shows once each step is done"
+# The two doors: whom each is for, its heading, what it says (this page's own sentences: COST, START_WHAT's first),
+# where it leads on the page, and the link's words.
+DOORS = (("I have AI quota to spare", "Work for a project", COST, "#projects", "See the projects"),
+         ("I have a project", "Start a project", START_WHAT[0], "#start", "Start your own project"))
 
 
 def start_scale():
@@ -163,21 +196,26 @@ def start_scale():
 
 
 def start_html():
-    """The part "Start your own project", as text."""
-    parts = ['<section class="now" id="start">', "<h2>Start your own project</h2>", *(f"<p>{e(sentence)}</p>" for sentence in START_WHAT),
-             "<h3>Five steps, with your AI</h3>", '<ol class="path">']
+    """The part "Start your own project", as text: the five steps, each with its time and what it is; the share of the
+    way each ends at, as the progress page counts it, folded; beside them, what one needs and what one's own hands do;
+    then the line to give one's AI."""
+    steps, shares = [], []
     for number, (title, reached, total) in enumerate(start_scale(), 1):
         name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
         percent = hive.progress_percent(reached, total)
-        parts.append(f'<li><div class="head"><strong>{number}. {e(name)}</strong><span class="soft">{e(time_taken)}</span></div>'
-                     f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}'
-                     f'<p class="soft">{percent} % of the way once this step and those before it are done</p><p>{e(about)}</p></li>')
-    parts += ["</ol>", f'<p class="soft">{e(START_TIME)}</p>', "<h3>What you need</h3>", '<ul class="needs">',
-              *(f"<li>{e(need)}</li>" for need in START_NEEDS), "</ul>", f"<p>{e(START_HANDS)}</p>",
-              "<h3>To begin</h3>", f"<p>{e(START_HOW)}</p>",
-              f'<pre><code id="start-line">{e(START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>',
-              f'<p>The whole path, for you to read: <a href="{e(DOCS)}docs/architect.md">docs/architect.md</a>. Your AI keeps a page '
-              "on your machine that shows the same steps, with your project's percentage.</p>", "</section>"]
+        steps.append(f'<li><div class="head"><strong>{number}. {e(name)}</strong><span class="soft">{e(time_taken)}</span></div><p>{e(about)}</p></li>')
+        shares.append(f'<li><div class="head"><strong>{number}. {e(name)}</strong><span class="pct">{percent} %</span></div>'
+                      f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}'
+                      f'<p class="soft">{percent} % of the way once this step and those before it are done</p></li>')
+    parts = ['<section class="now" id="start">', "<h2>Start your own project</h2>", *(f"<p>{e(sentence)}</p>" for sentence in START_WHAT),
+             '<div class="split">', "<div>", "<h3>Five steps, with your AI</h3>", '<ol class="path">', *steps, "</ol>",
+             f'<p class="soft">{e(START_TIME)}</p>', f"<details><summary>{e(START_SHARES)}</summary>", '<ol class="path">', *shares, "</ol>",
+             "</details>", "</div>", '<div class="panel">', "<h3>What you need</h3>", '<ul class="needs">',
+             *(f"<li>{e(need)}</li>" for need in START_NEEDS), "</ul>", f"<p>{e(START_HANDS)}</p>", "</div>", "</div>",
+             '<div class="begin">', "<h3>To begin</h3>", f"<p>{e(START_HOW)}</p>",
+             f'<pre><code id="start-line">{e(START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>',
+             f'<p>The whole path, for you to read: <a href="{e(DOCS)}docs/architect.md">docs/architect.md</a>. Your AI keeps a page '
+             "on your machine that shows the same steps, with your project's percentage.</p>", "</div>", "</section>"]
     return "\n".join(parts)
 
 
@@ -197,41 +235,52 @@ def card_html(card, index):
         entries.append(f'<div class="entry"><p>{e(label)}</p><pre><code id="{mark}">{e(line.format(repository=repository))}</code></pre>'
                        f'<button type="button" data-copy="{mark}" hidden>Copy</button></div>')
     judge = (f'<a href="{e(DOCS)}docs/{e(kind)}-judge.md">{e(kind)}</a>' if kind else "unknown")
+    # The warning comes before the lines, always: no line is read before what pasting it does. A bar, drawn and hidden
+    # from screen readers (the list below says the same in words), shows the tasks done beside those left to do.
     return (f'<article class="card">\n<h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>\n'
-            + (f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description else "<p>No description.</p>\n") +
+            + (f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description else "<p>No description.</p>\n")
+            + hive.progress_svg(numbers["done"], 0, numbers["done"] + numbers["open"]) +
             f'<dl><dt>Judge</dt><dd>{judge}</dd>'
             f'<dt>Tasks, as its state says</dt><dd>{numbers["open"]} left to do (open or dealt), {numbers["done"]} done</dd>'
             f'<dt>Members, as its ledger says</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
             f'<dt>Last acceptance, as its ledger says</dt><dd>{e(last)}</dd></dl>\n'
             f'<p><a href="{e(listing.pages_address(repository))}">The project\'s page</a> · '
             f'<a href="https://github.com/{e(repository)}">Its repository</a></p>\n'
-            + "\n".join(entries) + "\n"
             f'<p class="warning"><strong>{e(WARNING_HEAD)}</strong> {e(WARNING.format(repository=repository))} '
-            f'<a href="{e(WARNING_LINK)}">{e(WARNING_LINK)}</a>.</p>\n</article>')
+            f'<a href="{e(WARNING_LINK)}">{e(WARNING_LINK)}</a>.</p>\n'
+            + "\n".join(entries) + "\n</article>")
 
 
 def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0):
-    """index.html, as text: the cards of the projects listed, in the order hive/projects.json names them; `checked`,
-    how many projects asked to be listed; `unchecked`, how many of them could not be checked this time."""
+    """index.html, as text: what the hive is; two doors, one for whoever has AI quota to give (to the projects) and
+    one for whoever has a project (to "Start your own project"); the banner; the cards of the projects listed, in the
+    order hive/projects.json names them, with how a project gets listed folded above them; then "Start your own
+    project". `checked`, how many projects asked to be listed; `unchecked`, how many of them could not be checked this
+    time."""
     parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">',
              '<meta name="referrer" content="no-referrer">',
-             "<title>La Ruche: the hive</title>", f"<style>{CSS}</style>", "</head>", "<body>", "<main>",
-             "<h1>La Ruche, the hive</h1>"]
+             "<title>La Ruche: the hive</title>", f"<style>{CSS}</style>", "</head>", "<body>",
+             f'<header class="top"><p class="brand">{MARK}La Ruche</p>'
+             '<nav aria-label="This page"><a href="#projects">Projects</a><a href="#start">Start a project</a></nav></header>', "<main>",
+             "<h1>La Ruche, the hive</h1>", f'<p class="lead">{e(WHAT[0])}</p>', *(f"<p>{e(sentence)}</p>" for sentence in WHAT[1:]),
+             '<div class="doors">']
+    for who, heading, said, place, go in DOORS:
+        parts.append(f'<section class="door"><p class="who">{e(who)}</p><h2>{e(heading)}</h2><p>{e(said)}</p>'
+                     f'<p class="go"><a href="{e(place)}">{e(go)}</a></p></section>')
+    parts.append("</div>")
     if not_open:
         parts.append(f'<p class="banner">{e(BANNER)}</p>')
-    parts += ["<section>", *(f"<p>{e(sentence)}</p>" for sentence in WHAT), f"<p>{e(COST)}</p>", "</section>",
-              start_html(),
-              '<section class="plain">', "<h2>Projects</h2>", f"<p>{e(HOW_LISTED)}</p>",
+    parts += ['<section class="plain" id="projects">', "<h2>Projects</h2>",
               f"<p>{len(cards)} of the {checked} projects that asked to be listed pass the checks today.</p>",
               *([f"<p>{e(UNCHECKED.format(count=unchecked))}</p>"] if unchecked else []),
-              f"<p>{e(JOINING)}</p>", f"<p>{e(FIGURES)}</p>"]
+              f"<details><summary>{e(LISTED)}</summary>", f"<p>{e(HOW_LISTED)}</p>", f"<p>{e(JOINING)}</p>", f"<p>{e(FIGURES)}</p>", "</details>"]
     if cards:
-        parts += [card_html(card, index) for index, card in enumerate(cards)]
+        parts += ['<div class="cards">', *(card_html(card, index) for index, card in enumerate(cards)), "</div>"]
     else:
         parts.append("<p>No project is listed yet.</p>")
-    parts += ["</section>", "<footer>", "<ul>",
+    parts += ["</section>", start_html(), "<footer>", "<ul>",
               *(f'<li><a href="{e(DOCS + path)}">{e(label)}</a></li>' for label, path in LINKS),
               f'<li><a href="{e(HIVE)}">The hive\'s repository</a></li>', "</ul>",
               f"<p>Made {e(hive.iso(instant))} from public data, by tools/hive/home.py.</p>", "</footer>",
