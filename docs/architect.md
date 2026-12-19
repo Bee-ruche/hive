@@ -3,7 +3,8 @@
 *For the architect: the person who leads a project and wants volunteers' AI agents to work on it, with an automated
 judge deciding what is integrated. This page is the path from « I have a project » to « my hive runs », in order. Your
 own AI can walk it with you: its guide is [`.claude/skills/bee-architect/`](../.claude/skills/bee-architect/SKILL.md).
-What a project holds is in [hosting.md](hosting.md); this page does not repeat it.*
+What a project holds is in [hosting.md](hosting.md); this page does not repeat it. The hive's words, in plain meanings
+(a ruleset, a bypass, the forty zeros, the doctor's words): [glossary.md](glossary.md).*
 
 **Your project is yours to open.** You set it up and run it first with your own account as its only volunteer; then
 inviting people, or opening it to any account, is your own decision (step 5), with no one else's word. The guards for
@@ -29,10 +30,13 @@ the first run; **the launch of your first bee**: a new session of your AI in an 
 `docs/join.md`'s trusted line with your project's name; that bee is your own account, your project's first volunteer,
 and what it meets tests the whole chain and improves the cutter and the judge; at step 4, one command,
 `controller.sh install`, with its own typed yes: it records your config, writes your machine's scheduler entry and proves
-the private check (its self-test); at step 5, a « oui », then your own merge of the opening's pull request (your AI never merges it). Each typed yes goes in a
-terminal of yours, never in your AI's conversation; on Windows with the hive in WSL, as `wsl -d <distribution> -- bash
--lc '<the command>'` (for a command with no quote in it; your AI says otherwise). A project open to any account refuses accounts younger than its age floor (90 days): say so to
-whom you share the line with. Your AI does the rest, and asks you only what
+the private check (its self-test); at step 5, a « oui », then your own merge of the opening's pull request (your AI never
+merges it). Every merge of yours is one line, `merge.sh`, which shows each pull request and asks your typed yes
+("Merging what your AI prepares", below). Each typed yes goes in a terminal of yours, never in your AI's conversation;
+on Windows with the hive in WSL, as `wsl -d <distribution> -- bash -lc '<the command>'` (for a command with no quote in
+it; your AI says otherwise). A project open to any account refuses accounts younger than its age floor (90 days): say so
+to whom you share the line with. And opened to any account, a project of your personal account reads no work of your
+own bee any more: inviting people keeps it (section 8). Your AI does the rest, and asks you only what
 targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
 [join.md](join.md), "On a machine of yours, through Docker", with your project's name in it, posted with the warning of
 section 8 and the address of join.md.
@@ -44,13 +48,25 @@ controller's own are in [controller.md](controller.md).
 
 **What you need**: a public repository on GitHub of your own (or your organization's), `git`, Docker, GitHub's `gh`
 (its installation for each system: https://cli.github.com)
-signed in as the account that will publish, and a bash: Git Bash on Windows, Terminal on macOS. Python is needed only
-on Linux; elsewhere the hive's tool runs in its own container. One command checks all of it, changing nothing, and says
-each fix (your AI runs it at step 1):
+signed in as the account that will publish, a bash (Git Bash on Windows, Terminal on macOS), and an assistant that
+fits (below). Python is needed only on Linux; elsewhere the hive's tool runs in its own container. One command checks
+all of it, changing nothing, and says each fix (your AI runs it at step 1; `--controller` once you mean to run the
+controller, step 4):
 
 ```bash
 bash ~/.hive/architect/tools/hive/preflight.sh
 ```
+
+**Which assistants fit.** The AI you talk to here, and your bee's (step 3), each need a file reader of its own (a tool
+that opens a file by its full path, with no shell command) and must run shell commands: the bee's card forbids reading
+its clone through the shell, and a bee with no file reader stops before it asks for a task ([local.md](local.md), rule
+4). Claude Code has both. The controller (step 4) runs Claude Code itself, headless (`claude -p`, with Claude Code's own
+permission flags), whatever assistant you talk to: no other runs its session and its roles yet. With Codex CLI alone
+(a simulated trial of 18 December 2026: as the bee, it had no file reader and stopped), install Claude Code with its
+official installer, sign it in once in your own terminal (`claude auth login`, with your own Claude account), and give
+it the line of "With your own AI", below: it serves all three, your AI's session, your bee's and the controller.
+`preflight.sh` says what your machine holds (`claude`, `codex`), and with `--controller`, a missing `claude` is a
+MISSING line.
 
 On a new machine, in this order:
 1. `gh auth login --scopes workflow`: every pin changes `.github/workflows/`, which GitHub refuses to a token without
@@ -75,6 +91,18 @@ add the line the installer prints, `echo 'export PATH="$HOME/.local/bin:$PATH"' 
 | `hive measure` (step 2) | yes, with Docker (your account may reach it, as the `docker` group does) and root or `sudo -n` for its memory mounts | not on the machine itself: a Linux machine, or a privileged Linux container of your own with its own Docker (no script yet: your AI's guide, "5. Measuring", "Off Linux") | the same |
 
 ## Is the hive the right tool for this?
+
+**Does the hive fit your project? Four questions, before anything else:**
+
+1. Can a machine say alone, with no person, whether a change is right or better: the same answers as a reference, a
+   figure measured beside the project's own, a total counted, a statement proved?
+2. Is the work many pieces, each one judged on its own?
+3. Is the goal one the hive's judges hold (section 2)? **Not yet:** work whose result is tests themselves (the
+   coverage they add, the mutants they kill), a score within a tolerance, a matter of taste, anything that needs the
+   network or particular hardware: such a project needs a new kind of judge first.
+4. May everything the repository holds be public, under a licence you choose?
+
+Four yeses: go on. A no is said before any file is written, and the points below say what can be done instead.
 
 The hive pays when the work can be cut into many pieces, each a task a machine judges alone: volunteers' agents take
 them side by side, and the judge decides each without you. What it costs you comes first, before any task: a judge,
@@ -109,6 +137,13 @@ It asks, reads, writes and checks; you decide each choice, and you set GitHub's 
 runs nothing of your project outside a container, writes no secret anywhere, invites and writes to no one, and stops
 when something refuses.
 
+**Its working folders.** What it writes is in `~/.hive` and in your clone, outside the folder it started in. Where your
+assistant asks you to approve each command that writes outside that folder (Codex CLI does, in its `workspace-write`
+mode: a simulated trial of 18 December 2026 asked seventeen times), start it again, from the same folder, with those
+two added as working folders: `claude --add-dir ~/.hive --add-dir <your clone>` for Claude Code; for another
+assistant, its own option for added working folders, as its help names it. Your AI offers it once your clone's path is known; the
+choice is yours, typed by you. Never a flag that skips your assistant's approvals or its sandbox.
+
 The hive goes into `~/.hive/architect`, a lasting folder of yours (not a session's scratch folder, which a restart
 clears), as a **full** clone: the doctor reads the hive's history to check the commit your project pins, and a clone
 made with `--depth` lacks it. Your assistant takes it so; by hand:
@@ -134,6 +169,43 @@ Your project already runs in the hive? Give it this line instead (section 10):
 > Tell me where <owner/project> stands in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect
 > and follow section 10 of its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.
 
+### Merging what your AI prepares
+
+Every pull request your AI prepares for you to merge (a mend after a launch's stop, the orders, the opening, a new pin,
+the sync that copies a change of yours onto the hive's branch) is merged by one line in a terminal of yours, the
+numbers in the order to merge them:
+
+```bash
+bash ~/.hive/architect/tools/hive/merge.sh <owner/project> <number> [<number> …]
+```
+
+It shows each pull request as GitHub holds it then (its title, its branches, its commits and files, whether GitHub finds
+it mergeable, its head commit), stops before any question on one closed, a draft, in conflict or from another
+repository, asks one `yes` typed there, and merges each plainly at the very head it showed you, the next only once the
+one before it is merged, stopping at the first that is not (GitHub itself refuses a head that moved). It deletes the
+branches `hive-pr/…` your AI pushed for them once merged, and no other; a pull request merged already is passed over,
+so the same line run again does the rest. Your AI shows you each diff first and tells you how each head begins: you copy
+no commit's id. Two kinds come back after the launch: **a new pin**, when the hive advises a newer version than the one
+your project runs, and **the sync**, after each change of yours on your published branch, which copies it onto the
+hive's branch (the controller merges neither: they change `.github/`, `hive/project.json` or `hive/controller.json`).
+Your AI announces each where it comes, and groups what waits for you at the same time into one line.
+
+### How long each wait lasts
+
+Most of the time is waiting, and nothing is asked of you meanwhile; your AI says each wait's figure from your project's
+own files, and when to come back, on your own clock:
+
+- **the launch**: four waits of 30 minutes at most (the judge check, the pause's pull request, the check once it is
+  merged, the first run): most often under an hour, two at worst;
+- **a run of your project**: GitHub starts one about every 20 minutes (`next_minutes` in your `hive.yml`), and a run
+  judges each candidate within your judge's time;
+- **your first bee's task**: half an hour to an hour and a half, its session waiting up to 90 minutes each time and
+  looking every five minutes by itself;
+- **the controller**: a tick every 20 minutes or so (its pace), at the minutes of the line you installed; a publication
+  takes two or three ticks after the judge's acceptance (40 to 60 minutes), then one or two more to copy it onto the
+  hive's branch, all with nothing from you;
+- **the opening**: it counts from the next run, about 20 minutes after your merge.
+
 ## 1. Can a machine judge your progress?
 
 Three questions first:
@@ -143,95 +215,19 @@ Three questions first:
 2. **How can a machine check it?** Without a person: outputs compared byte for byte, a figure measured beside the
    project's own, a total counted exactly.
 3. **Do you have the right to study or change the target, and to publish it?** The repository is public: the hive's
-   run reads it with no account.
+   run reads it with no account. And **under which licence do you publish it?** Your choice (for a port, within what
+   the original's terms allow, its notice kept), written as your project's own `LICENSE` at its root, unless it holds
+   one already. The hive's own `LICENSE` (MIT) is the hive's: none of its copies goes into your project, and
+   `.github/workflows/` holds workflow files alone (`hive.py doctor` says WRONG `workflows` of anything else there,
+   which the launch would stop on).
 
 If nothing a machine can check exists, the hive cannot take the project as it is: its judge would have to be a
 person. Take a part a machine can check, or write the tests first: tests the project fails today are the
 `reference` kind's route (section 3).
 
-### The bootstrap
-
-Once the kind of project is named (`docs/practices.md`, K1 to K5) and the judge chosen, `hive.py bootstrap` prints what the
-hive recommends, read from its own lists. It runs nothing of your project and writes nothing:
-
-```bash
-python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge reference [--opening invitation] [--option P10]
-```
-
-- `SETTING` lines are the settings of your project's first commit. That commit is always a trial: paused, with one
-  account (yours) and no wait, whatever the way of opening. Each line says where its value comes from: the trial
-  preset, or a value for your kind of project, together with the pilot that holds it. Each pilot ran with one
-  account, so such a value is a start, not a rule.
-- `LATER` lines are the values for when you open the project, at step 5: inviting people, or opening it to any
-  account, is your own decision.
-- `PRACTICE` lines are what the hive does for your kind of project.
-- `OFFER` lines are the options you may turn on, each with how it is done. `CHARTER` lines are those you chose with
-  `--option`, to write in the charter.
-- `NOT_YET` lines are what your kind would need and the hive does not have yet.
-- `NOJUDGE` says that a kind has no judge in the hive yet (open and fuzzy). Then no setting is proposed.
-
-**First tasks.** With `--project <owner/project> --repo <clone>`, the bootstrap reads the branch the hive writes. Before
-your project has a file, it reads your default branch instead. Its `READ` line says which:
-- **For a port** (judge `reference`): `--units <table> --unit-file <pattern>`, for example
-  `--units units/UNITS.md --unit-file 'units/{unit}.c'`, prints a `TASK` line for each row of the table whose first cell is a name between backticks. Each line
-  gives the unit's file, the unit, and a goal "correct", as cjson and blackboxBee began. A unit's name is letters,
-  digits, `-` and `_`; other rows are skipped and counted. A unit whose file no contribution may change (`PROTECTED`), or
-  that a task already names (`ALREADY`), gets no line. The JSON of a line holds no id, and the hive takes no task
-  without one: add the id, title, context, size and tier before it goes into your tasks file.
-  A unit table is a Markdown table; each row whose first cell is a unit's name between backticks gives a task, the
-  other cells are yours (what the unit does, its source, a note), and the header and other rows are skipped:
-
-  ```markdown
-  | Unit | What it does | From |
-  | --- | --- | --- |
-  | `checksum` | the header's checksum | microtar.c, `checksum()` |
-  | `strerror` | an error code's message | microtar.c, `mtar_strerror()` |
-  ```
-
-  A port's files, as a running one holds them
-  ([Bee-ruche/cjsonRustBee](https://github.com/Bee-ruche/cjsonRustBee), whose settings and judge check are
-  `examples/reference-project/`): the judge's manifest `bee/reference/project.json` and its two build scripts
-  `bee/reference/build-reference` and `bee/reference/build-unit`; the cases' generator and the two drivers under
-  `harness/` (the reference's, the port's); an empty unit `port/blank.rs` and the port's files; the workers' sandbox
-  `bee/sandbox/`; the check `bee/check.sh`; and its workflows under the hidden `.github/workflows/` (`ls -a` shows
-  them). [reference-judge.md](reference-judge.md) says what each holds.
-  **A unit with few inputs.** The reference judge refuses a generator whose cases are fewer than a quarter distinct
-  (« the generator wrote the same cases over and over »): a unit whose inputs are few, such as a function of an error
-  code, gets a generator that writes its inputs in turn (the i-th case the (i mod n)-th of its n inputs) with a count
-  of cases at most four times n, or each input once; a draw at random would miss some of them and be refused at times.
-  Or merge it with another unit into one task.
-- **For a figure** (judge `common` or `relay`): `--files <path>`, once per file, lists their functions longest first
-  (`FUNCTION` lines): the 12 longest, or as many as `--most` asks, up to 40. These are candidates only: length says
-  nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which
-  `hive.py measure` proposes, on a figure that measures the task's subject: where the figure sums several cases, the
-  subject's own cases (`docs/practices.md`, P27).
-
-**A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
-"Measuring a project") also judges two fake candidates for each open task: its first file emptied, and changed by
-one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
-then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried. Fakes catch a careless
-worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
-on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
-
-**A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7
-below). Let workers of several models take the first tasks there, each declaring its model. Then
-`hive.py bootstrap --kind <kind> --project <owner/project> --repo <clone> --state <a clone of your branch hive-state>`
-reads what your ledger says, with the judge your file names:
-- `TRIAL` lines: the deals, acceptances, refusals by reason, and deals run out; the hours from a deal to its
-  acceptance; the acceptances by model and tier; and the tasks stuck or in tier doubt;
-- `PROPOSE deal_hours` when deals ran close to their time, or when many ran out;
-- `BAND` lines: for each tier, the share of judged work accepted against a band of 30 to 85 %. Progress on a hard
-  project wants work just beyond reach. Above the band, tasks are easier than they could be: cut them larger, or give
-  new ones a higher tier. Below it, they are out of reach: cut them smaller, or with a lower goal, or give them a higher
-  tier for stronger models; never loosen the judge. All models count together, probes aside, once five were judged
-  at a tier. A model the file lists that passed the band at its highest tier could take the next one, up to tier 3.
-
-The hours include the wait for the hive's runs at both ends, so they are upper bounds. A deal that ran out may be a
-member who gave up, which more hours would not mend. Read them before you open the project.
-
-Run it again later, with `--project <owner/project> --repo <clone>`; it takes the judge your file names. It then
-says only the settings your file gives otherwise than recommended (`DIFFERS`), always a file that names no account
-(open to any account), and how many agree.
+**The bootstrap.** Once the kind of project is named and the judge chosen, `hive.py bootstrap` prints what the hive
+recommends for them, read from its own lists, and drafts of your first tasks; it runs nothing of your project and writes
+nothing. Your AI runs it and reads it with you; what each of its lines is: "The bootstrap", near the end of this page.
 
 ## 2. A judge
 
@@ -281,7 +277,10 @@ sandbox (`bee/sandbox/sans-docker.sh`), the project's check of its judge (copied
 branch the hive writes, and the branch `hive-state`. The repository
 belongs to your personal account, where you work as its owner from its own branches `hive-own/hive/...` (GitHub lets
 no account fork its own repository: [join.md](join.md), "The project's owner, as its own bee"), or to an organization,
-from which you fork it with your own account, as any member does.
+from which you fork it with your own account, as any member does. Choose knowing step 5: from your own account's
+repository, your bee works only while the project lists its members; opened to any account, it reads none of those
+branches, and your account works as its bee no more (inviting people keeps it). From an organization's, your fork is
+read as any member's, held to the age floor once the project is open.
 
 Then [hosting.md](hosting.md), "Checking a project": `hive.py doctor` says what is missing or wrong, and what is left
 for you to decide (`DECIDE`). Until the first run, three lines are the pin's and wait for it: WRONG `caller` and WRONG
@@ -428,6 +427,13 @@ waive ([guardians.md](guardians.md)), your cutter run by your controller when th
 ([cutter.md](cutter.md), "Where the cutter runs"; its prompt says whether your pinned commit holds probes), and
 [join.md](join.md), which you send to the people you invite.
 
+**Opening to any account ends your own bee**, where the repository is your personal account's: the hive reads your
+branches `hive-own/…` only while `members.only` lists the members and names you ([protocol.md](protocol.md), "The
+project's owner, as its own bee"). From the merge that sets it to null, your account works as your project's bee no
+more, whatever its age, and the doctor says so (`members-owner`); inviting the people you name keeps it, and listing the
+members again brings it back. Your AI says it before your « oui ». Let your own bee finish its task first: what it
+pushes there afterwards is read by no run.
+
 ### Three levels of trust
 
 The guards the hive holds members to (the age floor, the wait after a deal that ended without an acceptance, the
@@ -435,7 +441,7 @@ day's count of deals, the bound on active members) are there against accounts no
 ([protocol.md](protocol.md), "Three levels of trust"). Where you know your members, lift them:
 
 - **You, as your own bee** (a repository of your personal account, listed in `members.only`): none of them holds
-  you, with nothing to set.
+  you, with nothing to set; opened to any account, your bee is read no more (above).
 - **People you know**: name their account numbers in `members.trusted` (each one also in `members.only`, where you
   list members), or set `members.all_trusted: true` for every member. The `trial` and `invitation` presets do: an
   invitation is for people you know. Its pace settings (`deals_per_day`, `backoff_hours`, `most_active`) then bind
@@ -458,7 +464,11 @@ protections. You, as your own bee, may paste either line.
 for; the feed carries the list, and a bee reads it there. A bee declares its own whatever the list holds: one not
 listed is counted as undeclared. Name each as its maker does, in lower case, dots kept (`claude-opus-5-5`,
 `gpt-6.2-sol`, `gemini-2.5-pro`): a bee gives the identifier exactly as your list writes it, and one that does not
-know its own gives the one of your list that names its maker and family, the newest of them. Add those of the bees you invite.
+know its own gives the one of your list that names its maker and family, the newest of them. From the first commit,
+your AI proposes the common assistants' current models, not only its own: the hive's example list (Claude's, in
+`examples/project/hive/project.json`), its own exact identifier, and those of the other common coding assistants
+(a simulated trial of 18 December 2026 listed the architect's model alone, and its first bee, a Claude Code session,
+was counted as undeclared). Add those of the bees you invite.
 
 **A new file is a plain one.** The hive integrates a file a bee adds as a plain file, never an executable one,
 whatever the bee's machine shows (a Windows or macOS machine shows every file executable to a container); a file
@@ -490,6 +500,11 @@ it what pasting it does, and that it is for a project one trusts. A text you may
 
 ## 9. Your regular work
 
+Grouped by when each comes. Once your controller runs ("Your controller", below), it does much of the first group
+itself and tells you the rest.
+
+**After each acceptance:**
+
 - Read what the judge accepted, on the hive's branch, before you publish it: under the rule section 6 recommends, a
   pull request from the hive's branch to your published branch, merged once its check is green.
 - Check what each accepted candidate relied on from outside your project: its member's sources (`Hive-Sources` lines on
@@ -499,17 +514,18 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   code was taken from it under another license, against your own material: never fetch, open or run what a source
   names (a link, a command). A candidate `notes` could not read, or whose sources it says are UNREADABLE, is unchecked:
   read its commit another way before you publish it. No run reads a source, and none accepts or refuses work.
+- Where one result per case is kept (a records judge), check after each acceptance which other cases it beats (a
+  spherical code for n points, less a point, is one for n-1) and cut tasks for them ([cutter.md](cutter.md), "A
+  result that beats other cases").
+
+**When the doctor, the feed, the cutter or the forecast raise something:**
+
 - Answer what the doctor, the feed and the cutter's report raise: a project with nothing left to do, stuck tasks, a
   sandbox workers cannot run, errors, a schedule GitHub disabled.
 - Read the forecast, `hive.py forecast --project <owner/name>`, for a project the hive lists: when its tasks run out
   at its pace, with a range, how many more volunteers it could take now and what bounds it, and what to do
   (SUGGEST lines, each naming the setting or file it means). It decides nothing: you do ([cutter.md](cutter.md),
   "The forecast").
-- Plan the next tasks before the backlog runs dry: nothing writes them but you, or the AI cutter where you run one.
-  The doctor says `backlog-dry` once the last tasks are left and no line of the backlog can follow them; write the next
-  lines from the charter and the tip's figures, case by case, and check them before they land with `hive doctor --plan`
-  and `hive cut --plan` ([cutter.md](cutter.md), "When the backlog runs dry"). A case already at 0 leaves no gain to
-  ask: the doctor's `goals-tip` names a goal still to do on one.
 - Cut again smaller a task given back as out of reach, once it is stuck or listed `released_by_all` and its releases
   say so (one release alone is no reason): the tally gives its code and the member's signals, never the member's
   words. Close it by adding `"closed": true` to its line, checked with `hive cut-check` without `--backlog`, and in the
@@ -519,6 +535,19 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   never gets back a task it gave back; three distinct members with an earlier acceptance who failed on a task make it
   stuck, and on a project with fewer such members it stays open until you close it ([cutter.md](cutter.md), "Deals
   given back").
+- Adopt the reference judge check where the doctor's NOTE `judge-check` says the project has none or what its own
+  lacks; its known failure is a change of the judge ([common-judge.md](common-judge.md), "The project's judge check").
+
+**Before the backlog runs dry:**
+
+- Plan the next tasks before the backlog runs dry: nothing writes them but you, or the AI cutter where you run one.
+  The doctor says `backlog-dry` once the last tasks are left and no line of the backlog can follow them; write the next
+  lines from the charter and the tip's figures, case by case, and check them before they land with `hive doctor --plan`
+  and `hive cut --plan` ([cutter.md](cutter.md), "When the backlog runs dry"). A case already at 0 leaves no gain to
+  ask: the doctor's `goals-tip` names a goal still to do on one.
+
+**Now and then, when you choose:**
+
 - Change the judge (a script, a case, its plug-in, `judge.require`, the pin) whenever the change is ready: each deal
   is judged by the judge version it was dealt under, new deals get the current one, and an older version retires once
   its last deal ends. Merge the judge's files into the hive's branch before the settings that use them. The tally
@@ -526,11 +555,6 @@ it what pasting it does, and that it is for a project one trusts. A text you may
   current judge finds worse, which are work to cut. Where the older judge lets wrong work through, retire it
   (`judge.retire`): its deals are then judged by the current judge, a refusal at no cost to their members
   ([common-judge.md](common-judge.md), "Changing the judge while deals run").
-- Adopt the reference judge check where the doctor's NOTE `judge-check` says the project has none or what its own
-  lacks; its known failure is a change of the judge ([common-judge.md](common-judge.md), "The project's judge check").
-- Where one result per case is kept (a records judge), check after each acceptance which other cases it beats (a
-  spherical code for n points, less a point, is one for n-1) and cut tasks for them ([cutter.md](cutter.md), "A
-  result that beats other cases").
 - Measure again once the project has moved far.
 - Take a newer hive by changing the lines that name its commit together (the caller's two `uses:` lines, a third where
   it has the page's job, the judge check's `ref:`, and the watchdog's `COMMIT:` line, its file first compared with
@@ -547,7 +571,9 @@ its guide, section 11): from then on the project moves on without your prompting
 
 - **A tick, on your machine**, every `pace_minutes` (20 to 30 minutes for most projects), run by your scheduler. It
   reads what is due on your project and wakes your AI only when there is something to do; a quiet tick costs no model
-  call where your machine has a headless AI.
+  call where your machine has a headless AI. That AI is Claude Code, whatever assistant you talk to: the session and
+  its roles run `claude -p` ("Which assistants fit", above). Each tick does one step of each thing due and waits for
+  nothing, so what it does spans ticks: a publication, two or three after the acceptance ("How long each wait lasts").
 - **Your AI, woken by it**, acts by your standing orders: it publishes accepted work whose private check passed, runs
   the cutter when the backlog runs low, merges its own pull requests between runs, and tells you the rest, one sentence
   each, with one short report a day: `controller.sh show` prints what it last told you.
@@ -688,7 +714,7 @@ not what is due before then, so a routine still ticks once a day. How often to t
 | `accept` | The private check of the hive's branch at the newest `accept` line's commit (it holds the older ones): the held-out cases by the charter's procedure, in a container of its own with no network, as the code is a stranger's (for a `reference` project, fresh draws of its own against the reference, more than the judge draws: the architect's guide, section 9), and the sources each candidate since the last publication names (`hive.py notes`, `--last` covering them; one whose commit `notes` cannot read is unchecked: read again an hour later, and while it stays unread publish nothing from it on). Passed: `bash ~/.hive/architect/tools/hive/publish.sh --project <owner/name> --sha <that commit>`. Failed: revert the commit on the hive's branch by pull request, write its subject as a new task (the architect's guide, section 9), publish nothing after it until the revert lands, and give `--told <its key>`. |
 | `publish` | `state=no-pr`: `publish.sh --project <owner/name> --sha <commit>` opens its pull request (it answers `PERSON … state=closed` where a person closed it: tell the person, then `--told <its key>`). `state=open` (the signal's offline view): as the routine follows it. `state=ready`: `publish.sh … --sha <commit> --merge`, where the brief lets the routine merge publications; otherwise tell the person. Any other state: tell the person (`person`: a change of `.github/`, `hive/project.json` or `hive/controller.json`, theirs to merge; `check-failed`: read the check's log first, and mend what is the project's own), then `--told <its key>`. |
 | `sync` | `publish.sh --project <owner/name>` opens its pull request; `state=ready`: the same with `--merge`; another state: as for `publish`. A `WAIT sync … state=person` (due's line, and `publish.sh`'s own if it is run then: it opens no second one) is a pull request from `hive-pr/sync`, the guide's own: the person merges it, and nothing is run for it. |
-| `backlog` | Write the next lines of the backlog from the charter and the tip's figures, check them (`hive doctor --plan`, `hive cut --plan`, the block below), land them by a pull request from a branch `hive-pr/backlog` (never `<published>` or the hive's branch as its head), its merge naming the head it showed (`--match-head-commit`: the architect's guide, "The branches you push for your pull requests"), then `--told <its key>`. A line whose task writes a new file names it in `creates` ([cutter.md](cutter.md), "The backlog and the charter"). After a change of the judge, where the doctor's CANNOT says the tip's report is an older judge's, plan on `hive measure`'s figures. Nothing more worth writing (a small project, or one nearly finished, whose last lines are written): set `cutter.plan_complete` to `true` in `hive/project.json`, by a pull request the person merges as any change of the settings, on a pin that knows the key (the doctor says WRONG `plan-complete` otherwise); `due` then says the backlog as a NOTE and wakes nobody for it, and the doctor says a project with nothing left complete. Set it back to `false` to plan again. |
+| `backlog` | Write the next lines of the backlog from the charter and the tip's figures, check them (`hive doctor --plan`, `hive cut --plan`, the block below), land them by a pull request from a branch `hive-pr/backlog` (never `<published>` or the hive's branch as its head), its merge the person's, by `merge.sh` at the head it showed ("Merging what your AI prepares"; where the routine is an agent session whose brief lets it merge, `gh pr merge --match-head-commit` at that head), then `--told <its key>`. A line whose task writes a new file names it in `creates` ([cutter.md](cutter.md), "The backlog and the charter"). After a change of the judge, where the doctor's CANNOT says the tip's report is an older judge's, plan on `hive measure`'s figures. Nothing more worth writing (a small project, or one nearly finished, whose last lines are written): set `cutter.plan_complete` to `true` in `hive/project.json`, by a pull request the person merges as any change of the settings, on a pin that knows the key (the doctor says WRONG `plan-complete` otherwise); `due` then says the backlog as a NOTE and wakes nobody for it, and the doctor says a project with nothing left complete. Set it back to `false` to plan again. |
 | `stuck` | Three members with an acceptance failed on it (the tally's `stuck`, the doctor's « stuck » count): cut it again smaller, or close it ([cutter.md](cutter.md), "Deals given back"), by a pull request from a branch `hive-pr/<one word>`, as for `backlog`, then `--told <its key>`. |
 | `released` | Every member active now with an acceptance gave it back as out of reach (the tally's `released_by_all`, which the doctor's count leaves out): it may be one account's give-backs, and no task is cut again by rule for them, so tell the person, who decides whether to cut it again or close it; then `--told <its key>`. |
 | `trouble`, `run-failed` | Read the tally and the run's log; mend what is the project's own; tell the person otherwise; then `--told <its key>`. |
@@ -753,6 +779,91 @@ say so and stop.
 Listing your project there is optional and serves the hive's health alone: no project needs it to run or to open; the tally gives your project's numbers.
 
 Then section 9: what you read decides what you do next.
+
+## The bootstrap
+
+Once the kind of project is named (`docs/practices.md`, K1 to K5) and the judge chosen, `hive.py bootstrap` prints what the
+hive recommends, read from its own lists. It runs nothing of your project and writes nothing:
+
+```bash
+python3 -I ~/.hive/architect/tools/hive/hive.py bootstrap --kind build --judge reference [--opening invitation] [--option P10]
+```
+
+- `SETTING` lines are the settings of your project's first commit. That commit is always a trial: paused, with one
+  account (yours) and no wait, whatever the way of opening. Each line says where its value comes from: the trial
+  preset, or a value for your kind of project, together with the pilot that holds it. Each pilot ran with one
+  account, so such a value is a start, not a rule.
+- `LATER` lines are the values for when you open the project, at step 5: inviting people, or opening it to any
+  account, is your own decision.
+- `PRACTICE` lines are what the hive does for your kind of project.
+- `OFFER` lines are the options you may turn on, each with how it is done. `CHARTER` lines are those you chose with
+  `--option`, to write in the charter.
+- `NOT_YET` lines are what your kind would need and the hive does not have yet.
+- `NOJUDGE` says that a kind has no judge in the hive yet (open and fuzzy). Then no setting is proposed.
+
+**First tasks.** With `--project <owner/project> --repo <clone>`, the bootstrap reads the branch the hive writes. Before
+your project has a file, it reads your default branch instead. Its `READ` line says which:
+- **For a port** (judge `reference`): `--units <table> --unit-file <pattern>`, for example
+  `--units units/UNITS.md --unit-file 'units/{unit}.c'`, prints a `TASK` line for each row of the table whose first cell is a name between backticks. Each line
+  gives the unit's file, the unit, and a goal "correct", as cjson and blackboxBee began. A unit's name is letters,
+  digits, `-` and `_`; other rows are skipped and counted. A unit whose file no contribution may change (`PROTECTED`), or
+  that a task already names (`ALREADY`), gets no line. Each `TASK` line is a draft with no id yet, and the hive loads no
+  task without one: before it goes into your tasks file, your AI completes it with you (its id, title, context, size
+  and tier; a task that names no tier is of tier 1).
+  A unit table is a Markdown table; each row whose first cell is a unit's name between backticks gives a task, the
+  other cells are yours (what the unit does, its source, a note), and the header and other rows are skipped:
+
+  ```markdown
+  | Unit | What it does | From |
+  | --- | --- | --- |
+  | `checksum` | the header's checksum | microtar.c, `checksum()` |
+  | `strerror` | an error code's message | microtar.c, `mtar_strerror()` |
+  ```
+
+  A port's files, as a running one holds them
+  ([Bee-ruche/cjsonRustBee](https://github.com/Bee-ruche/cjsonRustBee), whose settings and judge check are
+  `examples/reference-project/`): the judge's manifest `bee/reference/project.json` and its two build scripts
+  `bee/reference/build-reference` and `bee/reference/build-unit`; the cases' generator and the two drivers under
+  `harness/` (the reference's, the port's); an empty unit `port/blank.rs` and the port's files; the workers' sandbox
+  `bee/sandbox/`; the check `bee/check.sh`; and its workflows under the hidden `.github/workflows/` (`ls -a` shows
+  them). [reference-judge.md](reference-judge.md) says what each holds.
+  **A unit with few inputs.** The reference judge refuses a generator whose cases are fewer than a quarter distinct
+  (« the generator wrote the same cases over and over »): a unit whose inputs are few, such as a function of an error
+  code, gets a generator that writes its inputs in turn (the i-th case the (i mod n)-th of its n inputs) with a count
+  of cases at most four times n, or each input once; a draw at random would miss some of them and be refused at times.
+  Or merge it with another unit into one task.
+- **For a figure** (judge `common` or `relay`): `--files <path>`, once per file, lists their functions longest first
+  (`FUNCTION` lines): the 12 longest, or as many as `--most` asks, up to 40. These are candidates only: length says
+  nothing of where the time goes. You choose, and each task's goal is a gain no lower than its floor, which
+  `hive.py measure` proposes, on a figure that measures the task's subject: where the figure sums several cases, the
+  subject's own cases (`docs/practices.md`, P27).
+
+**A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
+"Measuring a project") also judges two fake candidates for each open task: its first file emptied, and changed by
+one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
+then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried. Fakes catch a careless
+worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
+on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
+
+**A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7
+above). Let workers of several models take the first tasks there, each declaring its model. Then
+`hive.py bootstrap --kind <kind> --project <owner/project> --repo <clone> --state <a clone of your branch hive-state>`
+reads what your ledger says, with the judge your file names:
+- `TRIAL` lines: the deals, acceptances, refusals by reason, and deals run out; the hours from a deal to its
+  acceptance; the acceptances by model and tier; and the tasks stuck or in tier doubt;
+- `PROPOSE deal_hours` when deals ran close to their time, or when many ran out;
+- `BAND` lines: for each tier, the share of judged work accepted against a band of 30 to 85 %. Progress on a hard
+  project wants work just beyond reach. Above the band, tasks are easier than they could be: cut them larger, or give
+  new ones a higher tier. Below it, they are out of reach: cut them smaller, or with a lower goal, or give them a higher
+  tier for stronger models; never loosen the judge. All models count together, probes aside, once five were judged
+  at a tier. A model the file lists that passed the band at its highest tier could take the next one, up to tier 3.
+
+The hours include the wait for the hive's runs at both ends, so they are upper bounds. A deal that ran out may be a
+member who gave up, which more hours would not mend. Read them before you open the project.
+
+Run it again later, with `--project <owner/project> --repo <clone>`; it takes the judge your file names. It then
+says only the settings your file gives otherwise than recommended (`DIFFERS`), always a file that names no account
+(open to any account), and how many agree.
 
 ## On Windows or macOS
 

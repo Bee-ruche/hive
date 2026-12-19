@@ -17509,7 +17509,7 @@ class TestTheBootstrap(unittest.TestCase):
                 (top, "never read `settings.sh` or `launch.sh` into a shell (`.` or `source`)"), (top, "never set `launch_yes`"),
                 (top, "`sudo …` and `settings.sh` are never given as `! <command>`"),
                 (top, "**Announced at step 1: the bee's session.**"),
-                (top, "A command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`) is never given with `!`"),
+                (top, "A command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`, `merge.sh`) is never given with `!`"),
                 (top, "given right after a proposal that named its values: a yes given earlier, or to another question, covers nothing new"),
                 (top, "Some choices are never read from an earlier answer, however broad (« fais tout », « ouvre-le à qui tu veux »): opening or "
                       "inviting, and whom; the trust given to the members (`members.all_trusted`); the models; and the controller's orders, above "
@@ -17522,7 +17522,7 @@ class TestTheBootstrap(unittest.TestCase):
                       "floor), the trust given to them (`members.all_trusted`), and the models"),
                 (top, "a « oui » to it covers that choice only where the proposal named it, with its value, in plain words; a value it did "
                       "not name is never covered, and needs its own question"),
-                (top, "or, for a command that asks nothing as it runs (`gh auth setup-git`, a merge), « ici, précédé de ! ». A login (`gh auth login`, which "
+                (top, "or, for a command that asks nothing as it runs (`gh auth setup-git`), « ici, précédé de ! ». A login (`gh auth login`, which "
                       "asks questions and shows a code for the browser; the AI's own) goes in a terminal of theirs"),
                 (agent, "(the pin), `hive/project.json` or `hive/controller.json` is merged by the person"),
                 (six, "Do not run it, nor apply any setting yourself, with `gh` or otherwise, even where your tools could"),
@@ -20834,14 +20834,30 @@ class TestTheArchitectsGuide(unittest.TestCase):
         for said in ("Every pull request you open, whatever it changes", "the tasks or the backlog, a revert",
                      "**Never open a pull request whose head is `<published>` or `<branch>` itself**",
                      "push `hive-pr/sync` at `<published>`'s tip and open the pull request from it",
-                     "their command is the one below without `--delete-branch`", "`--delete-branch` for a `hive-pr/…` head alone",
+                     "they merge it as below, alone in its line, and `merge.sh` deletes no head but a `hive-pr/…` one",
+                     "`--delete-branch` for a `hive-pr/…` head alone",
                      "The doctor reads the rulesets with `--network` alone: run it so before your first such push of a session, a project "
-                     "resumed included", "**Two to merge in an order**", "the merges chained with `&&` in that order, each with its own head",
-                     "Windows PowerShell 5.1 does not read `&&`", "by a pull request on `<published>` from `hive-pr/backlog`",
-                     "(`hive-pr/sync`, never `<published>` itself as the head"):
+                     "resumed included", "**Two or more to merge in an order**", "their numbers in that order in one line",
+                     "by a pull request on `<published>` from `hive-pr/backlog`", "(`hive-pr/sync`, never `<published>` itself as the head"):
             self.assertIn(said, guide)
         self.assertIn("land them by a pull request from a branch `hive-pr/backlog` (never `<published>` or the hive's branch as its head)",
                       self.flat("docs/architect.md"))
+        # (Simulated trial of 18 December 2026: seven heads of forty digits copied by hand, one command cut at the screen's edge.
+        # The person's merges are merge.sh lines, for their own terminal: it shows each head and asks their typed yes.)
+        line = "bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> …]"
+        self.assertIn(f"```bash\n{line}\n```", self.read(".claude/skills/bee-architect/SKILL.md"))
+        for said in ("**The person's merges: `merge.sh`, one typed yes.**", "it asks their yes typed there: never with `!`",
+                     "The person copies no commit's id", "a head that moved since you showed its diff is shown again before any merge",
+                     "command that asks a typed yes (`launch.sh`, `settings.sh`, `controller.sh set`, `merge.sh`) is never given with `!`",
+                     "give the person its merge, for their own terminal (`bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n>`",
+                     "give the architect the one line that merges it, for their own terminal, `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n>`"):
+            self.assertIn(said, guide)
+        self.assertNotIn("! gh pr merge", guide, "no merge of the person's typed with ! in the session")
+        self.assertNotIn("(`gh auth setup-git`, a merge)", guide)
+        architect = self.flat("docs/architect.md")
+        self.assertIn("### Merging what your AI prepares", self.read("docs/architect.md"))
+        self.assertIn("bash ~/.hive/architect/tools/hive/merge.sh <owner/project> <number> [<number> …]", architect)
+        self.assertIn('docs/architect.md, "Merging what your AI prepares"', " ".join(self.read("tools/hive/merge.sh").split()))
         self.assertIn("hive-pr/sync made at $published's tip, never from $published itself", self.read("tools/hive/launch.sh"))
         self.assertIn("open_pull number sync \"$published\" \"$hive\"", self.read("tools/hive/publish.sh"),
                       "publish.sh's own pull request from the published branch, the one the guide names")
@@ -20959,8 +20975,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step (`gcc libc6-dev` "
                       "for C;", guide)
         self.assertIn("never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`", guide)
-        self.assertIn("**Whom the age floor holds, said before the opening's « oui ».**", guide)
-        self.assertIn("`members.trusted` need not name it", guide)
+        self.assertIn("**Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».**", guide)
+        self.assertIn("is held by no floor, wait or day's count while `members.only` lists the members and names it", guide)
 
     def test_what_two_simulated_amateurs_met_on_18_december_is_said_before_it_is_met(self):
         """Two simulated journeys of 18 December 2026: a judge check's workflow that did not parse, its job named otherwise
@@ -20987,6 +21003,118 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("controller.sh digest $project)", tool)
         hive_yml = self.read("examples/project/.github/workflows/hive.yml")
         self.assertIn("next_minutes", hive_yml, "the figure the guide sends to")
+
+    def test_what_a_trial_with_codex_as_the_architects_ai_met_is_said_at_step_1(self):
+        """A simulated trial of 18 December 2026, Codex CLI as the architect's AI (sds): its bee stopped for want of a file
+        reader, the controller ran Claude Code's claude -p unsaid, the owner learnt at the opening that their own bee would
+        end, the hive's LICENSE landed in .github/workflows/ and stopped the launch, waits came unannounced, seventeen
+        approval prompts, a models list of the architect's model alone, and a pin and a sync more to merge by hand. Each is
+        said at step 1, or where it comes, and each figure the guide gives is the code's."""
+        guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
+        # Which assistants fit: a file reader and shell commands; the controller runs Claude Code itself.
+        for said in ("**Announced at step 1: which assistants fit.**", "a file reader of its own, a tool that opens a file by its full path with no "
+                     "shell command, that also runs shell commands", "**The controller (step 4) runs Claude Code itself**",
+                     "its session and its roles are `claude -p`, with Claude Code's own permission flags",
+                     "three sessions, this one, the bee's and the controller's, need Claude Code", "never use an assistant you find on the machine without saying so",
+                     "Where this very session's assistant has no file reader of its own, say so at step 1, before any work, and go no further",
+                     "Four things are said in it whatever its length", "with `--controller`, once the person means to run the controller, a missing "
+                     "`claude` is MISSING", "`bash ~/.hive/architect/tools/hive/preflight.sh --controller` says MISSING where `claude` is not here"):
+            self.assertIn(said, guide)
+        self.assertIn("**Which assistants fit.**", architect)
+        self.assertIn("an assistant with a file reader of its own that runs shell commands", self.flat("tools/hive/preflight.sh"))
+        self.assertIn("--controller) controller=1 ;;", self.read("tools/hive/preflight.sh"))
+        run, role = self.read("tools/hive/controller-run.sh"), self.read("tools/hive/role.sh")
+        self.assertIn('exec "$ai" -p "$prompt"', run, "the session run as claude -p")
+        self.assertIn('ai="claude"', role)
+        self.assertIn("with no file reader, stop and tell your owner", self.flat("docs/local.md"), "the bee's card, rule 4")
+        # Opening to any account ends the owner's own bee: said before it is decided, never promised after.
+        for said in ("**Announced at step 1: opening ends the owner's own bee.**", "Never promise the owner's bee for after an opening to any account",
+                     "a project opened to any account reads no work of its owner's own bee (invited people keep it)",
+                     "**opened to any account, a project reads no work of its owner's own bee**",
+                     "Opened to any account** (`members.only` null), the project reads none of those branches"):
+            self.assertIn(said, guide)
+        self.assertNotIn("is never refused so once the doctor says `OK members-owner`", guide)
+        self.assertIn("**So the owner's account stops working as the project's bee once the project opens to any account**", self.flat("docs/protocol.md"))
+        self.assertIn("**Only while your project lists its members.**", self.flat("docs/join.md"))
+        self.assertIn("**Opening to any account ends your own bee**", architect)
+        self.assertIn('if config["members"]["only"]:', Path(hive.__file__).read_text(encoding="utf-8"), "the run reads hive-own/ only so")
+        # The project's licence, asked; the hive's never copied; .github/workflows/ for workflows alone.
+        for said in ("**Asked at step 1: the project's licence.**", "**never copy it into the project**",
+                     "ask **under which licence the project is published**", "`.github/workflows/` holds workflow files alone"):
+            self.assertIn(said, guide)
+        self.assertNotIn("which binds no project beyond the copies it makes of the hive's files", guide, "the sentence that led to the copy")
+        self.assertIn("**under which licence do you publish it?**", architect)
+        self.assertTrue(hive.WORKFLOW_ENTRY.fullmatch(".github/workflows/hive.yml") and not hive.WORKFLOW_ENTRY.fullmatch(".github/workflows/LICENSE"))
+        # The waits, each figure the code's own.
+        launch, example = self.read("tools/hive/launch.sh"), self.read("examples/project/.github/workflows/hive.yml")
+        self.assertIn('PAUSE="${HIVE_LAUNCH_PAUSE:-20}" WAIT="${HIVE_LAUNCH_WAIT:-1800}"', launch)
+        self.assertIn("four waits of 30 minutes at most (the judge check on `<published>`, the pause's pull request, the check once it is merged, the "
+                      "first run), each read every 20 seconds", guide)
+        self.assertIn("next_minutes: 20", example)
+        self.assertIn('- cron: "17,37,57 * * * *"', example)
+        self.assertIn("(the caller's `hive.yml`: 20 in the example), and otherwise at the minutes of its `cron:` line (17, 37 and 57 in the example)", guide)
+        self.assertIn("up to 90 minutes each time", self.flat("docs/local.md"))
+        self.assertIn("if [ -n \"$GO_WAIT\" ]; then sleep 300; fi", self.read("tools/hive/local.sh"), "the bee's look, every five minutes")
+        self.assertIn("each of the bee's two waits 90 minutes at most in its own session, which looks every five minutes by itself", guide)
+        self.assertRegex(self.read("tools/hive/controller-run.sh"), r"(?m)^SESSION_SECONDS=2700 ")
+        self.assertIn("A session the tick wakes lasts 45 minutes at most", guide)
+        self.assertIn("half-way between the project's runs", self.flat("tools/hive/controller.sh"))
+        for said in ("**How long each wait lasts: the code's own cadences.**", "at minutes `controller.sh set` chose between the project's runs",
+                     "two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20)",
+                     "« les 40 à 60 prochaines minutes ne vous demandent rien »"):
+            self.assertIn(said, guide)
+        self.assertIn("### How long each wait lasts", self.read("docs/architect.md"))
+        # Working folders, offered; the session still starts outside the clone.
+        for said in ("**Working folders, offered at step 1.**", "`claude --add-dir ~/.hive --add-dir <CLONE>`",
+                     "never a flag or a setting that skips the tool's approvals or its sandbox", "**The session starts outside the clone**"):
+            self.assertIn(said, guide)
+        self.assertIn("**Its working folders.**", architect)
+        # models: the common assistants', from the hive's own example list, not the architect's alone.
+        self.assertIn("**`models`, by default the common assistants' and not only yours**", guide)
+        self.assertIn("claude-opus-5-5", json.loads(self.read("examples/project/hive/project.json"))["models"])
+        # Pins and syncs, announced where they come and grouped in one line.
+        for said in ("**Pins and syncs, announced and grouped.**", "Never one pull request for two decisions",
+                     "never a sync before the changes it brings have landed", "Read the doctor's `pin` line before you propose the opening"):
+            self.assertIn(said, guide)
+
+    def test_the_architects_page_says_early_whether_the_hive_fits_and_keeps_the_detail_apart(self):
+        """An audit of the architect's pages (main at a59b9e4), and a trial whose architect wanted volunteers to write tests
+        (coverage, mutants) and found late that no judge kind fits: four questions on whether the hive fits, said before
+        anything else, what the hive cannot judge yet among them; the bootstrap's manual out of section 1; the regular
+        work grouped by when it comes; the glossary linked, with the words an architect meets; a default tier and an
+        example charter in the guide."""
+        raw, guide = self.read("docs/architect.md"), self.flat(".claude/skills/bee-architect/SKILL.md")
+        architect = " ".join(raw.split())
+        self.assertIn("**Does the hive fit your project? Four questions, before anything else:**", architect)
+        self.assertIn("work whose result is tests themselves (the coverage they add, the mutants they kill)", architect)
+        self.assertIn("**Work whose result is tests themselves** (volunteers writing tests, judged by the coverage they add or the mutants they "
+                      "kill)", guide)
+        self.assertIn("Each `TASK` line is a draft with no id yet, and the hive loads no task without one", architect)
+        self.assertNotIn("The JSON of a line holds no id", architect)
+        # (the bootstrap's manual near the end, its name kept for the pages that name it; a pointer in section 1)
+        self.assertNotIn("\n### The bootstrap\n", raw)
+        self.assertLess(raw.index("\n## 10. An existing project\n"), raw.index("\n## The bootstrap\n"))
+        self.assertLess(raw.index("\n## The bootstrap\n"), raw.index("\n## On Windows or macOS\n"))
+        one = raw[raw.index("\n## 1. Can a machine judge your progress?\n"):raw.index("\n## 2. A judge\n")]
+        self.assertIn("**The bootstrap.**", one)
+        self.assertIn('(`docs/architect.md`, "The bootstrap")', guide)
+        regular = raw[raw.index("\n## 9. Your regular work\n"):raw.index("\n### Your controller\n")]
+        for said in ("**After each acceptance:**", "**When the doctor, the feed, the cutter or the forecast raise something:**",
+                     "**Before the backlog runs dry:**", "**Now and then, when you choose:**"):
+            self.assertIn(said, regular)
+        # (the glossary, linked, with the words an architect meets)
+        self.assertIn("[glossary.md](glossary.md)", raw)
+        self.assertIn("as `docs/glossary.md` gives each", guide)
+        glossary = self.flat("docs/glossary.md")
+        for said in ("**The doctor's words**", "**The forty zeros**", "**Ruleset**", "**Bypass**", "**`merge.sh`**"):
+            self.assertIn(said, glossary)
+        for word in ("OK", "NOTE", "MISSING", "WRONG", "CANNOT", "DECIDE"):
+            self.assertIn(f"`{word}`", glossary[glossary.index("**The doctor's words**"):glossary.index("**The forty zeros**")])
+        # (a default tier, the code's own, and an example charter)
+        self.assertIn("**A task's `tier`, 1 by default**: a line that names none is of tier 1", guide)
+        self.assertIn('int(tasks[t].get("tier", 1)) <= tier', Path(hive.__file__).read_text(encoding="utf-8"), "a task names no tier: 1")
+        self.assertIn("a task is of tier 1 unless it says otherwise", self.flat("docs/cutter.md"))
+        self.assertIn("   ```markdown\n   # The charter of alice/strRustBee\n", self.read(".claude/skills/bee-architect/SKILL.md"))
 
     def test_the_workflows_read_before_the_launch_line_name_each_files_jobs_or_say_it_does_not_read(self):
         """The guide's loop over `<published>`'s workflows, run on a clone: each file's jobs, by their `name:` or their key,
@@ -23712,6 +23840,32 @@ class TestTheDoctor(Base):
         self.published_file(self.CALLER, self.caller())
         self.assertEqual([text.split(" ")[0] for word, text in self.said(self.doctor()[1], "caller")],
                          [".github/workflows/hive.yml", ".github/workflows/second.yml"], "each caller has its line")
+
+    def test_the_workflows_folder_holds_workflow_files_alone(self):
+        """launch.sh stops before its yes on an entry of .github/workflows/ that is not named as a workflow's file (a simulated
+        trial of 18 December 2026: the hive's LICENSE copied there by the architect's AI). The doctor holds each entry to the
+        same shape, so that the rehearsal, which runs it, says so first: WRONG, the entries named made plain, five at most."""
+        self.healthy()
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "workflows")), (0, [("OK", "2 entries of .github/workflows/ on stable, each named as a workflow's file")]), lines)
+        launch = (REGISTRY / "tools/hive/launch.sh").read_text(encoding="utf-8")
+        self.assertIn(r'[[ "$flow" =~ ^\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || stop "a workflow' + "'" + 's name of another shape', launch)
+        self.assertEqual(hive.WORKFLOW_ENTRY.pattern, r"\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml", "launch.sh's own shape")
+        self.published_file(".github/workflows/LICENSE", "MIT License\n")
+        code, lines = self.doctor()
+        self.assertEqual(code, 1, lines)
+        self.assertEqual(self.said(lines, "workflows"), [("WRONG", "1 entry of .github/workflows/ on stable that is no workflow's file (a name of "
+                                                                    "letters, digits, '.', '_' and '-' that ends in .yml or .yaml): .github/workflows/LICENSE. "
+                                                                    "launch.sh stops on it before its yes: move it out of .github/workflows/ (the project's "
+                                                                    "licence is its own, one file at its root; no copy of the hive's LICENSE goes into the "
+                                                                    "project: .claude/skills/bee-architect/, section 1)")])
+        for path in ("README.md", "sub/x.yml", "a b.yml", "café.yml", "x.json", "y.yml.bak"):
+            self.published_file(f".github/workflows/{path}", "x\n")
+        code, lines = self.doctor()
+        said = self.text(lines, "workflows")
+        self.assertIn("7 entries of .github/workflows/ on stable that are no workflow's file", said)
+        self.assertIn(": .github/workflows/LICENSE, .github/workflows/README.md, .github/workflows/a b.yml, .github/workflows/caf?.yml, "
+                      ".github/workflows/sub, and 2 more. launch.sh stops on them", said, "listed in git's order, a name made plain, a folder by its name")
 
     def test_one_run_at_a_time_the_callers_concurrency(self):
         """Nothing in the run keeps two runs apart but the caller's concurrency group, never cancelled in progress
@@ -30434,6 +30588,10 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.word(lines, "members-owner"), self.word(lines, "tasks")), (0, "OK", "OK"), lines)
         self.assertIn("the hive the project pins reads its work from the project's own branches (hive-own/hive/...)", self.text(lines, "members-owner"))
+        self.assertTrue(self.text(lines, "members-owner").endswith(
+            "; while members.only names it: opened to any account (members.only null), the project reads no hive-own/... branch, and its owner "
+            "works as its bee no more"), "said whole before an opening: the architect decides it knowing so (a simulated trial of 18 December "
+                                         "2026 learnt it after)")
         # Before the pin, with this doctor's own hive reading them: a note.
         self.published_file(self.CALLER, self.caller(ref="0" * 40))
         code, lines = self.run_doctor("--network")
@@ -30551,22 +30709,28 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertIn("202 (38 day(s) old)", self.text(lines, "members-age"))
 
-    def test_open_to_every_account_the_owner_is_said_free_of_the_floor(self):
-        """Open to every account (members.only null), the repository's owner, a person's account, is a member too, held by no
-        age floor whatever its age: the doctor says so with --network, so that nobody names it in members.trusted for fear
-        it would be refused. An organization's repository, or a pin of an older hive: nothing said."""
+    def test_open_to_every_account_the_owner_works_as_its_bee_no_more(self):
+        """Open to every account (members.only null), the run reads none of its owner's branches hive-own/... (discover,
+        OWN_UNREAD; docs/protocol.md, "The project's owner, as its own bee"): the repository's owner, a person's account,
+        which GitHub lets fork nothing of its own, works as its bee no more. The doctor says so, a NOTE, with --network where
+        the owner is a person's account the file does not ban, and wherever the clone holds such branches, counted, never
+        named. Simulated trial of 18 December 2026: the architect's AI promised the owner's bee for after the opening, and
+        found the rule only once the person could no longer choose."""
         self.healthy()
         self.members(None)
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
         self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.word(lines, "members-owner"), "OK", lines)
-        self.assertIn("the repository's owner (account 101) works from the project's own branches (hive-own/hive/...) with none of the guards "
-                      "meant for unknown accounts (no age floor,", self.text(lines, "members-owner"))
-        self.assertIn("whatever its age: members.trusted need not name it", self.text(lines, "members-owner"))
+        self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
+        said = self.text(lines, "members-owner")
+        self.assertIn("the project is open to any account (members.only null), and the hive reads its owner's branches hive-own/... only where "
+                      "members.only lists the members and names the owner (docs/protocol.md, \"The project's owner, as its own bee\"): the "
+                      "repository's owner (account 101), which GitHub lets fork nothing of its own, works as its bee no more while the project is so "
+                      "open. Listing the members again, the owner's account among them, brings its bee back", said)
+        self.assertNotIn("members.trusted need not name it", said, "nothing promised of a bee no run reads")
         self.assertNotIn("user/101", self.asked, "its age is not asked: it does not matter")
-        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing promised.
+        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing said of it.
         for banned in ([101], ["LEAD"], ["lead"]):
             with self.subTest(banned=banned):
                 self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": None, "banned": banned}})
@@ -30574,10 +30738,20 @@ class TestTheDoctorAndTheMembers(Base):
                 self.assertEqual(self.word(lines, "members"), "OK", lines)
                 self.assertIn("; 1 banned", self.text(lines, "members"), "the file loads, the ban read")
                 self.assertEqual(self.said(lines, "members-owner"), [], lines)
+        # The owner's branches of before, left in the repository: counted, without --network too; their names are not said.
         self.members(None)
-        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
-        code, lines = self.run_doctor("--network")
-        self.assertEqual(self.said(lines, "members-owner"), [], "pinned to an older hive: nothing promised")
+        for branch in ("hive-own/hive/ready", "hive-own/hive/submit/toy-0001"):
+            leads_git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=self.w.published)
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
+        said = self.text(lines, "members-owner")
+        self.assertIn("its owner works as its bee no more while it is so open; 2 branch(es) hive-own/... of the clone, its work of before, are read "
+                      "by no run now", said)
+        self.assertNotIn("toy-0001", said)
+        # Listed again, the owner among them: no such note.
+        self.members([101], floor=0)
+        code, lines = self.run_doctor()
+        self.assertEqual(self.said(lines, "members-owner"), [], lines)
 
     def test_the_trust_presets_map_the_invitation_onto_the_trusted_level(self):
         entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.all_trusted")
@@ -38218,6 +38392,14 @@ class TestTheStandingOrders(unittest.TestCase):
         self.assertEqual(re.findall(r'--method PUT "repos/\$project/pulls/\$([a-z]+)/merge" -f "sha=\$([a-z_]+)"', launch), [("number", "pr_head")])
         self.assertIn('unpause_reads "$pr_head" || halt', launch)
         self.assertIn("/dev/tty", launch)
+        # (merge.sh is the person's own too, in their terminal after their typed yes, each pull request at the head it showed
+        # them; gh pr merge, which no other script runs; no rule of the controller's session names it)
+        by_gh = sorted(path.name for path in (REGISTRY / "tools/hive").glob("*.sh") if re.search(r'"\$gh" pr merge\b', path.read_text()))
+        self.assertEqual(by_gh, ["merge.sh"])
+        merge = (REGISTRY / "tools/hive/merge.sh").read_text()
+        self.assertEqual(len(re.findall(r'"\$gh" pr merge "\$number" --repo "\$project" --merge --match-head-commit "\$head"', merge)), 2)
+        self.assertIn("{ exec 3<> /dev/tty; }", merge)
+        self.assertNotIn("merge.sh", (REGISTRY / "tools/hive/controller-settings.json").read_text())
         repo = Path(tempfile.mkdtemp(prefix="touches-"))
         self.addCleanup(shutil.rmtree, repo, True)
         sh("git", "init", "--quiet", "-b", "main", str(repo), cwd=repo)
@@ -42587,7 +42769,7 @@ class TestThePreflight(unittest.TestCase):
               "  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
 
     def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker", docker_said="",
-               missing=(), buildx=0, identity="Octo Cat"):
+               missing=(), buildx=0, identity="Octo Cat", codex=False, args=()):
         folder = Path(tempfile.mkdtemp(prefix="preflight-"))
         self.addCleanup(shutil.rmtree, folder, True)
         bin_ = folder / "bin"
@@ -42597,7 +42779,10 @@ class TestThePreflight(unittest.TestCase):
             "git": f"#!/bin/sh\ncase \"$1 $2 $3\" in '--version  ') echo 'git version 2.47.0' ;; 'config --get user.name'|'config --get user.email') "
                    f"[ -n {shlex.quote(identity)} ] || exit 1; echo {shlex.quote(identity)} ;; config*) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
             "docker": f"#!/bin/sh\n[ \"$1 $2\" != 'buildx version' ] || exit {buildx}\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
-            "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n"}
+            "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n",
+            # (Claude Code's version, as `claude --version` prints it: no model is called; anything else it is asked fails the test)
+            "claude": "#!/bin/sh\n[ \"$1 $#\" = '--version 1' ] || exit 9\necho '2.1.346 (Claude Code)'\n",
+            **({"codex": "#!/bin/sh\nexit 9\n"} if codex else {})}
         for name, text in stand_ins.items():
             if name not in missing:
                 (bin_ / name).write_text(text)
@@ -42611,7 +42796,7 @@ class TestThePreflight(unittest.TestCase):
             (bin_ / name).write_text(f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n")
             os.chmod(bin_ / name, 0o755)
         log = folder / "log"
-        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT)], env={"PATH": str(bin_), "HOME": str(folder), "GH_DEBUG": "api"},
+        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *args], env={"PATH": str(bin_), "HOME": str(folder), "GH_DEBUG": "api"},
                              capture_output=True, text=True, timeout=120, cwd=folder)
         self.assertEqual(ran.stderr, "")
         return ran.returncode, ran.stdout.splitlines()
@@ -42619,13 +42804,43 @@ class TestThePreflight(unittest.TestCase):
     def test_a_ready_machine_is_all_ok(self):
         code, lines = self.run_it()
         self.assertEqual(code, 0, lines)
-        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 9, lines)
+        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 10, lines)
         self.assertIn("OK git has an identity for your commits", lines)
         self.assertIn("OK gh signed in to github.com as octo-cat", lines)
         self.assertIn("OK gh's token holds the workflow scope", lines)
         self.assertIn("OK git pushes to github.com through gh", lines)
         self.assertIn("OK Docker answers without sudo", lines)
         self.assertIn("OK Docker's buildx component answers", lines)
+        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it has a file reader and runs shell commands, as your AI's "
+                      "session and your bee's (step 3) need, and the controller (step 4) runs it headless (claude -p)", lines)
+        self.assertEqual(self.run_it(args=("--controller",))[0], 0)
+
+    def test_the_assistants_said_plainly_and_claude_needed_for_the_controller(self):
+        """A simulated trial of 18 December 2026, Codex CLI as the architect's AI: its bee stopped (no file reader of its own,
+        which the bee's card asks), and the controller ran Claude Code's claude -p, which nothing had said. Whatever the
+        assistant the person talks to, the check says what this machine holds: no claude is a NOTE, MISSING once the
+        controller is wanted (--controller); codex found is said with what it cannot be."""
+        code, lines = self.run_it(missing=("claude",))
+        self.assertEqual(code, 0, lines)
+        self.assertIn("NOTE claude (Claude Code) is not on this PATH: your AI's session and your bee's (step 3) each need an assistant with a file "
+                      "reader of its own that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever "
+                      "assistant you talk to. With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login), "
+                      "for all three (docs/architect.md, \"Which assistants fit\")", lines)
+        code, lines = self.run_it(missing=("claude",), args=("--controller",))
+        self.assertEqual(code, 1, lines)
+        self.assertTrue([line for line in lines if line.startswith("MISSING claude (Claude Code) is not on this PATH, and the controller runs it "
+                                                                   "headless (claude -p, with Claude Code's own permission flags)")], lines)
+        code, lines = self.run_it(missing=("claude",), codex=True)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: your AI's session and your bee's "
+                                                                   "each need a file reader of its own")], lines)
+        for args in (("--controler",), ("--controller", "x")):
+            with self.subTest(args=args):
+                folder = Path(tempfile.mkdtemp(prefix="preflight-"))
+                self.addCleanup(shutil.rmtree, folder, True)
+                ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=folder)
+                self.assertEqual((ran.returncode, ran.stdout), (2, ""), ran.stderr)
+                self.assertIn("preflight.sh [--controller]", ran.stderr)
 
     def test_each_missing_piece_names_the_persons_fix(self):
         for case, given, said in (
@@ -42688,6 +42903,245 @@ class TestThePreflight(unittest.TestCase):
 
 STATUS_NO_WORKFLOW = TestThePreflight.STATUS.replace(", 'workflow'", "")
 STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n"
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestTheMergeScript(unittest.TestCase):
+    """tools/hive/merge.sh (docs/architect.md, "Merging what your AI prepares"): the person's merge of their project's pull
+    requests with one yes typed at their terminal, each at the head it showed, in the order given, plainly, and the next
+    only once the one before it is merged; a head that moved, or a pull request that cannot be merged as it is, stops it.
+    GitHub is a stand-in that keeps the pull requests in a file, answers gh's questions as GitHub's API does (--jq handed
+    to jq) and its gh pr merge as GraphQL's expected head does, and logs each call."""
+
+    P = "Owner/toyBee"
+    A, B, C = "a" * 40, "b" * 40, "c" * 40
+    GH = r'''#!/usr/bin/env python3
+import hashlib, json, os, subprocess, sys
+fake = os.environ["FAKE"]
+place = os.path.join(fake, "github.json")
+state = json.load(open(place))
+args = sys.argv[1:]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+CONTROLS = ("reads", "moves_at_read", "moves_at_merge", "refuse", "lags")
+
+def save():
+    with open(place, "w") as f:
+        json.dump(state, f)
+
+def answer(data, jq):
+    save()
+    text = json.dumps(data)
+    if jq is None:
+        print(text)
+        sys.exit(0)
+    done = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True)
+    sys.stderr.write(done.stderr)
+    sys.stdout.write(done.stdout)
+    sys.exit(done.returncode)
+
+if args[:3] == ["api", "--hostname", "github.com"]:
+    rest = args[3:]
+    if len(rest) != 3 or rest[1] != "--jq":
+        sys.exit(5)
+    path, jq = rest[0], rest[2]
+    if path == "user":
+        if not state.get("login"):
+            sys.stderr.write("gh: Bad credentials (HTTP 401)\n")
+            sys.exit(1)
+        answer({"login": state["login"], "id": 7}, jq)
+    prefix = "repos/" + state["repo"] + "/pulls/"
+    if path.startswith(prefix) and path[len(prefix):] in state["pulls"]:
+        pull = state["pulls"][path[len(prefix):]]
+        pull["reads"] = pull.get("reads", 0) + 1
+        moves = pull.get("moves_at_read")
+        if moves and pull["reads"] >= moves[0]:
+            pull["head"]["sha"] = moves[1]
+        if pull.get("lags") and pull["merged"]:  # (a merge GitHub shows a moment later)
+            pull["lags"] -= 1
+            answer({**{key: value for key, value in pull.items() if key not in CONTROLS}, "merged": False, "state": "open"}, jq)
+        answer({key: value for key, value in pull.items() if key not in CONTROLS}, jq)
+    sys.stderr.write("gh: Not Found (HTTP 404)\n")
+    sys.exit(1)
+if args[:2] == ["pr", "merge"] and len(args) >= 3 and args[2] in state["pulls"]:
+    number, rest = args[2], args[3:]
+    pull = state["pulls"][number]
+    if rest[:4] != ["--repo", state["repo"], "--merge", "--match-head-commit"] or len(rest) < 5 or rest[5:] not in ([], ["--delete-branch"]):
+        sys.stderr.write("unexpected arguments\n")
+        sys.exit(9)
+    if pull.get("refuse"):
+        sys.stderr.write(f"X Pull request #{number} is not mergeable: the base branch policy prohibits the merge.\n")
+        sys.exit(1)
+    if pull.get("moves_at_merge"):
+        pull["head"]["sha"] = pull.pop("moves_at_merge")
+    if rest[4] != pull["head"]["sha"] or pull["state"] != "open":
+        save()
+        sys.stderr.write("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n")
+        sys.exit(1)
+    pull.update(merged=True, state="closed", mergeable_state="unknown",
+                merge_commit_sha=hashlib.sha1(("merge " + number + rest[4]).encode()).hexdigest())
+    if "--delete-branch" in rest:
+        state["deleted"].append(pull["head"]["ref"])
+    save()
+    print(f"Merged pull request #{number}")
+    sys.exit(0)
+sys.exit(4)
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="merge-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text(self.GH)
+        os.chmod(self.bin / "gh", 0o755)
+        self.github({"repo": self.P, "login": "octo-cat", "deleted": [], "pulls": {
+            "12": self.pull(12, self.A, "hive-pr/opening", "main", "Open the project to any account"),
+            "13": self.pull(13, self.B, "hive-pr/sync", "hive", "Bring main into hive")}})
+
+    def pull(self, number, head, ref, base, title, **more):
+        return {"number": number, "state": "open", "draft": False, "merged": False, "title": title,
+                "head": {"sha": head, "ref": ref, "repo": {"full_name": self.P}}, "base": {"ref": base}, "commits": 1, "changed_files": 1,
+                "mergeable_state": "clean", "merge_commit_sha": "d" * 40, **more}
+
+    def github(self, state=None):
+        place = self.tmp / "github.json"
+        if state is not None:
+            place.write_text(json.dumps(state))
+        return json.loads(place.read_text())
+
+    def change(self, number, **fields):
+        state = self.github()
+        state["pulls"][str(number)].update(fields)
+        self.github(state)
+
+    def merge(self, *argv, answer="yes\n", tty=True):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "HIVE_MERGE_PAUSE": "0"}
+        argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/merge.sh"), *argv]
+        if tty:
+            return on_tty(argv, env, answer)
+        ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def merges(self):
+        logged = (self.tmp / "gh.log").read_text().splitlines() if (self.tmp / "gh.log").exists() else []
+        return [json.loads(line) for line in logged if json.loads(line)[:2] == ["pr", "merge"]]
+
+    def test_without_a_terminal_or_a_yes_nothing_is_merged(self):
+        code, out, err = self.merge(self.P, "12", "13", tty=False)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("asks the person's own yes, typed at their terminal, and there is none here", err)
+        self.assertIn(f"  1. pull request 12: « Open the project to any account »\n     from hive-pr/opening into main: 1 commit(s), 1 file(s); its "
+                      f"checks passed, mergeable\n     its head: {self.A} (its branch hive-pr/opening deleted once merged)\n", out,
+                      "what it would merge is shown first, each head whole")
+        for answer in ("no\n", "y\n", "YES\n", "\n", "yes please\n"):
+            with self.subTest(answer=answer):
+                code, out, err = self.merge(self.P, "12", answer=answer)
+                self.assertEqual((code, err.strip()), (2, "merge.sh: not confirmed: nothing merged"), out)
+        self.assertEqual(self.merges(), [], "nothing merged")
+        self.assertFalse(self.github()["pulls"]["12"]["merged"])
+
+    def test_one_yes_merges_each_at_the_head_it_showed_in_the_order_given(self):
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("On Owner/toyBee, with the gh of this terminal (signed in as octo-cat), in this order:", out)
+        self.assertIn(f"     its head: {self.B} (its branch hive-pr/sync deleted once merged)", out)
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--repo", self.P, "--merge", "--match-head-commit", self.A, "--delete-branch"],
+                                         ["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B, "--delete-branch"]])
+        state = self.github()
+        self.assertEqual((state["pulls"]["12"]["merged"], state["pulls"]["13"]["merged"], state["deleted"]), (True, True, ["hive-pr/opening", "hive-pr/sync"]))
+        self.assertIn(f"MERGED pull request 12 at {self.A}, its merge commit ", out)
+        self.assertTrue(out.rstrip().endswith("Done: 2 pull request(s) merged (12, 13)."), out)
+
+    def test_a_head_that_moved_merges_nothing_after_it(self):
+        # (moved after it was shown, before the yes: nothing merged at all)
+        self.change(13, moves_at_read=[2, self.C])
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn(f"the head of pull request 13 moved since it was shown (now {self.C}): nothing was merged", err)
+        self.assertEqual(self.merges(), [], "the heads are read again before any merge")
+        # (moved at the very merge of the second: GitHub refuses it at its expected head, and the first stays merged)
+        self.setUp()
+        self.change(13, moves_at_merge=self.C)
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("pull request 13 was not merged (gh ended with 1; GitHub's words: GraphQL: Head branch was modified.", err)
+        self.assertIn("merged before this stop: 12; run the same line again once it is mended", err)
+        self.assertEqual([call[2] for call in self.merges()], ["12", "13"])
+        self.assertEqual(self.merges()[1][7], self.B, "the head it showed, never the one it found")
+        self.assertFalse(self.github()["pulls"]["13"]["merged"])
+        # (GitHub refusing the first: the second is not tried)
+        self.setUp()
+        self.change(12, refuse=True)
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("pull request 12 was not merged (gh ended with 1; GitHub's words: X Pull request #12 is not mergeable", err)
+        self.assertEqual([call[2] for call in self.merges()], ["12"], "nothing after it")
+
+    def test_what_cannot_be_merged_as_it_is_stops_it_before_the_question(self):
+        for case, change, said in (
+                ("closed", {"state": "closed"}, "it is closed, and was not merged"),
+                ("a draft", {"draft": True}, "it is a draft, which GitHub merges not"),
+                ("in conflict", {"mergeable_state": "dirty"}, "it is in conflict with hive"),
+                ("a fork's", {"head": {"sha": self.B, "ref": "hive-pr/sync", "repo": {"full_name": "stranger/toyBee"}}},
+                 "its head is a branch of another repository (stranger/toyBee), not of Owner/toyBee"),
+                ("a fork gone", {"head": {"sha": self.B, "ref": "main", "repo": None}}, "its head is a branch of another repository (-)")):
+            with self.subTest(case):
+                self.setUp()
+                self.change(13, **change)
+                code, out, err = self.merge(self.P, "12", "13", tty=False)
+                self.assertEqual((code, err.strip()), (2, "merge.sh: 1 pull request(s) cannot be merged as they are (above): nothing was merged"), out)
+                self.assertIn(f"     NOT MERGEABLE AS IT IS: {said}", out)
+                self.assertNotIn("Type yes", out + err)
+                self.assertEqual(self.merges(), [])
+        for argv, said in (((self.P,), "merge.sh <owner/name> <pull request>"), ((self.P, "12", "12"), "pull request 12 is named twice"),
+                           ((self.P, "#12"), "a pull request is named by its number alone: #12"), ((self.P, "012"), "by its number alone: 012"),
+                           (("Owner/toyBee.git", "12"), "the project as owner/name"), ((self.P, *[str(n) for n in range(1, 12)]), "ten pull requests at most"),
+                           ((self.P, "14"), "pull request 14 could not be read on GitHub: gh: Not Found (HTTP 404)")):
+            with self.subTest(argv=argv):
+                code, out, err = self.merge(*argv, tty=False)
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+        state = self.github()
+        state["login"] = ""
+        self.github(state)
+        code, out, err = self.merge(self.P, "12", tty=False)
+        self.assertEqual(code, 2)
+        self.assertIn("gh answers as no account here (gh auth status says why): gh: Bad credentials (HTTP 401)", err)
+        self.assertEqual(self.merges(), [])
+
+    def test_what_is_merged_already_is_passed_over_and_the_same_line_does_the_rest(self):
+        self.change(12, merged=True, state="closed")
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn("  1. pull request 12: « Open the project to any account »\n     merged already: passed over\n", out)
+        self.assertEqual([call[2] for call in self.merges()], ["13"])
+        code, out, err = self.merge(self.P, "12", "13", tty=False)
+        self.assertEqual((code, out.splitlines()[-1]), (0, "Nothing to merge: each is merged already."), "no question when nothing is left")
+        # (a merge GitHub shows a moment later is read again, and counted once it shows)
+        self.setUp()
+        self.change(12, lags=2)
+        code, out, err = self.merge(self.P, "12")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"MERGED pull request 12 at {self.A}", out)
+
+    def test_only_its_own_branches_under_hive_pr_are_deleted(self):
+        """publish.sh's own pull request bringing the published branch into the hive's has the published branch as its head:
+        merged, never deleted (a trial's merge of such a pull request said « Deleted remote branch main »)."""
+        self.change(13, head={"sha": self.B, "ref": "main", "repo": {"full_name": "owner/TOYBEE"}}, title="Bring main into hive (publish.sh)")
+        code, out, err = self.merge(self.P, "13")
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"     its head: {self.B}\n", out)
+        self.assertEqual(self.merges(), [["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B]])
+        self.assertEqual(self.github()["deleted"], [])
+
+    def test_a_title_is_shown_as_data(self):
+        title = "Open\x1b[2Jthe\nproject‮to all​" + "x" * 200
+        self.change(12, title=title)
+        code, out, err = self.merge(self.P, "12", tty=False)
+        line = next(line for line in out.splitlines() if line.startswith("  1. pull request 12: "))
+        self.assertEqual(line, "  1. pull request 12: « Open?[2Jthe?project?to all?" + "x" * 93 + " »", "its first 120 characters")
+        self.assertNotIn("\x1b", out + err)
 
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class

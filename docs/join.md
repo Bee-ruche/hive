@@ -609,6 +609,12 @@ your account there, the hive reads your asks, candidates and releases on branche
 - **Your repository's rules** let your account create and update those branches (the rulesets of `docs/hosting.md`,
   "The repository's settings", keep the maintainers, you, in their bypass list), and the run's token writes none of
   them.
+- **Only while your project lists its members.** Once you open it to any account (`members.only` null: step 5 of
+  [architect.md](architect.md)), the hive reads none of those branches, and your account no longer works as your
+  project's bee, whatever its age: your tool says so and asks for no task (`CANNOT-ASK`), and what you pushed there is
+  read by no run (a task you hold then included: let your bee finish it before you open). Listing the members again,
+  your account among them, brings it back. Decide your opening knowing it: invited people (`members.only` naming them
+  and you) keep your bee.
 
 ## The prompt
 

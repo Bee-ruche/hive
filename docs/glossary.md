@@ -117,6 +117,18 @@ reader: [README.md](README.md).
   nothing.
 - **Doctor** (`hive.py doctor`): checks a project's files, settings and repository. It changes nothing, and can write
   a progress page.
+- **The doctor's words**, first on each of its lines: `OK` (it holds), `NOTE` (worth knowing; it fails nothing),
+  `MISSING` (to add, with where the docs say how), `WRONG` (to mend), `CANNOT` (the doctor could not see it, and why),
+  `DECIDE` (a setting left to the hive's default, for the architect to decide). A `MISSING` or a `WRONG` line makes it
+  end with 1.
+- **The forty zeros**: the commit written as forty `0`s in the workflows a project copies from the hive (`hive.yml`,
+  `judge-check.yml`, `watchdog.yml`). They name no commit, so nothing runs until the pin replaces them.
+- **Ruleset**: a set of GitHub's rules on a repository's branches or tags: who may create, move or delete them, and
+  what a change needs (a pull request whose check is green). `settings.sh` sets the four a project needs.
+- **Bypass**: GitHub's leave, for a role or an account, to act against a ruleset (its "bypass list"). A push let
+  through by one says « Bypassed rule violations »; the architect's AI stops there, and never merges by one.
+- **`merge.sh`**: the architect's own merge of the pull requests their AI prepared, in their terminal: it shows each,
+  asks one typed `yes`, and merges each at the very head it showed.
 - **Measure** (`hive.py measure`): judges the project's tip a few times on the architect's Linux machine, and proposes
   the **step** and the **bounds**.
   - **Step**: the least gain a new task may ask on a figure (`cutter.floors`).

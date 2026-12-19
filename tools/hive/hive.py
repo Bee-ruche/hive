@@ -13279,7 +13279,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
                         ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects), ("goals-instructions", doctor_instruction_goals),
-                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
+                        ("goals-cases", doctor_cases), ("caller", doctor_caller), ("workflows", doctor_workflows), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
                         ("rulesets-branches", doctor_rulesets)):
@@ -13617,6 +13617,37 @@ def doctor_caller(out, seen):
     doctor_next(out, seen, calls)
     doctor_signal(out, seen, calls)
     doctor_watchdog(out, seen, calls)
+
+
+# The shape launch.sh holds each entry of .github/workflows/ on the published branch to, before its yes (« a workflow's name
+# of another shape »): a workflow file's name, which GitHub reads as one. The doctor holds the same (doctor_workflows).
+WORKFLOW_ENTRY = re.compile(r"\.github/workflows/[A-Za-z0-9._-]{1,100}\.ya?ml")
+WORKFLOW_ENTRIES_SHOWN = 5  # the entries of another shape a WRONG line names (each a name of the project's, made plain)
+
+
+def doctor_workflows(out, seen):
+    """Each entry of .github/workflows/ on the published branch, held to the shape launch.sh holds it to before its yes
+    (WORKFLOW_ENTRY): anything else there (a licence's text, a note, a folder) stops the launch, and the rehearsal, which
+    runs this doctor, says it first. WRONG, with the entries named (a name is the project's text: made plain, bounded,
+    WORKFLOW_ENTRIES_SHOWN at most) and where such a file goes instead; OK with how many there are; nothing where the
+    branch has no such folder (the caller's line says that)."""
+    listed = git_raw(seen.repo, "--literal-pathspecs", "ls-tree", "-z", "--name-only", need_sha(seen.commit), "--", WORKFLOWS_FOLDER + "/")
+    if listed.returncode != 0:
+        out.say("CANNOT", "workflows", f"the entries of {WORKFLOWS_FOLDER}/ on {seen.published} could not be listed")
+        return
+    paths = [name.decode("utf-8", errors="replace") for name in listed.stdout.split(b"\0") if name]
+    other = [path for path in paths if not WORKFLOW_ENTRY.fullmatch(path)]
+    if other:
+        named = ", ".join(path[:100] for path in other[:WORKFLOW_ENTRIES_SHOWN]) \
+            + (f", and {len(other) - WORKFLOW_ENTRIES_SHOWN} more" if len(other) > WORKFLOW_ENTRIES_SHOWN else "")
+        out.say("WRONG", "workflows", f"{len(other)} entr{'y' if len(other) == 1 else 'ies'} of {WORKFLOWS_FOLDER}/ on {seen.published} that "
+                f"{'is' if len(other) == 1 else 'are'} no workflow's file (a name of letters, digits, '.', '_' and '-' that ends in .yml or .yaml): "
+                f"{named}. launch.sh stops on {'it' if len(other) == 1 else 'them'} before its yes: move {'it' if len(other) == 1 else 'them'} out "
+                f"of {WORKFLOWS_FOLDER}/ (the project's licence is its own, one file at its root; no copy of the hive's LICENSE goes into the "
+                "project: .claude/skills/bee-architect/, section 1)")
+    elif paths:
+        out.say("OK", "workflows", f"{len(paths)} entr{'y' if len(paths) == 1 else 'ies'} of {WORKFLOWS_FOLDER}/ on {seen.published}, each named "
+                                   "as a workflow's file")
 
 
 WATCHDOG_FILE = ".github/workflows/watchdog.yml"
@@ -14273,15 +14304,8 @@ def doctor_members(out, seen):
             out.say("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: " + ", ".join(laxer)
                     + ". The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")
     reach = members_reach(seen)
-    if only is None and reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
-            and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) \
-            and own_path_pinned(seen) == "pinned" and trust_pinned(seen) == "pinned":
-        # (Open to every account, the repository's owner, a person's account, is a member too: the age floor never holds it,
-        # whatever its age, so that no one names it in members.trusted for fear it would. Banned by its number or its
-        # login, as barred reads the file, it is no member: nothing said.)
-        out.say("OK", "members-owner", f"the repository's owner (account {reach['repo_owner']}) works from the project's own branches "
-                                       f"({OWN_PREFIX}hive/...) with none of the guards meant for unknown accounts (no age floor, wait, day's "
-                                       "count or place in the bound on active members), whatever its age: members.trusted need not name it")
+    if only is None:
+        doctor_open_owner(out, seen, reach)
     if reach["unasked"]:
         out.say("CANNOT", "members-age", reach["unasked"])
         return
@@ -14306,7 +14330,8 @@ def doctor_members(out, seen):
             out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own, "
                                            f"and the hive the project pins reads its work {where}"
                                            + ("; the owner works with none of the guards meant for unknown accounts (no age floor, wait, day's count "
-                                              "or place in the bound on active members)" if trust_pinned(seen) == "pinned" else ""))
+                                              "or place in the bound on active members)" if trust_pinned(seen) == "pinned" else "")
+                                           + f"; {OWN_WHILE_LISTED}")
         elif reach["own_path"] == "to-pin":
             out.say("NOTE", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own; "
                                              f"once the pin names a hive that reads its work {where} (this doctor's own does), it works so")
@@ -14317,6 +14342,31 @@ def doctor_members(out, seen):
                     + ("nobody can take a task" if alone else "that account cannot take a task")
                     + f". Pin a hive that reads its work from {branches}; or move the repository to an organization, or invite another account "
                     "(.claude/skills/bee-architect/, section 4)")
+
+
+# What the run holds of the owner's own branches (discover, own_branches_listed, OWN_UNREAD; docs/protocol.md, "The project's
+# owner, as its own bee"), said by the doctor before an opening (on the listed owner's line) and after it (doctor_open_owner).
+OWN_WHILE_LISTED = (f"while members.only names it: opened to any account (members.only null), the project reads no {OWN_PREFIX}... branch, "
+                    "and its owner works as its bee no more")
+
+
+def doctor_open_owner(out, seen, reach):
+    """A project open to any account (members.only null) reads none of its owner's branches of its own repository
+    (OWN_PREFIX): its owner, which GitHub lets fork nothing of its own, works as its bee no more while it is so open. NOTE
+    members-owner, said where it matters: the repository's owner is a person's account (with --network; one the file bans
+    is no member, and nothing is said of it), or the clone holds branches under OWN_PREFIX, the owner's work of before,
+    which no run reads now (counted, never named: their names are whatever was pushed there)."""
+    owner = reach["repo_owner"] if reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
+        and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) else None
+    left = sum(1 for name in (seen.branches or {}) if name.startswith(OWN_PREFIX))
+    if owner is None and not left:
+        return
+    out.say("NOTE", "members-owner", "the project is open to any account (members.only null), and the hive reads its owner's branches "
+            f"{OWN_PREFIX}... only where members.only lists the members and names the owner (docs/protocol.md, \"The project's owner, as its "
+            "own bee\"): " + (f"the repository's owner (account {owner}), which GitHub lets fork nothing of its own, works as its bee no more "
+                              "while the project is so open" if owner is not None else "its owner works as its bee no more while it is so open")
+            + (f"; {left} branch(es) {OWN_PREFIX}... of the clone, its work of before, are read by no run now" if left else "")
+            + ". Listing the members again, the owner's account among them, brings its bee back")
 
 
 MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with --network (GitHub answers 60 questions an hour with no account)
