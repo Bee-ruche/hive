@@ -684,7 +684,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `pin` | any | `role.sh pin-reader --project <owner/name> --from <pin> --to <to> --why <why> --pin <order>`, `<pin>` and `<to>` the DUE line's own (below). Tell its verdict and reasons. With `pin=yes`, `why=advised` and its verdict `safe`, tell too that the pin is ready to take: the commit, and the lines its pull request moves (the person opens and merges it: a change of `.github/`). |
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: the word `told` alone. |
-| `plan-complete`, `stale`, `trouble`, `run-failed`, `lost`, `bot-push`, `force-push` | any | Tell, with the item's fields. |
+| `plan-complete`, `stale`, `trouble`, `run-failed`, `lost`, `bot-push`, `force-push`, `grace` | any | Tell, with the item's fields. |
 | `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: the word `told` alone. |
 
 **The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): `bash ~/.hive/controller/hive/tools/hive/revert.sh

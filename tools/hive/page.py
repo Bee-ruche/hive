@@ -409,11 +409,12 @@ def listed_tasks(path):
     return tasks
 
 
-def counted(listed, lines, now):
+def counted(listed, lines, now, config=None):
     """The hive's tally of the tasks as of `now` (hive.tally, docs/cutter.md), or None when the tasks hold a value it
-    cannot count: the page then goes on without the tasks that need attention and their map."""
+    cannot count: the page then goes on without the tasks that need attention and their map. `config`: the project's
+    settings (read_settings), by which the tally says whether the grace's tightening holds; None, and it says none."""
     try:
-        return hive.tally(listed, lines, now)
+        return hive.tally(listed, lines, now, config=config)
     except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
         return None
 
@@ -441,6 +442,9 @@ def attention(tallied, titles):
       left, open, dealable, areas, starving
                    how many tasks are left to do, open, dealable now (to a member new to the project: no probe), and in
                    how many separate areas; and whether the project starves (nothing left to do)
+      grace_tightened
+                   the tightening of the grace that holds now (the tally's, tightening()): since when and until when the
+                   grace of every account with no acceptance is 0; None when none holds, or the page has no project's file
 
     Each list keeps ATTENTION_SHOWN rows, the first by its own order, and counts the rest (<list>_left_out)."""
     rows, sums = tallied["tasks"], hive.tally_sums(tallied)
@@ -478,7 +482,16 @@ def attention(tallied, titles):
             "errors": [{"kind": kind, "count": sums["errors"][kind]} for kind in ERROR_WORDS if kind in sums["errors"]],
             "errors_on": sums["errors_on"][:ATTENTION_SHOWN], "errors_on_left_out": max(0, len(sums["errors_on"]) - ATTENTION_SHOWN),
             "left": tallied["left"], "open": tallied["open"], "dealable": tallied["dealable"], "areas": tallied["areas"],
-            "starving": tallied["starving"]}
+            "starving": tallied["starving"], "grace_tightened": tightening(tallied.get("grace_tightened"))}
+
+
+def tightening(held):
+    """The tally's tightening of the grace (hive.grace_tightened) as the page keeps it: {"since", "until"}, two instants
+    checked again, or None (none holds, the page was not given the project's file, or a value of another shape)."""
+    if not isinstance(held, dict):
+        return None
+    since, until = instant_of(held.get("since")), instant_of(held.get("until"))
+    return {"since": iso(since), "until": iso(until)} if since is not None and until is not None else None
 
 
 def task_map(listed, tallied, titles):
@@ -601,6 +614,19 @@ def read_project_id(path):
     except (OSError, ValueError, RecursionError):
         return None
     return matching(data.get("project"), PROJECT, PROJECT_MAX) if isinstance(data, dict) else None
+
+
+def read_settings(path, repository=None):
+    """The project's settings as the hive loads its file (hive.config_of), read as read_project_id reads that file, about
+    `repository` (owner/name, from --repo-url) when it is given: the tally reads of them whether the tightening of the
+    grace is on and the accounts the file trusts (hive.tally's `config`, hive.grace_spans). None whatever went wrong:
+    the page then says nothing of the tightening."""
+    try:
+        with plain_file(path) as f:
+            raw = f.read(PROJECT_BYTES + 1)
+        return hive.config_of(json.loads(raw.decode("utf-8")), hive.PROJECT_FILE, repository) if len(raw) <= PROJECT_BYTES else None
+    except FORECAST_FAILURES:
+        return None
 
 
 def read_goals(path):
@@ -1010,6 +1036,7 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     verdicts = [event for event in events if event["type"] == "verdict"]
     # The project's id: the feed's; else its file of settings' (--project), when given; else the state folder's name.
     named = read_project_id(project) if project is not None else None
+    settings = read_settings(project, repository) if project is not None and listed is not None else None  # (the tally's: the grace)
     project, tasks, titles = read_feed(state)
     project = project or named or matching(Path(state).resolve().name, PROJECT, PROJECT_MAX)
 
@@ -1158,7 +1185,7 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     }
     data["trusted_base"] = read_base(state)
     # The hive's tally, once, for the two sections it gives, of the lines the page counts: each answer once, none from the future.
-    counts = counted(listed, [event["tally"] for event in events if event.get("tally") is not None], now) if listed is not None else None
+    counts = counted(listed, [event["tally"] for event in events if event.get("tally") is not None], now, settings) if listed is not None else None
     data["attention"] = attention(counts, titles) if counts is not None else None
     data["map"] = task_map(listed, counts, titles) if counts is not None else None
     # The forecast in numbers and codes (summary.json), and its lines in the hive's own sentences (index.html alone).
@@ -1516,6 +1543,12 @@ def attention_block(attention):
     the stuck tasks and the rule that makes a task stuck, the other tasks refused or run out often, and the runs spent
     without an answer, by kind."""
     block = []
+    if attention.get("grace_tightened"):  # (one fixed sentence, and its end: no account is named)
+        block.append(el("p", [el("strong", "Newcomers' grace withdrawn: "),
+                              f"within {hive.TIGHTEN_HOURS} hours, {hive.TIGHTEN_ACCOUNTS} accounts or more with no contribution accepted on the "
+                              f"project each ended {hive.TIGHTEN_ENDINGS} deals without one (given back, left to run out or refused before the "
+                              "judge), so until " + attention["grace_tightened"]["until"] + " the wait of every account with no accepted "
+                              "contribution doubles with each such deal after its first; accounts with one keep the project's grace."]))
     if attention.get("alarms"):
         block.append(el("p", [el("strong", "Asked for something other than the task: "), codes([a["task"] for a in attention["alarms"]]),
                               ". Two members at least, each with a contribution accepted on the project, gave the task back because "
@@ -1679,6 +1712,7 @@ def attention_hint(attention):
         return len(attention.get(key) or ()) + attention.get(f"{key}_left_out", 0)
     runs = sum(error["count"] for error in attention["errors"])
     said = ["nothing left to do"] if attention["starving"] else []
+    said += ["newcomers' grace withdrawn"] if attention.get("grace_tightened") else []
     said += [words for number, words in ((count("alarms"), plural(count("alarms"), "off-task request")),
                                          (count("signalled"), f"{count('signalled'):,} to cut again"),
                                          (count("stuck"), plural(count("stuck"), "stuck task")),

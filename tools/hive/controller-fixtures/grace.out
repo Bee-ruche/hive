@@ -1,0 +1,4 @@
+NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
+DUE grace key=grace:2026-11-12T10:30:00Z since=2026-11-12T10:30:00Z until=2026-11-19T10:30:00Z: the grace of every account with no acceptance on the project is 0 until then: within 24 hours, 3 such accounts or more each ended 2 deals given back, left to run out or refused before the judge (members.grace_tightening); accounts with an acceptance keep theirs. Tell the person
+NOTE asked questions=3 account=host
+NEXT --since 12

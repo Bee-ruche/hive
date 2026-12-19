@@ -271,8 +271,25 @@ UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row e
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
-FLAT_ENDINGS = 3  # releases (cannot_run among them) and deals run out, since the last acceptance and within ESCALATION_DAYS, that leave a release's wait the first one; each later one doubles it
-ESCALATION_DAYS = 7  # how far back from a release those endings are counted (Ledger.standing)
+# THE GRACE (Ledger.standing): the endings a member may well have made by an honest mistake (a release, a candidate
+# refused before the judge, a deal left to run out: GRACED) are counted together, since its last acceptance and within
+# the ESCALATION_DAYS up to each of them; the first members.grace of them cost the first wait, each later one doubles it.
+FLAT_ENDINGS = 3  # members.grace's default: the count of graced endings that still cost the first wait alone
+GRACE_MOST = 10  # the most members.grace may be: past it, an account could hold ten tasks in vain a week at the first wait
+ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted (Ledger.standing)
+# THE TIGHTENING (grace_tightened): while, within TIGHTEN_HOURS, TIGHTEN_ACCOUNTS distinct accounts with no acceptance on
+# the project (none the file trusts) each made TIGHTEN_ENDINGS graced endings at least, the grace of every account with
+# no acceptance is 0, until TIGHTEN_DAYS after the last instant it held so. Read from the ledger alone, at each instant.
+# TIGHTEN_HOURS: a day, the span of members.deals_per_day; a newcomer's honest first mistakes are one or two, after which
+#   its tool stops asking or its person looks (CANNOT-ASK), and seldom fall on the same day as two other newcomers'.
+# TIGHTEN_ACCOUNTS: three, as STUCK_MEMBERS: one account's endings are its own count's business, and two newcomers may
+#   well both stumble on a project's first day; three on one day is what the grace was not meant to carry.
+# TIGHTEN_ENDINGS: two, since one ending is any first mistake and the second is already its grace being spent.
+# TIGHTEN_DAYS: ESCALATION_DAYS, the span over which the endings are counted at all, and BACKOFF_MAX_HOURS' longest wait.
+TIGHTEN_HOURS = 24
+TIGHTEN_ACCOUNTS = 3
+TIGHTEN_ENDINGS = 2
+TIGHTEN_DAYS = ESCALATION_DAYS
 ACTIVE_DAYS_MAX = 3650  # the longest a project may count a member active after a deal (members.active_days)
 CUTTER_BOUNDS = {"changes": (1, 500), "open": (1, 1000), "open_more": (0, 1000), "context_chars": (100, 20000)}  # the cutter's settings (cutter.*)
 PACE_HOURS = 72  # the hours of acceptances the cutter reads its pace from, with cutter.open_more (open_aim)
@@ -282,8 +299,10 @@ MEASURED_REASONS = ("goal_not_met", "requirement_not_met", "not_proven")  # the 
 HIVE_SIDE_REASONS = ("not_answered", "task_closed", "judge_retired", "judge_changed")  # the hive's or the project's doing: no cost at all
 # A copy of work the judge refused on another task of the candidate's family (copied_family: the tree of `parent` links
 # its task is in, task_family) is refused at no wait: a member dealt such a task may well make, unaided, the change another
-# member's refused try made there. The same work on the same task (copied) costs what a refusal before the judge costs.
+# member's refused try made there. The same work on the same task (copied) is counted with the graced endings (FLAT_ENDINGS)
+# and keeps no grace: its wait doubles from the first (Ledger.standing).
 NO_WAIT_REASONS = ("copied_family",)
+COPIED_REASONS = ("copied",)
 # A probe (a task of the kind « probe ») asks one named thing to be tried, without knowing whether it helps: its answer
 # is what the judge measured. A member's candidate for a probe that the judge found correct, within every requirement
 # of the project, and short of the task's goal (ANSWER_REASONS) is refused, as any such candidate is, and its line
@@ -302,7 +321,7 @@ PROBE_ANSWERS_MOST = 5  # the most answers a probe may ask (its « answers », 1
 # allows, showed that it cannot do it: the goal, the tests, the task's files), or this machine cannot run the project's
 # sandbox. The plan ends such a deal at once (plan, step 1), with the line of a deal whose time ran out, plus
 # « released »: the code, and « release »: the release's commit id. It costs its member the first wait, as a
-# candidate the judge refused does (Ledger.standing), until releases and deals run out pile up (FLAT_ENDINGS). Given back
+# candidate the judge refused does (Ledger.standing), while its graced endings are within its grace (FLAT_ENDINGS). Given back
 # early, the deal ends hours before one left to run out would.
 # The worker's tool gives nothing back once the deal's time is up (cmd_release). Its member held the task in vain,
 # and the deal counts in the day's limit and in the class, as every deal that did not end in an acceptance. A probe is
@@ -477,8 +496,12 @@ DEFAULTS = {
     # active_days: for how many days after a candidate of its own was accepted a member stays active (active_members)
     # trusted: the members the project's lead knows, by their numbers, whose work no guard meant for unknown accounts
     # holds back (unguarded); all_trusted: every member is so
+    # grace: how many graced endings, since a member's last acceptance and within ESCALATION_DAYS, cost the first wait
+    # alone (Ledger.standing); grace_tightening: whether the grace of accounts with no acceptance is 0 while many of them
+    # end deals so in a short time (grace_tightened)
     "members": {"min_account_age_days": 90, "deals_per_day": 5, "banned": [], "only": None, "preferences": True,
-                "per_guardian": None, "most_active": None, "active_days": 30, "trusted": [], "all_trusted": False},
+                "per_guardian": None, "most_active": None, "active_days": 30, "trusted": [], "all_trusted": False,
+                "grace": FLAT_ENDINGS, "grace_tightening": True},
     "models": [],  # the model identifiers the project keeps statistics for; any other is recorded as undeclared
     "judge": {},
     # guardians: the accounts the project trusts to admit a refused commit, and the figures they may waive (guardians_of);
@@ -1129,6 +1152,12 @@ def config_of(raw, path, repository=None):
         raise HiveError(f"{path}: members.deals_per_day: a whole number, 1 at least")
     if type(config["members"]["preferences"]) is not bool:
         raise HiveError(f"{path}: members.preferences: true or false")
+    # The grace (Ledger.standing): how many graced endings cost the first wait alone; 0 (as 1) doubles the wait from the
+    # second such ending on. And the switch of its tightening for accounts with no acceptance (grace_tightened).
+    if type(config["members"]["grace"]) is not int or not 0 <= config["members"]["grace"] <= GRACE_MOST:
+        raise HiveError(f"{path}: members.grace: a whole number, from 0 to {GRACE_MOST}")
+    if type(config["members"]["grace_tightening"]) is not bool:
+        raise HiveError(f"{path}: members.grace_tightening: true or false")
     age = config["members"]["min_account_age_days"]
     if type(age) is not int or not 0 <= age <= ACCOUNT_AGE_MOST:
         raise HiveError(f"{path}: members.min_account_age_days: a whole number of days, from 0 to {ACCOUNT_AGE_MOST}")
@@ -2070,20 +2099,25 @@ class Ledger:
             gain at all, and the figure reached may be one a candidate can flatter: so it is still a deal that did not
             end in an acceptance, it cost a judgement, and it counts in the day's limit, which is the bound on the
             judge's time an account can take, and in the member's class;
-          - a deal its member gave back (a release, RELEASES): the first wait, as a judged refusal. A member that finds
-            a task out of its reach and says so at once costs the hive no judgement, and frees the task for others, and
-            itself, hours earlier than a deal left to run out would;
-          - but the releases (cannot_run among them, after which the worker's tool asks no more by itself: CANNOT-ASK)
-            and the deals that ran out with no candidate are counted together, those since the member's last acceptance
-            that ended within the ESCALATION_DAYS up to a release (counted at the release, so that its wait never
-            changes afterwards): past FLAT_ENDINGS of them, the wait after that release doubles (4 hours from the
-            fourth, then 8, ...), BACKOFF_MAX_HOURS at most: an account that takes tasks and gives them back is dealt
-            fewer and fewer, as one that lets them run out is. A judged refusal adds nothing to that count: it is
-            ordinary iteration, and costs the first wait alone. Endings older than ESCALATION_DAYS before the release
-            are not counted, so that the rule never weighs an old ledger's history;
-          - a deal held for nothing (no candidate in time, or a candidate refused before the judge could examine
-            it): the same wait, doubled at each such deal in a row, until an acceptance; but a copy of work refused on
-            another task of its family (NO_WAIT_REASONS) costs no wait, as a candidate short of its proof alone does.
+          - the endings a member may well have made by an honest mistake (graced): a deal it gave back (a release,
+            RELEASES, cannot_run among them, after which the worker's tool asks no more by itself: CANNOT-ASK; given
+            back at once, a task out of its reach costs the hive no judgement and frees the task, and the member, hours
+            earlier than a deal left to run out would), a candidate refused before the judge could examine it (a
+            structural rule, no merge, no change, three failures of its own judge_failed, three pushes the project's
+            repository declined push_refused), and a deal that ran out with no candidate. They are counted together,
+            with the copies below, those since the member's last acceptance that ended within the ESCALATION_DAYS up to
+            each (counted at the ending, so that its wait never changes afterwards): the first members.grace of them
+            (FLAT_ENDINGS by default; 0 counts as 1) cost the first wait, as a judged refusal does, and each later one
+            doubles it (4 hours, then 8, ...), BACKOFF_MAX_HOURS at most: an account that takes tasks and leaves them is
+            dealt fewer and fewer. A judged refusal adds nothing to that count: it is ordinary iteration, and costs the
+            first wait alone. Endings older than ESCALATION_DAYS before an ending are not counted, so that the rule never
+            weighs an old ledger's history. While the grace is tightened (grace_spans, read at the ending's own
+            instant), an account with no acceptance on the project dated at or before the ending has a grace of 0; one
+            with an acceptance keeps the project's;
+          - a candidate that makes its task's files what another member's refused candidate made them on the same task
+            (COPIED_REASONS) is counted with them and keeps no grace: the first wait, doubled at each ending counted
+            before it; but a copy of work refused on another task of its family (NO_WAIT_REASONS) costs no wait, as a
+            candidate short of its proof alone does.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
           not read) costs nothing. Neither does a probe's answer (probe_answer), which earns nothing either: it is
           left out of the class as those are, and it stays a deal of the day.
@@ -2097,7 +2131,7 @@ class Ledger:
           ruling that ends otherwise is no verdict and names no member: it changes nothing here.
         today: the deals it was given on the instant's day, those that ended in an acceptance left out: the day's
           limit bounds what an account can take and waste, never what it can contribute."""
-        ends, today, accepted, day = [], [], set(), iso(instant)[:10]
+        ends, today, accepted, day, first = [], [], set(), iso(instant)[:10], None
         for e in self.events:
             if e.get("member_id") != member_id:
                 continue
@@ -2105,41 +2139,46 @@ class Ledger:
                 today.append((e.get("task"), e["at"]))
             elif e.get("type") == "verdict" and e.get("result") == "accepted":
                 accepted.add((e.get("task"), e.get("deal")))
+                at = instant_text(e.get("at"))  # (its first acceptance, read as established_since reads one: it keeps its grace)
+                first = at if at is not None and (first is None or at < first) else first
             if e.get("type") == "expired":
-                ends.append((e["at"], "fault" if e.get("fault") else "released" if e.get("released") in RELEASES else "ran_out"))
+                ends.append((e["at"], "fault" if e.get("fault") else "graced"))  # (given back, or left to run out)
             elif e.get("type") == "verdict" and e.get("deal"):
                 ends.append((e["at"], "answer" if probe_answer(e) is not None
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
                              else "near" if e.get("reason") in NEAR_REASONS + NO_WAIT_REASONS
-                             else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "penalty"))
-        streak, last, judged, released, piled, escalating = 0, None, None, None, [], 0
+                             else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "copied" if e.get("reason") in COPIED_REASONS
+                             else "graced"))
+        grace, spans = grace_of(config), self.grace_spans(config)
+        judged, counted_at, waits = None, [], []
         for at, kind in ends:
-            if kind == "accepted":
-                streak, judged, released, piled, escalating = 0, None, None, [], 0
-            elif kind in ("penalty", "ran_out"):
-                streak, last = streak + 1, at
+            if kind == "accepted":  # (it clears every wait, and the count starts again)
+                judged, counted_at, waits = None, [], []
             elif kind == "judged":  # (a judged refusal: the first wait, never doubled)
                 judged = at
-            if kind in ("released", "ran_out"):
-                piled.append(at)
-            if kind == "released":
-                # Counted once, at the release itself: the releases and deals run out of the ESCALATION_DAYS up to it (the
+            elif kind in ("graced", "copied"):
+                # Counted once, at the ending itself: the graced endings and the copies of the ESCALATION_DAYS up to it (the
                 # ledger's instants, compared as it writes them), so that the wait it earned never changes afterwards.
+                counted_at.append(at)
                 since = iso(parse_iso(at) - dt.timedelta(days=ESCALATION_DAYS))
-                released, escalating = at, sum(1 for other in piled if isinstance(other, str) and other >= since)
-        waits = []
-        if streak:
-            waits.append(parse_iso(last) + dt.timedelta(hours=min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(streak - 1, 20))))
+                count = sum(1 for other in counted_at if isinstance(other, str) and other >= since)
+                newcomer = first is None or first > at
+                free = 1 if kind == "copied" else max(1, 0 if newcomer and tightened(spans, at) else grace)
+                hours = min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(max(0, count - free), 20))
+                waits.append(parse_iso(at) + dt.timedelta(hours=hours))
         if judged:
             waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
-        if released:
-            # The first wait while FLAT_ENDINGS releases and deals run out at most were counted; doubled at each one after.
-            hours = config["backoff_hours"] if escalating <= FLAT_ENDINGS else \
-                min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(escalating - FLAT_ENDINGS, 20))
-            waits.append(parse_iso(released) + dt.timedelta(hours=hours))
         wait = iso(max(waits)) if waits and instant < max(waits) else None
         counted = [kind for _, kind in ends if kind not in ("fault", "answer")]
         return (1 if not counted else 0 if counted[-1] == "accepted" else 2), wait, sum(1 for deal in today if deal not in accepted)
+
+    def grace_spans(self, config):
+        """The spans over which the grace of accounts with no acceptance is tightened (grace_spans), read from this
+        ledger's lines as the tally reads them (tally_line), and kept until the lines or the settings it reads change."""
+        key = (id(self.events), len(self.events), tightening_settings(config))
+        if getattr(self, "_grace_spans", (None,))[0] != key:
+            self._grace_spans = (key, grace_spans([line for line in map(tally_line, self.events) if line is not None], config))
+        return self._grace_spans[1]
 
     def duties(self):
         """role -> its latest duty, with its state: « live » (its account holds it) or « closed » (a « duty-end » line
@@ -6068,6 +6107,97 @@ def established_since(events):
     return first
 
 
+def grace_of(config):
+    """The project's grace (members.grace): how many graced endings, since a member's last acceptance, cost the first
+    wait alone (Ledger.standing). A configuration the loader made holds it; one made otherwise has the default."""
+    members = config.get("members") if isinstance(config, dict) else None
+    return members.get("grace", FLAT_ENDINGS) if isinstance(members, dict) else FLAT_ENDINGS
+
+
+def tightening_settings(config):
+    """What the tightening of the grace reads of a project's settings (grace_spans): (whether it is on,
+    members.grace_tightening; whether the file trusts every member, members.all_trusted; the accounts it trusts by
+    number, members.trusted). A configuration made otherwise than by the loader has the defaults."""
+    members = config.get("members") if isinstance(config, dict) else None
+    members = members if isinstance(members, dict) else {}
+    return (members.get("grace_tightening", True) is True, members.get("all_trusted") is True,
+            tuple(sorted({account for account in members.get("trusted") or () if type(account) is int})))
+
+
+def graced_line(line):
+    """What a ledger line, as the tally reads it (tally_line), is to the grace: « accepted » for an acceptance;
+    « graced » for an ending its member may well have made by an honest mistake, as Ledger.standing counts it (a deal
+    given back or left to run out, a candidate refused before the judge could examine it, a copy on the same task aside);
+    None for anything else (an ending at no cost, a judged refusal, a candidate short of a proof alone, a probe's answer,
+    a copy, a deal, a mark)."""
+    if line["type"] == "expired":
+        return None if line["fault"] else "graced"
+    if line["type"] != "verdict":
+        return None
+    if line["result"] == "accepted":
+        return "accepted"
+    if line["deal"] is None or line["answer"] is not None:
+        return None
+    unpaid = JUDGED_REASONS + NEAR_REASONS + NO_WAIT_REASONS + HIVE_SIDE_REASONS + COPIED_REASONS
+    return None if line["reason"] in unpaid else "graced"
+
+
+def grace_spans(lines, config):
+    """THE TIGHTENING OF THE GRACE, from a ledger's lines as the tally reads them (tally_line), in any order: the spans
+    [(from, until)], instants as the ledger writes them, over which every account with no acceptance on the project has
+    a grace of 0 (Ledger.standing). It holds from an instant at which a graced ending was made (graced_line) when, of
+    the graced endings dated within the TIGHTEN_HOURS up to it, TIGHTEN_ACCOUNTS distinct accounts at least made
+    TIGHTEN_ENDINGS each, every one of them with no acceptance dated at or before that instant and none the project's
+    file trusts (members.trusted, members.all_trusted), until TIGHTEN_DAYS after it. Spans that meet are one: from the
+    first such instant to TIGHTEN_DAYS after the last. Whether it holds at an instant reads only the lines dated at or
+    before it: the same on any ledger that holds them, an older one included, at every step that reads the ledger, and
+    kept in no file. No span at all for a project that turns it off (members.grace_tightening false), or that trusts
+    every member (no wait holds any of them)."""
+    on, everyone, trusted = tightening_settings(config)
+    if not on or everyone:
+        return []
+    first, endings = {}, {}
+    for line in lines:
+        kind, member, at = graced_line(line), line["member_id"], line["at"]
+        if kind == "accepted":
+            first[member] = min(first.get(member, at), at)
+        elif kind == "graced" and member not in trusted:
+            endings.setdefault(at, []).append(member)
+    newcomer = lambda member, at: member not in first or first[member] > at  # noqa: E731 (no acceptance dated at or before)
+    spans, window, head, counts = [], [], 0, {}
+    for at in sorted(endings):
+        for member in endings[at]:
+            if newcomer(member, at):
+                window.append((at, member))
+                counts[member] = counts.get(member, 0) + 1
+        since = iso(parse_iso(at) - dt.timedelta(hours=TIGHTEN_HOURS))
+        while head < len(window) and window[head][0] <= since:  # (out of the TIGHTEN_HOURS up to this instant)
+            counts[window[head][1]] -= 1
+            head += 1
+        if sum(1 for member, made in counts.items() if made >= TIGHTEN_ENDINGS and newcomer(member, at)) >= TIGHTEN_ACCOUNTS:
+            until = iso(parse_iso(at) + dt.timedelta(days=TIGHTEN_DAYS))
+            if spans and at < spans[-1][1]:
+                spans[-1] = (spans[-1][0], until)
+            else:
+                spans.append((at, until))
+    return spans
+
+
+def tightened(spans, at):
+    """True if one of the tightening's spans (grace_spans) holds at the instant `at` (as the ledger writes instants)."""
+    return any(start <= at < until for start, until in spans)
+
+
+def grace_tightened(lines, instant, config):
+    """The tightening of the grace that holds at `instant` (grace_spans), from the ledger's lines as the tally reads them
+    (tally_line), those dated after it left out: {"since": the instant it began, "until": the instant it ends unless it
+    holds again before}, or None. Numbers alone: no account is named."""
+    until = iso(instant)
+    spans = grace_spans([line for line in lines if line["at"] <= until], config)
+    held = [span for span in spans if tightened([span], until)]
+    return {"since": held[-1][0], "until": held[-1][1]} if held else None
+
+
 def answers_asked(task):
     """How many answers a task asks as a probe, from distinct members, before it is done: its « answers » (1 by
     default) for a task of the kind « probe », and 0 for any other (check_links holds the field to its bounds)."""
@@ -7611,7 +7741,7 @@ def taken_accounts(ledger, config):
     return {member_id for member_id, named in logins.items() if not any(barred({"id": member_id, "login": login}, config) for login in named)}
 
 
-def tally(tasks, lines, instant, active=None, taken=None, members=None):
+def tally(tasks, lines, instant, active=None, taken=None, members=None, config=None):
     """What the ledger says of each of the project's tasks, in numbers and ids alone (docs/cutter.md, "The loop"): the
     cutter's reading of the judge's answers, and the project page's section on the tasks that need attention. `lines`
     are tally_line()'s, in the ledger's order; a line dated after `instant` says nothing yet. `active` is how many
@@ -7619,6 +7749,10 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     acceptance that the project's file still takes (taken_accounts), given by such a caller too: without it, every
     account with an acceptance counts as one that could still answer a probe. `members` is the set of the active
     members themselves (active_members), which « released_by_all » reads; `active` is its size when not given.
+    `config`, the project's settings, given by a caller that read its file: the tightening of the grace that holds at
+    `instant` (`grace_tightened`: since when, until when; grace_spans, which reads the file's switch and the accounts it
+    trusts), over every line of the ledger, a task the file no longer lists included; None without it, and while none
+    holds.
 
     For each task: its status as the feed gives it; how many deals it had and how many members held it; how many of
     those deals ran out at their member's cost (`expired`) and at nobody's (`expired_free`); how many its members gave
@@ -7686,6 +7820,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     until = iso(instant)
     active = len(members) if active is None and members is not None else active
     lines = [line for line in lines if line["at"] <= until]
+    tight = grace_tightened(lines, instant, config) if config is not None else None  # (every line's, before a task the file no longer lists is passed over)
     first, tip = {}, None  # each member's first acceptance on the project: a failure counts only after it
     for line in lines:
         if line["type"] == "verdict" and line["result"] == "accepted" and line["member_id"] not in first:
@@ -7883,6 +8018,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     if not first and len(set().union(*gathered["judge_failed_any"].values())) >= 2:
         doubted = set(gathered["judge_failed_any"])
     return {"as_of": until, "stuck_members": STUCK_MEMBERS, "tasks": rows, "stuck": stuck, "released_by_all": released_by_all,
+            "grace_tightened": tight,
             "tier_doubt": tier_doubt, "short_of_members": short, "left": len(left),
             "open": sum(rows[task_id]["status"] == "open" for task_id in left), "dealable": len(dealable), "areas": areas,
             "starving": not left, "active_members": active, "tip": tip,
@@ -8831,7 +8967,7 @@ def cmd_tally(args):
     config, tasks = settings_on(args.repo, commit, branch, repository)
     ledger, instant = Ledger(cutters_state(args.state, config)), now()
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
-    result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config))
+    result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config), config=config)
     print(json.dumps({"project": config["project"], "published": commit, **result, **judges_tallied(ledger, config)}, sort_keys=True, indent=1,
                      ensure_ascii=True))
 
@@ -10107,7 +10243,8 @@ def cmd_cut(args):
     judged, passing = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing"))
     failing = judged | word
     paced = open_aim(config, lines, ledger.deals(), instant)
-    counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config))
+    counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
+                    config=config)
     proposal, said = cut(config, published, backlog, counted, live, done, paths,
                          failing, passing, paced["aim"])
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
@@ -11289,7 +11426,7 @@ def health(projects, read, instant):
                 raise Unread("ledger") from None
             try:
                 tallied = tally(tasks, [line for line in map(tally_line, ledger.events) if line is not None], instant, members=active,
-                                taken=taken_accounts(ledger, config))
+                                taken=taken_accounts(ledger, config), config=config)
             except (KeyError, TypeError, AttributeError, ValueError, OverflowError):  # (a value of the tasks the tally cannot count)
                 raise Unread("tasks") from None
         except Unread as error:
@@ -13657,7 +13794,7 @@ def tally_of(seen):
     instant, ledger = now(), seen.ledger
     lines = [line for line in map(tally_line, ledger.events) if line is not None] if ledger else []
     return tally(seen.tasks, lines, instant, members=active_members(ledger, instant, seen.config) if ledger else set(),
-                 taken=taken_accounts(ledger, seen.config) if ledger else set())
+                 taken=taken_accounts(ledger, seen.config) if ledger else set(), config=seen.config)
 
 
 def doctor_tasks(out, seen):
@@ -14507,7 +14644,10 @@ def doctor_members(out, seen):
     out.say("OK", "members", ("open to every account the rules take" if only is None else f"by invitation: {len(only)} account(s)")
             + f"; accounts {members['min_account_age_days']} days old at least; {len(banned)} banned"
             + ("" if cover is None else f"; {cover} active member(s) at most, by "
-               + " and ".join(key for key, bound in bounds.items() if bound == cover)))
+               + " and ".join(key for key, bound in bounds.items() if bound == cover))
+            + f"; a grace of {members['grace']} ending(s) at the first wait (members.grace)"
+            + ("" if members["grace_tightening"] else ", never tightened (members.grace_tightening false)"))
+    doctor_grace(out, seen)
     floor, trusted, everyone = members["min_account_age_days"], members["trusted"], members["all_trusted"]
     if everyone or trusted:
         # The switch, said whenever it is on, so that it is not forgotten if the project's address goes further than meant.
@@ -14597,6 +14737,32 @@ def doctor_members(out, seen):
                     + ("nobody can take a task" if alone else "that account cannot take a task")
                     + f". Pin a hive that reads its work from {branches}; or move the repository to an organization, or invite another account "
                     "(.claude/skills/bee-architect/, section 4)")
+
+
+GRACE_MARKER = "def grace_spans("  # in the hive's hive.py from the commit on that reads members.grace and members.grace_tightening
+
+
+def doctor_grace(out, seen):
+    """The grace of the project's endings (members.grace, members.grace_tightening): WRONG where the file gives one of its
+    keys and the hive the project pins does not read them (its run stops on the settings), CANNOT where the doctor cannot
+    tell (pinned_holds); and a NOTE while the tightening holds (grace_tightened, from the ledger as the tally reads it),
+    which names no account."""
+    keys = [key for key in ("members.grace", "members.grace_tightening") if seen.raw is not None and given(seen.raw, key)]
+    held = pinned_holds(seen, GRACE_MARKER) if keys else "pinned"
+    if held in ("older", None):
+        out.say("WRONG" if held == "older" else "CANNOT", "members-grace",
+                ("the hive this project pins" if held == "older" else "the doctor cannot tell whether the hive this project pins")
+                + f" reads {' and '.join(keys)}: a run of an older hive stops on the settings (a key it does not know). Pin a hive that "
+                "reads them first, then set them")
+    if seen.ledger is None or seen.unreadable:
+        return
+    lines = [line for line in map(tally_line, seen.ledger.events) if line is not None]
+    tight = grace_tightened(lines, now(), seen.config)
+    if tight is not None:
+        out.say("NOTE", "members-grace", f"the grace of every account with no acceptance on the project is 0 since {tight['since']}, until "
+                f"{tight['until']} unless it holds again: within {TIGHTEN_HOURS} hours, {TIGHTEN_ACCOUNTS} such accounts or more each ended "
+                f"{TIGHTEN_ENDINGS} deals or more given back, left to run out or refused before the judge (members.grace_tightening). "
+                "Accounts with an acceptance keep the project's grace; the judge and the sandbox are as they were")
 
 
 # What the run holds of the owner's own branches (discover, own_branches_listed, OWN_UNREAD; docs/protocol.md, "The project's
@@ -17879,6 +18045,14 @@ def due(out, args, project, repo):
     for item, tasks in (("stuck", stuck), ("released", released)):
         if len(tasks) > DUE_SAME_MOST:
             out.say("NOTE", item, [("more", len(tasks) - DUE_SAME_MOST)], "more tasks of this item than due prints: the tally lists them all")
+    # The tightening of the grace (the tally's grace_tightened): due once while it holds, keyed on the instant it began,
+    # whatever it holds again before its end; a tightening that begins later is another.
+    tight = result.get("grace_tightened")
+    if isinstance(tight, dict) and instant_text(tight.get("since")) and instant_text(tight.get("until")):
+        out.say("DUE", "grace", [("since", tight["since"]), ("until", tight["until"])], "the grace of every account with no acceptance "
+                f"on the project is 0 until then: within {TIGHTEN_HOURS} hours, {TIGHTEN_ACCOUNTS} such accounts or more each ended "
+                f"{TIGHTEN_ENDINGS} deals given back, left to run out or refused before the judge (members.grace_tightening); accounts with "
+                "an acceptance keep theirs. Tell the person", key=f"grace:{tight['since']}")
 
     # The runs: the newest over that failed, and a feed whose time stops moving while no run goes.
     if newest is not None and newest.get("conclusion") in DUE_FAILED:
@@ -22931,8 +23105,8 @@ def cmd_release(args):
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
     waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else (
-        f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more after over {FLAT_ENDINGS} releases or deals run out in "
-        f"{ESCALATION_DAYS} days, since your last acceptance: hive.py next says until when)")
+        f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more after over {max(1, grace_of(config))} releases, refusals "
+        f"before the judge or deals run out in {ESCALATION_DAYS} days, since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run (about an hour). Tell the user, and ask again only from a machine that runs it")

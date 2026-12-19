@@ -281,6 +281,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   project open to every account (any GitHub account then works with none of them); WRONG when the hive the project pins
   does not read those keys (its run stops on the settings), CANNOT when the doctor cannot tell. With `--network`, the
   owner and a trusted account younger than the floor are not said in `members-age`, where the pin reads them.
+- `members-grace`: WRONG when the file sets `members.grace` or `members.grace_tightening` and the hive the project pins
+  does not read them (its run stops on the settings), CANNOT when the doctor cannot tell; and a NOTE, with its `since`
+  and its `until`, while the grace of accounts with no acceptance is tightened to 0 (the tally's `grace_tightened`;
+  [protocol.md](protocol.md), "How tasks are dealt"). The `members` line says the project's grace, and when the
+  tightening is turned off.
 - `guardians`: what the file names (the settings' loader holds their rules).
 - `rulesets-branches`: CANNOT unless the command is given `--network`. With it, the repository's active rulesets on
   branches (20 at most, from one page of GitHub's list) are asked of GitHub's public API, with no account: a NOTE when
@@ -419,7 +424,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
-  acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `trouble` (a refusal of
+  acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `grace` (the tightening of the grace holds: the tally's `grace_tightened`, with `since` and `until`,
+  keyed on the instant it began, so once however long it holds; told to the person), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (what `github-actions[bot]` does that the run never does, as GitHub's activity shows it: on
