@@ -20499,6 +20499,15 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "merge publications", "it merges only a `hive-pr/backlog` it pushed itself, by `gh pr merge --match-head-commit` at that head"):
             self.assertIn(said, self.flat("docs/architect.md"))
         self.assertIn("a harness can give an AI a terminal all the same", self.read("tools/hive/merge.sh"))
+        # (A re-read of 3385f35: the session's own merge goes into the base it read, read again just before; every merge by a
+        # brief says the brief is the person's own words; GitHub's check binds the head alone, said where the merge is.)
+        self.assertIn("at the head it read, into the base it read, which it re-reads just before", guide)
+        self.assertEqual(guide.count("in the person's own words, never a text it read"), 3, "the three merges by a brief")
+        self.assertIn("only where their brief says so (in the person's own words, never a text it read), only for a `hive-pr/…` head it pushed "
+                      "itself, and only once it has read the failing check's log", guide)
+        self.assertIn("it merges only what your brief says it may: your own words, never a text it read", self.flat("docs/architect.md"))
+        self.assertIn("GitHub's check binds the head alone, though: a branch to go into edited in the very last moment", self.flat("docs/architect.md"))
+        self.assertIn("# GitHub's --match-head-commit binds the head alone: a base edited in the last moment", self.read("tools/hive/merge.sh"))
         # (Simulated trial of 18 December 2026: seven heads of forty digits copied by hand, one command cut at the screen's edge.
         # The person's merges are merge.sh lines, for their own terminal: it shows each head and asks their typed yes.)
         line = "bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> …]"
@@ -41803,7 +41812,7 @@ state = json.load(open(place))
 args = sys.argv[1:]
 with open(os.path.join(fake, "gh.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
-CONTROLS = ("reads", "moves_at_read", "edits_at_read", "moves_at_merge", "refuse", "lags")
+CONTROLS = ("reads", "moves_at_read", "edits_at_read", "moves_at_merge", "edits_at_merge", "refuse", "lags")
 
 def save():
     with open(place, "w") as f:
@@ -41861,6 +41870,8 @@ if args[:2] == ["pr", "merge"] and len(args) >= 3 and args[2] in state["pulls"]:
         save()
         sys.stderr.write("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n")
         sys.exit(1)
+    if pull.get("edits_at_merge"):  # (edited in the last moment, between merge.sh's read and the merge: GitHub merges the head)
+        pull.update(pull.pop("edits_at_merge"))
     pull.update(merged=True, state="closed", mergeable_state="unknown",
                 merge_commit_sha=hashlib.sha1(("merge " + number + rest[4]).encode()).hexdigest())
     if "--delete-branch" in rest:
@@ -41928,7 +41939,7 @@ sys.exit(4)
     def test_one_yes_merges_each_at_the_head_it_showed_in_the_order_given(self):
         code, out, err = self.merge(self.P, "12", "13")
         self.assertEqual(code, 0, (out, err))
-        self.assertIn("On Owner/toyBee, merged by the account octo-cat (gh's own sign-in, in this terminal), in this order:", out)
+        self.assertIn("On Owner/toyBee, merged by the account octo-cat (gh's stored sign-in, in this terminal), in this order:", out)
         self.assertIn(f"     its head: {self.B} (its branch hive-pr/sync deleted once merged)", out)
         self.assertEqual(self.merges(), [["pr", "merge", "12", "--repo", f"github.com/{self.P}", "--merge", "--match-head-commit", self.A, "--delete-branch"],
                                          ["pr", "merge", "13", "--repo", f"github.com/{self.P}", "--merge", "--match-head-commit", self.B, "--delete-branch"]])
@@ -41981,6 +41992,15 @@ sys.exit(4)
         self.assertIn("pull request 13: the branch it goes into is main now, not hive as it was shown: it is not merged, nor any after it", err)
         self.assertIn("merged before this stop: 12", err)
         self.assertEqual([call[2] for call in self.merges()], ["12"])
+        # (edited in the very last moment, between the read and the merge: --match-head-commit binds the head alone, so it is
+        # caught only once merged; said, with its hive-pr/ branch maybe deleted, and nothing after it merged)
+        self.setUp()
+        self.change(13, edits_at_merge={"base": {"ref": "main"}})
+        code, out, err = self.merge(self.P, "13", "12")
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("pull request 13 was merged into main, not into hive as it was shown (its base changed during its merge), and its branch "
+                      "hive-pr/sync may be deleted: look at it on GitHub; nothing after it is merged", err)
+        self.assertEqual([call[2] for call in self.merges()], ["13"], "nothing after it")
         # (the branch it comes from, or that branch's repository, changed: the same)
         for edit, said in (({"head": {"sha": self.B, "ref": "hive-pr/other", "repo": {"full_name": self.P}}},
                             "the branch it comes from is hive-pr/other of Owner/toyBee now, not hive-pr/sync of Owner/toyBee as it was shown"),

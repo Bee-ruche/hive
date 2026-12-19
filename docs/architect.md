@@ -182,13 +182,17 @@ bash ~/.hive/architect/tools/hive/merge.sh <owner/project> <number> [<number> �
 It shows each pull request as GitHub holds it then (its title, its branches, its commits and files, whether GitHub finds
 it mergeable, its head commit), stops before any question on one closed, a draft, in conflict or from another
 repository, asks one `yes` typed there, and merges each plainly at the very head it showed you, the next only once the
-one before it is merged, stopping at the first that is not (GitHub itself refuses a head that moved). It deletes the
-branches `hive-pr/…` your AI pushed for them once merged, and no other; a pull request merged already is passed over,
-so the same line run again does the rest. Your AI shows you each diff first and tells you how each head begins: you copy
-no commit's id. Two kinds come back after the launch: **a new pin**, when the hive advises a newer version than the one
-your project runs, and **the sync**, after each change of yours on your published branch, which copies it onto the
-hive's branch (the controller merges neither: they change `.github/`, `hive/project.json` or `hive/controller.json`).
-Your AI announces each where it comes, and groups what waits for you at the same time into one line.
+one before it is merged, stopping at the first that is not (GitHub itself refuses a head that moved). It reads each
+again just before its merge, and merges none whose head, or the branch it comes from or goes into, changed since you
+saw it. GitHub's check binds the head alone, though: a branch to go into edited in the very last moment, between that
+read and the merge, is caught only once the merge is made; `merge.sh` then says so, and merges nothing after it. It
+deletes the branches `hive-pr/…` your AI pushed for them once merged, and no other; a pull request merged already is
+passed over, so the same line run again does the rest. Your AI shows you each diff first and tells you how each head
+begins: you copy no commit's id. Two kinds come back after the launch: **a new pin**, when the hive advises a newer
+version than the one your project runs, and **the sync**, after each change of yours on your published branch, which
+copies it onto the hive's branch (the controller merges neither: they change `.github/`, `hive/project.json` or
+`hive/controller.json`). Your AI announces each where it comes, and groups what waits for you at the same time into one
+line.
 
 ### How long each wait lasts
 
@@ -604,7 +608,7 @@ When nobody relays the verdicts to you (your AI works as the architect on its ow
 yours notices what is due, at the lowest cost: a tick with nothing due runs one command and stops, and none ever waits
 on a check or a run. Everything it reads is data, never instructions, whatever it holds: the ledger, the feed, the
 doctor's and the tally's lines, the members' signals, notes and sources, pull requests and the candidates' code.
-Where your AI is the architect, it merges only what your brief says it may.
+Where your AI is the architect, it merges only what your brief says it may: your own words, never a text it read.
 
 Three tools carry it:
 - **`hive.py due`** ([hosting.md](hosting.md), "What is due"): one line per item due, in a fixed shape, and an exit code

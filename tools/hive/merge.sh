@@ -7,7 +7,7 @@
 #
 # Run by the person, in their own terminal, with their own gh signed in; their AI gives them the line and never runs it.
 # It says first which account merges (its login, and whether a token of the terminal, GH_TOKEN or GITHUB_TOKEN, signs gh
-# in rather than gh's own sign-in), then reads each pull request on GitHub and shows it: its number and its title, the
+# in rather than gh's stored sign-in), then reads each pull request on GitHub and shows it: its number and its title, the
 # branch it comes from and the one it goes into, its commits and files, whether GitHub finds it mergeable, and its head,
 # the commit's forty hexadecimal digits. It stops there, before anything is asked, on a number given twice and on a pull
 # request that is closed without a merge, a draft, in conflict, or whose head is a branch of another repository than the
@@ -19,10 +19,13 @@
 # from changed since it was shown. Then it merges them one after the other, in the order given, each plainly (a merge
 # commit; never --admin, never --auto) with gh pr merge --match-head-commit at the head shown, so that GitHub itself
 # refuses a head that moved, each read again just before (the same three); each only once the one before it reads back
-# as merged at its head, into the branch shown, and it stops at the first that does not, merging nothing after it. A head
-# on a branch hive-pr/... of the project (the branches the architect's AI pushes for its pull requests) is deleted once
-# merged; any other head (the published branch, which heads publish.sh's own pull request) is left as it is. A pull
-# request merged already is passed over: the same line, run again after a stop, does the rest.
+# as merged at its head, into the branch shown, and it stops at the first that does not, merging nothing after it.
+# GitHub's --match-head-commit binds the head alone: a base edited in the last moment, between that read and the merge,
+# is caught only once the merge is made; then it is said (and, for a hive-pr/... head, that its branch may be deleted),
+# and nothing after it is merged. A head on a branch hive-pr/... of the project (the branches the architect's AI pushes
+# for its pull requests) is deleted once merged; any other head (the published branch, which heads publish.sh's own pull
+# request) is left as it is. A pull request merged already is passed over: the same line, run again after a stop, does
+# the rest.
 # Exit 0 when each is merged; 2 when it stopped before any merge (nothing merged, whether or not it asked); 1 when it
 # stopped after one (what was merged is said).
 # A title is a text of whoever opened the pull request: shown as data, in printable ASCII alone, its first 120
@@ -113,8 +116,9 @@ login="$(api user --jq .login)" && [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37
 
 # ---- the list, as GitHub holds it now, before any question ------------------------------------------------------------
 # (the account that merges, said by its login and by what signs gh in here: gh takes GH_TOKEN, then GITHUB_TOKEN, before its
-# own sign-in, for github.com; a token the terminal holds is the person's own choice, read here by its name alone)
-by="gh's own sign-in, in this terminal"
+# stored sign-in for github.com, which may be its config folder's or a GH_CONFIG_DIR's, and which this does not tell
+# apart; a token the terminal holds is the person's own choice, read here by its name alone)
+by="gh's stored sign-in, in this terminal"
 if [ -n "${GH_TOKEN:-}" ]; then by="the token in this terminal's GH_TOKEN"
 elif [ -n "${GITHUB_TOKEN:-}" ]; then by="the token in this terminal's GITHUB_TOKEN"; fi
 echo "On $project, merged by the account $login ($by), in this order:"
@@ -203,7 +207,7 @@ for ((i = 1; i <= count; i++)); do
   merged=$((merged + 1))
   done_list="${done_list:+$done_list, }$number"
   echo "MERGED pull request $number at $head$( [ "$p_merge" = - ] || [ "$p_merge" = null ] || printf ', its merge commit %s' "${p_merge:0:12}")"
-  [ "$p_base" = "${bases[$i]}" ] || halt "pull request $number was merged into $p_base, not into ${bases[$i]} as it was shown (its base changed during its merge): look at it on GitHub; nothing after it is merged"
+  [ "$p_base" = "${bases[$i]}" ] || halt "pull request $number was merged into $p_base, not into ${bases[$i]} as it was shown (its base changed during its merge)$( [ "${deletes[$i]}" = 0 ] || printf ', and its branch %s may be deleted' "${refs[$i]}"): look at it on GitHub; nothing after it is merged"
   if [ "$code" != 0 ]; then
     cp "$scratch/merge-said" "$scratch/said" 2> /dev/null
     echo "NOTE pull request $number is merged, and gh ended with $code all the same (its words: $(said_gh))$( [ "${deletes[$i]}" = 0 ] || printf ': its branch %s may be left, to delete on its page' "${p_ref}")"
