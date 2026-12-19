@@ -70,6 +70,30 @@ OVERHEAD = 10            # seconds counted for one container's start and end: al
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
 SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
+# What a unit's file in the « rust » image may not hold (rust_refusal), read twice: on its code (rust_code: comments and
+# literals left out) and on its whole text, each of Rust's white-space characters a plain space in both. What brings in
+# code, bytes or a symbol that is not the port's own Rust: a built-in macro that reads a file at compile time or gives
+# assembly, called by name or through a macro's fragment (RUST_FORMS), or named in a use statement, as is any fragment
+# there (RUST_USE_NAMES); the keyword extern, in any form; a module read from another file; an attribute made from a
+# macro's fragment; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or places a symbol for the
+# linker, links a library or reads a module from another path, or a macro's fragment (RUST_ATTRIBUTE_WORDS). Every scan
+# is linear in the text; the text is RUST_TEXT_MOST characters at most, and the whole rule has RUST_CHECK_SECONDS.
+RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
+RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)"
+                        r"|\$\s*\w+\s*!(?!=)"
+                        r"|\bextern\b"
+                        r"|#\s*(?:!\s*)?\$"
+                        r"|\bmod\s+(?:r#|\$\s*)?\w+\s*;")
+RUST_USE = re.compile(r"\buse\b")
+RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b|\$")
+RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
+RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
+RUST_RAW_STRING = re.compile(r'r(#*)"')
+# Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space where the rule reads.
+RUST_SPACES = {code: " " for code in (*range(0x09, 0x0E), 0x20, 0x85, 0x200E, 0x200F, 0x2028, 0x2029)}
+RUST_TEXT_MOST = 1 << 20      # bytes of a unit's file the rule reads (the most unit_bytes allows): a longer file is refused
+RUST_CHECK_SECONDS = 60       # the rule's time on the judge's host for one candidate's files; past it, the candidate is refused
+UNIT_LANGUAGES = {"rust": (".rs",)}  # the image's units' language: a reference path shared with the skeleton holds no such file
 
 
 class TipFault(JudgeError):
@@ -144,6 +168,183 @@ def check_manifest(raw):
         if any(within(path, taken) or path == "bee" for path in unit["blank"]):
             raise JudgeError(f"the manifest's unit {name}: a blank file is a unit's own file")
     return manifest
+
+
+class RustUnreadable(ValueError):
+    """A unit's file the rule's reading cannot take apart: a literal or a comment it opens and never closes."""
+
+
+def rust_code(text):
+    """A Rust file's text with its comments (line, block, nested) replaced by a space and each string, byte string, raw
+    string and character literal by an empty one ("" or ' '), so that what a rule reads is code: a word in a comment or a
+    literal is none; then each of Rust's white-space characters a plain space (RUST_SPACES). A lifetime or a label (an
+    apostrophe with no closing one after its one character) stays as it is. A character literal with an escape is read
+    to its closing apostrophe, on its own line; a literal or a comment that does not close is RustUnreadable."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            out.append(" ")
+        elif text.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            if depth:
+                raise RustUnreadable("a block comment that does not close")
+            out.append(" ")
+        elif c == "r" and raw_start(text, i):
+            hashes = len(RUST_RAW_STRING.match(text, i).group(1))
+            end = text.find('"' + "#" * hashes, i + 2 + hashes) if hashes <= 255 else -1
+            if end < 0:
+                raise RustUnreadable("a raw string that does not close")
+            i = end + 1 + hashes
+            out.append('""')
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            if i >= n:
+                raise RustUnreadable("a string that does not close")
+            i += 1
+            out.append('""')
+        elif c == "'" and (text.startswith("\\", i + 1) or (i + 2 < n and text[i + 2] == "'")):
+            j = i + 2
+            if text[i + 1] == "\\":  # (past the apostrophe, the backslash and the character it escapes, to the closing one)
+                j = i + 3
+                while j < n and text[j] not in "'\n":
+                    j += 1
+                if j >= n or text[j] != "'":
+                    raise RustUnreadable("a character literal that does not close on its line")
+            i = j + 1
+            out.append("' '")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out).translate(RUST_SPACES)
+
+
+def raw_start(text, i):
+    """True where a raw string starts at text[i] (its « r », alone or after « b » or « c »: r"…", br#"…"#), never inside
+    an identifier, nor a raw identifier (r#name)."""
+    before = i - 1
+    if before >= 0 and text[before] in "bc":
+        before -= 1
+    if before >= 0 and (text[before].isalnum() or text[before] == "_"):
+        return False
+    return RUST_RAW_STRING.match(text, i) is not None
+
+
+def rust_hit(code, unclosed=True):
+    """The first of the rule's forms some text holds (RUST_FORMS; a use statement, read to its semicolon, that names a
+    built-in macro of RUST_MACROS or holds a fragment; an attribute, its brackets matched in one pass, that holds a word of
+    RUST_ATTRIBUTE_WORDS), said in a few words, or None. Every scan goes once through the text. `unclosed`: an attribute
+    whose brackets do not close is a hit (on code, whose literals and comments are gone); otherwise it is read to the
+    text's end (on the whole text, where a bracket in a literal or a comment may never close)."""
+    found = RUST_FORMS.search(code)
+    if found:
+        return " ".join(found.group(0).split())[:60]
+    position = 0
+    while True:
+        use = RUST_USE.search(code, position)
+        if use is None:
+            break
+        end = code.find(";", use.end())
+        end = len(code) if end < 0 else end
+        name = RUST_USE_NAMES.search(code, use.start(), end)
+        if name:
+            return "use … " + " ".join(name.group(0).split())[:40]
+        position = end + 1
+    position, n = 0, len(code)
+    while True:
+        attribute = RUST_ATTRIBUTE.search(code, position)
+        if attribute is None:
+            return None
+        depth, i = 1, attribute.end()
+        while i < n and depth:
+            if code[i] == "[":
+                depth += 1
+            elif code[i] == "]":
+                depth -= 1
+            i += 1
+        if depth and unclosed:
+            return "an attribute that does not close"
+        word = RUST_ATTRIBUTE_WORDS.search(code, attribute.end(), i - 1 if not depth else n)
+        if word:
+            return f"#[… {word.group(0)} …]"
+        position = i
+
+
+def rust_refusal(text):
+    """What a unit's file holds that the « rust » image's rule refuses (rust_hit), read on its code (rust_code) and then
+    on its whole text (its white space made plain), the first found, or None: a mistake of the code's reading can only
+    refuse more. A file whose code cannot be read (RustUnreadable) is refused."""
+    try:
+        code = rust_code(text)
+    except RustUnreadable as error:
+        return str(error)
+    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES), unclosed=False)
+
+
+@contextlib.contextmanager
+def candidate_clock(seconds, what):
+    """A bound on a check the judge makes on its own host of a candidate's files: past `seconds`, the candidate is refused
+    (the time went to what it gave). SIGALRM, which nothing else of this kind sets; restored on the way out."""
+    def expired(_number, _frame):
+        raise Refusal(f"{what} took more than {seconds} s on the judge's host")
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def units_own_rust(folder, files):
+    """Refusal where one of a unit's files, as the candidate gives it (copied to `folder`), names what a port to Rust may not
+    use (rust_refusal): the « rust » image's rule, whatever the project's own build refuses."""
+    for relative in files:
+        if not relative.endswith(".rs"):
+            continue
+        with open(os.path.join(folder, relative), "rb") as f:
+            data = f.read(RUST_TEXT_MOST + 1)
+        if len(data) > RUST_TEXT_MOST:
+            raise Refusal(f"the unit's file {relative} is longer than the {RUST_TEXT_MOST} bytes this image's rule reads")
+        said = rust_refusal(data.decode("utf-8", "replace"))
+        if said is not None:
+            raise Refusal(f"the unit's file {relative} names what a port to Rust may not use in this image ({clean(said, 40)}): "
+                          "no assembly, no file read at compile time, no symbol named or placed for the linker, no foreign code "
+                          "or module from another file (docs/reference-judge.md)")
+
+
+def shared_sources(root, manifest):
+    """The files in the units' own language (UNIT_LANGUAGES) that are both under a skeleton path (given to every
+    candidate's build) and under a reference path, sorted: the reference's side given to a candidate's build in the
+    language it writes, given whole to its build. No link is followed."""
+    endings, found = UNIT_LANGUAGES.get(manifest["image"]), set()
+    if not endings:
+        return []
+    for path in manifest["skeleton"]:
+        top = os.path.join(root, path)
+        if os.path.islink(top):
+            continue
+        if os.path.isfile(top):
+            names = [path]
+        else:
+            names = []
+            for folder, folders, files in os.walk(top):
+                folders[:] = [n for n in folders if not os.path.islink(os.path.join(folder, n))]
+                names += [os.path.relpath(os.path.join(folder, n), root).replace(os.sep, "/") for n in files]
+        found |= {name for name in names if name.endswith(endings)
+                  and any(name == p or name.startswith(p + "/") for p in manifest["reference"])}
+    return sorted(found)
 
 
 def shared_with_skeleton(manifest):
@@ -515,6 +716,7 @@ def read_manifest(tip):
 
 def judge(args, work):
     """One judgement, step by step (docs/reference-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    container.new_judgement()  # (its host name, the same in every container of it)
     STATE["step"] = 1
     manifest = read_manifest(args.tip)
     SHARED[:] = shared_with_skeleton(manifest)
@@ -527,11 +729,18 @@ def judge(args, work):
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
     tip_is_ready(args.tip, unit["files"])
+    shared = shared_sources(args.tip, manifest)
+    if shared:
+        raise JudgeError(f"the manifest shares with the skeleton reference files in the units' own language ({', '.join(shared[:3])}"
+                         f"{', ...' if len(shared) > 3 else ''}): a candidate's build would get them whole; keep them on the reference's side alone")
     judgement = Judgement(image_of(manifest), manifest, work)
     if not args.tip_itself:  # what can be told of a candidate without running anything is told first
         only_the_unit_differs(args.tip, args.candidate, unit["files"])
         candidate_sources = judgement.folder("candidate-sources")
         copy_paths(args.candidate, unit["files"], candidate_sources, Refusal, file_limit=manifest["unit_bytes"], files_only=True)
+        if manifest["image"] == "rust":
+            with candidate_clock(RUST_CHECK_SECONDS, "reading the unit's files for the rust image's rule"):
+                units_own_rust(candidate_sources, unit["files"])
 
     # Steps 2 and 3 build and run the project's own programs alone, before anything of the candidate's is built or
     # run: what fails there in a build or a run is on the tip's side (TipFault), and the base may take it for that (it

@@ -95,6 +95,12 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   accepted candidate) and of each line of the backlog asks what the requirements ask on the figures it names, as the
   cutter's gate holds a new task to it ([cutter.md](cutter.md), "The gate"); one that does not is WRONG (the
   requirements may have changed since it was written): the task is closed and cut again, the line mended.
+- `goals-suspects`, for a common project whose goals still to do ask a measured gain (`gain_<metric>`): WRONG when
+  `judge.require` puts no bound of 0 or less on `suspects` ([common-judge.md](common-judge.md), "What stops the count is
+  refused where it is taken").
+- `goals-instructions`, for a common project: a NOTE for each goal still to do that asks a gain in instructions
+  (`gain_instructions…` with a `min` above 0) and no timed gain beside it ([common-judge.md](common-judge.md), "The
+  counted inputs' length is drawn").
 - `goals-cases`, for a project whose `judge.metrics` keeps a metric by case as well as its sum (`<metric>_<case>`,
   [practices.md](practices.md), P27): a NOTE for each goal still to do that names a sum and none of its cases (right
   for a task whose subject is the whole, which the doctor cannot tell; a task about some cases names their figures),
@@ -225,6 +231,11 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `judge-tasks`, for a reference, relay or proof judge: each open task is one the judge takes. A reference task names a
   unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
   proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
+- `judge-sources`, for a common judge: each file a task still to do or a line of the backlog names is one its
+  plugin's `SOURCES` covers (a folder: one holding at the tip a file a pattern matches, or above a pattern; a NOTE for
+  its files `SOURCES` does not cover), since the judge refuses a candidate that changes any other file
+  ([common-judge.md](common-judge.md), "Nothing outside `SOURCES`"); WRONG otherwise, a NOTE when `SOURCES` is no
+  literal of `class Project` the doctor reads.
 - `sandbox`: `bee/sandbox/sans-docker.sh` at that tip, protected: a worker runs project code only through it.
 - `tool-files`: WRONG for a coding tool's settings or instructions at the root of the published branch or of the hive's
   (`.claude/settings.json`, `.mcp.json`, `.cursor`, `.claude/skills`, `.vscode` and the like, without case): a worker's

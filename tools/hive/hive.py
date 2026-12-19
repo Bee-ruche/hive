@@ -597,7 +597,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
-    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused on this task made them",
+    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused on this task made them, "
+              "or what an acceptance the project has reverted since made them (for any member, its author included)",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -5652,6 +5653,56 @@ def changes_of(repo, tip, sha, task, limits):
     return hashlib.sha256(b"".join(path + b"\0" + left + b"\n" for path, left in entries)).hexdigest()
 
 
+REVERTS_READ = 100000  # the most commits of the branch's history read for reverted acceptances (reverted_changes)
+
+
+def reverted_changes(repo, tip, ledger):
+    """The changes (changes_of, as their lines keep them) of the acceptances the branch the hive writes has reverted
+    since: an accepted commit C of the ledger, in the tip's history, followed there by a commit whose tree is C's first
+    parent's (the controller's revert.sh makes exactly that, and a revert merged by a merge commit, a squash or a rebase
+    still holds it). Read by shape, never by a commit's message. Such work is refused as « copied » for every member,
+    its author included (process): what the project took back is not to be sent again. A ledger that names no
+    acceptance with its changes, or a history git cannot list, gives none; a git that does not answer in time gives none
+    too, said in the log (NOTE), and the run goes on."""
+    try:
+        return reverted_of(repo, tip, ledger)
+    except HiveError as error:
+        log(f"NOTE: the acceptances reverted since could not be read ({safe_text(str(error), 120)}): none is held as copied in this run")
+        return set()
+
+
+def reverted_of(repo, tip, ledger):
+    """reverted_changes' reading, which a git out of its time stops (HiveError)."""
+    accepted = {e["commit"]: e["changes"] for e in ledger.events
+                if isinstance(e, dict) and e.get("type") == "verdict" and e.get("result") == "accepted" and e.get("ruling") is None
+                and is_sha(e.get("commit")) and isinstance(e.get("changes"), str)}
+    if not accepted:
+        return set()
+    listed = git_raw(repo, "log", "--topo-order", "--format=%H %T %P", f"--max-count={REVERTS_READ}", need_sha(tip), timeout=600)
+    if listed.returncode != 0:
+        return set()
+    order, trees, parents = {}, {}, {}
+    for index, line in enumerate(listed.stdout.decode("ascii", "replace").splitlines()):
+        fields = line.split()
+        if len(fields) >= 2 and is_sha(fields[0]):
+            order[fields[0]], trees[fields[0]], parents[fields[0]] = index, fields[1], fields[2:]
+    later = {}  # tree -> the commits that hold it, newest first (git log --topo-order lists a commit before its parents)
+    for sha, index in sorted(order.items(), key=lambda item: item[1]):
+        later.setdefault(trees[sha], []).append(sha)
+    found = set()
+    for commit, changes in accepted.items():
+        if commit not in order or not parents[commit] or parents[commit][0] not in trees:
+            continue
+        before = trees[parents[commit][0]]
+        for other in later.get(before, []):
+            if order[other] >= order[commit]:
+                break
+            if git_raw(repo, "merge-base", "--is-ancestor", commit, other).returncode == 0:
+                found.add(changes)
+                break
+    return found
+
+
 def derive(repo, tip, entry, task, config, instant):
     """Everything the hive derives from git about one candidate on one tip: the merged tree, the structure's
     figures and the commit that would be integrated. Raises Refusal."""
@@ -5811,6 +5862,9 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
         if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
                 and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and isinstance(e.get("task"), str):
             refused.setdefault((e.get("task"), e["changes"]), set()).add(e.get("member_id"))
+    # What the branch the hive writes took back since it was accepted (reverted_changes): refused as « copied » on any
+    # task, for every member, its author included. Read once, on the tip the run starts from, as both steps read it.
+    reverted = reverted_changes(repo, tip, ledger) if queue else set()
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
         outcome = {"sha": entry["sha"], "login": entry["login"], "member_id": member_id, "repo_id": entry["repo_id"],
@@ -5855,7 +5909,8 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 # member's candidate the judge examined and refused on the same task made of them: that work is public,
                 # and its author's.
                 outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
-                if outcome["changes"] is not None and any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ())):
+                if outcome["changes"] is not None and (outcome["changes"] in reverted
+                                                       or any(other != member_id for other in refused.get((entry["task"], outcome["changes"]), ()))):
                     raise Refusal("copied")
             tree, figures, commit = derive(repo, tip, entry, task, config, instant)
             outcome.update(merged_tree=tree, commit=commit, figures=figures)
@@ -13019,7 +13074,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
-                        ("goals-require", doctor_goals),
+                        ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects), ("goals-instructions", doctor_instruction_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
@@ -14797,6 +14852,7 @@ def doctor_judge(out, seen):
             declared = plugin_exact(data)
             seen.exact = declared if isinstance(declared, (set, frozenset)) else None
             doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
+            doctor_sources(out, seen, data)
         # (the common judge's own time held as the other kinds' worst case is: settings that load give it the least already)
         if given_seconds - REFERENCE_MARGIN < JUDGE_SECONDS_LEAST:
             out.say("WRONG", "judge", f"judge.timeout_seconds is {given_seconds} s, and the judge is given it less the hive's {REFERENCE_MARGIN} s "
@@ -14826,6 +14882,13 @@ def doctor_judge(out, seen):
     for group in ("reference", "skeleton"):
         if group in manifest:
             problems += as_the_judge_copies(entries, manifest[group], f"its {group}", reference)
+    if kind == "reference":  # (the judge refuses to judge with them: reference.shared_sources)
+        endings = module.UNIT_LANGUAGES.get(manifest["image"], ())
+        shared = sorted({name for path in manifest["skeleton"] for name, _, _ in inside(entries, path) if endings and name.endswith(endings)
+                         and any(name == p or name.startswith(p + "/") for p in manifest["reference"])})
+        if shared:
+            problems.append(f"the reference paths it shares with the skeleton hold files in the units' own language ({', '.join(shared[:3])}): "
+                            "a candidate's build would get them whole, and the judge refuses to judge")
     for name, unit in units.items():
         for blank in unit["blank"]:
             mode, size = entries.get(blank, (None, 0))
@@ -14967,16 +15030,10 @@ def class_literal(tree, project, name, scope=None):
         return None
 
 
-def plugin_exact(data):
-    """The figure keys a common judge's plugin declares exact (its EXACT: docs/common-judge.md, "Exact figures"), read from
-    its bytes as Python's own parser reads them, never run (the doctor runs no file of a project): the class Project the
-    module defines once at its top level, undecorated, its name bound nowhere else, with no base but object and no
-    __getattr__; its EXACT, a literal tuple or list of names in the class's own body, each a name of its METRICS (a
-    literal list of (name, direction, unit) there too), once, as the judge asks when it loads the plugin (figure_key of
-    each: the hive's figure names); or no EXACT anywhere in the file (an empty set). A text when EXACT names a metric its
-    METRICS do not hold, or one twice: the judge then refuses the plugin, and judges nothing. None for anything else (an
-    EXACT or METRICS computed, inherited or set elsewhere, a file that does not parse): whether the judge would see it is
-    then the judge's to say when it loads the plugin."""
+def plugin_class(data):
+    """(module tree, class Project) of a common judge's plugin, as Python's own parser reads its bytes, never run: the
+    class the module defines once at its top level, undecorated, its name bound nowhere else, with no base but object and
+    no __getattr__; None for anything else (a file that does not parse included). What plugin_exact and plugin_sources read."""
     try:
         tree = ast.parse(data.decode("utf-8-sig"))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -14995,6 +15052,101 @@ def plugin_exact(data):
             or any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in ("__getattr__", "__getattribute__")
                    for node in project.body):
         return None
+    return tree, project
+
+
+def plugin_sources(data):
+    """The SOURCES patterns a common judge's plugin declares (docs/common-judge.md, "Nothing outside SOURCES"), read from
+    its bytes and never run (plugin_class, class_literal): a literal list or tuple of strings in class Project's own
+    body. None for anything else (SOURCES computed, set when the plugin is created from a task's option, inherited, or
+    a file that does not parse): the judge alone knows it then."""
+    read = plugin_class(data)
+    if read is None:
+        return None
+    sources = class_literal(*read, "SOURCES")
+    if sources is None or not sources[0] or not isinstance(sources[1], (tuple, list)) or not sources[1] \
+            or not all(isinstance(p, str) and p for p in sources[1]):
+        return None
+    return list(sources[1])
+
+
+def pattern_matches(pattern, path):
+    """True when a SOURCES pattern names this path as the judge's glob finds it: part for part (« * » stays within a
+    folder), fnmatch's syntax in each part, a name starting with a dot only for a part that starts with one."""
+    parts, names = pattern.split("/"), path.split("/")
+    return len(parts) == len(names) and all(fnmatch.fnmatchcase(name, part) and (not name.startswith(".") or part.startswith("."))
+                                            for part, name in zip(parts, names))
+
+
+def pattern_beneath(pattern, folder):
+    """True when a SOURCES pattern can name a file below a task's folder (« a/b/ »): its first parts match the folder's,
+    part for part as the judge's glob does (pattern_matches), and it has more."""
+    parts, names = pattern.split("/"), folder.rstrip("/").split("/")
+    return len(parts) > len(names) and pattern_matches("/".join(parts[:len(names)]), "/".join(names))
+
+
+def doctor_sources(out, seen, data):
+    """A common project's tasks still to do (tasks_to_do) against its plugin's SOURCES (the judge refuses a candidate that
+    changes anything else: judge.outside_untouched): each file a task names matched by a pattern (as the judge's glob
+    matches: pattern_matches); each folder it names (« … / ») holding at the tip a file a pattern matches, or under a
+    pattern that can name one (pattern_beneath). WRONG for one that is not: every candidate that changes it is refused.
+    A NOTE for a folder that also holds files SOURCES does not cover, and when SOURCES is no literal the doctor reads."""
+    if seen.tasks is None:
+        return
+    sources, read = plugin_sources(data), plugin_class(data)
+    if sources is None and read is not None and class_literal(*read, "SOURCES") == (False, None):
+        return  # (no SOURCES at all: the judge refuses the plugin, and says so)
+    if sources is None:
+        out.say("NOTE", "judge-sources", "the plugin's SOURCES is no literal of class Project this command reads without running it (set "
+                                         "when the plugin is created, from a task's option, for instance): that each task names files "
+                                         "SOURCES covers is the judge's to say, which refuses a candidate changing any other file")
+        return
+    try:
+        held = sorted(tree_entries(seen.repo, seen.tip)) if is_sha(seen.tip) else []
+    except HiveError:
+        held = []
+    problems, apart = [], []
+    for where, task in tasks_to_do(seen):
+        for path in task.get("files") or []:
+            if not isinstance(path, str):
+                continue
+            if not path.endswith("/"):
+                if not any(pattern_matches(p, path) for p in sources):
+                    problems.append(f"{where} names {safe_text(path, 120)}")
+                continue
+            below = [name for name in held if name.startswith(path)]
+            judged = [name for name in below if any(pattern_matches(p, name) for p in sources)]
+            if not judged and not any(pattern_beneath(p, path) for p in sources):
+                problems.append(f"{where} names {safe_text(path, 120)}")
+            elif len(judged) < len(below):
+                apart.append(f"{where}: {safe_text(path, 80)} holds {len(below) - len(judged)} file(s) SOURCES does not cover "
+                             f"({', '.join(safe_text(name, 60) for name in sorted(set(below) - set(judged))[:3])})")
+    for problem in problems[:8]:
+        out.say("WRONG", "judge-sources", f"{problem}, which no pattern of the plugin's SOURCES ({', '.join(safe_text(p, 60) for p in sources[:6])}) "
+                                          "covers: the judge refuses every candidate that changes it (docs/common-judge.md, \"Nothing outside "
+                                          "SOURCES\"); name the judged files, or add the file to SOURCES")
+    if len(problems) > 8:
+        out.say("WRONG", "judge-sources", f"{len(problems) - 8} more file(s) of open tasks no pattern of SOURCES covers")
+    for note in apart[:4]:
+        out.say("NOTE", "judge-sources", f"{note}: a candidate that changes one of them is refused (docs/common-judge.md, \"Nothing outside SOURCES\")")
+    if not problems:
+        out.say("OK", "judge-sources", "each file a task still to do names is one the plugin's SOURCES covers, and each folder holds one")
+
+
+def plugin_exact(data):
+    """The figure keys a common judge's plugin declares exact (its EXACT: docs/common-judge.md, "Exact figures"), read from
+    its bytes as Python's own parser reads them, never run (the doctor runs no file of a project): the class Project the
+    module defines once at its top level, undecorated, its name bound nowhere else, with no base but object and no
+    __getattr__; its EXACT, a literal tuple or list of names in the class's own body, each a name of its METRICS (a
+    literal list of (name, direction, unit) there too), once, as the judge asks when it loads the plugin (figure_key of
+    each: the hive's figure names); or no EXACT anywhere in the file (an empty set). A text when EXACT names a metric its
+    METRICS do not hold, or one twice: the judge then refuses the plugin, and judges nothing. None for anything else (an
+    EXACT or METRICS computed, inherited or set elsewhere, a file that does not parse): whether the judge would see it is
+    then the judge's to say when it loads the plugin."""
+    read = plugin_class(data)
+    if read is None:
+        return None
+    tree, project = read
     exact = class_literal(tree, project, "EXACT")
     if exact is None:
         return None
@@ -15048,14 +15200,18 @@ def exact_named(config, goals, threshold):
     return asked, listed
 
 
-def still_to_do(seen):
-    """[(where, goal)] of the project's tasks still to do as the doctor read them: each published task neither closed
+def tasks_to_do(seen):
+    """[(where, task)] of the project's tasks still to do as the doctor read them: each published task neither closed
     nor done (an accepted candidate on the ledger), then each line of the backlog not published yet."""
     done = seen.ledger.done() if seen.ledger else set()
-    return [(f"task {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.tasks or {}).items()
-            if not task.get("closed") and task_id not in done] \
-        + [(f"backlog {task_id}", task.get("goal") or {"kind": "correct"}) for task_id, task in (seen.backlog or {}).items()
+    return [(f"task {task_id}", task) for task_id, task in (seen.tasks or {}).items() if not task.get("closed") and task_id not in done] \
+        + [(f"backlog {task_id}", task) for task_id, task in (seen.backlog or {}).items()
            if task_id not in (seen.tasks or {})]  # (a line already published is read from the tasks file, as the cutter skips it)
+
+
+def still_to_do(seen):
+    """[(where, goal)] of the project's tasks still to do (tasks_to_do), a task with no goal asking to be correct."""
+    return [(where, task.get("goal") or {"kind": "correct"}) for where, task in tasks_to_do(seen)]
 
 
 def doctor_exact(out, seen, data, threshold):
@@ -15116,6 +15272,61 @@ def doctor_goals(out, seen):
         out.say("WRONG", "goals-require", f"{len(problems) - 8} more")
     if not problems:
         out.say("OK", "goals-require", "each goal still to do asks at least what judge.require asks on the figures it names")
+
+
+def doctor_suspects(out, seen):
+    """A common project whose goals still to do ask a measured gain (a figure gain_<metric>: the stopwatch's or the
+    instruction count's) and whose judge.require puts no bound of 0 or less on suspects (« suspects », « max ») is
+    WRONG: the judge's suspicious constructs count through that figure (docs/common-judge.md, "The suspicious
+    constructs"), which a project bounds for its measured gains. A guardian's waiver (judge.waive) stays the project's to
+    give. Nothing is said for another kind, or a project whose goals ask no gain."""
+    if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
+        return
+    gains = sorted({condition.get("name") for where, goal in still_to_do(seen) if goal.get("kind") == "metric"
+                    for condition in [goal, *goal.get("and", [])]
+                    if isinstance(condition.get("name"), str) and condition["name"].startswith("gain_")})
+    if not gains:
+        return
+    bounded = [value for name, bound, value in required_bounds(seen.config) if name == "suspects" and bound == "max" and number(value) and value <= 0]
+    if bounded:
+        out.say("OK", "goals-suspects", f"judge.require bounds suspects at {bounded[0]}, and goals still to do ask measured gains")
+        return
+    out.say("WRONG", "goals-suspects", f"goals still to do ask measured gains ({', '.join(safe_text(g, 60) for g in gains[:4])}"
+                                       f"{', ...' if len(gains) > 4 else ''}) and judge.require puts no bound of 0 on suspects, the figure "
+                                       "the judge's suspicious constructs count through; list suspects in judge.metrics and require {\"name\": \"suspects\", \"max\": 0} (docs/common-judge.md, "
+                                       "\"The suspicious constructs\")")
+
+
+def doctor_instruction_goals(out, seen):
+    """A common project's goals still to do that ask a gain in instructions (a gain_instructions… condition with a min
+    above 0) and, in the same goal, no gain of another figure with a min above 0 (a timed one: the stopwatch's): a NOTE
+    each (docs/common-judge.md, "The counted inputs' length is drawn": an instruction count is never a proof on its own,
+    and such a goal should also ask the stopwatch's gain). A NOTE, not WRONG: goals written before that advice (the
+    example project's among them) ask the stopwatch's proof alone beside the count. Nothing for another kind, or a project
+    whose goals ask no gain in instructions."""
+    if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
+        return
+
+    def gain(condition, instructions):
+        name = condition.get("name") if isinstance(condition, dict) else None
+        return isinstance(name, str) and name.startswith("gain_") and name.startswith("gain_instructions") == instructions \
+            and number(condition.get("min")) and condition["min"] > 0
+
+    asked, alone = 0, []
+    for where, goal in still_to_do(seen):
+        conditions = [goal, *goal.get("and", [])] if goal.get("kind") == "metric" else []
+        if any(gain(c, True) for c in conditions):
+            asked += 1
+            if not any(gain(c, False) for c in conditions):
+                alone.append(where)
+    if alone:
+        out.say("NOTE", "goals-instructions", f"{len(alone)} goal(s) still to do ask a gain in instructions and no timed gain beside it "
+                                              f"({', '.join(safe_text(where, 40) for where in alone[:4])}{', ...' if len(alone) > 4 else ''}): "
+                                              "an instruction count is never a proof on its own; such a goal should also ask the "
+                                              "stopwatch's gain, a gain_<metric> with a min above 0 in its and (docs/common-judge.md, "
+                                              "\"The counted inputs' length is drawn\")")
+    elif asked:
+        out.say("OK", "goals-instructions", "each goal still to do that asks a gain in instructions asks a timed gain beside it")
 
 
 def tip_report_stale(seen):

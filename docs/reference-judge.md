@@ -149,6 +149,25 @@ purpose: the drivers' headers, the build scripts, the original sources a port li
 itself in `reference` only. The judge names the shared paths in its log at the end of every judgement, whatever its
 outcome (`reference.shared_with_skeleton`), so that the project's architect confirms each one is intended.
 
+**The `rust` image's own rule.** In a project of the `rust` image, no file in the units' own language (`.rs`) is both under a
+skeleton path and under a reference path: the judge refuses to judge with one (a failure to judge, the project's to mend: `reference.shared_sources`), and
+`hive.py doctor` says WRONG on `judge`. And each `.rs` file of a candidate's unit is refused (`reference.units_own_rust`)
+when its code (read with its comments and its string and character literals left out, and each of Rust's white-space
+characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
+`global_asm!` or `naked_asm!`, imports one of them with `use`, or calls a macro through a macro's fragment (`$name!`;
+`!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
+spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
+or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
+macro's fragment. The same is then read on the file's whole text, its white space made plain, so that a form in a comment
+or a string is refused too; an identifier of one of those names (`fn include`) is not. A file whose code cannot be read
+(a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
+its own line) is refused. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
+placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The rule reads a
+unit's file of 1 MiB at most (`reference.RUST_TEXT_MOST`: a longer one is refused), each of its scans once through the
+text, and it has 60 seconds on the judge's host for a candidate's files (`reference.RUST_CHECK_SECONDS`, `candidate_clock`):
+past them, the candidate is refused. The other images have no such rule: their units are in the reference's
+language, and what a project shares there (drivers, headers) is the project's to mean.
+
 ## What the project's programs are given
 
 | Program | Container sees | Asked |
