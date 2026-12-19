@@ -2779,7 +2779,7 @@ class TestAttention(Case):
         files = self.make("--tasks", self.tasks(self.TASKS))
         attention = self.summary(files)["attention"]
         self.assertEqual((attention["alarms"], attention["stuck"], attention["starving"]), ([{"task": "toy-0002", "title": "Work in src"}], [], False))
-        self.assertEqual(self.hint(files), "1 off-task request, 1 reported", "something to read, and what")
+        self.assertEqual(self.hint(files), "1 off-task request, 1 often refused or run out, 1 reported", "something to read, and what")
         self.ledger(self.lines()[:6])
         self.assertEqual(self.hint(self.make("--tasks", self.tasks(self.TASKS))), "no task needs attention")
         self.ledger(self.lines())
