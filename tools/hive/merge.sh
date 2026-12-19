@@ -6,22 +6,23 @@
 #   merge.sh <owner/name> <pull request> [<pull request>...]      (ten at most, in the order they are to be merged)
 #
 # Run by the person, in their own terminal, with their own gh signed in; their AI gives them the line and never runs it.
-# It reads each pull request on GitHub and shows it: its number and its title, the branch it comes from and the one it
-# goes into, its commits and files, whether GitHub finds it mergeable, and its head, the commit's forty hexadecimal
-# digits. It stops there, before anything is asked, on a number given twice and on a pull request that is closed without
-# a merge, a draft, in conflict, or whose head is a branch of another repository than the project (a fork's: this
-# command merges the project's own). Then it asks one yes, typed at the terminal (/dev/tty: a guard against a run by
-# mistake, as a schedule or an AI's plain shell has none; a harness can give an AI a terminal all the same, so what keeps
-# the merge the person's is the guide's rule that their AI never runs this, nor types, relays or pipes its yes: a yes an
-# AI relays is not the person's), reads every pull request again, and merges nothing
-# where its head, the branch it goes into or the branch it comes from changed since it was shown. Then it merges them
-# one after the other, in the order given, each plainly (a merge commit; never --admin, never --auto) with gh pr merge
-# --match-head-commit at the head shown, so that GitHub itself refuses a head that moved, each read again just before
-# (the same three); each only once the one before it reads back as merged at its head, into the branch shown, and it
-# stops at the first that does not, merging nothing after it. A head on a branch hive-pr/... of the project (the branches the architect's AI
-# pushes for its pull requests) is deleted once merged; any other head (the published branch, which heads publish.sh's
-# own pull request) is left as it is. A pull request merged already is passed over: the same line, run again after a
-# stop, does the rest.
+# It says first which account merges (its login, and whether a token of the terminal, GH_TOKEN or GITHUB_TOKEN, signs gh
+# in rather than gh's own sign-in), then reads each pull request on GitHub and shows it: its number and its title, the
+# branch it comes from and the one it goes into, its commits and files, whether GitHub finds it mergeable, and its head,
+# the commit's forty hexadecimal digits. It stops there, before anything is asked, on a number given twice and on a pull
+# request that is closed without a merge, a draft, in conflict, or whose head is a branch of another repository than the
+# project (a fork's: this command merges the project's own).
+# Then it asks one yes, typed at the terminal (/dev/tty: a guard against a run by mistake, as a schedule or an AI's plain
+# shell has none; a harness can give an AI a terminal all the same, so what keeps the merge the person's is the guide's
+# rule that their AI never runs this, nor types, relays or pipes its yes: a yes an AI relays is not the person's).
+# It reads every pull request again, and merges nothing where its head, the branch it goes into or the branch it comes
+# from changed since it was shown. Then it merges them one after the other, in the order given, each plainly (a merge
+# commit; never --admin, never --auto) with gh pr merge --match-head-commit at the head shown, so that GitHub itself
+# refuses a head that moved, each read again just before (the same three); each only once the one before it reads back
+# as merged at its head, into the branch shown, and it stops at the first that does not, merging nothing after it. A head
+# on a branch hive-pr/... of the project (the branches the architect's AI pushes for its pull requests) is deleted once
+# merged; any other head (the published branch, which heads publish.sh's own pull request) is left as it is. A pull
+# request merged already is passed over: the same line, run again after a stop, does the rest.
 # Exit 0 when each is merged; 2 when it stopped before any merge (nothing merged, whether or not it asked); 1 when it
 # stopped after one (what was merged is said).
 # A title is a text of whoever opened the pull request: shown as data, in printable ASCII alone, its first 120
@@ -111,7 +112,12 @@ login="$(api user --jq .login)" && [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37
   || stop "gh answers as no account here (gh auth status says why): $(said_gh)"
 
 # ---- the list, as GitHub holds it now, before any question ------------------------------------------------------------
-echo "On $project, with the gh of this terminal (signed in as $login), in this order:"
+# (the account that merges, said by its login and by what signs gh in here: gh takes GH_TOKEN, then GITHUB_TOKEN, before its
+# own sign-in, for github.com; a token the terminal holds is the person's own choice, read here by its name alone)
+by="gh's own sign-in, in this terminal"
+if [ -n "${GH_TOKEN:-}" ]; then by="the token in this terminal's GH_TOKEN"
+elif [ -n "${GITHUB_TOKEN:-}" ]; then by="the token in this terminal's GITHUB_TOKEN"; fi
+echo "On $project, merged by the account $login ($by), in this order:"
 count=0 open=0 problems=0
 for number in $numbers; do
   count=$((count + 1))
@@ -177,9 +183,9 @@ for ((i = 1; i <= count; i++)); do
   what="$(moved "$i")"
   [ -z "$what" ] || halt "pull request $number: $what: it is not merged, nor any after it"
   if [ "${deletes[$i]}" = 1 ]; then
-    bounded 180 "$gh" pr merge "$number" --repo "$project" --merge --match-head-commit "$head" --delete-branch > "$scratch/merged" 2> "$scratch/said"
+    bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --match-head-commit "$head" --delete-branch > "$scratch/merged" 2> "$scratch/said"
   else
-    bounded 180 "$gh" pr merge "$number" --repo "$project" --merge --match-head-commit "$head" > "$scratch/merged" 2> "$scratch/said"
+    bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --match-head-commit "$head" > "$scratch/merged" 2> "$scratch/said"
   fi
   code=$?
   cp "$scratch/said" "$scratch/merge-said" 2> /dev/null

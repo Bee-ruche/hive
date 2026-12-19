@@ -37602,7 +37602,7 @@ class TestTheStandingOrders(unittest.TestCase):
         by_gh = sorted(path.name for path in (REGISTRY / "tools/hive").glob("*.sh") if re.search(r'"\$gh" pr merge\b', path.read_text()))
         self.assertEqual(by_gh, ["merge.sh"])
         merge = (REGISTRY / "tools/hive/merge.sh").read_text()
-        self.assertEqual(len(re.findall(r'"\$gh" pr merge "\$number" --repo "\$project" --merge --match-head-commit "\$head"', merge)), 2)
+        self.assertEqual(len(re.findall(r'"\$gh" pr merge "\$number" --repo "github\.com/\$project" --merge --match-head-commit "\$head"', merge)), 2)
         self.assertIn("{ exec 3<> /dev/tty; }", merge)
         self.assertNotIn("merge.sh", (REGISTRY / "tools/hive/controller-settings.json").read_text())
         repo = Path(tempfile.mkdtemp(prefix="touches-"))
@@ -41827,7 +41827,7 @@ if args[:3] == ["api", "--hostname", "github.com"]:
 if args[:2] == ["pr", "merge"] and len(args) >= 3 and args[2] in state["pulls"]:
     number, rest = args[2], args[3:]
     pull = state["pulls"][number]
-    if rest[:4] != ["--repo", state["repo"], "--merge", "--match-head-commit"] or len(rest) < 5 or rest[5:] not in ([], ["--delete-branch"]):
+    if rest[:4] != ["--repo", "github.com/" + state["repo"], "--merge", "--match-head-commit"] or len(rest) < 5 or rest[5:] not in ([], ["--delete-branch"]):
         sys.stderr.write("unexpected arguments\n")
         sys.exit(9)
     if pull.get("refuse"):
@@ -41876,8 +41876,9 @@ sys.exit(4)
         state["pulls"][str(number)].update(fields)
         self.github(state)
 
-    def merge(self, *argv, answer="yes\n", tty=True):
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "HIVE_MERGE_PAUSE": "0"}
+    def merge(self, *argv, answer="yes\n", tty=True, more=None):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "HIVE_MERGE_PAUSE": "0",
+               **(more or {})}
         argv = [shutil.which("bash"), str(REGISTRY / "tools/hive/merge.sh"), *argv]
         if tty:
             return on_tty(argv, env, answer)
@@ -41905,10 +41906,10 @@ sys.exit(4)
     def test_one_yes_merges_each_at_the_head_it_showed_in_the_order_given(self):
         code, out, err = self.merge(self.P, "12", "13")
         self.assertEqual(code, 0, (out, err))
-        self.assertIn("On Owner/toyBee, with the gh of this terminal (signed in as octo-cat), in this order:", out)
+        self.assertIn("On Owner/toyBee, merged by the account octo-cat (gh's own sign-in, in this terminal), in this order:", out)
         self.assertIn(f"     its head: {self.B} (its branch hive-pr/sync deleted once merged)", out)
-        self.assertEqual(self.merges(), [["pr", "merge", "12", "--repo", self.P, "--merge", "--match-head-commit", self.A, "--delete-branch"],
-                                         ["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B, "--delete-branch"]])
+        self.assertEqual(self.merges(), [["pr", "merge", "12", "--repo", f"github.com/{self.P}", "--merge", "--match-head-commit", self.A, "--delete-branch"],
+                                         ["pr", "merge", "13", "--repo", f"github.com/{self.P}", "--merge", "--match-head-commit", self.B, "--delete-branch"]])
         state = self.github()
         self.assertEqual((state["pulls"]["12"]["merged"], state["pulls"]["13"]["merged"], state["deleted"]), (True, True, ["hive-pr/opening", "hive-pr/sync"]))
         self.assertIn(f"MERGED pull request 12 at {self.A}, its merge commit ", out)
@@ -42024,8 +42025,22 @@ sys.exit(4)
         code, out, err = self.merge(self.P, "13")
         self.assertEqual(code, 0, (out, err))
         self.assertIn(f"     its head: {self.B}\n", out)
-        self.assertEqual(self.merges(), [["pr", "merge", "13", "--repo", self.P, "--merge", "--match-head-commit", self.B]])
+        self.assertEqual(self.merges(), [["pr", "merge", "13", "--repo", f"github.com/{self.P}", "--merge", "--match-head-commit", self.B]])
         self.assertEqual(self.github()["deleted"], [])
+
+    def test_the_account_that_merges_is_said_with_what_signs_gh_in(self):
+        """gh takes GH_TOKEN, then GITHUB_TOKEN, before its own sign-in: the first line names the account that merges and
+        which of them signs gh in here (the token itself is never read), and gh is told github.com for the merge as for
+        the reads."""
+        for more, said in (({"GH_TOKEN": "a-token"}, "the token in this terminal's GH_TOKEN"),
+                           ({"GITHUB_TOKEN": "a-token"}, "the token in this terminal's GITHUB_TOKEN"),
+                           ({"GH_TOKEN": "a-token", "GITHUB_TOKEN": "another"}, "the token in this terminal's GH_TOKEN")):
+            with self.subTest(more=sorted(more)):
+                code, out, err = self.merge(self.P, "12", tty=False, more=more)
+                self.assertEqual(out.splitlines()[0], f"On Owner/toyBee, merged by the account octo-cat ({said}), in this order:", (out, err))
+                self.assertNotIn("a-token", out + err)
+        code, out, err = self.merge(self.P, "12")
+        self.assertEqual((code, [call[3:5] for call in self.merges()]), (0, [["--repo", "github.com/Owner/toyBee"]]), (out, err))
 
     def test_a_title_is_shown_as_data(self):
         title = "Open\x1b[2Jthe\nproject\u202eto all\u200b caf\u00e9\U000e0041\u2060" + "x" * 200  # (control, reordering, invisible and accented: each made ?)
