@@ -37298,12 +37298,22 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
         self.assertEqual(ran.returncode, 2, ran.stdout)
         self.assertIn("the controller's cutter role runs now for this project", ran.stdout + ran.stderr)
-        for held, said in (("999999999\n", "names a process that ended"), ("not a number\n", "does not read")):
-            (work.parent / "role-running").write_text(held)
-            ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
-            self.assertEqual(ran.returncode, 2, ran.stdout)
-            self.assertIn(said, ran.stdout + ran.stderr, "a mark that does not read, or a stale one, refuses and names itself")
-        (work.parent / "role-running").unlink()
+        (work.parent / "role-running").write_text("not a number\n")
+        ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+        self.assertEqual(ran.returncode, 2, ran.stdout)
+        self.assertIn("does not read", ran.stdout + ran.stderr, "a fresh mark that does not read refuses and names itself")
+        # (a mark of a role stopped before it took it away: its process gone, or older than a role lasts, whatever process
+        # its id now names (taken again after a restart): taken away, and the call goes on)
+        old = time.time() - 50 * 60
+        for held, age in (("999999999\n", None), (f"{os.getpid()}\n", old), ("not a number\n", old)):
+            with self.subTest(held=held, age=age):
+                mark = work.parent / "role-running"
+                mark.write_text(held)
+                if age:
+                    os.utime(mark, (age, age))
+                ran = run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl"))
+                self.assertFalse(mark.exists(), (ran.stdout, ran.stderr))
+                self.assertNotIn("cutter role", ran.stdout + ran.stderr, "no refusal of the role's: the call went on")
         os.symlink(self.tmp / "elsewhere.jsonl", work.parent / "role-running")
         self.assertIn("does not read", run("check", "--project", self.P, "--proposal", str(work / "proposal.jsonl")).stdout)
 
