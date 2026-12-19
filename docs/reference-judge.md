@@ -155,16 +155,20 @@ skeleton path and under a reference path: the judge refuses to judge with one (a
 when its code (read token by token as rustc's lexer reads it, a literal's suffix part of the literal, lifetimes, labels
 and raw identifiers whole, a literal's prefix only at a token's start; its comments and its literals left out, and each
 of Rust's white-space characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
-`global_asm!` or `naked_asm!`, imports one of them with `use`, or calls a macro through a macro's fragment (`$name!`;
+`global_asm!` or `naked_asm!`, or `env!` or `option_env!` (which read the build's environment), imports one of the first
+with `use`, or calls a macro through a macro's fragment (`$name!`;
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
 macro's fragment. A second reading then goes through the file's whole text, its white space made plain, comments and
-strings included, and refuses there too: the word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`,
-`global_asm!` or `naked_asm!` (with their `!`); `mod name;`; a `use` naming one of those macros; and `no_mangle`,
-`export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments rewords them
-where they hold one of those (« external » for `extern`, say). Macro fragments and the words `path`, `link` and `used`
-count in code alone, and an identifier of one of those names (`fn include`) is no refusal. A file whose code cannot be read
+strings included, and refuses there too. **What a port's author must not write, even in a comment or a string:** the
+word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!`, `naked_asm!`, `env!` or
+`option_env!` (with their `!`); the words `include_str`, `include_bytes`, `option_env`, `global_asm` and `naked_asm`,
+even without it; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros; and
+`no_mangle`, `export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments
+rewords them where they hold one of those (« external » for `extern`, say). The words `include` and `asm` alone, a
+fragment in a `use` or an attribute, and the words `path`, `link` and `used` count in code alone, and an identifier
+of one of those names (`fn include`, a module `env`) is no refusal. A file whose code cannot be read
 (a literal or a comment that does not open or close as rustc reads it) is refused, and so is one that holds a C string
 literal (`c"…"`, `cr"…"`, which editions do not all read the same way), as is a file whose code, outside comments and literals, holds a character outside ASCII (a
 port's identifiers are ASCII; its comments and strings may hold any), and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no

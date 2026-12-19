@@ -81,7 +81,8 @@ SHARED = []              # the manifest's reference paths a candidate's build al
 # linker, links a library or reads a module from another path, or a macro's fragment (RUST_ATTRIBUTE_WORDS). Every scan
 # is linear in the text; the text is RUST_TEXT_MOST characters at most, and the whole rule has RUST_CHECK_SECONDS.
 RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
-RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)"
+RUST_ENVIRONMENT = ("env", "option_env")  # (what reads the build's environment at compile time: refused as calls, never as a module's name)
+RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)"
                         r"|\$\s*\w+\s*!(?!=)"
                         r"|\bextern\b"
                         r"|#\s*(?:!\s*)?\$"
@@ -91,9 +92,14 @@ RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MA
 RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
 # The same, read on a file's whole text (rust_hit's second reading), where comments and literals are words of prose: no
-# macro's fragment (it means something in code alone, which the first reading reads), and inside an attribute only the
-# names that name or place a symbol for the linker, never common words (path, link, used) a string may hold.
-RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;")
+# fragment in a use statement or an attribute (one means something in code alone, which the first reading reads), and
+# inside an attribute only the names that name or place a symbol for the linker, never common words (path, link, used)
+# a string may hold.
+# A fragment called as a macro is refused there too (a name, never a number: « $5! » in prose is none), and so are the
+# names no prose holds, even with no « ! » after them (RUST_WORDS_TEXT): a macro's name given to a fragment as a word.
+RUST_WORDS_TEXT = ("include_str", "include_bytes", "option_env", "global_asm", "naked_asm")
+RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;"
+                             r"|\$\s*[A-Za-z_]\w*\s*!(?!=)|\b(?:" + "|".join(RUST_WORDS_TEXT) + r")\b")
 RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b")
 RUST_ATTRIBUTE_WORDS_TEXT = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section)\b")
 

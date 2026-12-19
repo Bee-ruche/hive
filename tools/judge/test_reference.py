@@ -601,6 +601,30 @@ class TestTheRustImagesRule(Base):
             with self.subTest(not_opened=text), self.assertRaisesRegex(reference.RustUnreadable, "does not open"):
                 reference.rust_code(text)
 
+    def test_names_refused_even_in_prose(self):
+        """Whatever the reading of literals and comments, the whole text is read for a fragment called as a macro (a name:
+        « $5! » is none) and for the names no prose holds (include_str, include_bytes, option_env, global_asm, naked_asm),
+        even without their « ! »; and the macros that read the build's environment (env!, option_env!) are refused as
+        calls, in code and in the whole text alike."""
+        for text in ("// see $m!(x) here\nfn f() {}\n", "/* include_str */\nfn f() {}\n", "// option_env reads\nfn f() {}\n",
+                     "fn f() { let s = \"global_asm\"; }\n", "// naked_asm\nfn f() {}\n", "fn f() { let s = \"include_bytes\"; }\n",
+                     "fn f() -> &'static str { env!(\"X\") }\n", "fn f() -> Option<&'static str> { option_env!(\"X\") }\n",
+                     "// env!(\"X\")\nfn f() {}\n"):
+            with self.subTest(refused=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+        trick = '$r"\\" "'
+        control = ("macro_rules! m {\n"
+                   f"  ({trick} $m:ident) => {{ pub fn leak() -> &'static str {{ $m!(\"/etc/hostname\") }} }};\n"
+                   f"  ({trick}) => {{}};\n"
+                   "}\n"
+                   f"m!({trick} include_str);\n"
+                   f"m!({trick});\n")
+        self.assertIsNotNone(reference.rust_refusal(control), "a raw string after a « $ »: the whole text holds $m! and include_str")
+        for text in ("fn f() { println!(\"Total: $5!\"); }\n", "use std::env;\nfn f() {}\n", "fn f(env: u8) -> u8 { env }\n",
+                     "// the environment of the build\nfn f() {}\n", "fn include(x: u8) -> u8 { x }\n"):
+            with self.subTest(taken=text):
+                self.assertIsNone(reference.rust_refusal(text))
+
     def test_a_first_line_rustc_would_skip_is_refused(self):
         """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is
         « [ » (an inner attribute): rustc reads such a first line as a shebang and skips it, which the rule's reading does
