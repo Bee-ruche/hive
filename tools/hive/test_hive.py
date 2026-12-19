@@ -23017,7 +23017,7 @@ class TestTheGrace(unittest.TestCase):
     is counted with them and keeps no grace. A judged refusal costs the first wait and is never counted."""
     setUp, ledger, deal, end, expired = TestLedger.setUp, TestLedger.ledger, TestLedger.deal, TestLedger.end, TestLedger.expired
     at = staticmethod(TestLedger.at)
-    STRUCTURAL = ("path_outside_task", "judge_failed", "push_refused", "conflict", "empty", "too_large")
+    STRUCTURAL = ("path_outside_task", "push_refused", "conflict", "empty", "too_large")  # (judge_failed has a grace of one: below)
 
     @staticmethod
     def config(**members):
@@ -23046,7 +23046,7 @@ class TestTheGrace(unittest.TestCase):
         return earned
 
     def test_releases_deals_run_out_and_refusals_before_the_judge_share_the_grace(self):
-        mixed = ["out_of_reach", "ran_out", "path_outside_task", "judge_failed", "push_refused", "cannot_run", "assistant_refused"]
+        mixed = ["out_of_reach", "ran_out", "path_outside_task", "push_refused", "conflict", "cannot_run", "assistant_refused"]
         self.assertEqual(self.hours(mixed, self.config()), [2, 2, 2, 4, 8, 16, 32], "the default grace, three: the fourth doubles")
         for kind in (*self.STRUCTURAL, "ran_out", *hive.RELEASES):
             with self.subTest(kind=kind):
@@ -23104,6 +23104,62 @@ class TestTheGrace(unittest.TestCase):
         self.assertEqual(self.hours(["copied", "out_of_reach", "out_of_reach", "out_of_reach"], self.config()), [2, 2, 2, 4],
                          "and counted for those after it: the release after three is the fourth")
         self.assertEqual(self.hours(["copied_family"] * 3, self.config()), [None] * 3, "a copy on another task of its family: no wait")
+
+    def test_three_failures_of_the_judge_have_a_grace_of_one(self):
+        """judge_failed spent up to three judgements of the project's time: whatever the project's grace, the first costs
+        the first wait and the second within seven days doubles it, as a copy does; it is counted with the others."""
+        self.assertEqual(hive.ONE_GRACE_REASONS, ("copied", "judge_failed"))
+        self.assertEqual(self.hours(["judge_failed"] * 4, self.config()), [2, 4, 8, 16], "doubled from the second")
+        self.assertEqual(self.hours(["judge_failed"] * 4, self.config(grace=10)), [2, 4, 8, 16], "whatever the grace")
+        self.assertEqual(self.hours(["ran_out", "ran_out", "judge_failed"], self.config()), [2, 2, 8], "the third ending, and its grace is one")
+        self.assertEqual(self.hours(["judge_failed", "out_of_reach", "out_of_reach"], self.config()), [2, 2, 2],
+                         "the releases after a first keep the project's grace")
+        self.assertEqual(self.spaced([0, 9 * 24, 18 * 24], ["judge_failed"] * 3), [2, 2, 2], "more than seven days apart: the first wait each time")
+        tasks = {"toy-0001": {"id": "toy-0001", "files": ["lib.c"]}}
+        lines = [hive.tally_line(line) for line in self.ended(1, "judge_failed", member=21)]
+        self.assertEqual((hive.graced_line(lines[1]), hive.graced_line(hive.tally_line(self.ended(2, "copied", member=21)[1]))), ("graced", None),
+                         "it counts toward the tightening as a refusal before the judge; a copy does not")
+        self.assertEqual(hive.tally(tasks, lines, hive.parse_iso(self.at("02:00:00")), config=self.config())["grace_tightened"], None)
+
+    def spaced(self, offsets, kinds=None, config=None):
+        """The wait, in hours, each ending earned (one at each offset, in hours from the first of the month, of `kinds`,
+        left to run out by default), as standing reads it right after it, on the ledger of the endings up to it."""
+        start, events, earned = hive.parse_iso(self.at("00:00:00", "01")), [], []
+        for number, (offset, kind) in enumerate(zip(offsets, kinds or ["ran_out"] * len(offsets))):
+            ended = start + hive.dt.timedelta(hours=offset)
+            dealt, task = hive.iso(ended - hive.dt.timedelta(hours=1)), f"toy-{number:04d}"
+            deal = {"type": "deal", "member_id": 1, "member": "m1", "repo_id": 1001, "task": task, "at": dealt, "until": dealt, "run": f"r{number}"}
+            if kind == "ran_out":
+                ending = {"type": "expired", "member_id": 1, "task": task, "deal": dealt, "at": hive.iso(ended), "fault": False}
+            elif kind == "accepted_alone":  # (an acceptance whose line names no deal)
+                deal, ending = None, {"type": "verdict", "member_id": 1, "task": task, "at": hive.iso(ended), "result": "accepted", "commit": "c" * 40}
+            else:
+                ending = {"type": "verdict", "member_id": 1, "task": task, "deal": dealt, "at": hive.iso(ended), "result": "refused", "reason": kind}
+            events += [line for line in (deal, ending) if line is not None]
+            wait = self.ledger(*events).standing(1, ended + hive.dt.timedelta(seconds=1), config or self.config())[1]
+            earned.append(None if wait is None else round((hive.parse_iso(wait) - ended).total_seconds() / 3600))
+        return earned
+
+    def test_a_quiet_month_lets_an_old_burst_go_and_an_account_at_the_longest_wait_never_has_one(self):
+        """Past the grace, a member stays past it until an acceptance, or PAST_DAYS with no such ending: then both counts
+        start again. An account kept at the longest wait ends its next deal within hours of the wait's end, and never
+        lapses; an honest member's old burst, a month behind it, costs nothing more."""
+        self.assertEqual(hive.PAST_DAYS, 30)
+        self.assertEqual(self.kept_to(self.config(), 0, 16)[-7:], [168] * 7, "kept at the longest wait, deal after deal")
+        burst = [0, 1, 2, 3]  # (four in one day: the fourth past the grace)
+        self.assertEqual(self.spaced([*burst, 3 + 29 * 24, 4 + 29 * 24]), [2, 2, 2, 4, 8, 16],
+                         "twenty-nine days later: still past it, the fifth and the sixth since the last acceptance")
+        self.assertEqual(self.spaced([*burst, 3 + 31 * 24, 4 + 31 * 24, 5 + 31 * 24, 6 + 31 * 24]), [2, 2, 2, 4, 2, 2, 2, 4],
+                         "thirty-one quiet days: within the grace again, counted from one")
+        self.assertEqual(self.spaced([*burst, 100, 300, 500, 700, 900]), [2, 2, 2, 4, 8, 16, 32, 64, 128],
+                         "an ending every eight days or so keeps it past the grace: the doubling goes on")
+
+    def test_an_acceptance_that_names_no_deal_clears_the_counts_as_any_acceptance(self):
+        """An accepted candidate whose line names no deal makes its member established (the tightening reads it so): it
+        clears the counts and the waits as any acceptance does, and it ends no deal (the class)."""
+        self.assertEqual(self.spaced([0, 1, 2, 3, 4]), [2, 2, 2, 4, 8])
+        cleared = self.spaced([0, 1, 2, 3, 4, 5], ["ran_out"] * 4 + ["accepted_alone", "ran_out"])
+        self.assertEqual(cleared, [2, 2, 2, 4, None, 2], "after it, the next one counts from one")
 
     def test_the_grace_and_its_tightening_are_settings_the_loader_holds(self):
         base = {**CONFIG, "repo": "Bee-ruche/toy"}
@@ -23189,6 +23245,12 @@ class TestTheGraceTightening(unittest.TestCase):
         trusted = self.ledger(*lines)
         self.assertEqual([trusted.grace_spans({**self.CONFIG, "members": members}) for members in ({"trusted": [23]}, {"all_trusted": True})],
                          [[], []], "an account the file trusts counts for nothing")
+        owner = self.ledger(*[{**line, "member": "alice"} if line["type"] == "deal" and line["member_id"] == 23 else line for line in lines])
+        self.assertEqual([owner.grace_spans({**self.CONFIG, "repo": repo}) for repo in ("alice/toy", "Alice/toy", "bob/toy")],
+                         [[], [], [(self.at("10:30:00"), self.at("10:30:00", "19"))]],
+                         "nor does the project's owner working as its own bee: its deals name the repository's owner")
+        self.assertEqual((hive.own_accounts([{"type": "deal", "login": "Alice", "member_id": 23}], {"repo": "alice/toy"}),
+                          hive.own_accounts(owner.events, {"repo": "Bee-ruche/toy"})), ({23}, set()), "the page's lines too; an organisation's none")
         apart = self.ledger(*lines[:8], *self.gave(23, "10:00:00", day="13"), *self.gave(23, "10:30:00", day="13"))
         self.assertEqual(apart.grace_spans(self.CONFIG), [], "more than a day between them: nothing")
 

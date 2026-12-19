@@ -274,10 +274,15 @@ BACKOFF_MAX_HOURS = 7 * 24
 # THE GRACE (Ledger.standing): the endings a member may well have made by an honest mistake (a release, a candidate
 # refused before the judge, a deal left to run out: GRACED) are counted together, since its last acceptance: while those
 # of the ESCALATION_DAYS up to one are members.grace at most, and none went past before, it costs the first wait; past
-# it, until an acceptance, the first wait doubles at each of them since the last acceptance, with no window.
+# it, until an acceptance or PAST_DAYS with none of them, the first wait doubles at each of them since, with no window.
 FLAT_ENDINGS = 3  # members.grace's default: the count of graced endings that still cost the first wait alone
 GRACE_MOST = 10  # the most members.grace may be: ten endings a week at the first wait outlast any honest first stumbles
 ESCALATION_DAYS = 7  # how far back from an ending the graced endings and the copies are counted for its grace (Ledger.standing)
+# PAST_DAYS: with no graced ending for this long, a member past its grace is within it again, and both counts start
+# afresh. Thirty: more than four of BACKOFF_MAX_HOURS' longest waits, so an account that keeps leaving its deals, which
+# ends one at the latest a few hours after each such wait, never lapses; while an old burst of honest mistakes is let go
+# after a month with nothing held in vain (members.active_days' own default, the month a project counts a member by).
+PAST_DAYS = 30
 # THE TIGHTENING (grace_spans): once, within TIGHTEN_HOURS, TIGHTEN_ACCOUNTS distinct accounts with no acceptance on
 # the project (none the file trusts) each made TIGHTEN_ENDINGS graced endings at least, the grace of every account with
 # no acceptance is 0, until TIGHTEN_DAYS after the last instant it held so. Read from the ledger alone, at each instant.
@@ -304,6 +309,10 @@ HIVE_SIDE_REASONS = ("not_answered", "task_closed", "judge_retired", "judge_chan
 # and keeps no grace: its wait doubles from the first (Ledger.standing).
 NO_WAIT_REASONS = ("copied_family",)
 COPIED_REASONS = ("copied",)
+# The refusals before the judge whose grace is one, whatever the project's (Ledger.standing): the first wait, doubled from
+# the second such ending within the grace's days: a copy on the same task, and a deal whose candidates failed the judge
+# three times (judge_failed), which spent up to three judgements of the project's time. Both are counted as any other.
+ONE_GRACE_REASONS = (*COPIED_REASONS, "judge_failed")
 # A probe (a task of the kind « probe ») asks one named thing to be tried, without knowing whether it helps: its answer
 # is what the judge measured. A member's candidate for a probe that the judge found correct, within every requirement
 # of the project, and short of the task's goal (ANSWER_REASONS) is refused, as any such candidate is, and its line
@@ -2104,23 +2113,29 @@ class Ledger:
             RELEASES, cannot_run among them, after which the worker's tool asks no more by itself: CANNOT-ASK; given
             back at once, a task out of its reach costs the hive no judgement and frees the task, and the member, hours
             earlier than a deal left to run out would), a candidate refused before the judge could examine it (a
-            structural rule, no merge, no change, three failures of its own judge_failed, three pushes the project's
-            repository declined push_refused), and a deal that ran out with no candidate. They are counted together,
-            with the copies below, since the member's last acceptance, each at the ending itself (so that its wait never
-            changes afterwards). THE GRACE: while those that ended within the ESCALATION_DAYS up to an ending are
-            members.grace at most (FLAT_ENDINGS by default; 0 counts as 1), and none before it since the last
-            acceptance went past that, the ending costs the first wait, as a judged refusal does: a member whose rare
-            mistakes are more than ESCALATION_DAYS apart stays at it. PAST IT: from the first ending that goes past, and
+            structural rule, no merge, no change, three pushes the project's repository declined push_refused; three
+            failures of its own judge_failed, with a grace of its own: below), and a deal that ran out with no candidate.
+            They are counted together, with the copies below, since the member's last acceptance, each at the ending
+            itself (so that its wait never changes afterwards). THE GRACE: while those that ended within the
+            ESCALATION_DAYS up to an ending are members.grace at most (FLAT_ENDINGS by default; 0 counts as 1), and
+            none before it since the last acceptance went past that, the ending costs the first wait, as a judged
+            refusal does: a member whose rare mistakes are more than ESCALATION_DAYS apart stays at it. PAST IT: from
+            the first ending that goes past, and
             for every such ending after it until an acceptance, the first wait doubled at each of them since the last
             acceptance beyond the grace, with no window (4 hours, then 8, ...), BACKOFF_MAX_HOURS at most: an account
-            that keeps taking tasks and leaving them climbs to the longest wait and stays there. A judged refusal adds
-            nothing to the count: it is ordinary iteration, and costs the first wait alone. While the grace is tightened
-            (grace_spans, read at the ending's own instant), an account with no acceptance on the project dated at or
-            before the ending has a grace of 0; one with an acceptance keeps the project's;
-          - a candidate that makes its task's files what another member's refused candidate made them on the same task
-            (COPIED_REASONS) is counted with them and keeps no grace (a grace of 1 for it): the first wait, doubled at
-            each ending counted before it; but a copy of work refused on another task of its family (NO_WAIT_REASONS)
-            costs no wait, as a candidate short of its proof alone does.
+            that keeps taking tasks and leaving them climbs to the longest wait and stays there. Once PAST_DAYS went by
+            with no such ending, both counts start again at the next one (the waits earned stand): an old burst of
+            mistakes is let go after a quiet month. A judged refusal adds nothing to the count: it is ordinary iteration,
+            and costs the first wait alone. While the grace is tightened (grace_spans, read at the ending's own instant),
+            an account with no acceptance on the project dated at or before the ending has a grace of 0; one with an
+            acceptance keeps the project's. An acceptance whose line names no deal clears the counts and the waits as any
+            other does (it makes its member established for the tightening too), and ends no deal;
+          - a refusal before the judge of ONE_GRACE_REASONS is counted with them and has a grace of 1, whatever the
+            project's: the first wait, doubled at each ending counted before it within the grace's days. That is a
+            candidate that makes its task's files what another member's refused candidate made them on the same task
+            (copied), and a deal whose candidates failed the judge three times (judge_failed), which spent the judge's
+            time; but a copy of work refused on another task of its family (NO_WAIT_REASONS) costs no wait, as a
+            candidate short of its proof alone does.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
           not read) costs nothing. Neither does a probe's answer (probe_answer), which earns nothing either: it is
           left out of the class as those are, and it stays a deal of the day.
@@ -2150,25 +2165,33 @@ class Ledger:
                 ends.append((e["at"], "answer" if probe_answer(e) is not None
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
                              else "near" if e.get("reason") in NEAR_REASONS + NO_WAIT_REASONS
-                             else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "copied" if e.get("reason") in COPIED_REASONS
+                             else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "one" if e.get("reason") in ONE_GRACE_REASONS
                              else "graced"))
+            elif e.get("type") == "verdict" and e.get("result") == "accepted" and instant_text(e.get("at")) is not None:
+                # An acceptance that names no deal: an accepted candidate all the same, which makes its member established
+                # (`first`, as established_since and the tightening read it); so it clears the counts and the waits as any
+                # acceptance does. It ends no deal: the class reads the deals' endings alone.
+                ends.append((e.get("at"), "cleared"))
         grace, spans = grace_of(config), self.grace_spans(config)
         judged, counted_at, waits, past = None, [], [], False
         for at, kind in ends:
-            if kind == "accepted":  # (it clears every wait, and the count starts again)
+            if kind in ("accepted", "cleared"):  # (it clears every wait, and both counts start again)
                 judged, counted_at, waits, past = None, [], [], False
             elif kind == "judged":  # (a judged refusal: the first wait, never doubled)
                 judged = at
-            elif kind in ("graced", "copied"):
+            elif kind in ("graced", "one"):
                 # Counted once, at the ending itself (the ledger's instants, compared as it writes them), so that the wait it
                 # earned never changes afterwards. Within the grace: the graced endings and the copies of the ESCALATION_DAYS
                 # up to it are `free` at most, and none before it since the last acceptance went past. Past it, from then
                 # on until an acceptance: the first wait doubled at each such ending since the last acceptance, beyond `free`.
+                # PAST_DAYS with no such ending before this one: both counts start again (the waits earned stand).
+                if counted_at and parse_iso(at) - parse_iso(counted_at[-1]) > dt.timedelta(days=PAST_DAYS):
+                    counted_at, past = [], False
                 counted_at.append(at)
                 since = iso(parse_iso(at) - dt.timedelta(days=ESCALATION_DAYS))
                 recent = sum(1 for other in counted_at if isinstance(other, str) and other >= since)
                 newcomer = first is None or first > at
-                free = 1 if kind == "copied" else max(1, 0 if newcomer and tightened(spans, at) else grace)
+                free = 1 if kind == "one" else max(1, 0 if newcomer and tightened(spans, at) else grace)
                 past = past or recent > free
                 doubled = max(0, len(counted_at) - free) if past else 0
                 hours = min(BACKOFF_MAX_HOURS, config["backoff_hours"] * 2 ** min(doubled, 20))
@@ -2176,15 +2199,16 @@ class Ledger:
         if judged:
             waits.append(parse_iso(judged) + dt.timedelta(hours=config["backoff_hours"]))
         wait = iso(max(waits)) if waits and instant < max(waits) else None
-        counted = [kind for _, kind in ends if kind not in ("fault", "answer")]
+        counted = [kind for _, kind in ends if kind not in ("fault", "answer", "cleared")]
         return (1 if not counted else 0 if counted[-1] == "accepted" else 2), wait, sum(1 for deal in today if deal not in accepted)
 
     def grace_spans(self, config):
         """The spans over which the grace of accounts with no acceptance is tightened (grace_spans), read from this
         ledger's lines as the tally reads them (tally_line), and kept until the lines or the settings it reads change."""
-        key = (id(self.events), len(self.events), tightening_settings(config))
+        key = (id(self.events), len(self.events), tightening_settings(config), config.get("repo") if isinstance(config, dict) else None)
         if getattr(self, "_grace_spans", (None,))[0] != key:
-            self._grace_spans = (key, grace_spans([line for line in map(tally_line, self.events) if line is not None], config))
+            self._grace_spans = (key, grace_spans([line for line in map(tally_line, self.events) if line is not None], config,
+                                                  own_accounts(self.events, config)))
         return self._grace_spans[1]
 
     def duties(self):
@@ -6121,6 +6145,21 @@ def grace_of(config):
     return members.get("grace", FLAT_ENDINGS) if isinstance(members, dict) else FLAT_ENDINGS
 
 
+def own_accounts(deals, config):
+    """The accounts the tightening of the grace counts for nothing beside those the file trusts (grace_spans): the
+    project's owner working as its own bee, as the deals name it. Such a deal was dealt to the repository's owner (the
+    run reads it so: OWN_PREFIX), whose login is the owner's part of the project's « repo »; GitHub gives one login to
+    one account at a time, and an organisation's to none that could be a member. `deals`: the ledger's lines, as the
+    hive writes them (« member », a deal's login), or as the page keeps them (« login »)."""
+    owner = config.get("repo", "").partition("/")[0].casefold() if isinstance(config, dict) and isinstance(config.get("repo"), str) else ""
+    found = set()
+    for e in deals:
+        login = e.get("member", e.get("login")) if isinstance(e, dict) and e.get("type") == "deal" else None
+        if owner and isinstance(login, str) and login.casefold() == owner and type(e.get("member_id")) is int:
+            found.add(e["member_id"])
+    return found
+
+
 def tightening_settings(config):
     """What the tightening of the grace reads of a project's settings (grace_spans): (whether it is on,
     members.grace_tightening, and has a grace to tighten, members.grace above 1; whether the file trusts every member,
@@ -6150,7 +6189,7 @@ def graced_line(line):
     return None if line["reason"] in unpaid else "graced"
 
 
-def grace_spans(lines, config):
+def grace_spans(lines, config, exempt=()):
     """THE TIGHTENING OF THE GRACE, from a ledger's lines as the tally reads them (tally_line), in any order: the spans
     [(from, until)], instants as the ledger writes them, over which every account with no acceptance on the project has
     a grace of 0 (Ledger.standing). A NEWCOMER at an instant is an account with no acceptance dated at or before it,
@@ -6163,6 +6202,7 @@ def grace_spans(lines, config):
     kept in no file. No span at all for a project that turns it off (members.grace_tightening false), whose grace is 0
     or 1 already (nothing to tighten), or that trusts every member (no wait holds any of them)."""
     on, everyone, trusted = tightening_settings(config)
+    trusted = set(trusted) | set(exempt)  # (the project's owner working as its own bee too: own_accounts)
     if not on or everyone:
         return []
     first, graced = {}, []
@@ -6200,12 +6240,12 @@ def tightened(spans, at):
     return any(start <= at < until for start, until in spans)
 
 
-def grace_tightened(lines, instant, config):
+def grace_tightened(lines, instant, config, exempt=()):
     """The tightening of the grace that holds at `instant` (grace_spans), from the ledger's lines as the tally reads them
     (tally_line), those dated after it left out: {"since": the instant it began, "until": the instant it ends unless it
     holds again before}, or None. Numbers alone: no account is named."""
     until = iso(instant)
-    spans = grace_spans([line for line in lines if line["at"] <= until], config)
+    spans = grace_spans([line for line in lines if line["at"] <= until], config, exempt)
     held = [span for span in spans if tightened([span], until)]
     return {"since": held[-1][0], "until": held[-1][1]} if held else None
 
@@ -7753,7 +7793,7 @@ def taken_accounts(ledger, config):
     return {member_id for member_id, named in logins.items() if not any(barred({"id": member_id, "login": login}, config) for login in named)}
 
 
-def tally(tasks, lines, instant, active=None, taken=None, members=None, config=None):
+def tally(tasks, lines, instant, active=None, taken=None, members=None, config=None, exempt=()):
     """What the ledger says of each of the project's tasks, in numbers and ids alone (docs/cutter.md, "The loop"): the
     cutter's reading of the judge's answers, and the project page's section on the tasks that need attention. `lines`
     are tally_line()'s, in the ledger's order; a line dated after `instant` says nothing yet. `active` is how many
@@ -7832,7 +7872,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None, config=N
     until = iso(instant)
     active = len(members) if active is None and members is not None else active
     lines = [line for line in lines if line["at"] <= until]
-    tight = grace_tightened(lines, instant, config) if config is not None else None  # (every line's, before a task the file no longer lists is passed over)
+    tight = grace_tightened(lines, instant, config, exempt) if config is not None else None  # (every line's, before a task the file no longer lists is passed over)
     first, tip = {}, None  # each member's first acceptance on the project: a failure counts only after it
     for line in lines:
         if line["type"] == "verdict" and line["result"] == "accepted" and line["member_id"] not in first:
@@ -8979,7 +9019,8 @@ def cmd_tally(args):
     config, tasks = settings_on(args.repo, commit, branch, repository)
     ledger, instant = Ledger(cutters_state(args.state, config)), now()
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
-    result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config), config=config)
+    result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config), config=config,
+                   exempt=own_accounts(ledger.events, config))
     print(json.dumps({"project": config["project"], "published": commit, **result, **judges_tallied(ledger, config)}, sort_keys=True, indent=1,
                      ensure_ascii=True))
 
@@ -10256,7 +10297,7 @@ def cmd_cut(args):
     failing = judged | word
     paced = open_aim(config, lines, ledger.deals(), instant)
     counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
-                    config=config)
+                    config=config, exempt=own_accounts(ledger.events, config))
     proposal, said = cut(config, published, backlog, counted, live, done, paths,
                          failing, passing, paced["aim"])
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
@@ -11438,7 +11479,7 @@ def health(projects, read, instant):
                 raise Unread("ledger") from None
             try:
                 tallied = tally(tasks, [line for line in map(tally_line, ledger.events) if line is not None], instant, members=active,
-                                taken=taken_accounts(ledger, config), config=config)
+                                taken=taken_accounts(ledger, config), config=config, exempt=own_accounts(ledger.events, config))
             except (KeyError, TypeError, AttributeError, ValueError, OverflowError):  # (a value of the tasks the tally cannot count)
                 raise Unread("tasks") from None
         except Unread as error:
@@ -13806,7 +13847,8 @@ def tally_of(seen):
     instant, ledger = now(), seen.ledger
     lines = [line for line in map(tally_line, ledger.events) if line is not None] if ledger else []
     return tally(seen.tasks, lines, instant, members=active_members(ledger, instant, seen.config) if ledger else set(),
-                 taken=taken_accounts(ledger, seen.config) if ledger else set(), config=seen.config)
+                 taken=taken_accounts(ledger, seen.config) if ledger else set(), config=seen.config,
+                 exempt=own_accounts(ledger.events, seen.config) if ledger else ())
 
 
 def doctor_tasks(out, seen):
@@ -14769,7 +14811,7 @@ def doctor_grace(out, seen):
     if seen.ledger is None or seen.unreadable:
         return
     lines = [line for line in map(tally_line, seen.ledger.events) if line is not None]
-    tight = grace_tightened(lines, now(), seen.config)
+    tight = grace_tightened(lines, now(), seen.config, own_accounts(seen.ledger.events, seen.config))
     if tight is not None:
         out.say("NOTE", "members-grace", f"the grace of every account with no acceptance on the project is 0 since {tight['since']}, until "
                 f"{tight['until']} unless it holds again: within {TIGHTEN_HOURS} hours, {TIGHTEN_ACCOUNTS} such accounts or more each ended "
