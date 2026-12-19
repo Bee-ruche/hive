@@ -41015,8 +41015,24 @@ sys.exit(0)
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "The hive's state")
         git("checkout", "--quiet", "-f", "main")
 
-    def rehearse(self, *more, first=True):
-        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
+    def without_gh(self):
+        """A PATH that holds every tool of this machine's own but gh (a CI runner has one in /usr/bin, beside bash and git)."""
+        here = self.tmp / "no-gh"
+        if not here.exists():
+            here.mkdir()
+            for folder in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep):
+                if not folder or not Path(folder).is_dir():
+                    continue
+                for tool in Path(folder).iterdir():
+                    if tool.name != "gh" and not (here / tool.name).exists():
+                        try:
+                            (here / tool.name).symlink_to(tool)
+                        except OSError:
+                            pass
+        return str(here)
+
+    def rehearse(self, *more, first=True, path=None):
+        env = {"PATH": f"{self.bin}:{path or os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
                "REAL_GIT": self.real_git}
         argv = [shutil.which("bash"), str(self.tools / "launch.sh"), *(["--rehearse"] if first else []), self.P, "--clone", str(self.clone), *more]
         ran = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL)
@@ -41133,7 +41149,7 @@ sys.exit(0)
         self.assertIn("CANNOT sandbox: no Docker answers on this machine", out)
         self.assertIn("CANNOT judge: no Docker answers on this machine", out)
         (self.bin / "gh").unlink()
-        code, out, err = self.rehearse("--plugin-runs-here")
+        code, out, err = self.rehearse("--plugin-runs-here", path=self.without_gh())
         self.assertEqual(code, 0, (out, err))
         self.assertIn("CANNOT github: no gh on this machine's PATH", out)
         self.assertEqual(out.splitlines()[-2:], ["NOTE rehearsal: 3 CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)",
