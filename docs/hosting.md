@@ -357,8 +357,14 @@ on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/mai
 on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
 
 ```bash
-python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily]
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily] [--account <login>]
 ```
+
+`--account` names the account the routine publishes as, the one its `gh` answers as (the controller's tick gives its
+config's account): the pull requests it opened are the routine's own, another account's of the routine's branches being
+the person's to look at (`state=foreign`), and the runs it started are a publication's checks. Without it, each pull
+request's own author stands for it, and `publish.sh`, which asks as that account, holds its own pull requests to it
+before any merge.
 
 With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
 (`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
@@ -371,14 +377,17 @@ account (60 questions an hour, shared by every program of the same address) or, 
 `gh` (`tools/hive/due-tick.sh --gh`: one file a question, named by the SHA-256 of its path, its first line `ok`, `bound`,
 `absent` or `error`; a question with no file yet is a CANNOT `answer=missing` and an `ASK <path>` line before `NEXT`,
 for the tick to ask): the latest 20 runs of the caller's workflow on the published branch and the jobs
-of a run that goes; the routine's own pull requests, each asked by its head and its base alone (`publish/<sha>` into
-the published branch, the published branch into the hive's), so that no stranger's pull request is ever listed,
-however many are open; and, for each, its state and its checks: the workflow runs this pull request started on its
-head commit (event `pull_request`, from the project's own repository and branch, naming this pull request), asked by
-its branch, 100 a page, five pages at most, the latest of each workflow: never the hive's own runs, which name the
-published branch's tip too, nor a run a stranger's pull request started at the same public commit, which are paged
-past and never counted (the fifth page full, whatever it holds: `state=checks-many`, a person's, as its own runs may
-go on beyond it). A check is proven only
+of a run that goes; the routine's own pull requests, each asked by its head alone (`publish/<sha>`, into any branch:
+its own goes into the published branch at that commit, and any other of that branch open is `state=foreign`) or by
+its head and its base (the published branch into the hive's), so that no pull request of another branch is ever
+listed, however many are open; and, for each, its state and its checks: the workflow runs this pull request started on its
+head commit (event `pull_request`, from the project's own repository and branch, naming this pull request, started by
+the account the routine publishes as), asked by
+its branch and that account (GitHub lists that account's runs alone, so no other account's run fills a page), 100 a
+page, five pages at most, the latest of each workflow: never the hive's own runs, which name the
+published branch's tip too, nor a run another account's pull request started at the same commit; what else that
+account has at the same commit is paged past and never counted (the fifth page full, whatever it holds:
+`state=checks-many`, a person's, as its own runs may go on beyond it). A check is proven only
 where the published branch's ruleset requires it: GitHub's « mergeable » holds it there. The published branch brought
 to the hive's asks no check, as its commits already passed the published branch's rules; the workflow's state is
 asked only when the feed looks stale. And six pages of GitHub's activity of the repository over the last seven days
@@ -402,9 +411,11 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   publication; due whatever `--since` says, so a lost note loses none),
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
   `no-pr`; or why a person looks: `person` for a change of `.github/`, `hive/project.json` or `hive/controller.json`, `check-failed`,
-  `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`), `sync` (the published branch
+  `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`, `foreign` for another pull request
+  of its branch than the routine's own, named by its number), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
-  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges),
+  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges;
+  `state=foreign` where the one open from the published branch or from `hive-pr/sync` is another account's),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
@@ -462,9 +473,12 @@ refuses a commit that branch does not hold. Each call:
 2. with its pull request open, merges it plainly (a merge commit, never a squash: `due` follows acceptances by
    ancestry) at that very commit, only with `--merge`, and only once its checks are all green (at least one, none
    failed), GitHub says it is mergeable, and no run of the caller's workflow plans, records, judges or writes (the
-   window, read again right before the merge; `--workflow` names the caller's file); then deletes `publish/<sha>`;
+   window, read again right before the merge, a run not over after sixteen hours a ghost as for `due`; `--workflow`
+   names the caller's file); then deletes `publish/<sha>`;
 3. once the commit is published, brings the published branch into the hive's by a pull request from the published
-   branch itself, opened, then merged as in 2;
+   branch itself, opened, then merged as in 2 (where the controller runs the project on this machine, only while its
+   orders, read live right before the merge, say `publish` yes and `paused` no: [controller.md](controller.md), "The
+   publication gate");
 4. says `DONE` once the hive's branch holds the published one.
 
 `--own` adds to the publication's pull request that the architect is also the member whose work it publishes (the
@@ -473,17 +487,26 @@ owner as its own bee, [architect.md](architect.md), "Alone as architect, maintai
 A pull request whose files include `.github/`, `hive/project.json` or `hive/controller.json` (by its name or its name before a rename), or
 whose files cannot all be listed (more than 100: a first large publication is a person's), is never merged here:
 `PERSON … state=person`. « Green » is: every workflow run this pull request started on its head commit (event
-`pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request; the latest of
-each workflow; never the hive's own runs, which name the published tip too, nor a run a stranger's pull request started
-at the same public commit; asked by its branch, 100 a page, five pages at most, strangers' runs paged past and never
-counted; the fifth page full, whatever it holds, is `state=checks-many`) is over and none failed, at least one; a check
+`pull_request`, from the project's own repository and branch `publish/<sha>`, naming this pull request, started by the
+account `gh` answers as, its own; the latest of
+each workflow; never the hive's own runs, which name the published tip too, nor a run another account's pull request started
+at the same commit; asked by its branch and that account, whose runs alone GitHub then lists, 100 a page, five pages
+at most, what else that account has at the same commit paged past and never counted; the fifth page full, whatever it
+holds, is `state=checks-many`) is over and none failed, at least one; a check
 is proven only where the published branch's ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
 check: its commits already passed the published branch's rules.
 A person who merges one of these pull requests by hand merges it plainly too (a merge commit): a squash or a rebase
 leaves the acceptances due for ever, as `due` follows them by ancestry. A publication a person closed is not opened
-again for the same commit. Only the project's own pull request counts: from its own repository (a fork may name a
-branch `publish/<sha>` too), of that branch and at that commit. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
+again for the same commit: its closed pull requests are read before its open ones, so that the close stands whatever is
+opened from that branch since. Only the routine's own pull request counts: from the project's own repository (a fork may name a
+branch `publish/<sha>` too), of that branch, into the published branch, at that commit, and opened by the account `gh`
+answers as. Its open pull requests are
+asked into any branch: while another of the branch `publish/<sha>` is open (into another branch, at another
+commit, or another account's), nothing is merged or opened (`PERSON … state=foreign`, that pull request named by its number alone): a person
+looks at it, and closes it for the routine to go on. So too with the published branch brought to the hive's: one open
+from the published branch, or from `hive-pr/sync`, that another account opened is `PERSON sync … state=foreign`. A merge
+commit's title and message are the script's own, never a pull request's. It prints one line, `<WORD> <publish|sync> name=value…: what next`, and ends with 0
 (`OPENED`, `MERGED`, `DONE`), 10 (`READY`: call again with `--merge`; `PERSON`: why in `state=`), 11 (`WAIT`: checks
 running, mergeability not computed, the window closed) or 2 (`REFUSED`, `CANNOT`). The branches it makes and deletes
 need the rulesets to let the architect's account create and delete `publish/*` ([architect.md](architect.md), "Who

@@ -13,12 +13,17 @@
 #      window, read again right before the merge), then deletes the branch; else it says what it waits for, or why a
 #      person looks;
 #   3. the commit published: the published branch brought into the hive's, by a pull request from the published branch
-#      itself, opened, then merged as in 2 (with --merge);
+#      itself, opened, then merged as in 2 (with --merge; where the controller runs the project here, only while its
+#      orders, read live right before the merge, say publish yes and paused no);
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
 # A pull request whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
-# merges it. Nor is one a person closed: no other is opened for the same commit.
+# merges it. Nor is one a person closed: no other is opened for the same commit. Nor is anything while another pull request
+# from publish/<sha> is open: a person looks at it (PERSON state=foreign, its number alone). Its checks are the runs the
+# account gh answers as started for it. The routine's own pull requests are those that account opened: another account's
+# from the published branch into the hive's, or from hive-pr/sync, is a person's too (PERSON sync state=foreign). A merge
+# commit's title and message are this script's own.
 #
 # It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux), and gh signed in as the architect's account (gh reads
 # its own token: this script reads none, prints none, and passes none to anything). It asks GitHub's API alone: no
@@ -132,14 +137,20 @@ compare() {  # compare VAR BASE HEAD: identical, ahead (HEAD holds BASE), behind
 }
 
 ask published repository "repos/$project" '"\(.default_branch) \(.permissions.push)"'
-# (the account gh answers as may push to the project: a session that took the machine's other account, its gh config not
-# passed on, wrote nothing as the architect; GitHub says so of the account asking, in the same answer)
 can_push="${published#* }" published="${published%% *}"
-if [ "$can_push" != true ]; then
-  github login --method GET user --jq .login || login=""
-  [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
-  line CANNOT account "" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+# The account gh answers as: the routine's own pull requests' checks are the runs that account started. It may push to the
+# project: a session that took the machine's other account, its gh config not passed on, wrote nothing as the architect
+# (GitHub says so of the account asking, in the repository's answer).
+said_user=""
+github login --method GET user --jq .login || { login="" said_user="${GITHUB_SAID:- }"; }
+[[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login=""
+[ "$can_push" = true ] \
+  || line CANNOT account "" "gh answers as ${login:-an account GitHub did not name}, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
+if [ -z "$login" ]; then
+  [ -z "$said_user" ] || { GITHUB_SAID="$said_user"; unanswered github "asked=user" "GitHub did not say which account gh answers as (is gh signed in? gh auth status)"; }
+  line CANNOT account "" "GitHub named the account gh answers as in a shape this script does not read (gh auth status)" 2
 fi
+me="$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')"  # (as GitHub's answers name it, in any case of its letters)
 branch_name "$published" || line CANNOT github "asked=repository" "the published branch's name is not of a shape this script reads" 2
 github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch \
   || unanswered github "asked=settings" "hive/project.json on the published branch could not be read"
@@ -149,11 +160,12 @@ ask published_tip branch "repos/$project/branches/$published" .commit.sha
 ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
 
-window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after six
-  # hours is a ghost, a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
+window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after sixteen
+  # hours is a ghost, as due counts it: hive.py's DUE_GHOST_HOURS, past its jobs' bounds and a wait behind the run before it;
+  # a run waiting for its turn has read nothing, a run whose job apply is over writes nothing more)
   local runs id status jobs
   ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
-    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 21600) | \"\(.id) \(.status)\""
+    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) < 57600) | \"\(.id) \(.status)\""
   while read -r id status; do
     [ -n "${id:-}" ] || continue
     [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1
@@ -186,16 +198,18 @@ EOF
   protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/(project|controller)\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
   if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
   # Its checks: the workflow runs this pull request started on its head commit (from the project's own repository and the
-  # branch publish/<sha>, naming this pull request), the latest of each workflow: never the hive's own runs, which name the
-  # published tip too, nor a run a stranger's pull request started at the same public commit. The published branch
-  # brought to the hive's asks none (CHECKED 0): its commits already passed the published branch's rules.
-  # Asked by its branch, 100 a page, five pages at most: what strangers add at the same commit is paged past, never
-  # counted (only its own runs decide).
+  # branch publish/<sha>, naming this pull request, started by the account gh answers as, whose pull request it is: its
+  # own events'), the latest of each workflow: never the hive's own runs, which name the published tip too, nor a run
+  # another account's pull request started at the same commit. The published branch brought to the hive's asks none
+  # (CHECKED 0): its commits already passed the published branch's rules.
+  # Asked by its branch and that account (GitHub lists that account's runs alone: no other account's run fills a page),
+  # 100 a page, five pages at most: what else that account has at the same commit is paged past, never counted (only its
+  # own runs decide), and the fifth page full is a person's (checks-many).
   mine="" full=1
   if [ "$checked" != 0 ]; then
     for page in 1 2 3 4 5; do
-      ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=publish/$head&per_page=100&page=$page" \
-        "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and any(.pull_requests[]?; .number == $pr)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
+      ask got checks "repos/$project/actions/runs?head_sha=$head&event=pull_request&branch=publish/$head&actor=$login&per_page=100&page=$page" \
+        "(.workflow_runs | length | tostring), (.workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"$lower\" and .head_branch == \"publish/$head\" and ((.actor.login // \"\") | ascii_downcase) == \"$me\" and any(.pull_requests[]?; .number == $pr)) | \"\(.workflow_id) \(.run_number) \(.status) \(.conclusion // \"none\")\")"
       listed="${got%%$'\n'*}"
       [[ "$listed" =~ ^[0-9]{1,3}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
       if [ "$got" != "$listed" ]; then mine="$mine${got#*$'\n'}"$'\n'; fi
@@ -231,17 +245,28 @@ LIST
 }
 
 step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine's own pull requests (BRANCH: deleted once merged)
-  local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged
+  local item="$1" pr="$2" head="$3" after="$4" gone="$5" merged title message
+  # (the merge commit's title and message are the script's own, of values it checked: no pull request's text reaches history)
+  if [ "$item" = publish ]; then
+    title="Merge pull request #$pr: publish the hive's branch at ${head:0:12}"
+    message="The hive's branch ($hive) at $head, published after the architect's private check of that commit; merged by tools/hive/publish.sh."
+  else
+    title="Merge pull request #$pr: bring $published into $hive"
+    message="The published branch ($published) at $head, brought into the hive's branch ($hive); merged by tools/hive/publish.sh."
+  fi
   state_of "$pr" "$head" "$( [ "$item" = sync ] && echo 0 || echo 1 )"
   case "$state" in
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
       window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
-      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it)
-      [ "$item" != publish ] || [ -z "$ORDERS_READ" ] || orders_live "$head"
+      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it; and, where
+      # the controller runs the project here, read for the published branch brought to the hive's, which under publish no or
+      # paused yes the person merges)
+      if [ "$item" = publish ]; then [ -z "$ORDERS_READ" ] || orders_live publish "$head"
+      elif [ -n "${HOME:-}" ] && [ -f "$CONTROLLER_BASE.conf" ]; then orders_live sync "$head"; fi
       # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
       # and the branches again, and finds it merged if it was)
-      github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" --jq .merged \
+      github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" -f "commit_title=$title" -f "commit_message=$message" --jq .merged \
         || unanswered "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick"
       [ "$merged" = true ] || line CANNOT "$item" "pr=$pr commit=$head" "GitHub did not merge it (it moved, or a rule refused): call again at the next tick" 2
       if [ -n "$gone" ]; then github said --method DELETE "repos/$project/git/refs/heads/$gone" || true; fi
@@ -264,9 +289,32 @@ open_pull() {  # open_pull VAR ITEM HEAD_BRANCH BASE HEAD_SHA TITLE BODY: a pull
   printf -v "$1" '%s' "$opened_"
 }
 
-own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <merged_at>" of the project's own pull requests of that head (no fork's)
+# The routine's own pull requests: of the project's own branch (no fork's, whose branch may bear any name), opened by the
+# account gh answers as (its login, in any case of its letters).
+MINE_JQ="((.user.login // \"\") | ascii_downcase) == \"$me\""
+
+own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <merged_at>" of the routine's own pull requests of that head
   ask "$1" pulls "repos/$project/pulls?state=$2&base=$3&head=$owner:$4&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"}) | \"\(.number) \(.merged_at // \"\")\""
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$4\"${5:+ and .head.sha == \"$5\"} and $MINE_JQ) | \"\(.number) \(.merged_at // \"\")\""
+}
+
+branch_pulls() {  # branch_pulls VAR HEAD_BRANCH ASKED_BASE BASE [HEAD_SHA]: the open pull requests of the project's own branch
+  # HEAD_BRANCH (no fork's), asked into ASKED_BASE (into any branch where it is empty), one line each: "<number> own" for the
+  # routine's own (into BASE, at HEAD_SHA where given, opened by the account gh answers as), "<number> other" for any other
+  ask "$1" pulls "repos/$project/pulls?state=open${3:+&base=$3}&head=$owner:$2&per_page=100" \
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"$2\") | \"\(.number) \(if .base.ref == \"$4\"${5:+ and .head.sha == \"$5\"} and $MINE_JQ then \"own\" else \"other\" end)\""
+}
+
+first_pulls() {  # first_pulls LISTED: of branch_pulls' lines, sets pull (the routine's own) and other (any other), each the first number or ""
+  local number whose
+  pull="" other=""
+  while read -r number whose; do
+    [ -n "${number:-}" ] || continue
+    [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
+    if [ "$whose" = own ]; then [ -n "$pull" ] || pull="$number"; else [ -n "$other" ] || other="$number"; fi
+  done <<EOF
+$1
+EOF
 }
 
 # The orders, read live on the published branch (hive/controller.json as the person's merges left it), by the gate before
@@ -277,29 +325,33 @@ own_pulls() {  # own_pulls VAR STATE BASE HEAD_BRANCH [HEAD_SHA]: "<number> <mer
 # No such file (GitHub's 404 on its own error stream): no orders, so no tick acts and no session runs, and the call is
 # the architect's own, unless this machine shows that a controller read orders here before (.orders-last, .seen/orders):
 # then the orders went missing, and nothing is published. As good as the gh this script finds on its PATH.
-ORDERS_READ="" ORDERS_NONE=""
-orders_live() {  # orders_live COMMIT: returns when the orders let a publication go on (or there are none, as above); else ends
-  local said_ base_="${HOME:-}/.hive/controller/${lower/\//__}"
+# Where the controller runs the project here (its config, CONTROLLER_BASE.conf), the published branch brought into the
+# hive's is merged under the same orders, read live by step right before its merge: under publish no, or paused yes, the
+# person merges it (due says so of its sync item, DUE_SYNC_NO).
+ORDERS_READ="" ORDERS_NONE="" CONTROLLER_BASE="${HOME:-}/.hive/controller/${lower/\//__}"
+orders_live() {  # orders_live ITEM COMMIT: returns when the orders let the step go on (or there are none, as above); else ends
+  local said_ base_="$CONTROLLER_BASE"
   # (its output and its error stream apart (github): a notice gh writes on its error stream never reads as the orders, and
   # a 404 is read on the error stream alone)
   if ! github said_ --method GET "repos/$project/contents/hive/controller.json?ref=$published" --jq "$ORDERS_JQ"; then
     case "$GITHUB_SAID" in
       *"HTTP 404"*)
         if [ -e "$base_.orders-last" ] || [ -L "$base_.orders-last" ] || [ -e "$base_.seen/orders" ] || [ -L "$base_.seen/orders" ]; then
-          line REFUSED publish "commit=$1 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published until the person's orders are back" 2
+          line REFUSED "$1" "commit=$2 state=orders-missing" "hive/controller.json is not on $published, though this machine's controller read orders before: nothing is published or merged until the person's orders are back" 2
         fi
         ORDERS_NONE=1; return 0 ;;
-      *) line WAIT publish "commit=$1 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published; call again later" 11 ;;
+      *) line WAIT "$1" "commit=$2 state=orders-unread" "GitHub did not give the orders (hive/controller.json on $published) now: nothing published or merged; call again later" 11 ;;
     esac
   fi
   case "$said_" in  # (the whole output, exactly: one line of two words, or no orders)
     "yes no") ORDERS_READ=1 ;;
     "no no"|"no yes")
-      line REFUSED publish "commit=$1 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
+      [ "$1" != sync ] || line REFUSED sync "commit=$2 state=orders-no" "the orders say publish no: the controller brings nothing into the hive's branch alone, and the person merges this pull request (or sets publish yes: the architect's guide, section 11, step 4)" 2
+      line REFUSED publish "commit=$2 state=orders-no" "Not controller.sh release, which is for a commit a check failed or the reviewer held, which the person read: the orders say publish no, so the controller checks and publishes nothing alone, whatever passed before. The way to publish: once the check's self-test held, a pull request that sets \"publish\": \"yes\" in hive/controller.json, which the person merges (the architect's guide, section 11, step 4)" 2 ;;
     "yes yes")
-      line REFUSED publish "commit=$1 state=paused" "the orders say paused yes: nothing is published until a merged change of hive/controller.json says no" 2 ;;
+      line REFUSED "$1" "commit=$2 state=paused" "the orders say paused yes: nothing is published or merged until a merged change of hive/controller.json says no" 2 ;;
     *)
-      line REFUSED publish "commit=$1 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published" 2 ;;
+      line REFUSED "$1" "commit=$2 state=orders-invalid" "hive/controller.json on $published does not read as the controller's orders (its tick says CANNOT orders; hive.py doctor's line controller says why): nothing is published or merged" 2 ;;
   esac
 }
 
@@ -320,7 +372,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     case "$GITHUB_SAID" in *"HTTP 404"*) return 0 ;; esac
     unanswered publish "commit=$1 state=controller-unread" "GitHub did not say whether the project has a controller (hive/controller.json): try again"
   fi
-  orders_live "$1"  # (the orders first: read live, at this call)
+  orders_live publish "$1"  # (the orders first: read live, at this call)
   [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
@@ -353,20 +405,23 @@ if [ -n "$sha" ]; then
     identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
     *)
       controller_gate "$sha"  # (before opening, and before each merge: what a later check or the reviewer held stops it)
-      own_pulls listed open "$published" "publish/$sha" "$sha"
-      pull="${listed%%$'\n'*}"
-      pull="${pull%% *}"
-      if [ -n "$pull" ]; then
-        [[ "$pull" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
-        step publish "$pull" "$sha" "published: the next call brings the published branch to the hive's" "publish/$sha"
-      fi
+      # (its closed pull requests first: a person's close of the routine's own stands, whatever is open from that branch since;
+      # another account's closed one says nothing)
       own_pulls listed closed "$published" "publish/$sha" "$sha"
       while read -r number merged; do
         [ -n "${number:-}" ] || continue
+        [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
         [ -n "${merged:-}" ] || line PERSON publish "pr=$number commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit" 10
       done <<EOF
 $listed
 EOF
+      # (its open pull requests, asked into any branch: the routine's own goes into the published branch at that commit,
+      # opened by the account gh answers as; any other of the branch publish/<sha> is a person's to look at, named by its
+      # number alone)
+      branch_pulls listed "publish/$sha" "" "$published" "$sha"
+      first_pulls "$listed"
+      [ -z "$other" ] || line PERSON publish "pr=$other commit=$sha state=foreign" "a pull request from publish/$sha other than the routine's own is open: a person looks at it, and closes it for the routine to go on" 10
+      [ -z "$pull" ] || step publish "$pull" "$sha" "published: the next call brings the published branch to the hive's" "publish/$sha"
       # (no branch is GitHub's 404 alone; no answer is a WAIT)
       if ! github made --method GET "repos/$project/git/ref/heads/publish/$sha" --jq .object.sha; then
         case "$GITHUB_SAID" in *"HTTP 404"*) made="" ;; *) unanswered github "asked=branch" "GitHub's API refused the question (is gh signed in? gh auth status)" ;; esac
@@ -391,22 +446,26 @@ fi
 # The published branch brought into the hive's branch, by a pull request from the published branch itself.
 compare held "$published_tip" "$hive_tip"
 case "$held" in identical|ahead) line DONE sync "commit=$published_tip" "the hive's branch holds the published one: nothing left to do" 0 ;; esac
-own_pulls listed open "$hive" "$published"
-pull="${listed%%$'\n'*}"
-pull="${pull%% *}"
+# (the routine's own, opened by the account gh answers as; another account's from the published branch is a person's to look
+# at, named by its number alone)
+branch_pulls listed "$published" "$hive" "$hive"
+first_pulls "$listed"
+[ -z "$other" ] || line PERSON sync "pr=$other commit=$published_tip state=foreign" "a pull request from $published into $hive that another account opened is open: a person looks at it, and merges it plainly or closes it" 10
 if [ -z "$pull" ]; then
   # (or the architect's guide brings it by a pull request of its own, from hive-pr/sync, a branch it pushed at the published
   # branch's tip: the person merges it, and none is opened beside it. As due reads it: the project's own branch of that
-  # name, its head a commit the published branch holds and the hive's branch lacks; due then says WAIT sync state=person)
+  # name, its head a commit the published branch holds and the hive's branch lacks, opened by the account gh answers as
+  # (due then says WAIT sync state=person); another account's is a person's to look at, named by its number alone)
   ask guided pulls "repos/$project/pulls?state=open&base=$hive&head=$owner:hive-pr/sync&per_page=100" \
-    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"hive-pr/sync\") | \"\(.number) \(.head.sha)\""
-  while read -r number at; do
+    ".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$lower\" and .head.ref == \"hive-pr/sync\") | \"\(.number) \(.head.sha) \(if $MINE_JQ then \"own\" else \"other\" end)\""
+  while read -r number at whose; do
     [ -n "${number:-}" ] || continue
     [[ "$number" =~ ^[1-9][0-9]{0,9}$ && "$at" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
     compare held "$at" "$published_tip"
     case "$held" in identical|ahead) ;; *) continue ;; esac  # (the published branch holds it)
     compare held "$at" "$hive_tip"
     case "$held" in identical|ahead) continue ;; esac  # (the hive's branch lacks it)
+    [ "$whose" = own ] || line PERSON sync "pr=$number commit=$at state=foreign" "a pull request from hive-pr/sync that another account opened brings the published branch to the hive's: a person looks at it, and merges it plainly or closes it" 10
     line WAIT sync "pr=$number commit=$at state=person" "a pull request from hive-pr/sync, the architect's own, brings the published branch to the hive's: the person merges it, and none is opened beside it" 11
   done <<EOF
 $guided

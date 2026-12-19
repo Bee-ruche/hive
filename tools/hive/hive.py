@@ -7520,7 +7520,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
     marked, said = {}, {}
-    gathered = {"headroom": set(), "disagreements": {}, "alarms": set(), "felt": {}, "effort": {}, "confidence": {}}
+    gathered = {"headroom": set(), "disagreements": {}, "alarms": set(), "felt": {}, "effort": {}, "confidence": {}, "judge_failed": set()}
 
     def established_at(member, at):
         return member in first and first[member] < at
@@ -7597,6 +7597,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         elif line["type"] == "error":
             kind = line["kind"] or "unknown"
             row["errors"][kind] = row["errors"].get(kind, 0) + 1
+            if kind == "judge" and established_at(line["member_id"], line["at"]):  # (each member once, as the disagreements)
+                gathered["judge_failed"].add(line["member_id"])
         else:
             heard(line, row)
             if line["result"] == "accepted":
@@ -7685,6 +7687,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "headroom": sorted(gathered["headroom"]),
             "disagreements": {task_id: len(members) for task_id, members in sorted(gathered["disagreements"].items())},
             "disagreed_by": len(set().union(*gathered["disagreements"].values())),  # (distinct members, on every task)
+            # (distinct established members, on every task, either way: their own check passed where the judge refused, or the
+            # judge failed on their candidate; the forecast's judge_doubt)
+            "doubted_by": len(set().union(*gathered["disagreements"].values()) | gathered["judge_failed"]),
             "alarms": sorted(task_id for task_id in gathered["alarms"] if task_id in left),
             "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
                             for code in ("felt", "effort", "confidence")},
@@ -9455,7 +9460,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "more_guardians": ("guardians.accounts", "the active members near what the guardians cover: name another guardian, or raise members.per_guardian"),
     "raise_most_active": ("members.most_active", "the active members near the most the project takes: raise members.most_active"),
     "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's"),
-    "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed: look at the judge"),
+    "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed on their "
+                    "candidates: look at the judge"),
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
@@ -9623,9 +9629,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     stuck = len(set(tallied["stuck"]) | set(tallied.get("signalled", ())))
     if stuck:
         suggest("stuck_tasks", stuck)
-    # (the established members whose own check passed where the judge refused, each counted once, whatever it said on how
-    # many tasks: one account alone never raises the doubt; and the judge's own failures)
-    doubt = tallied.get("disagreed_by", 0) + sum(row["errors"].get("judge", 0) for row in rows.values())
+    # (the established members whose own check passed where the judge refused, or on whose candidate the judge failed, each
+    # counted once, whatever it said or met on how many tasks: one account alone never raises the doubt)
+    doubt = tallied.get("doubted_by", 0)
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
     # Releases assistant_refused by members with an acceptance before them, as « stuck » and the aim count: accounts made
@@ -16635,6 +16641,7 @@ DUE_TROUBLE = ("judge_failed", "push_refused", "not_answered")  # refusals that 
 DUE_PERSON_PATHS = (".github/", PROJECT_FILE, CONTROLLER_FILE)  # a pull request whose files include these is merged by a person
 DUE_KEY = re.compile(r"[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}\Z")
 DUE_WORKFLOW = re.compile(r"[A-Za-z0-9._-]{1,100}\.ya?ml\Z")
+DUE_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")  # a GitHub account's login, as due reads one and asks by it
 DUE_JOBS = ("plan", "record", "judge", "apply")  # the run's four jobs, in their order (.github/workflows/run.yml)
 DUE_FAILED = ("failure", "timed_out", "startup_failure", "cancelled", "action_required")  # a run's conclusions to look at
 DUE_GREEN = ("success", "neutral", "skipped")  # a check's conclusions that let a pull request through
@@ -16668,6 +16675,13 @@ def due_key(value):
     return value
 
 
+def due_account(value):
+    """--account: the login of the account the routine publishes as (the one its gh answers as)."""
+    if not DUE_LOGIN.match(value or ""):
+        raise argparse.ArgumentTypeError("a GitHub account's login")
+    return value
+
+
 def due_askable(project):
     """The questions due asks GitHub, as a pattern of their paths for the project named as due was given it (its owner
     and name exactly, as due writes them in its questions), and nothing else: what --answers may name as an ASK line,
@@ -16676,9 +16690,9 @@ def due_askable(project):
     name = re.escape(project)
     value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
     return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
-                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&per_page=100&page=[0-9]{{1,2}}"
+                      rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&actor=[A-Za-z0-9-]{{1,39}}&per_page=100&page=[0-9]{{1,2}}"
                       rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
-                      rf"|pulls\?state=open&base={value}&head=[A-Za-z0-9._/%:-]+&per_page=100"
+                      rf"|pulls\?state=open(?:&base={value})?&head=[A-Za-z0-9._/%:-]+&per_page=100"
                       rf"|activity\?(?:activity_type=force_push(?:&ref={value})?|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
                       r"&time_period=week&per_page=100)\Z")
 
@@ -16892,15 +16906,16 @@ def due_newest_over(runs, at):
     return None
 
 
-def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True, ref=None):
+def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at, checked=True, ref=None, actor=None):
     """(level, state) of one of the routine's own pull requests (a publication, or the published branch brought into the
     hive's branch): DUE ready (green, mergeable, window open), WAIT (checks running, mergeability not computed yet,
     window closed), DUE stuck with why (a person's: a .github/, hive/project.json or hive/controller.json file, a check failed, a conflict, a
     rule or review that blocks it, no check at all after DUE_NO_CHECK_MINUTES, a draft), or None when it cannot be read.
     Its checks are the workflow runs this pull request started on its head commit (event pull_request, from the project's own
-    repository and branch `ref`, naming this pull request), the latest of each workflow: never the hive's own runs, which
-    name the published branch's tip too, nor a run another pull request (a stranger's, from a fork, at the same public
-    commit) started. `checked` False (the published
+    repository and branch `ref`, naming this pull request, started by `actor`, the account whose pull request it is: its
+    own events'), the latest of each workflow: never the hive's own runs, which name the published branch's tip too, nor
+    a run another account's pull request (from a fork, or from the same branch) started at the same commit; no run counts
+    without `actor`. `checked` False (the published
     branch brought to the hive's, whose commits already passed the published branch's rules): no check is asked."""
     how, detail = due_api(asked, f"repos/{project}/pulls/{pr}", use_gh)
     if how != "ok" or not isinstance(detail, dict):
@@ -16914,10 +16929,12 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
         return "DUE", "person"
     runs = []
     if checked:
-        listed, full = [], True
-        for page in range(1, DUE_RUN_PAGES + 1):  # (by its branch, 100 a page: what strangers add at the same commit is paged past)
+        # (by its branch and its account, 100 a page: GitHub lists that account's runs alone, no other account's run fills a
+        # page, and what else that account has at the same commit is paged past; no account, no run asked)
+        listed, full = [], isinstance(actor, str) and bool(DUE_LOGIN.match(actor))
+        for page in range(1, DUE_RUN_PAGES + 1) if full else ():
             how, checks = due_api(asked, f"repos/{project}/actions/runs?head_sha={head}&event=pull_request&branch="
-                                         f"{urllib.parse.quote(ref or '', safe='/')}&per_page=100&page={page}", use_gh)
+                                         f"{urllib.parse.quote(ref or '', safe='/')}&actor={actor}&per_page=100&page={page}", use_gh)
             got = checks.get("workflow_runs") if how == "ok" and isinstance(checks, dict) else None
             if not isinstance(got, list) or not all(isinstance(run, dict) for run in got):
                 out.say("CANNOT", "github", [("asked", "checks"), ("pr", pr), ("answer", how)], "its checks could not be read: come back at the next tick")
@@ -16928,6 +16945,7 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
                 break
         listed = [run for run in listed if isinstance(run.get("head_repository"), dict)
                   and str(run["head_repository"].get("full_name", "")).casefold() == project.casefold() and run.get("head_branch") == ref
+                  and isinstance(actor, str) and isinstance(run.get("actor"), dict) and str(run["actor"].get("login", "")).casefold() == actor.casefold()
                   and any(isinstance(item, dict) and item.get("number") == pr for item in (run.get("pull_requests") or []))]
         latest = {}
         for run in listed:  # (the latest run of each workflow: a pull request reopened runs its checks again on the same commit)
@@ -17463,25 +17481,47 @@ def due(out, args, project, repo):
 
     def own(pull, base):
         """The head commit of one of the routine's own pull requests to `base`: from the project's own repository, not a
-        fork (whose branch may bear any name)."""
+        fork (whose branch may bear any name), opened by the account the routine publishes as (`account`; without it, by
+        any account GitHub names)."""
         head, into = (pull.get("head") or {}), (pull.get("base") or {})
         repository = (head.get("repo") or {}).get("full_name")
         if not (isinstance(repository, str) and repository.casefold() == project.casefold() and into.get("ref") == base
-                and type(pull.get("number")) is int and pull["number"] > 0 and is_sha(head.get("sha"))):
+                and type(pull.get("number")) is int and pull["number"] > 0 and is_sha(head.get("sha"))
+                and author(pull) is not None and (account is None or author(pull).casefold() == account.casefold())):
             return None
         return head
 
+    def of_branch(pull, head_branch, base=None):
+        """Whether a pull request is one of the project's own branch `head_branch` (not a fork's of the same name), into
+        `base` where given, with a number due may print."""
+        head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+        repository = head.get("repo").get("full_name") if isinstance(head.get("repo"), dict) else None
+        into = pull.get("base").get("ref") if isinstance(pull.get("base"), dict) else None
+        return (isinstance(repository, str) and repository.casefold() == project.casefold() and head.get("ref") == head_branch
+                and (base is None or into == base) and type(pull.get("number")) is int and 0 < pull["number"] < 10 ** 10)
+
+    def author(pull):
+        """The login of the account that opened a pull request, as GitHub names it, or None."""
+        name = pull.get("user").get("login") if isinstance(pull.get("user"), dict) else None
+        return name if isinstance(name, str) and DUE_LOGIN.match(name) else None
+
     def pulls_of(head_branch, base):
-        """The open pull requests of the project's own branch `head_branch` into `base`, asked of GitHub by that head and
-        that base alone (as publish.sh asks): no stranger's pull request is listed, however many there are. None, and a
-        CANNOT line, when GitHub does not answer."""
+        """The open pull requests of the project's own branch `head_branch` into `base` (into any branch where `base` is
+        None), asked of GitHub by that head and that base alone (as publish.sh asks): no pull request of another branch is
+        listed, however many there are. None, and a CANNOT line, when GitHub does not answer."""
         owner = project.split("/")[0]
-        how, listed = due_api(asked, f"repos/{project}/pulls?state=open&base={urllib.parse.quote(base, safe='/')}"
-                                     f"&head={urllib.parse.quote(owner + ':' + head_branch, safe='/:')}&per_page=100", args.gh)
+        how, listed = due_api(asked, f"repos/{project}/pulls?state=open" + (f"&base={urllib.parse.quote(base, safe='/')}" if base is not None else "")
+                                     + f"&head={urllib.parse.quote(owner + ':' + head_branch, safe='/:')}&per_page=100", args.gh)
         if how != "ok" or not isinstance(listed, list):
             out.say("CANNOT", "github", [("asked", "pulls"), ("answer", how)], "the open pull requests could not be read: come back at the next tick")
             return None
         return [pull for pull in listed if isinstance(pull, dict)]
+
+    # The account the routine publishes as (--account, the one its gh answers as): the pull requests it opened are the
+    # routine's own, and the runs it started a publication's checks; another account's pull request of the routine's
+    # branches is the person's to look at (state=foreign). Without it, each pull request's own author stands for it
+    # (publish.sh, which asks as that account, holds its own pull requests to it before any merge).
+    account = getattr(args, "account", None)
 
     # Each publication already opened: its pull request's state, or the branch alone.
     shown = set()
@@ -17491,17 +17531,24 @@ def due(out, args, project, repo):
             out.say("DUE", "publish", [("commit", sha), ("state", "open")], DUE_PUBLISH_NO if held_back else "a publication is open, its pull "
                     "request not read here: the routine follows it (publish.sh --sha <commit>), or the person merges it", key=f"publish:{sha[:12]}:open")
             continue
-        pulls = pulls_of(f"publish/{sha}", seen.published)
+        pulls = pulls_of(f"publish/{sha}", None)  # (into any branch: any other of its branch than the routine's own is the person's to look at)
         if pulls is None:
             continue
         pull = next((pull for pull in pulls if (own(pull, seen.published) or {}).get("ref") == f"publish/{sha}"
                      and own(pull, seen.published)["sha"] == sha), None)
+        other = next((candidate for candidate in pulls if candidate is not pull and of_branch(candidate, f"publish/{sha}")), None)
+        if other is not None:
+            out.say("DUE", "publish", [("pr", other["number"]), ("commit", sha), ("state", "foreign")], "a pull request from its branch other "
+                    "than the routine's own is open: the person looks at it, and closes it for the routine to go on", key=f"publish:{other['number']}:foreign")
+            continue
         if pull is None:
             out.say("DUE", "publish", [("commit", sha), ("state", "no-pr")],
                     DUE_PUBLISH_NO if held_back else "its branch has no open pull request: publish.sh --sha opens it", key=f"publish:{sha[:12]}")
             continue
         protected = due_touches(repo, seen.commit, sha)
-        state = due_pull_state(out, project, pull["number"], sha, protected is not False, window, asked, args.gh, at, ref=f"publish/{sha}")
+        # (its runs, by its author: the account the routine publishes as, which own() held it to, as GitHub spells it)
+        state = due_pull_state(out, project, pull["number"], sha, protected is not False, window, asked, args.gh, at, ref=f"publish/{sha}",
+                               actor=author(pull))
         if state is None:
             continue
         level, what = state
@@ -17521,23 +17568,33 @@ def due(out, args, project, repo):
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
     if seen.commit not in in_hive:
-        pull, pulls = None, (pulls_of(seen.published, branch) if online else [])
+        pull, foreign, pulls = None, None, (pulls_of(seen.published, branch) if online else [])
         for candidate in pulls or []:
             head = own(candidate, branch)
             if head and head.get("ref") == seen.published and head["sha"] in published and head["sha"] not in in_hive:
                 pull = (candidate["number"], head["sha"])
                 break
+            if head is None and of_branch(candidate, seen.published, branch):  # (another account's: the person's to look at)
+                foreign = foreign or candidate["number"]
         # (or by the architect's guide's own pull request, from a branch it pushed at the published branch's tip: its
         # guide's way, which publish.sh does not follow; the person merges it)
         guided = None
-        if pull is None and pulls is not None and online:
+        if pull is None and foreign is None and pulls is not None and online:
             # (a lookup of its own: when it fails, the published branch's own lookup above still says DUE sync)
             for candidate in pulls_of(GUIDE_PREFIX + "sync", branch) or []:
-                head = own(candidate, branch)
-                if head and head.get("ref") == GUIDE_PREFIX + "sync" and head["sha"] in published and head["sha"] not in in_hive:
-                    guided = (candidate["number"], head["sha"])
-                    break
-        if guided is not None:
+                guide_tip = candidate["head"].get("sha") if isinstance(candidate.get("head"), dict) else None
+                if not (of_branch(candidate, GUIDE_PREFIX + "sync", branch) and is_sha(guide_tip) and guide_tip in published and guide_tip not in in_hive):
+                    continue
+                if own(candidate, branch) is None:  # (another account's: the person's to look at)
+                    foreign = foreign or candidate["number"]
+                    continue
+                guided = (candidate["number"], guide_tip)
+                break
+        if foreign is not None:
+            out.say("DUE", "sync", [("pr", foreign), ("commit", seen.commit), ("state", "foreign")], "a pull request from the published branch, "
+                    f"or from {GUIDE_PREFIX}sync, into the hive's that another account opened is open: the person looks at it, and merges it "
+                    "plainly or closes it", key=f"sync:{foreign}:foreign")
+        elif guided is not None:
             out.say("WAIT", "sync", [("pr", guided[0]), ("commit", guided[1]), ("state", "person")], f"a pull request from {GUIDE_PREFIX}sync, "
                     "the architect's own, brings the published branch to the hive's: the person merges it, and nothing is to be run for it")
         elif pull is None and pulls is not None:
@@ -22890,6 +22947,9 @@ def main(argv=None):
                                                         "no account, and nothing with --offline), the day's report, a new measure every 10 acceptances")
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
+    p.add_argument("--account", type=due_account, help="the login of the account the routine publishes as, the one its gh answers as (the "
+                                                       "controller's tick gives its config's account): the runs it started are a "
+                                                       "publication's checks; without it, each pull request's own author stands for it")
     p.set_defaults(run=cmd_due)
     p = sub.add_parser("orders", help="the project's standing orders for its controller, as hive/controller.json says them on the published "
                                       "branch (docs/controller.md): ORDER lines, each order's default where the file does not name it")

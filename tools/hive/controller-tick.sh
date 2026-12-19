@@ -16,6 +16,7 @@
 #      commit hive/pins.json advises on the hive's main (`advised`: hexadecimal, a commit of main, one that holds this
 #      script), never at a moving main; one tick at a time takes it (a lock), and builds its tool image there;
 #   4. runs hive.py due in that image, GitHub asked with this machine's gh (--answers, as tools/hive/due-tick.sh --gh),
+#      given the account gh answers as, the config's, as GitHub spells it (--account: its runs are its publications' checks),
 #      with --daily once a day at the config's daily_hour (local time) or later: the doctor's MISSING and WRONG, the
 #      day's report, a new measure;
 #   5. writes the heartbeat (<owner>__<name>.heartbeat: one line, the tick's time, its code, the digest, the machine's id,
@@ -114,7 +115,7 @@ askable() {  # askable PROJECT PATH: status 0 when PATH is a question due asks o
   [ "${#2}" -le 2000 ] || return 1
   # (gh fills :owner, :repo and :branch, ended by a character that is not a word's, from the folder it runs in: never in a question)
   [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) ]] || return 1
-  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open\&base=$value\&head=[A-Za-z0-9._/%:-]+\&per_page=100|activity\?(activity_type=force_push(\&ref=$value)?|actor=github-actions%5Bbot%5D(\&activity_type=branch_creation|\&ref=$value)?)\&time_period=week\&per_page=100)$ ]]
+  [[ "$2" =~ ^repos/$name/(actions/runs/[0-9]{1,20}/jobs\?per_page=100|pulls/[0-9]{1,10}|actions/runs\?head_sha=[0-9a-f]{40}\&event=pull_request\&branch=$value\&actor=[A-Za-z0-9-]{1,39}\&per_page=100\&page=[0-9]{1,2}|actions/workflows/[A-Za-z0-9._-]{1,100}(/runs\?branch=$value\&per_page=[0-9]{1,3})?|pulls\?state=open(\&base=$value)?\&head=[A-Za-z0-9._/%:-]+\&per_page=100|activity\?(activity_type=force_push(\&ref=$value)?|actor=github-actions%5Bbot%5D(\&activity_type=branch_creation|\&ref=$value)?)\&time_period=week\&per_page=100)$ ]]
 }
 
 sha256_of() {  # sha256_of TEXT: its SHA-256 (sha256sum, or shasum on macOS)
@@ -241,7 +242,7 @@ mkdir /tmp/answers'
     tar -c -f "$answers.tar" -C "$answers" . 2>> "$err" || { code=2; break; }
     exec_bounded "$deadline" "$name" /dev/null "$err" "$answers.tar" "$name" sh -c 'rm -rf /tmp/answers && mkdir /tmp/answers && tar -x -f - -C /tmp/answers'
     [ "$code" = 0 ] || break
-    exec_bounded "$deadline" "$name" "$out" "$err" /dev/null -e ARGS="$args $extra" -e MOST="$OUT_BYTES" "$name" sh -c \
+    exec_bounded "$deadline" "$name" "$out" "$err" /dev/null -e ARGS="$args $extra --account $login" -e MOST="$OUT_BYTES" "$name" sh -c \
       'timeout -k 10 "$LIMIT" python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive --answers /tmp/answers $ARGS > /tmp/due.txt; ended=$?; head -c "$MOST" /tmp/due.txt; exit "$ended"'
     code_due="$code"
     case "$code_due" in 0|2|10|11) code=0 ;; *) break ;; esac
