@@ -921,8 +921,10 @@ credential in the container; this machine's own git makes the commit, with git's
 checked, on the commit it checked, and pushes it to a branch `cutter/<commit>`, and `gh` opens its pull request. It
 publishes by a pull request always, one at a time, merged plainly by `cutter.sh merge --merge` once green and between
 runs, after the gate held it once more, where the architect lets the cutter merge its cuts, and by the person otherwise.
-A cut whose published commit is no longer the tip, or that the gate now refuses, is closed and made again at the next
-cycle. The architect's word that a new task « correct » fails at the tip goes with `--failing <id>` to `cutter.sh
+Its checks are the runs the account `gh` answers as started, asked by that account, and its pull request the one that
+account opened: another account's from its branch is a person's to look at (`PERSON … state=foreign`, by its number
+alone). The merge commit's title and message are the script's own. A cut whose published commit is no longer the tip,
+or that the gate now refuses, is closed and made again at the next cycle. The architect's word that a new task « correct » fails at the tip goes with `--failing <id>` to `cutter.sh
 check` and `publish` (never run by the controller, which refuses it), into the pull request's body, and to the gate
 `merge` runs once more; `cutter.sh read` takes no word, so a planned line « correct » on a project whose judge cannot
 answer is published by the architect's own cut: the line copied from the backlog into the tasks file they propose,
