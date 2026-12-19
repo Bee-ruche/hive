@@ -20663,31 +20663,40 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     <n> minutes », « unknown », « nothing » or « nothing before <instant> ». From the feed as next read it (numbers,
     instants and hashes alone: feed_room, the deals' ends), the tasks the project publishes at `commit`, and how its runs
     come (cadence: run_cadence, or None where it could not be read). A time is given only where one can be worked out:
-    the next run of a project whose caller asks for one after each run starts `next_minutes` after the last run began at
-    the latest, and the last run wrote its feed after it began (as it starts, and again as it ends): its deals are in the
-    state ESTIMATE_RUN_MINUTES later; and a deal a member holds ends at its time, with the project's grace. A run that may
-    be judging (a held deal whose candidate the feed says was seen), a next run already late, a project whose runs come
-    when GitHub's schedule or a person starts one: no time can be given, « unknown ». « nothing » only where an ask made
-    now cannot be dealt within the bound: no task left of a tier the worker takes (published since the feed included),
-    none free before the first deal held ends, or the next run due too late; « nothing before » names the instant after
-    which an ask may be. Free tasks are those the feed says look free of a tier the worker takes, probes left out, and
-    those published since the feed, which the next run deals. It sees neither the other members' asks, nor the worker's
-    day, nor the tasks it held in vain, which the deal weighs: « likely » is no promise. Numbers, instants and the
-    tool's own words: no text of the feed."""
+    in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
+    began, never sooner (or as soon as that one ends, where it ran longer), and the last run wrote its feed after it
+    began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's instant and
+    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later; and a deal a member holds ends at its time, with
+    the project's grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
+    already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
+    « unknown ». « nothing » only where an ask made now cannot be dealt within the bound: no task left of a tier the
+    worker takes (published since the feed included), none free before the first deal held ends, or the next run due
+    too late; « nothing before » names the instant after which an ask may be. Free tasks are those the feed says look
+    free of a tier the worker takes, and those published since the feed, which the next run deals; a probe goes only to
+    a member with an acceptance of its own, which this tool cannot tell: a probe that looks free, or a task of the feed
+    this tool does not read, makes « unknown » what would be « nothing ». It sees neither the other members' asks, nor
+    the worker's day, nor the tasks it held in vain, which the deal weighs: « likely » is no promise. Numbers, instants
+    and the tool's own words: no text of the feed."""
     at, listed = now(), feed_tasks(feed)
-    known = {entry["id"] for entry in feed["tasks"] if isinstance(entry, dict) and isinstance(entry.get("id"), str)} \
-        if isinstance(feed.get("tasks"), list) else set()
-    fresh = sum(1 for task_id, task in tasks.items() if task_id not in known and not task.get("closed") and task.get("kind") != "probe"
-                and max(1, int(task.get("tier", 1))) <= tier)
+    entries = feed["tasks"] if isinstance(feed.get("tasks"), list) else []
+    known = {entry["id"] for entry in entries if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    since = [task for task_id, task in tasks.items() if task_id not in known and not task.get("closed")]
+    fresh = sum(1 for task in since if task.get("kind") != "probe" and max(1, int(task.get("tier", 1))) <= tier)
     room = feed_room(feed)
     if room is None and listed:
         return "unknown", "the feed lists more tasks than this tool weighs"
     free = (sum(room["tiers"][:tier]) if room else 0) + fresh
     mine = fresh + sum(1 for entry in listed.values() if entry["tier"] <= tier and not entry["probe"] and entry["status"] in ("open", "dealt"))
+    probes = (room["probes"] if room else 0) + sum(1 for task in since if task.get("kind") == "probe")
     held = [deal for deal in (feed["deals"].values() if isinstance(feed.get("deals"), dict) else ()) if isinstance(deal, dict)]
     judging = any(deal.get("candidate") is True for deal in held)
     ends = sorted(until + dt.timedelta(hours=grace_hours) for until in (instant(deal.get("until")) for deal in held) if until)
     bound = at + dt.timedelta(minutes=within)
+    if not free and probes:
+        return "unknown", (f"{probes} probe(s) look free, which the hive deals only to a member with an acceptance of its own on the "
+                           f"project; no other task of tier {tier} or below does")
+    if not free and len(entries) != len(listed):
+        return "unknown", f"no task of tier {tier} or below looks free, but the feed lists task(s) this tool does not read"
     if not mine:
         return "nothing", f"no task of tier {tier} or below is left to do: the hive deals none until the project's cutter writes more"
     if not free:
@@ -20945,7 +20954,8 @@ def cmd_next(args):
     that says to clone this project's own, and believes nothing of it."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
-    if args.tier not in (1, 2, 3):
+    tier, within = getattr(args, "tier", 3), getattr(args, "within", None)
+    if tier not in (1, 2, 3):
         raise HiveError("--tier: 1, 2 or 3")
     clone = plain_clone()
     fork = own_fork(clone, args.project, args.login, args.fork)
@@ -21010,11 +21020,10 @@ def cmd_next(args):
         elif asked is None:
             print(f"ASK: you hold no task. If this worker runs at least every {again} hours, ask for one: hive.py ready --project "
                   f"{config['repo']} {said_again(args)}{said_needs(args)}")
-            if args.within is not None:
+            if within is not None:
                 # What an ask made now may bring within the bound of a worker that waits with its user (estimate): said
                 # before the ask, so that no wait is begun for what cannot come within it.
-                form, why = estimate(feed, tasks, commit, caller_cadence(clone, commit, config["published"]), args.tier, args.within,
-                                     config["grace_hours"])
+                form, why = estimate(feed, tasks, commit, caller_cadence(clone, commit, config["published"]), tier, within, config["grace_hours"])
                 print(f"ESTIMATE {form}: {why}")
         elif now() - since >= dt.timedelta(hours=ASK_PATIENCE_HOURS):
             print(f"ASK-UNANSWERED since {iso(since)}: the hive has not dealt you a task for {ASK_PATIENCE_HOURS} hours: stop, do not "
