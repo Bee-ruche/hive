@@ -288,14 +288,21 @@ out_copied() {  # out_copied VOLUME HOLDER: what the unit left in its /out copie
   # claims more than the check takes. Its size first, as docker cp streams it, counted as it passes and kept nowhere, the
   # count cut one byte past OUT_STREAM_MOST: nothing of it is written here before that count holds (the holder holds the
   # volume read-only and runs nothing else, and the unit's container is gone: what is counted is what is copied)
-  local ended=0 streamed=""
+  local ended=0 said="" streamed="" stream_ended=""
   if held_running "$2"; then
-    streamed="$(MSYS_NO_PATHCONV=1 bounded 300 sh -c 'docker cp "$0" - 2> /dev/null | head -c "$1" | wc -c' "$2:/hold/." "$((OUT_STREAM_MOST + 1))" \
-      < /dev/null 2>> "$LOG" | tr -d ' \r')"
-    if [[ "$streamed" =~ ^[0-9]{1,15}$ ]] && [ "$streamed" -le "$OUT_STREAM_MOST" ]; then
+    # (the count, then how docker cp's stream ended, each on its own line: a stream that ended in error before the count's
+    # cut is a count of part of it, never read as its size)
+    said="$(MSYS_NO_PATHCONV=1 bounded 300 bash -c 'docker cp "$0" - 2> /dev/null | head -c "$1" | wc -c; ended_=("${PIPESTATUS[@]}"); echo "ended=${ended_[0]}"' \
+      "$2:/hold/." "$((OUT_STREAM_MOST + 1))" < /dev/null 2>> "$LOG")"
+    streamed="$(printf '%s\n' "$said" | sed -n 1p | tr -d ' \r')"
+    stream_ended="$(printf '%s\n' "$said" | tr -d '\r' | sed -n 's/^ended=\([0-9]\{1,3\}\)$/\1/p' | head -n 1)"
+    if [[ "$streamed" =~ ^[0-9]{1,15}$ ]] && [ "$streamed" -le "$OUT_STREAM_MOST" ] && [ "$stream_ended" = 0 ]; then
       MSYS_NO_PATHCONV=1 bounded 300 docker cp "$2:/hold/." "$(host_path "$EXCHANGE/out")" < /dev/null >> "$LOG" 2>&1 || ended=1
+    elif [[ "$streamed" =~ ^[0-9]{1,15}$ ]] && [ "$streamed" -gt "$OUT_STREAM_MOST" ]; then
+      echo "(the unit's /out, as docker cp streams it, holds more than the check takes (${streamed} bytes counted, $OUT_STREAM_MOST at most): nothing of it copied)" >> "$LOG"
+      ended=1
     else
-      echo "(the unit's /out, as docker cp streams it, holds more than the check takes (${streamed:-unread} bytes counted, $OUT_STREAM_MOST at most): nothing of it copied)" >> "$LOG"
+      echo "(the unit's /out could not be counted: docker cp's stream ended with ${stream_ended:-no word} after ${streamed:-no} bytes: nothing of it copied)" >> "$LOG"
       ended=1
     fi
   else
