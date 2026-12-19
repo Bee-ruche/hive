@@ -33184,6 +33184,10 @@ class TestWhatIsDue(Base):
                 ("a long run, seven hours on, judges still", [self.run_(8, "in_progress", made="2026-11-12T05:00:00Z")],
                  [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
                 ("a ghost, a day on", [self.run_(8, "in_progress", made="2026-11-11T12:00:00Z")], None, True, None),
+                # (sixteen hours on, to the second, it still counts; a second more, it is a ghost: TestThePublishStep holds the same instants)
+                ("sixteen hours on, to the second, judges still", [self.run_(8, "in_progress", made="2026-11-11T20:00:00Z")],
+                 [job("plan", "completed"), job("record", "completed"), job("judge", "in_progress")], False, "judge"),
+                ("a second past sixteen hours, a ghost", [self.run_(8, "in_progress", made="2026-11-11T19:59:59Z")], None, True, None),
                 ("waiting for its turn", [self.run_(8, "queued")], None, True, None)):
             with self.subTest(case):
                 self.answers[self.RUNS] = ("ok", {"workflow_runs": listed + [self.run_(7, "completed", "success")]})
@@ -33944,7 +33948,8 @@ sys.exit(done.returncode)
     def test_the_gates_lists_of_orders_are_hive_pys(self):
         """ORDERS_JQ in publish.sh holds hive.py's own lists (CONTROLLER_ORDERS, CONTROLLER_ALARM, CONTROLLER_BYTES): one
         changed alone fails here, as the ticks' copies do (M6). So does the window's ghost, in publish.sh and in cutter.sh,
-        which reads the window as publish.sh does: a run not over after due's DUE_GHOST_HOURS."""
+        which reads the window as publish.sh does: a run not over after due's DUE_GHOST_HOURS, which still counts at sixteen
+        hours to the second, as due counts it (a ghost only past them)."""
         text = self.SCRIPT.read_text()
         jq = re.search(r"^ORDERS_JQ='(.*?)'$", text, re.M | re.S).group(1)
         values = json.loads(re.search(r"(\{\"publish\": \[.*?\]\}) as \$v", jq).group(1))
@@ -33953,8 +33958,8 @@ sys.exit(done.returncode)
         self.assertEqual((least, most, size), (hive.CONTROLLER_ALARM[1], hive.CONTROLLER_ALARM[2], hive.CONTROLLER_BYTES))
         for script in (self.SCRIPT, REGISTRY / "tools/hive/cutter.sh"):
             with self.subTest(script=script.name):
-                ghost = re.findall(r"fromdateiso8601\) \| max // 0\)\) < ([0-9]+)\)", script.read_text())
-                self.assertEqual(ghost, [str(hive.DUE_GHOST_HOURS * 3600)], "one window, its ghost due's own")
+                ghost = re.findall(r"fromdateiso8601\) \| max // 0\)\) (<=?) ([0-9]+)\)", script.read_text())
+                self.assertEqual(ghost, [("<=", str(hive.DUE_GHOST_HOURS * 3600))], "one window, its ghost due's own, to the second")
 
     def test_it_opens_the_branch_and_the_pull_request_at_the_commit_given(self):
         code, said, asked = self.publish(self.world(), "--project", self.P, "--sha", self.S)
@@ -34013,8 +34018,13 @@ sys.exit(done.returncode)
         # (a run eight hours on that still judges: within its jobs' bounds and a wait behind the run before it, as due counts it)
         long = {**judging, f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
             {"id": 8, "status": "in_progress", "created_at": "2026-11-12T04:00:00Z", "run_started_at": None}]}}
+        # (sixteen hours on, to the second, it still counts, as for due; a second more, it is a ghost: TestWhatIsDue holds the same instants)
+        edge = {made: {**judging, f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
+            {"id": 8, "status": "in_progress", "created_at": made, "run_started_at": None}]}} for made in ("2026-11-11T20:00:00Z", "2026-11-11T19:59:59Z")}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
                                      ("a ghost, a day on", ghost, (0, "MERGED", None)), ("a long run, eight hours on, judges still", long, (11, "WAIT", "window")),
+                                     ("sixteen hours on, to the second, judges still", edge["2026-11-11T20:00:00Z"], (11, "WAIT", "window")),
+                                     ("a second past sixteen hours, a ghost", edge["2026-11-11T19:59:59Z"], (0, "MERGED", None)),
                                      ("checks running", self.open_pull(checks={"total_count": 1, "workflow_runs": [{**self.own_run(), "status": "queued", "conclusion": None}]}),
                                       (11, "WAIT", "checks")),
                                      ("no check yet", self.open_pull(checks={"total_count": 0, "workflow_runs": []}), (11, "WAIT", "checks")),
