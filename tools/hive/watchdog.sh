@@ -52,17 +52,18 @@ fail() { echo "::error::watchdog: $*"; exit 1; }
 # TestTheAddress holds each copy to the others)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
-  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
-  local LC_ALL=C text_
-  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
-  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  IFS= read -r -d '' -n 257 text_ < "$1"
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
   [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
     || return 1
   printf '%s\n' "$text_"
 }
 # END address
 # (the hive this watchdog is, and whose signal a workflow of the project may still call: the one its tree names, beside it)
-HIVE_REPOSITORY="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" || fail "the hive's code holds no tools/hive/address beside watchdog.sh (one line owner/name): the issue is left as it is"
+HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s' "${BASH_SOURCE[0]%/*}" ;; (*) printf . ;; esac)/address")" || fail "the hive's code holds no tools/hive/address beside watchdog.sh (one line owner/name): the issue is left as it is"
 name_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. ]]; }  # (a branch's name of the shape the hive takes)
 
 iso() {  # iso VAR <seconds since 1970>: the instant as the ledger writes it, in UTC (bash's own clock format)

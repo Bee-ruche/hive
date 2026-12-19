@@ -122,7 +122,7 @@ else
   runner=""
   [ -z "$bound_here" ] || runner="timeout 150"
   $runner "$python" -I -B "$here/rehearse.py" read --repo "$clone" --project "$project" --published "$published" --published-commit "$local_P" \
-    --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
+    --branch "$branch" --hive-commit "$local_B" --check "$check" --pin "$pin" --hive "$HIVE_REPOSITORY" > "$scratch/read" 2> "$scratch/read.err" < /dev/null || code=$?
   while IFS= read -r line; do
     word="${line%% *}" rest="${line#* }"
     case "$word" in

@@ -5,7 +5,7 @@ judge check the launch waits for, and the project's sandbox recipe as the local 
 git cat-file and git ls-tree on the clone, nothing run, nothing written, no address asked.
 
     rehearse.py read --repo <clone> --project <owner/name> --published <branch> --published-commit <sha>
-                     --branch <branch> --hive-commit <sha> --check <name> --pin <sha>
+                     --branch <branch> --hive-commit <sha> --check <name> --pin <sha> --hive <owner/name>
 
 Each line it prints is one of:
     OK <check>: <what was found>
@@ -21,20 +21,17 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hive import HIVE_REPOSITORY  # noqa: E402  (the hive's own address, tools/hive/address: hive.py reads it, and nothing else here)
 
 NO_COMMIT = "0" * 40
+REPO_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}\Z")  # --hive's shape (hive.py's own)
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 FILE_MOST = 1 << 20  # the most a workflow, the project's file or the sandbox's recipe may weigh to be read here
 DEPTH_MOST = 64  # the deepest a workflow's nodes may nest here (GitHub's own workflows nest a few levels)
 KNOWN_FAILURE = "bee/judge/known-failure"
 # The reference judge check's first step reads hive.yml's two uses lines with this sed, strictly: one line each, written so,
 # with nothing after the commit (no quote, no comment, no carriage return) (examples/project/.github/workflows/judge-check.yml).
-STRICT_USES = {name: re.compile(r" *uses: " + re.escape(HIVE_REPOSITORY) + r"/\.github/workflows/" + re.escape(name) + r"\.yml@([0-9a-f]{40})")
-               for name in ("run", "next")}
+# The hive is the one launch.sh read (--hive: its tools/hive/address, which hive_address reads beside it).
+STRICT_USES = " *uses: {hive}/\\.github/workflows/{name}\\.yml@([0-9a-f]{{40}})"
 # The launch lifts the pause by changing this one line of hive/project.json (launch.sh, step 5): it must be there once.
 PAUSED_LINE = re.compile(r"[ \t]*\"paused\":[ \t]*true[ \t]*,?[ \t]*")
 # The programs a task's files ask of the sandbox, by their suffix: any one of each group does.
@@ -622,20 +619,20 @@ def steps_of(job):
     return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
 
 
-def hive_checkouts(job):
-    """[ref] of each step of the job that checks out the hive (actions/checkout with repository: HIVE_REPOSITORY, in any case)."""
+def hive_checkouts(job, hive):
+    """[ref] of each step of the job that checks out the hive (actions/checkout with repository: `hive`, in any case)."""
     refs = []
     for step in steps_of(job):
         if not isinstance(step, dict):
             continue
         uses, given = step.get("uses"), step.get("with") or {}
         if isinstance(uses, str) and uses.lower().startswith("actions/checkout@") and isinstance(given, dict) \
-                and str(given.get("repository", "")).lower() == HIVE_REPOSITORY.lower():
+                and str(given.get("repository", "")).lower() == hive.lower():
             refs.append(str(given.get("ref") or ""))
     return refs
 
 
-def check_workflows(files, published, check, pin, hive_yml, known_held):
+def check_workflows(files, published, check, pin, hive_yml, known_held, hive):
     """[(word, check, text)] of every workflow of the published branch (files: [(path, text)]) and of the judge check the
     launch waits for (the jobs named check): read as YAML, its triggers, its name, its pin, its permissions, the
     reference's reading of hive.yml, its known failure."""
@@ -666,7 +663,7 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
             if not isinstance(job, dict):
                 continue
             name = job.get("name") if isinstance(job.get("name"), str) else key
-            if hive_checkouts(job):
+            if hive_checkouts(job, hive):
                 hives.append((path, key, name))
             if name == check or (isinstance(job.get("name"), str) and "${{" in job["name"] and key == check):
                 named.append((path, workflow, text, key, job, name))
@@ -675,7 +672,7 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
         mend = (f"name that job {check} (its key, or name: {check}), or give the launch --check with the name it has"
                 if hives else f"copy the reference judge check (examples/project/.github/workflows/judge-check.yml) to {published}")
         lines.append(("WRONG", "check-name", f"no job of a workflow of {published} is named {check}, the check the launch waits for (jobs that check out "
-                      f"{HIVE_REPOSITORY}: {found}): the launch would wait 30 minutes for a check that never comes: {mend}"))
+                      f"{hive}: {found}): the launch would wait 30 minutes for a check that never comes: {mend}"))
         return lines
     for path, workflow, text, key, job, name in named[:3]:
         where = f"{path}, job {key}"
@@ -686,18 +683,18 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
                           f"{check} alone: give the judge check no matrix"))
         else:
             lines.append(("OK", "check-name", f"{where} is named {check}, the check the launch waits for"))
-        refs = hive_checkouts(job)
+        refs = hive_checkouts(job, hive)
         if not refs:
-            lines.append(("WRONG", "check-pin", f"{where} does not check out {HIVE_REPOSITORY}: the check named {check} does not judge with the hive "
-                          f"(the reference's second checkout: repository: {HIVE_REPOSITORY}, ref: the pin)"))
+            lines.append(("WRONG", "check-pin", f"{where} does not check out {hive}: the check named {check} does not judge with the hive "
+                          f"(the reference's second checkout: repository: {hive}, ref: the pin)"))
         else:
             ref = refs[0].strip()
             if ref == pin:
-                lines.append(("OK", "check-pin", f"{where} checks out {HIVE_REPOSITORY} at {pin}, the pin of hive.yml"))
+                lines.append(("OK", "check-pin", f"{where} checks out {hive} at {pin}, the pin of hive.yml"))
             elif ref == NO_COMMIT:
-                lines.append(("WRONG", "check-pin", f"{where} checks out {HIVE_REPOSITORY} at the forty zeros: write the pin, {pin}, in their place"))
+                lines.append(("WRONG", "check-pin", f"{where} checks out {hive} at the forty zeros: write the pin, {pin}, in their place"))
             else:
-                lines.append(("WRONG", "check-pin", f"{where} checks out {HIVE_REPOSITORY} at {shown(ref or 'no ref', 60)}, and hive.yml runs {pin}: the "
+                lines.append(("WRONG", "check-pin", f"{where} checks out {hive} at {shown(ref or 'no ref', 60)}, and hive.yml runs {pin}: the "
                               f"three lines name the same commit; write {pin}"))
         triggers = triggers_of(workflow)
         for event, branch_of, what in (("push", published, f"the push of {published}, which the launch waits for"),
@@ -736,13 +733,13 @@ def check_workflows(files, published, check, pin, hive_yml, known_held):
         if "hive.yml" in scripts and "run\\.yml@" in scripts:
             # (the reference's first step: hive.yml's two uses lines read with a strict sed, one line each, nothing after)
             wrongs = []
-            for name, pattern in STRICT_USES.items():
+            for name, pattern in ((name, re.compile(STRICT_USES.format(hive=re.escape(hive), name=name))) for name in ("run", "next")):
                 found = [m.group(1) for m in (pattern.fullmatch(line) for line in hive_yml.split("\n")) if m]
                 if found != [pin]:
                     wrongs.append(f"{name}.yml: " + (f"{len(found)} lines read" if len(found) != 1 else f"it reads {found[0]}"))
             if wrongs:
                 lines.append(("WRONG", "check-pin", f"{where} reads hive.yml's uses lines as the reference does, strictly (one line each, "
-                              f"« uses: {HIVE_REPOSITORY}/.github/workflows/run.yml@<forty hexadecimal digits> » with nothing after, no quote, no "
+                              f"« uses: {hive}/.github/workflows/run.yml@<forty hexadecimal digits> » with nothing after, no quote, no "
                               f"comment, no carriage return), and finds otherwise ({'; '.join(wrongs)}): write both lines so, at {pin}"))
             else:
                 lines.append(("OK", "check-pin", f"{where} reads hive.yml's two uses lines at {pin}, as its first step will"))
@@ -1007,7 +1004,7 @@ def read_workflows(args):
     hive_yml = (blob(repo, args.published_commit, ".github/workflows/hive.yml") or b"").decode("utf-8", "replace")
     reason = blob(repo, args.published_commit, KNOWN_FAILURE + ".reason") or b""
     held = bool(reason.strip()) and any(mode.startswith("100") for mode, _ in entries(repo, args.published_commit, KNOWN_FAILURE))
-    for word, check, text in check_workflows(files, args.published, args.check, args.pin, hive_yml, held):
+    for word, check, text in check_workflows(files, args.published, args.check, args.pin, hive_yml, held, args.hive):
         say(word, check, text)
 
 
@@ -1076,12 +1073,14 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="rehearse.py")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("read")
-    for name in ("repo", "project", "published", "published-commit", "branch", "hive-commit", "check", "pin"):
+    for name in ("repo", "project", "published", "published-commit", "branch", "hive-commit", "check", "pin", "hive"):
         p.add_argument("--" + name, required=True)
     args = parser.parse_args(argv)
     for name in ("published_commit", "hive_commit", "pin"):
         if not SHA.fullmatch(getattr(args, name)):
             parser.error(f"--{name.replace('_', '-')}: a commit's full id")
+    if not REPO_NAME.fullmatch(args.hive) or set(args.hive.partition("/")[2]) <= {"."}:
+        parser.error("--hive: the hive's repository, as owner/name")
     read(args)
 
 

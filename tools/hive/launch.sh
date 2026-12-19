@@ -76,10 +76,11 @@ said_gh() { shown "$(head -c 600 "$scratch/said")"; }
 # TestTheAddress holds each copy to the others)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
-  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
-  local LC_ALL=C text_
-  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
-  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  IFS= read -r -d '' -n 257 text_ < "$1"
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
   [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
     || return 1
   printf '%s\n' "$text_"

@@ -24109,6 +24109,7 @@ class TestTheDoctor(Base):
         (folder / "tools/hive").mkdir(parents=True)
         (folder / ".github/workflows").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/hive.py", folder / "tools/hive/hive.py")
+        shutil.copy(REGISTRY / "tools/hive/address", folder / "tools/hive/address")
         shutil.copy(REGISTRY / ".github/workflows/page.yml", folder / ".github/workflows/page.yml")
         shutil.copy(REGISTRY / ".github/workflows/next.yml", folder / ".github/workflows/next.yml")
         shutil.copy(REGISTRY / ".github/workflows/signal.yml", folder / ".github/workflows/signal.yml")
@@ -36202,6 +36203,7 @@ sys.exit(int(mode("code", "0")))
         (seed / "tools/hive").mkdir(parents=True)
         shutil.copy(self.SCRIPT, seed / "tools/hive/cutter.sh")
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", seed / "tools/hive/bounded.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")
         (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
         quick_sleep(self.bin)  # (bounded_group's rounds: each question to gh bounded, none costing a whole second)
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
@@ -37220,6 +37222,7 @@ print("{}")
         sh("git", "commit", "--quiet", "-m", "before the controller", cwd=seed)
         self.old = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
         shutil.copy(self.SCRIPT, seed / "tools/hive/controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")  # (the hive the tick takes, beside it)
         sh("git", "add", "-A", cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the controller", cwd=seed)
         self.advised = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
@@ -37871,6 +37874,7 @@ print("{}")
         self.tick()
         other = self.tmp / "controller-tick.sh"
         other.write_text(self.SCRIPT.read_text() + "# a line the advised commit does not have\n")
+        shutil.copy(REGISTRY / "tools/hive/address", self.tmp / "address")
         (self.tmp / "due.log").unlink()
         code, out, err = self.run_tick(self.P, "--digest", self.digest(), script=other)
         self.assertEqual((code, self.file("out").split(":")[0]), (11, f"WAIT tick hive={self.advised}"), (out, err))
@@ -38518,7 +38522,7 @@ class TestTheRoles(unittest.TestCase):
         # (a clone of the hive, as the controller's: role.sh names the tool image by its own commit's Dockerfile; and a docker
         # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
         self.hive_dir = self.tmp / "hive"
-        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
+        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/address", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
                      ".claude/skills/bee-cutter/SKILL.md", "docs/controller.md"):
             (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive_dir / name)
@@ -39265,6 +39269,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         (hive_dir / "docs/roles").mkdir(parents=True)
         shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", hive_dir / "tools/hive/address")
         (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
         sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
         sh("git", "add", "-A", cwd=hive_dir)
@@ -40063,6 +40068,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.hive / "tools/hive/bounded.sh")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.hive / "tools/hive/controller-settings.json")
         shutil.copy(TestTheControllerTick.SCRIPT, self.hive / "tools/hive/controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", self.hive / "tools/hive/address")
         shutil.copy(REGISTRY / "docs/controller.md", self.hive / "docs/controller.md")
         (self.bin / "fake-ai").write_text(self.AI)
         os.chmod(self.bin / "fake-ai", 0o755)
@@ -40677,6 +40683,7 @@ class TestTheControllerTool(unittest.TestCase):
         TestTheControllerTick.setUp(self)
         shutil.copy(REGISTRY / "tools/hive/controller.sh", self.tmp / "controller.sh")
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", self.tmp / "address")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
         shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.tmp / "bounded.sh")
@@ -41336,6 +41343,7 @@ esac
         seed = self.tmp / "seed"
         (seed / "tools/hive").mkdir(parents=True)
         shutil.copy(self.SCRIPT, seed / "tools/hive/due-tick.sh")
+        shutil.copy(REGISTRY / "tools/hive/address", seed / "tools/hive/address")
         (seed / "tools/hive/Dockerfile").write_text("FROM scratch\n")
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
         sh("git", "add", "-A", cwd=seed)
@@ -43490,7 +43498,7 @@ sys.exit(0)
         TestTheLaunch.setUp(self)  # (the stand-ins of gh and git, GitHub's state, the clone: make_clone below)
         self.tools = self.tmp / "hive/tools/hive"
         self.tools.mkdir(parents=True)
-        for name in ("launch.sh", "settings.sh", "rehearse.sh", "rehearse.py"):
+        for name in ("launch.sh", "settings.sh", "rehearse.sh", "rehearse.py", "address"):
             shutil.copy(REGISTRY / "tools/hive" / name, self.tools / name)
         (self.tools / "hive.py").write_text(self.HIVE_PY)
         for name, text in (("docker", self.DOCKER),):
@@ -43871,11 +43879,11 @@ sys.exit(0)
             self.assertIn("nested more than 64 levels deep", str(caught.exception))
             self.assertFalse(caught.exception.unread)
         with mock.patch.object(rehearse, "read_yaml", side_effect=RecursionError):
-            self.assertEqual(rehearse.check_workflows([(".github/workflows/a.yml", "on: push\n")], "main", "judge", self.PIN, "", True)[0],
+            self.assertEqual(rehearse.check_workflows([(".github/workflows/a.yml", "on: push\n")], "main", "judge", self.PIN, "", True, hive.HIVE_REPOSITORY)[0],
                              ("WRONG", "workflow-yaml", ".github/workflows/a.yml: nested too deep: GitHub refuses it; mend it in main"))
         check = (REGISTRY / "examples/project/.github/workflows/judge-check.yml").read_text().replace("0" * 40, self.PIN)
         check = check.replace("  pull_request:\n", "  pull_request:\n    types: [[opened]]\n")
-        lines = rehearse.check_workflows([(".github/workflows/judge-check.yml", check)], "main", "judge", self.PIN, "", True)
+        lines = rehearse.check_workflows([(".github/workflows/judge-check.yml", check)], "main", "judge", self.PIN, "", True, hive.HIVE_REPOSITORY)
         self.assertIn(("WRONG", "check-events", ".github/workflows/judge-check.yml on pull_request: its types are not a list of event types: no check would "
                        "come on the pause's pull request (it changes hive/project.json alone), which the launch waits for; take that filter out, or let "
                        "main and hive/project.json in"), lines)
