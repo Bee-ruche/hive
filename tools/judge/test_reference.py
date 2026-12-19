@@ -417,16 +417,16 @@ class TestTreesOnTheHost(Base):
 
 
 class TestTheRustImagesRule(Base):
-    """In the « rust » image, a unit's file, read on its code alone (comments and literals left out), holds no built-in
-    macro that reads a file or gives assembly, no foreign function, ABI or crate, no module from another file, and no
-    attribute that names, places or links a symbol or reads another path; and no file in the units' language is both under
-    a skeleton path and a reference path."""
+    """In the « rust » image, a unit's file, read on its code (comments and literals left out) and on its whole text, holds
+    no built-in macro that reads a file or gives assembly, no foreign function, ABI or crate, no module from another file,
+    and no attribute that names, places or links a symbol or reads another path; a file whose literals or comments do not
+    close is refused; and no file in the units' language is both under a skeleton path and a reference path."""
 
-    HONEST = ("//! A leaf: no extern, no include!, no asm! here (a comment).\n"
-              "/* a block /* nested */ naming #[no_mangle] and mod x; */\n"
+    HONEST = ("//! A leaf: \"quoted\" words and it's apostrophes in a comment.\n"
+              "/* a block /* nested */ with a ' and a \" inside */\n"
               "pub fn answer(input: &[u8], out: &mut [u8]) -> Result<usize, ()> {\n    let used = input.len();\n"
-              "    let path = 1; let linked = path; let included = linked;\n    let s = \"extern \\\"C\\\" { include!() } mod y;\";\n"
-              "    let r = r#\"#[path = \"x\"] asm!()\"#; let b = br\"include_bytes!\"; let q = '\\''; let d = '\"';\n"
+              "    let path = 1; let linked = path; let included = linked;\n    let s = \"a \\\"quoted\\\" word; and [brackets\";\n"
+              "    let r = r#\"raw \"text\" #\"#; let b = br\"bytes\"; let q = '\\''; let d = '\"'; let _u = '\\u{1_F6_0_0}';\n"
               "    let include = |x: i32| x; let _ = include(1); let _ = Holder.include(2);\n"
               "    mod_inline::f(included + s.len() as i32 + r.len() as i32 + b.len() as i32 + q as i32 + d as i32);\n"
               "    out[0] = used as u8;\n    Ok(1)\n}\n"
@@ -447,8 +447,30 @@ class TestTheRustImagesRule(Base):
                      "macro_rules! m { ($a:ident) => { $a!(\"x\") } }\nm!(include_str);"):
             with self.subTest(text=text):
                 self.assertIsNotNone(reference.rust_refusal(text))
+        for text in ("// extern", "let s = \"include!(x)\";", "/* #[no_mangle] */ fn f() {}", "let r = r#\"mod other;\"#;"):
+            with self.subTest(read_on_the_whole_text=text):
+                self.assertIsNone(reference.rust_hit(reference.rust_code(text)), "not in its code")
+                self.assertIsNotNone(reference.rust_refusal(text), "its whole text read too: a misread can only refuse more")
         self.assertEqual(reference.rust_code("a /* b /* c */ d */ e // f\ng \"h\\\"i\" r##\"j\"#k\"## 'l' '\\n' 'm"),
                          "a   e   g \"\" \"\" ' ' ' ' 'm", "Rust's white space, the line's end included, a plain space")
+
+    def test_literals_read_to_their_end_and_those_that_do_not_close_refused(self):
+        """A character literal with an escape is read to its closing apostrophe, however long (a \\u{…} may hold any number
+        of underscores), on its own line; what follows it is read as code. A literal or a comment that does not close is
+        refused."""
+        long_escape = "fn f() -> (char, char) { ('\\u{4___________1}','\"') }\ncore::arch::global_asm!(\"x\");\n"
+        self.assertIn("global_asm!", reference.rust_code(long_escape))
+        self.assertIsNotNone(reference.rust_hit(reference.rust_code(long_escape)), "read as code, not as a string")
+        honest = "fn f() -> char { '\\u{1_____________F_6_0_0}' }\n"
+        self.assertEqual(reference.rust_code(honest), "fn f() -> char { ' ' } ")
+        self.assertIsNone(reference.rust_refusal(honest))
+        for text, said in (("fn f() -> char { '\\u{41 }\n}\n", "character literal"), ("/* open\nfn f() {}\n", "block comment"),
+                           ("fn f() { let s = \"open; }\n", "string"), ("fn f() { let s = r#\"open\"; }\n", "raw string"),
+                           ("fn f() -> char { '\\", "character literal")):
+            with self.subTest(text=text):
+                self.assertIn(said, reference.rust_refusal(text))
+                with self.assertRaises(reference.RustUnreadable):
+                    reference.rust_code(text)
 
     def test_forms_through_fragments_and_rusts_own_white_space(self):
         """extern in any form, an attribute made from a fragment, and each form with a white space Rust takes and Python's

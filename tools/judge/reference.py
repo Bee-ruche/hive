@@ -70,7 +70,8 @@ OVERHEAD = 10            # seconds counted for one container's start and end: al
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
 SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
-# What a unit's file in the « rust » image may not hold, read on its code alone (rust_code: comments and literals left out):
+# What a unit's file in the « rust » image may not hold (rust_refusal), read twice: on its code (rust_code: comments and
+# literals left out) and on its whole text, each of Rust's white-space characters a plain space in both:
 # what brings in code, bytes or a symbol that is not the port's own Rust. Built-in macros that read a file at compile time
 # or give assembly, called by name, through a macro's fragment or imported under another name; the keyword extern, in
 # any form; a module read from another file; an attribute made from a macro's fragment; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or
@@ -162,10 +163,16 @@ def check_manifest(raw):
     return manifest
 
 
+class RustUnreadable(ValueError):
+    """A unit's file the rule's reading cannot take apart: a literal or a comment it opens and never closes."""
+
+
 def rust_code(text):
     """A Rust file's text with its comments (line, block, nested) replaced by a space and each string, byte string, raw
     string and character literal by an empty one ("" or ' '), so that what a rule reads is code: a word in a comment or a
-    literal is none. A lifetime or a label (an apostrophe with no closing one after its one character) stays as it is."""
+    literal is none; then each of Rust's white-space characters a plain space (RUST_SPACES). A lifetime or a label (an
+    apostrophe with no closing one after its one character) stays as it is. A character literal with an escape is read
+    to its closing apostrophe, on its own line; a literal or a comment that does not close is RustUnreadable."""
     out, i, n = [], 0, len(text)
     while i < n:
         c = text[i]
@@ -182,22 +189,32 @@ def rust_code(text):
                     depth, i = depth - 1, i + 2
                 else:
                     i += 1
+            if depth:
+                raise RustUnreadable("a block comment that does not close")
             out.append(" ")
         elif c == "r" and raw_start(text, i):
             hashes = len(re.match(r'r(#*)"', text[i:i + 300]).group(1))
             end = text.find('"' + "#" * hashes, i + 2 + hashes)
-            i = n if end < 0 else end + 1 + hashes
+            if end < 0:
+                raise RustUnreadable("a raw string that does not close")
+            i = end + 1 + hashes
             out.append('""')
         elif c == '"':
             i += 1
             while i < n and text[i] != '"':
                 i += 2 if text[i] == "\\" else 1
+            if i >= n:
+                raise RustUnreadable("a string that does not close")
             i += 1
             out.append('""')
         elif c == "'" and (text.startswith("\\", i + 1) or (i + 2 < n and text[i + 2] == "'")):
-            j = i + 3 if text[i + 1] == "\\" else i + 2  # (past the escape's backslash and the character it escapes)
-            while j < n and text[j] != "'" and j - i < 16:
-                j += 1
+            j = i + 2
+            if text[i + 1] == "\\":  # (past the apostrophe, the backslash and the character it escapes, to the closing one)
+                j = i + 3
+                while j < n and text[j] not in "'\n":
+                    j += 1
+                if j >= n or text[j] != "'":
+                    raise RustUnreadable("a character literal that does not close on its line")
             i = j + 1
             out.append("' '")
         else:
@@ -229,10 +246,9 @@ def attributes(code):
     return found
 
 
-def rust_refusal(text):
-    """What of RUST_FORMS, or of RUST_ATTRIBUTE_WORDS inside an attribute, a unit's file holds (read on its code alone:
-    rust_code), the first found, or None."""
-    code = rust_code(text)
+def rust_hit(code):
+    """The first of RUST_FORMS, or of RUST_ATTRIBUTE_WORDS inside an attribute, some text holds, said in a few words, or
+    None."""
     found = RUST_FORMS.search(code)
     if found:
         return " ".join(found.group(0).split())[:60]
@@ -241,6 +257,17 @@ def rust_refusal(text):
         if word:
             return f"#[{' '.join(inside.split())[:50]}]"
     return None
+
+
+def rust_refusal(text):
+    """What a unit's file holds that the « rust » image's rule refuses (rust_hit), read on its code (rust_code) and then
+    on its whole text (its white space made plain), the first found, or None: a mistake of the code's reading can only
+    refuse more. A file whose code cannot be read (RustUnreadable) is refused."""
+    try:
+        code = rust_code(text)
+    except RustUnreadable as error:
+        return str(error)
+    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES))
 
 
 def units_own_rust(folder, files):

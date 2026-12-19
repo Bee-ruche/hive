@@ -158,9 +158,11 @@ characters as a plain space: `reference.rust_code`) calls `include!`, `include_s
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
-macro's fragment. A word in a comment or a string, or an identifier of that name (`fn include`), is no refusal: a port
-is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or placed for the linker, or foreign
-code it links to, whatever the project's own build refuses on top. The other images have no such rule: their units are in the reference's
+macro's fragment. The same is then read on the file's whole text, its white space made plain, so that a form in a comment
+or a string is refused too; an identifier of one of those names (`fn include`) is not. A file whose code cannot be read
+(a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
+its own line) is refused. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
+placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The other images have no such rule: their units are in the reference's
 language, and what a project shares there (drivers, headers) is the project's to mean.
 
 ## What the project's programs are given
