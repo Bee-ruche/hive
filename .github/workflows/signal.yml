@@ -4,7 +4,7 @@
 # which happens only when an item is due that the issue did not list. Optional: a project that wants it calls this
 # reusable workflow from its caller, as a job after the hive's run, at the same commit, and gives that job issues: write
 # and nothing else (docs/hosting.md says the job's lines). Its first step stops the job unless this workflow is
-# Bee-ruche/hive's, at a full commit of its main, as the run's jobs do. Two steps are handed the token, and run nothing
+# at a full commit of its own repository's main, as the run's jobs do. Two steps are handed the token, and run nothing
 # but tools/hive/signal.sh of that commit with gh: one reads the issue's own count of ledger lines, the other writes
 # the issue. The step between them is handed none: it takes the hive's code at that commit and the project, with no
 # account (a public project, as every project the hive reads), and runs hive.py due --offline, which asks GitHub nothing and prints no word a member or a candidate wrote.
@@ -24,32 +24,36 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: This workflow's own repository and commit, on Bee-ruche/hive's main (or nothing is done)
+      - name: This workflow's own repository and commit, on that repository's main (or nothing is done)
         id: protocol
         env:
           REPOSITORY: ${{ job.workflow_repository }}
           COMMIT: ${{ job.workflow_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "${REPOSITORY,,}" == bee-ruche/hive && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow is not Bee-ruche/hive's at a full commit: nothing is done" >&2; exit 1; }
+          [[ "$REPOSITORY" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "${REPOSITORY#*/}" =~ ^\.+$ && "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "this workflow names no repository as owner/name, or no full commit: nothing is done" >&2; exit 1; }
           for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
-            if state="$(timeout 60 gh api "repos/Bee-ruche/hive/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
+            if state="$(timeout 60 gh api "repos/$REPOSITORY/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
             state="API error or timeout"
             if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
           done
-          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on Bee-ruche/hive's main ($state): nothing is done" >&2; exit 1; }
+          [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on $REPOSITORY's main ($state): nothing is done" >&2; exit 1; }
+          echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-      - name: The hive's code at that commit (no token)
+      - name: The hive's code at that commit (no token), which names that repository as its own (tools/hive/address)
         env:
+          HIVE: ${{ steps.protocol.outputs.repository }}
           COMMIT: ${{ steps.protocol.outputs.commit }}
         run: |
           for attempt in 1 2 3; do  # the clone, tried three times at most, 10 then 20 seconds apart
             rm -rf protocol
-            if git clone --quiet https://github.com/Bee-ruche/hive protocol; then break; fi
+            if git clone --quiet "https://github.com/$HIVE" protocol; then break; fi
             if (( attempt == 3 )); then echo "the hive could not be cloned, three times" >&2; exit 1; fi
             sleep $(( attempt * 10 ))
           done
           git -C protocol checkout --quiet --detach "$COMMIT"
+          address="$(head -c 256 protocol/tools/hive/address)"
+          [[ -n "$address" && "${address,,}" == "${HIVE,,}" ]] || { echo "the hive's code at this commit does not name $HIVE in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing is done" >&2; exit 1; }
       - name: The issue's own count of the ledger's lines already read, into a file (the issues' token, gh alone)
         env:
           REPOSITORY: ${{ github.repository }}

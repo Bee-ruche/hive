@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -848,10 +849,32 @@ class TestTheHomeWorkflow(unittest.TestCase):
         self.assertNotIn("pages:", build.split("jobs:")[1])
         self.assertNotIn("id-token", build)
         # Built and deployed from the hive's main branch alone, on the schedule (which runs there) and by hand: a start
-        # by hand on another branch builds nothing and deploys nothing.
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main'\n", build)
-        self.assertIn("    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
+        # by hand on another branch builds nothing and deploys nothing. And in the hive's own repository alone, the one
+        # its tools/hive/address names: a copy that names another there (the hive it was copied from) makes no page and
+        # deploys nothing; no hive is named in the file itself.
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", build)
+        self.assertIn("    if: needs.build.outputs.home == 'yes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
                       "|| vars.HOME_PAGES == 'true')\n", deploy)
+        self.assertNotIn("bee-ruche", body.lower())
+        self.assertIn("    outputs:\n      home: ${{ steps.address.outputs.home }}\n", build)
+        steps = build.split("    steps:\n")[1].split("      - ")[1:]
+        self.assertTrue(steps[0].startswith("uses: actions/checkout@"), steps[0])
+        self.assertTrue(steps[1].startswith("name: This repository is the hive its tools/hive/address names (another makes no page)\n"
+                                            "        id: address\n        env:\n          REPOSITORY: ${{ github.repository }}\n"), steps[1])
+        self.assertEqual([step.split("\n")[1] for step in steps[2:]], ["        if: steps.address.outputs.home == 'yes'"] * 2,
+                         "the page and its upload, only there")
+        run = steps[1].split("        run: |\n")[1]
+        for repository, written, made in (("Bee-ruche/hive", b"Bee-ruche/hive\n", True), ("bee-ruche/HIVE", b"Bee-ruche/hive\n", True),
+                                          ("someone/hive", b"someone/hive\n", True), ("someone/hive", b"Bee-ruche/hive\n", False),
+                                          ("Bee-ruche/hive", b"someone/hive\n", False), ("someone/hive", b"", False), ("someone/hive", None, False)):
+            with self.subTest(repository=repository, written=written), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "tools/hive").mkdir(parents=True)
+                if written is not None:
+                    (Path(folder) / "tools/hive/address").write_bytes(written)
+                (Path(folder) / "out").write_text("")
+                ran = subprocess.run(["bash", "-e", "-c", run], cwd=folder, capture_output=True, text=True, timeout=60,
+                                     env={"PATH": os.environ["PATH"], "REPOSITORY": repository, "GITHUB_OUTPUT": str(Path(folder) / "out")})
+                self.assertEqual((ran.returncode, (Path(folder) / "out").read_text()), (0, "home=yes\n" if made else ""), ran.stdout + ran.stderr)
         self.assertEqual(body.count("github.ref == 'refs/heads/main'"), 2, "both jobs")
         for use in re.findall(r"uses: (\S+)", body):
             self.assertRegex(use, r"\Aactions/(checkout|upload-pages-artifact|deploy-pages)@[0-9a-f]{40}\Z")

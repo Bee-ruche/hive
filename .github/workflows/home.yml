@@ -3,10 +3,11 @@
 # a person may only remove a listed project afterwards, on a report under docs/listing.md (hive/delisted.json).
 # docs/listing.md, "The hive's home page", says more.
 #
-# Two jobs, in Bee-ruche/hive alone, from its main branch (a fork's copy, or a start by hand on another branch, does
-# nothing). build reads this repository (contents: read, the
-# job's whole token) and makes the page into a folder of its own, holds it to plain files, and uploads it as the
-# artifact GitHub Pages takes. home.py is given the job's token for its questions to GitHub's API alone, so that the
+# Two jobs, in the hive's own repository alone (the one its tools/hive/address names), from its main branch: a copy
+# that names another there, or a start by hand on another branch, makes no page and deploys nothing; a copy that
+# writes its own name there makes its own (docs/fork.md). build reads this repository (contents: read, the job's
+# whole token), checks that name first, then makes the page into a folder of its own, holds it to plain files, and
+# uploads it as the artifact GitHub Pages takes. home.py is given the job's token for its questions to GitHub's API alone, so that the
 # limit of readers with no account does not empty the page; the projects' pages and their branches are read with no
 # token. A project that cannot be checked (an outage) is left out and the page says so; when GitHub's API answers
 # nothing at all, home.py writes nothing and the job fails: nothing is deployed, and the site stays as it was. deploy
@@ -34,16 +35,30 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      home: ${{ steps.address.outputs.home }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      - name: This repository is the hive its tools/hive/address names (another makes no page)
+        id: address
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          address="$(head -c 256 tools/hive/address)"
+          if [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]]; then
+            echo "home=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "home: tools/hive/address does not name this repository, $REPOSITORY: no page is made here (docs/fork.md)"
+          fi
       - name: The page, from hive/projects.json and the listing's checks (the job's token for GitHub's API alone), held to plain files
+        if: steps.address.outputs.home == 'yes'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -51,13 +66,14 @@ jobs:
           odd="$(find site -mindepth 1 \( \( ! -type f ! -type d \) -o \( -type f -links +1 \) \) -print -quit)"
           [[ -z "$odd" ]] || { echo "home: the page's folder holds a link or a file of several names ($odd): nothing is uploaded" >&2; exit 1; }
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.address.outputs.home == 'yes'
         with:
           path: site
           retention-days: 1
 
   deploy:
     needs: build
-    if: github.repository == 'Bee-ruche/hive' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')
+    if: needs.build.outputs.home == 'yes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.HOME_PAGES == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
