@@ -155,8 +155,10 @@ skeleton path and under a reference path: the judge refuses to judge with one (a
 when its code (read token by token as rustc's lexer reads it, a literal's suffix part of the literal, lifetimes, labels
 and raw identifiers whole, a literal's prefix only at a token's start; its comments and its literals left out, and each
 of Rust's white-space characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
-`global_asm!` or `naked_asm!`, or `env!` or `option_env!` (which read the build's environment), imports one of the first
-with `use`, or calls a macro through a macro's fragment (`$name!`;
+`global_asm!` or `naked_asm!`, or `env!` or `option_env!` (which read the build's environment), imports one of them
+with `use` (`env` and `option_env` too, as a segment of the path, renamed or not, in braces or not: `use std::env`
+brings in the `env!` macro with the module, so a unit that reads the environment when it runs writes the whole path,
+`std::env::var(…)`, with no `use`), or calls a macro through a macro's fragment (`$name!`;
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
@@ -166,7 +168,7 @@ unit defines none; it may call the language's macros (`println!`, `vec!`, `asser
 strings included, and refuses there too. **What a port's author must not write, even in a comment or a string:** the
 word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!`, `naked_asm!`, `env!` or
 `option_env!` (with their `!`); the words `include_str`, `include_bytes`, `option_env`, `global_asm` and `naked_asm`,
-even without it; the word `macro_rules`; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros; and
+even without it; the word `macro_rules`; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros, `env` or `option_env` (write `std::env::var(…)` in full); and
 `no_mangle`, `export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments
 rewords them where they hold one of those (« external » for `extern`, say). The words `include` and `asm` alone, a
 fragment in a `use` or an attribute, and the words `path`, `link` and `used` count in code alone, and an identifier
