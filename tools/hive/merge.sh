@@ -24,8 +24,8 @@
 # stop, does the rest.
 # Exit 0 when each is merged; 2 when it stopped before any merge (nothing merged, whether or not it asked); 1 when it
 # stopped after one (what was merged is said).
-# A title is a text of whoever opened the pull request: shown as data, without control or reordering characters, its
-# first 120 characters. tools/hive/test_hive.py (TestTheMergeScript) runs it with a stand-in for gh.
+# A title is a text of whoever opened the pull request: shown as data, in printable ASCII alone, its first 120
+# characters. tools/hive/test_hive.py (TestTheMergeScript) runs it with a stand-in for gh.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_PAGER GH_PATH GH_FORCE_TTY PAGER GIT_PAGER
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
@@ -45,12 +45,11 @@ bounded() { if command -v timeout > /dev/null 2>&1; then timeout "$@"; else shif
 # A branch's name, as GitHub gives it, to be shown: a git ref's characters alone (no space, no control).
 branchy() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$ && ! "$1" =~ \.\. ]]; }
 
-# One line for a pull request, as GitHub gives it: its fields, each without a space, then its title, each control,
-# reordering or line-separating character made « ? », its first 120 characters.
+# One line for a pull request, as GitHub gives it: its fields, each without a space, then its title in printable ASCII
+# alone (any other character, a control, a reordering or an invisible one among them, made « ? »), its first 120.
 PULL_JQ='[.state, (.draft | tostring), (.merged | tostring), (.head.repo.full_name // "-"), .head.sha, .head.ref, .base.ref,
   (.commits | tostring), (.changed_files | tostring), (.mergeable_state // "unknown"), (.merge_commit_sha // "-"),
-  ((.title // "") | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 1564 or (. >= 8203 and . <= 8207)
-    or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297) or . == 65279 then 63 else . end) | implode | .[0:120])]
+  ((.title // "") | explode | map(if . < 32 or . > 126 then 63 else . end) | implode | .[0:120])]
   | map(tostring) | join(" ")'
 PAUSE="${HIVE_MERGE_PAUSE:-3}"  # (seconds before a merge gh said it made is read back again, three times at most)
 [[ "$PAUSE" =~ ^[0-9]{1,3}$ ]] || { echo "merge.sh: HIVE_MERGE_PAUSE: a number of seconds" >&2; exit 2; }

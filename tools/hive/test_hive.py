@@ -42028,11 +42028,11 @@ sys.exit(4)
         self.assertEqual(self.github()["deleted"], [])
 
     def test_a_title_is_shown_as_data(self):
-        title = "Open\x1b[2Jthe\nproject‮to all​" + "x" * 200
+        title = "Open\x1b[2Jthe\nproject\u202eto all\u200b caf\u00e9\U000e0041\u2060" + "x" * 200  # (control, reordering, invisible and accented: each made ?)
         self.change(12, title=title)
         code, out, err = self.merge(self.P, "12", tty=False)
         line = next(line for line in out.splitlines() if line.startswith("  1. pull request 12: "))
-        self.assertEqual(line, "  1. pull request 12: « Open?[2Jthe?project?to all?" + "x" * 93 + " »", "its first 120 characters")
+        self.assertEqual(line, "  1. pull request 12: « Open?[2Jthe?project?to all? caf???" + "x" * 86 + " »", "printable ASCII alone, its first 120 characters")
         self.assertNotIn("\x1b", out + err)
 
 
