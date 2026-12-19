@@ -2308,10 +2308,15 @@ clone_pid=$!
 for i in $(seq 150); do [ -s "$STUB_DIR/in-clone" ] && break; sleep 0.2; done
 [ ! -s "$STUB_DIR/in-clone" ] || kill -TERM "$clone_pid"
 for i in $(seq 50); do kill -0 "$clone_pid" 2>/dev/null || break; sleep 0.2; done
+# (The clone's client, and the watchdog of within that bounded it, a « sleep 1800 », stopped as the launcher left.)
+clone_gone=""; [ ! -s "$STUB_DIR/in-clone" ] || ! gone "$(cat "$STUB_DIR/in-clone")" || clone_gone=1
+dog_left=""; for p in /proc/[0-9]*; do [ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" != "sleep 1800 " ] || dog_left=1; done
 [ ! -s "$STUB_DIR/in-clone" ] || kill -9 "$(cat "$STUB_DIR/in-clone")" 2>/dev/null
 wait "$clone_pid"
 check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
   '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
+check "the launcher stopped while it clones: the command under within, and its watchdog, stopped as it leaves, nothing left sleeping" eval \
+  '[ -n "$clone_gone" ] && [ -z "$dog_left" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
 # does not know, nothing cloned either; an API that gives no size (a limit reached, a fork renamed, GitHub down): said in
 # one line, and the clone goes on, held by its own bounds; through gh, signed in, where git's credential is not GitHub's.
@@ -2584,10 +2589,10 @@ for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-r
   echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
   printf '%s\n' "hive.role=$role" "hive.install=$token" > "$STUB_DIR/labels.$c"
 done
-mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
+mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
 touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
-  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
+  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
@@ -2596,7 +2601,7 @@ check "a clone's, a state's and a disk watcher's container a killed launcher lef
   '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
    && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
-  '[ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
+  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
    && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
 rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"

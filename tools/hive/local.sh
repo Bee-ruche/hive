@@ -188,7 +188,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # first (disk_past). A disk whose room cannot be read before the command runs: the command is not run, « unread »
   # written to DISK_PAST (disk_unread says so), code 125. (Stopped rather than run unwatched: what the command would
   # write could fill the volunteer's disk, which harms their machine beyond the hive's work; a stop costs one step.)
-  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0
+  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark=""
   shift 2
   if [ -n "$measure" ]; then
     first=$("$measure")
@@ -217,6 +217,10 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
       done ) < /dev/null > /dev/null 2>&1 &
     guard=$!
   fi
+  # (Named in this run's folder while the command runs, so that a stop that comes meanwhile stops the command, its
+  # watchdog and its disk's watcher as the launcher leaves, while their numbers are still its own children's: never
+  # later, by a watchdog that outlived it and could find that number another program's. within_stop)
+  if [ -n "${WITHIN_RUN:-}" ] && printf '%s %s %s\n' "$pid" "$dog" "${guard:-0}" > "$WITHIN_RUN/$dog" 2>/dev/null; then mark="$WITHIN_RUN/$dog"; fi
   wait "$pid"
   code=$?
   kill "$dog" 2>/dev/null
@@ -227,7 +231,18 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
     kill -9 "$guard" 2>/dev/null
     wait "$guard" 2>/dev/null
   fi
+  [ -z "$mark" ] || rm -f "$mark"
   return "$code"
+}
+WITHIN_RUN=""  # this run's folder of the commands within runs (~/.hive/.within.XXXXXX, made once ~/.hive is there)
+within_stop() {  # as the launcher leaves: each command within still runs, its watchdog and its disk's watcher stopped
+  local mark pid dog guard p
+  [ -n "$WITHIN_RUN" ] && [ -d "$WITHIN_RUN" ] || return 0
+  for mark in "$WITHIN_RUN"/*; do
+    [ -f "$mark" ] && read -r pid dog guard < "$mark" 2>/dev/null || continue
+    for p in "$dog" "$guard" "$pid"; do [[ $p =~ ^[1-9][0-9]{0,9}$ ]] && kill "$p" 2>/dev/null; done
+  done
+  rm -rf "$WITHIN_RUN"; WITHIN_RUN=""
 }
 DISK_PAST=""  # what a disk's watcher of within found (« <first> <then> » past its bound), a file of this run's own: disk_past
 disk_past() {  # DISK_PAST made, or emptied, before a command within watches the disk of
@@ -625,6 +640,7 @@ leave() {
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
   local unremoved="" listed
+  within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
   [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   if [ -n "$SANDBOXING" ]; then
@@ -693,9 +709,11 @@ find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
+find "$HIVE_REAL" -maxdepth 1 -type d -name '.within.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 # (And found_login's, in the temporary folder: GitHub's answer about the account, older than a day; another account's
 # there, if any, stays, as rm leaves it.)
 find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
+WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || WITHIN_RUN=""  # (within, within_stop)
 true
 
 placed() {  # <place> <the place it must resolve to> <what it is>: prints the place resolved (no link on the way, nor at its end)
