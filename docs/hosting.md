@@ -955,11 +955,14 @@ What carries it:
    nobody's code); in both jobs the two checkouts (the hive's code, `hive-state`) use it too, as `actions/checkout`
    does by default, and keep none (`persist-credentials: false`). In `judge` those three steps all come before any
    candidate's code is on the machine, and no later step is handed it.
-4. **The hive's code runs at the run's own commit, of `Bee-ruche/hive` and of no other repository.** The first step
+4. **The hive's code runs at the run's own commit, of the workflow's own repository and of no other.** The first step
    of every job reads which repository and commit the workflow is (`job.workflow_repository`, `job.workflow_sha`: the
-   called workflow's own, where the `github` context is the caller's), stops unless they are `Bee-ruche/hive` at a full
-   commit that its main holds (GitHub's compare API: « identical » or « behind »; asked three times at most, 10 then
-   20 seconds apart, as a clone of the project is tried), and checks the code out there.
+   called workflow's own, where the `github` context is the caller's), stops unless the repository is an `owner/name`
+   and the commit a full one that this repository's main holds (GitHub's compare API, asked of that repository:
+   « identical » or « behind »; asked three times at most, 10 then 20 seconds apart, as a clone of the project is
+   tried), and checks the code out there. The next step stops unless that code's `tools/hive/address` names the same
+   repository: `Bee-ruche/hive`'s names `Bee-ruche/hive`, and a copy of the hive runs only once it names itself
+   there ([fork.md](fork.md)).
    `apply` is given that commit too (`--hive-commit`, through its step's environment, as every value reaches a step),
    and each verdict it writes names it ([protocol.md](protocol.md), "The ledger and the feed").
 5. **The proof at the tip rides on what is there** ([cutter.md](cutter.md), "The proof at the tip"). In a project
@@ -1160,9 +1163,9 @@ whatever the input said. A workflow of its own leaves `run.yml` and its callers 
 add the job runs as before. It is the page's reason too ("The project's page, after each run", below).
 
 What the job does, in two steps. The first, as every job of the run and of the page does, stops the job unless this
-workflow is `Bee-ruche/hive`'s at a full commit of its main branch (`job.workflow_repository`, `job.workflow_sha`,
-and GitHub's compare API, asked three times at most, 10 then 20 seconds apart): a copy of `next.yml` elsewhere, or a
-commit main does not hold, asks for nothing. An API that answers none of the three times stops the job too, with an
+workflow is at a full commit of its own repository's main branch (`job.workflow_repository`, `job.workflow_sha`,
+and GitHub's compare API, asked of that repository three times at most, 10 then 20 seconds apart): a commit that main
+does not hold asks for nothing. It takes no code of the hive's, so it reads no address file. An API that answers none of the three times stops the job too, with an
 error annotation in the run's log and a line in the job's summary saying that the chain of next runs stopped there.
 The second:
 
@@ -1267,7 +1270,8 @@ changes it with the others ("Which version of the hive a project runs"), and the
 (`signal`).
 
 **What it may do, and what it reads.** `.github/workflows/signal.yml` is one job, in a workflow of its own: its first
-step stops it unless the workflow is `Bee-ruche/hive`'s, at a commit of its main, as the run's jobs do. Its token
+step stops it unless the workflow is at a commit of its own repository's main, as the run's jobs do, and the step that
+takes the hive's code stops unless that code's `tools/hive/address` names that repository. Its token
 writes issues and nothing else: no content, no branch, no workflow. Two steps are handed it, and each runs
 `tools/hive/signal.sh` of that commit with `gh` alone: one reads the issue's own count of the ledger's lines already
 read, the other writes the issue. The step between them is handed no token: it takes the hive's code at that commit and
@@ -1428,8 +1432,9 @@ What it does:
 
 - **After each run**, unless a person cancelled it, on the published branch alone, in the caller's concurrency group
   (one at a time, after the run's four jobs).
-- **`build`** may read the repository and its Pages settings, and nothing more. Its first two steps are the run's own:
-  the protocol's check and the hive's code at the workflow's own commit of `Bee-ruche/hive`. It then asks GitHub
+- **`build`** may read the repository and its Pages settings, and nothing more. Its first three steps are the run's
+  own: the protocol's check, the hive's code at the workflow's own commit of its own repository, and the check that
+  this code names that repository (`tools/hive/address`). It then asks GitHub
   where the repository's Pages take the site from, and stops with a sentence that says what to set unless it is a
   workflow (step 1 above), before anything is built. It checks out `hive-state` without keeping the token, and writes
   out the project's two files of its published branch (`hive/tasks.jsonl`, `hive/project.json`) from git's objects,
@@ -1513,7 +1518,8 @@ naming it in `hive/delisted.json`, with the date and the rule. Being listed does
 own settings still decide which accounts it takes.
 
 The page is built once a day by `.github/workflows/home.yml` of `Bee-ruche/hive`, and when a maintainer starts it by
-hand. A run started by hand always deploys; the daily one deploys only while that repository's variable `HOME_PAGES`
+hand; in the repository its `tools/hive/address` names alone (a copy of the hive that names itself there builds its
+own: [fork.md](fork.md)). A run started by hand always deploys; the daily one deploys only while that repository's variable `HOME_PAGES`
 is `true`, and neither deploys anything until a maintainer has enabled the repository's GitHub Pages.
 
 ## Notes on the file
