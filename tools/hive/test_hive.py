@@ -31557,8 +31557,8 @@ class TestTheDoctorAndTheMembers(Base):
         self.published_file(self.CALLER, self.caller(ref=self.old_pin))
         code, lines = self.run_doctor()
         self.assertEqual((code, self.word(lines, "members-trusted")), (1, "WRONG"), lines)
-        self.assertIn("a run of an older hive stops on the settings (a key it does not know). Pin a hive that reads them first, then set them",
-                      self.text(lines, "members-trusted"))
+        self.assertIn("the hive this project pins does not read members.trusted and members.all_trusted: a run of an older hive stops on the "
+                      "settings (a key it does not know). Pin a hive that reads them first, then set them", self.text(lines, "members-trusted"))
         self.published_file(self.CALLER, self.caller(ref="0" * 40))
         code, lines = self.run_doctor()
         self.assertEqual(self.word(lines, "members-trusted"), "NOTE", "before the pin, this doctor's own hive reads them")

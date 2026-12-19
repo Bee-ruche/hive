@@ -14668,8 +14668,8 @@ def doctor_members(out, seen):
                   "active members; one deal at a time and the judge, as for anyone")
         if held in ("older", None):
             out.say("WRONG" if held == "older" else "CANNOT", "members-trusted",
-                    ("the hive this project pins" if held == "older" else "the doctor cannot tell whether the hive this project pins")
-                    + " reads members.trusted and members.all_trusted: a run of an older hive stops on the settings (a key it does not know). "
+                    ("the hive this project pins does not read" if held == "older" else "the doctor cannot tell whether the hive this project pins reads")
+                    + " members.trusted and members.all_trusted: a run of an older hive stops on the settings (a key it does not know). "
                     "Pin a hive that reads them first, then set them (docs/architect.md, \"Three levels of trust\")")
         elif everyone and only is None:
             out.say("NOTE", "members-trusted", "members.all_trusted is true and the project is open to every account: ANY GitHub account, one "
