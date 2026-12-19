@@ -376,7 +376,9 @@ Each run, after the forks were read, in this order:
    the rule still never names a task to a member, it only lets a member refuse one. A task the member gave back because
    its assistant would not do it is never dealt to it again either (the same assistant would decline it again; it
    says nothing of the task, and names it to nobody), nor a probe it let run out at its cost (it could not try it). A
-   release because the machine cannot run the sandbox keeps the rule above. The draws use a key
+   release because the machine cannot run the sandbox keeps the rule above. A task whose last two deals to the same
+   account both ended without an answer (`not_answered`) is kept from that account for a week (`BACKOFF_MAX_HOURS`),
+   at no other cost, and dealt to others meanwhile. The draws use a key
    drawn *after* the forks were read: nobody can push something that steers them. An ask is used once: the deal's line
    names it, and no later run serves it again.
 
