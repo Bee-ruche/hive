@@ -155,16 +155,20 @@ skeleton path and under a reference path: the judge refuses to judge with one (a
 when its code (read token by token as rustc's lexer reads it, a literal's suffix part of the literal, lifetimes, labels
 and raw identifiers whole, a literal's prefix only at a token's start; its comments and its literals left out, and each
 of Rust's white-space characters as a plain space: `reference.rust_code`) calls `include!`, `include_str!`, `include_bytes!`, `asm!`,
-`global_asm!` or `naked_asm!`, or `env!` or `option_env!` (which read the build's environment), imports one of the first
-with `use`, or calls a macro through a macro's fragment (`$name!`;
+`global_asm!` or `naked_asm!`, or `env!` or `option_env!` (which read the build's environment), imports one of them
+with `use` (`env` and `option_env` too, as a segment of the path, renamed or not, in braces or not: `use std::env`
+brings in the `env!` macro with the module, so a unit that reads the environment when it runs writes the whole path,
+`std::env::var(…)`, with no `use`), or calls a macro through a macro's fragment (`$name!`;
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
-macro's fragment. A second reading then goes through the file's whole text, its white space made plain, comments and
+macro's fragment; or defines a macro (`macro_rules!`, a `macro` item): a declarative macro can put any call together
+from separate tokens (its name, its `!` and its arguments, each a fragment), which no reading of the text can see, so a
+unit defines none; it may call the language's macros (`println!`, `vec!`, `assert_eq!`…) and the skeleton's. A second reading then goes through the file's whole text, its white space made plain, comments and
 strings included, and refuses there too. **What a port's author must not write, even in a comment or a string:** the
 word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!`, `naked_asm!`, `env!` or
 `option_env!` (with their `!`); the words `include_str`, `include_bytes`, `option_env`, `global_asm` and `naked_asm`,
-even without it; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros; and
+even without it; the word `macro_rules`; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros, `env` or `option_env` (write `std::env::var(…)` in full); and
 `no_mangle`, `export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments
 rewords them where they hold one of those (« external » for `extern`, say). The words `include` and `asm` alone, a
 fragment in a `use` or an attribute, and the words `path`, `link` and `used` count in code alone, and an identifier
@@ -179,6 +183,14 @@ unit's file of 1 MiB at most (`reference.RUST_TEXT_MOST`: a longer one is refuse
 text, and it has 60 seconds on the judge's host for a candidate's files (`reference.RUST_CHECK_SECONDS`, `candidate_clock`):
 past them, the candidate is refused. The other images have no such rule: their units are in the reference's
 language, and what a project shares there (drivers, headers) is the project's to mean.
+
+**For the architect who writes the skeleton: its macros.** The rule reads a unit's files, never the skeleton, and a unit
+may call the skeleton's macros. So a skeleton's macros never place a caller's tokens where a macro name or a `!` goes,
+and never re-emit them as items or statements (`$($t)*`, or a `$name:ident` followed by `!`): a unit could then put a
+refused call together through them. A skeleton macro that only forwards to a fixed macro, as tcpdump's `nd_print!` does
+into `format_args!`, the caller's tokens staying its arguments, is fine. Nor does a skeleton re-export, under any name,
+`env`, `option_env`, or the include and asm macros (`pub use std::env as e;`): a unit's `use` of that name would read
+as none of them.
 
 ## What the project's programs are given
 
