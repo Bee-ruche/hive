@@ -521,13 +521,13 @@ class TestTheRustImagesRule(Base):
         common words (path, link, used) in an attribute's string or after a « #[ » that a string holds are no refusal;
         extern, the built-in file and assembly macros with their « ! », a module from another file and the linker's
         attribute names are, in a comment or a string as in code."""
-        for text in ("/// helpers: use this to index\nmacro_rules! at { ($v:expr, $i:expr) => { $v[$i] }; }\n",
+        for text in ("/// helpers: use this to index\nfn at(v: &[u8], i: usize) -> u8 { v[i] } // about $1 a call\n",
                      "// use the width argument\nfn f(x: i32, w: usize) { println!(\"{:>1$}\", x, w); }\n",
                      "fn f() { let s = \"#[\"; let path = 1; }\n",
                      "fn t() { assert!(\"x\".contains(\"#[\")); }\nfn g(p: &str) { let path = p; }\n",
                      "#[should_panic(expected = \"invalid path\")]\nfn f() {}\n", "#[deprecated(note = \"used to link\")]\nfn f() {}\n",
                      "#[doc = \"the link\"]\nfn f() {}\n", "fn f() { println!(\"Total: $5!\"); }\n",
-                     "// we use a table\nfn f() { let x = 1; }\nmacro_rules! m { ($a:expr) => { $a }; }\n",
+                     "// we use a table\nfn f() { let x = 1; }\n// its price: $total, said once\n",
                      "fn f() { let s = \"use\"; let c = \"cost $\"; }\n"):
             with self.subTest(taken=text):
                 self.assertIsNone(reference.rust_refusal(text))
@@ -625,6 +625,23 @@ class TestTheRustImagesRule(Base):
             with self.subTest(taken=text):
                 self.assertIsNone(reference.rust_refusal(text))
 
+    def test_a_unit_defines_no_macro(self):
+        """A declarative macro can put a refused call together from separate tokens (its name, its « ! » and its
+        arguments as fragments), which no reading of the text can see: a unit defines none (macro_rules anywhere, a macro
+        item in code), and may still call the language's macros and the skeleton's."""
+        for text in ('macro_rules! m { ($b:tt $a:tt $r:tt) => { $a $b $r ; } }\nm!(! include ("/out/inc.rs"));\n',
+                     'macro_rules! m { ($b:tt $a:tt $r:tt) => { $a $b $r } }\npub const X: &str = m!(! env ("HOME"));\n',
+                     'macro_rules! m { ($b:tt $a:path, $r:tt) => { $a $b $r } }\npub fn f(){ unsafe { m!(! std::arch::asm, ("nop")); } }\n',
+                     "macro_rules! twice { ($e:expr) => { $e + $e } }\nfn f() -> u8 { twice!(1) }\n",
+                     "pub macro m($e:expr) { $e }\n", "fn f() {}\n// macro_rules! m {}\n", "fn f() { let s = \"macro_rules\"; }\n"):
+            with self.subTest(refused=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+        for text in ("fn f(v: &[u8]) { println!(\"{}\", v.len()); let w = vec![1u8, 2]; assert_eq!(w.len(), 2); }\n",
+                     "use nd::{nd_print, Nd};\npub fn print(nd: &mut Nd) { nd_print!(nd, \", value: {}\", 1); }\n",
+                     "// the C macro of the original, written again as a function\nfn max(a: u32, b: u32) -> u32 { if a > b { a } else { b } }\n"):
+            with self.subTest(taken=text):
+                self.assertIsNone(reference.rust_refusal(text))
+
     def test_a_first_line_rustc_would_skip_is_refused(self):
         """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is
         « [ » (an inner attribute): rustc reads such a first line as a shebang and skips it, which the rule's reading does
@@ -653,10 +670,13 @@ class TestTheRustImagesRule(Base):
                          "include" + chr(space) + "!(\"x\");", "#" + chr(space) + "[no_mangle] fn f() {}"):
                 with self.subTest(space=hex(space), text=text):
                     self.assertIsNotNone(reference.rust_refusal(text))
-        for text in ("fn f(a: i32, b: i32) -> bool { a != b }", "macro_rules! m { ($a:expr, $b:expr) => { $a != $b } }",
-                     "fn g(include: u8, x: u8) -> bool { include != x }", "fn h(asm: u8) -> bool { asm!= 1 }"):
+        for text in ("fn f(a: i32, b: i32) -> bool { a != b }", "fn g(include: u8, x: u8) -> bool { include != x }",
+                     "fn h(asm: u8) -> bool { asm!= 1 }"):
             with self.subTest(text=text):
                 self.assertIsNone(reference.rust_refusal(text))
+        compared = "{ $a != $b }"  # (a comparison of fragments is no call, in either reading: only a macro's definition holds one)
+        self.assertIsNone(reference.rust_hit(reference.rust_code(compared)))
+        self.assertIsNone(reference.rust_hit(compared, whole_text=True))
 
     def test_a_candidates_unit_is_held_to_it(self):
         folder = self.root / "unit"
