@@ -17,6 +17,7 @@ import json
 import os
 import runpy
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -472,6 +473,32 @@ class TestTheRustImagesRule(Base):
                 self.assertIn(said, reference.rust_refusal(text))
                 with self.assertRaises(reference.RustUnreadable):
                     reference.rust_code(text)
+
+    def test_the_clock_gives_back_the_alarm_and_the_handler_it_found(self):
+        """candidate_clock sets again, on the way out, the handler of SIGALRM it found and an alarm it found running, for
+        what was left of it: a clock inside another leaves the outer one running."""
+        def kept(_number, _frame):
+            pass
+        found = signal.signal(signal.SIGALRM, kept)
+        try:
+            signal.alarm(100)
+            with reference.candidate_clock(5, "the check"):
+                pass
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            self.assertGreaterEqual(signal.alarm(0), 98)
+            with reference.candidate_clock(5, "the check"):
+                pass
+            self.assertEqual(signal.alarm(0), 0, "no alarm found, none left")
+            with reference.candidate_clock(30, "the outer check"):
+                with reference.candidate_clock(1, "the inner check"):
+                    pass
+                left = signal.alarm(0)
+                signal.alarm(left)
+                self.assertGreaterEqual(left, 28, "the outer clock still runs")
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, found)
 
     def test_what_the_whole_text_reading_takes_and_refuses(self):
         """The second reading, on the file's whole text, takes prose: a macro's fragment there, a « use » in a comment, and

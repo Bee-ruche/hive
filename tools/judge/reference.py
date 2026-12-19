@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -36,6 +37,7 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -309,16 +311,19 @@ def rust_refusal(text):
 @contextlib.contextmanager
 def candidate_clock(seconds, what):
     """A bound on a check the judge makes on its own host of a candidate's files: past `seconds`, the candidate is refused
-    (the time went to what it gave). SIGALRM, which nothing else of this kind sets; restored on the way out."""
+    (the time went to what it gave). SIGALRM; on the way out, the handler it found is set again, and an alarm it found
+    running is set again for what was left of it (at least a second: one due while the clock ran comes just after)."""
     def expired(_number, _frame):
         raise Refusal(f"{what} took more than {seconds} s on the judge's host")
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.alarm(seconds)
+    left, started = signal.alarm(seconds), time.monotonic()
     try:
         yield
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
+        if left:
+            signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
 
 
 def units_own_rust(folder, files):
