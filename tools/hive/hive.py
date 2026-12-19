@@ -7254,7 +7254,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     back (`released`), by the release's code (`released_for`), and of them how many by a member with an acceptance on
     the project before it (`released_established`; the others are `released` less these); its acceptances; its
     refusals by reason; the runs spent on its candidates without an answer (`errors`, by kind); how many members failed
-    on it among those the judge accepted something from (`established_failures`); the best value its candidates reached
+    on it among those the judge accepted something from (`established_failures`), and of them how many had a candidate
+    on it the judge examined and refused (`judged_failures`: FAILING_REASONS, after their first acceptance, as a failure
+    counts); the best value its candidates reached
     of the figure its goal is on, beside the goal's own bound (`best`); and the hours from the deal to its acceptance.
     For a probe, also: how many answers it asks (`answers_asked`); its answers, each with its instant, its reason, the
     judge's figures and whether its member had an acceptance on the project before it (`answers`); and how many
@@ -7275,7 +7277,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     however often it fails or lets a deal run out, nor does one that failed first and earned an acceptance later, so
     that accounts made for the purpose cannot choose what the cutter cuts again. A refusal for a missing proof (not_proven) is no failure: the candidate reached
     the figure, and the stopwatch could not say more. A refusal before the judge (a path outside the task, too many
-    lines) is counted by its reason and makes no task stuck: it says more of the candidate than of the task.
+    lines) is counted by its reason and makes no task stuck: it says more of the candidate than of the task. A task
+    stuck with no `judged_failures` (releases and deals left to run out alone) is stuck all the same; the deterministic
+    cutter leaves it to the AI cutter or the architect, open, and closes or halves nothing of it (cut).
 
     A task is RELEASED BY ALL (`released_by_all`) when it is open, every member that is active now (`members`: a
     live deal, or an acceptance within the project's window, and taken by the project's file: active_members) and
@@ -7316,7 +7320,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             first[line["member_id"]] = line["at"]
         if line["type"] == "verdict" and line["result"] == "accepted":
             tip = {"task": line["task"], "at": line["at"], "ruling": line["ruling"], "report": dict(line["report"])}
-    rows, failed, holders, latest, answered, asked, gave_up, kept_off = {}, {}, {}, {}, {}, {}, {}, {}
+    rows, failed, holders, latest, answered, asked, gave_up, kept_off, refused_at = {}, {}, {}, {}, {}, {}, {}, {}, {}
     # The members' signals (signals_of): each account's latest value of each code on each task (`said`), whether each
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
@@ -7357,12 +7361,12 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
                          "parent": task["parent"] if isinstance(task.get("parent"), str) and TASK_ID.match(task["parent"]) else None,
                          "deals": 0, "members": 0,
                          "expired": 0, "expired_free": 0, "released": 0, "released_for": {}, "released_established": 0,
-                         "accepted": 0, "refused": {}, "errors": {}, "established_failures": 0, "hours_to_accept": None,
+                         "accepted": 0, "refused": {}, "errors": {}, "established_failures": 0, "judged_failures": 0, "hours_to_accept": None,
                          "best": {"figure": figure, "value": None, bound: goal[bound]} if figure and bound else None,
                          "signals": {}, "signalled_failures": 0}
         if rows[task_id]["kind"] == "probe":  # what was found, even nothing: each answer's figures, and by whom, in numbers
             rows[task_id].update(answers_asked=answers_asked(task), answers=[], answered_by=0, answered_by_established=0)
-        failed[task_id], holders[task_id], marked[task_id], said[task_id], gave_up[task_id] = {}, set(), {}, {}, {}
+        failed[task_id], holders[task_id], marked[task_id], said[task_id], gave_up[task_id], refused_at[task_id] = {}, set(), {}, {}, {}, {}
     for line in lines:
         row = rows.get(line["task"])
         if row is None:
@@ -7421,6 +7425,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
                 if line["judged"] and line["reason"] in FAILING_REASONS:
                     failed[line["task"]][line["member_id"]] = line["at"]
                     marked[line["task"]][line["member_id"]] = False
+                    refused_at[line["task"]][line["member_id"]] = line["at"]  # (its latest: after its first acceptance, if any was)
             best = row["best"]
             if best and number(line["report"].get(best["figure"])):
                 value = line["report"][best["figure"]]
@@ -7434,6 +7439,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         answered_enough = task_id in asked and sum(answered.get(task_id, {}).values()) >= asked[task_id]
         row["status"] = "done" if row["accepted"] or answered_enough else "closed" if tasks[task_id].get("closed") else "dealt" if live else "open"
         row["members"], row["established_failures"] = len(holders[task_id]), sum(member in first and first[member] < at for member, at in failed[task_id].items())
+        # Of them, the members the judge examined and refused a candidate of on the task, after their first acceptance:
+        # the evidence the judge measured, which alone lets a rule close a stuck task and halve its goal (cut).
+        row["judged_failures"] = sum(member in first and first[member] < at for member, at in refused_at[task_id].items())
         # Of those failures, the releases out of reach whose member said the task, not its goal, stood in the way (C1).
         row["signalled_failures"] = sum(member in first and first[member] < at and marked[task_id].get(member, False)
                                         for member, at in failed[task_id].items())
@@ -9549,10 +9557,14 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     already, or empty.
 
     In this order, and within cutter.changes lines added or closed:
-      1. each stuck task (tally) is closed, unless it is dealt now; and cut again with a lower goal (easier) when its
-         goal is on figures the project floors, above their floors; a task every established member gave back as
-         out of reach (the tally's « released_by_all ») is not: it is listed for the cutter (for_the_cutter,
-         « released_by_all »), open and untouched, at every cut while it stays open;
+      1. each stuck task (tally) on which the judge examined and refused a candidate of an established member (its
+         `judged_failures`) is closed, unless it is dealt now; and cut again with a lower goal (easier) when its goal
+         is on figures the project floors, above their floors. A stuck task with none (releases and deals left to run
+         out alone: a release is its member's word, and a deal run out holds no try the judge measured) is not: while it is
+         dealt it waits (« dealt »), and otherwise it is listed for the cutter (for_the_cutter, « unjudged »), open and
+         untouched, at every cut while it stays so. Nor is a task every established member gave back as out of reach
+         (the tally's « released_by_all »): it is listed for the cutter (for_the_cutter, « released_by_all »), open and
+         untouched, at every cut while it stays open;
       2. the backlog's tasks that are not published yet are published in its order while fewer than the aim (`aim`:
          open_aim's, or cutter.open) are left to do, each once what it needs is done, its parent closed or done, its
          files on the tip (but those it says it creates) and none protected, and, for a goal « correct », once it is shown to fail; a line the gate would refuse
@@ -9571,6 +9583,11 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     numbers = [int(task_id.rpartition("-")[2]) for task_id in [*published, *backlog] if task_id.rpartition("-")[0] == config["project"]]
     following, used = max(numbers, default=0) + 1, 0
     for task_id in counted["stuck"]:
+        if task_id not in live and not rows[task_id].get("judged_failures"):
+            # Stuck with no candidate the judge examined and refused (releases and deals left to run out alone): the AI
+            # cutter's or the architect's to read, as a task released by all is; no rule closes it or halves its goal.
+            said["for_the_cutter"].append({"id": task_id, "because": "unjudged"})
+            continue
         if task_id in live or used >= cutter["changes"]:
             said["waiting"].append({"id": task_id, "because": "dealt" if task_id in live else "changes"})
             continue

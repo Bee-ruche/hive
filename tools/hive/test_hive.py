@@ -18496,8 +18496,9 @@ class TestTheCut(unittest.TestCase):
         self.config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
         self.published = {t["id"]: dict(t) for t in TASKS}
 
-    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3):
-        counted = {"stuck": list(stuck), "tasks": {task_id: {"established_failures": failures if task_id in stuck else 0} for task_id in self.published}}
+    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3, judged=1):
+        counted = {"stuck": list(stuck), "tasks": {task_id: {"established_failures": failures if task_id in stuck else 0,
+                                                             "judged_failures": judged if task_id in stuck else 0} for task_id in self.published}}
         backlog = {task["id"]: task for task in backlog}
         proposal, said = hive.cut(self.config, self.published, backlog, counted, set(live), set(done), self.PATHS, set(failing))
         self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(live), set(done), self.PATHS, set(failing)), [],
@@ -18693,7 +18694,7 @@ class TestTheCut(unittest.TestCase):
         hard tasks closed and their goals halved by giving them back. It is listed at every cut while it stays open;
         a stuck one is cut as a stuck one, once."""
         counted = {"stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0004"],
-                   "tasks": {task_id: {"established_failures": 1} for task_id in self.published}}
+                   "tasks": {task_id: {"established_failures": 1, "judged_failures": 1} for task_id in self.published}}
         for _ in range(2):
             proposal, said = hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)
             self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS), [])
@@ -18703,6 +18704,23 @@ class TestTheCut(unittest.TestCase):
                              ([], [{"id": "toy-0001", "because": "no_rule"}, {"id": "toy-0004", "because": "released_by_all"}]))
         self.assertEqual(hive.cut(self.config, self.published, {}, {**counted, "released_by_all": []}, set(), set(), self.PATHS)[1]["for_the_cutter"],
                          [{"id": "toy-0001", "because": "no_rule"}], "no longer flagged: no longer listed")
+
+    def test_a_stuck_task_the_judge_refused_nothing_on_is_listed_for_the_cutter_open_and_untouched(self):
+        """A stuck task none of whose counted failures is a candidate the judge examined and refused (releases and deals
+        left to run out alone: judged_failures 0) is neither closed nor cut again by rule: listed for the AI cutter or
+        the architect (« unjudged »), open and untouched, at every cut while it stays so; dealt, it waits. One refusal
+        the judge gave among its failures, and the rule closes it and halves its goal as before."""
+        for _ in range(2):
+            proposal, said = self.cut(stuck=["toy-0004"], judged=0)
+            self.assertEqual((proposal, said["closed"], said["added"], said["changes"]), (self.published, [], [], 0), "open and untouched")
+            self.assertEqual((said["for_the_cutter"], said["waiting"]), ([{"id": "toy-0004", "because": "unjudged"}], []))
+        proposal, said = self.cut(stuck=["toy-0004"], judged=0, live=["toy-0004"])
+        self.assertEqual((proposal, said["for_the_cutter"], said["waiting"]), (self.published, [], [{"id": "toy-0004", "because": "dealt"}]))
+        counted = {"stuck": ["toy-0004"], "tasks": {task_id: {"established_failures": 3} for task_id in self.published}}
+        self.assertEqual(hive.cut(self.config, self.published, {}, counted, set(), set(), self.PATHS)[1]["for_the_cutter"],
+                         [{"id": "toy-0004", "because": "unjudged"}], "a count it is not given is none")
+        proposal, said = self.cut(stuck=["toy-0004"], judged=1)
+        self.assertEqual((proposal["toy-0004"]["closed"], [entry["from"] for entry in said["added"]], said["for_the_cutter"]), (True, ["easier"], []))
 
     def test_closed_needs_follows_the_backlogs_lines_alone(self):
         planned = {"a": {"needs": ["p"]}, "b": {"needs": ["c"]}, "d": {"needs": ["e"]}, "e": {"needs": ["d"]}, "f": {"needs": ["nothing", "b"]}}
@@ -18724,6 +18742,33 @@ class TestTheCut(unittest.TestCase):
         counted = self.tally(*lines)
         proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
         self.assertEqual((counted["stuck"], said["closed"][0]["failures"], said["added"][0]["parent"]), ([t], 3, t))
+
+    def test_the_tally_counts_the_refusals_the_judge_gave_among_the_failures(self):
+        """judged_failures: of the established members who failed on a task, those the judge examined and refused a
+        candidate of on it, after their first acceptance. Three releases out of reach make the task stuck with none, and
+        the cut leaves it open for the cutter; a refusal the judge gave in place of one of them, and it is closed and
+        cut again with a lower goal; a refusal from before its member's first acceptance counts for nothing."""
+        t = "toy-0004"
+        released = lambda member, clock: [self.deal(member, t, clock), {**self.expired(member, t, clock, clock[:3] + "30:00"),  # noqa: E731
+                                                                        "released": "out_of_reach", "release": "r" * 40}]
+        three = [*self.proven(1, 2, 3), *released(1, "10:00:00"), *released(2, "11:00:00"), *released(3, "12:00:00")]
+        counted = self.tally(*three)
+        self.assertEqual((counted["stuck"], counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), ([t], 3, 0))
+        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
+        self.assertEqual((proposal, said["for_the_cutter"]), (self.published, [{"id": t, "because": "unjudged"}]))
+        ran_out = [*three[:-2], self.deal(3, t, "12:00:00"), self.expired(3, t, "12:00:00", "16:00:01")]
+        self.assertEqual((self.tally(*ran_out)["stuck"], self.tally(*ran_out)["tasks"][t]["judged_failures"]), ([t], 0), "a deal run out is no refusal either")
+        refused = [*three[:-2], self.deal(3, t, "12:00:00"), self.judged(3, t, "12:00:00", "12:30:00", "goal_not_met")]
+        counted = self.tally(*refused)
+        self.assertEqual((counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), (3, 1))
+        proposal, said = hive.cut(self.config, self.published, {}, counted, set(), {"toy-0002", "toy-0005"}, self.PATHS)
+        self.assertEqual((proposal[t]["closed"], said["added"][0]["from"], said["added"][0]["parent"]), (True, "easier", t))
+        early = [*self.proven(1, 2, 3), self.deal(4, t, "08:00:00"), self.judged(4, t, "08:00:00", "08:20:00", "judge_refused"),
+                 self.deal(4, "toy-0005", "09:00:00"), self.judged(4, "toy-0005", "09:00:00", "09:30:00"),
+                 *released(1, "10:00:00"), *released(2, "11:00:00"), *released(4, "12:00:00")]
+        counted = self.tally(*early)
+        self.assertEqual((counted["stuck"], counted["tasks"][t]["established_failures"], counted["tasks"][t]["judged_failures"]), ([t], 3, 0),
+                         "its refusal came before its first acceptance: what counts of it is its release")
 
 
 class TestTheOutline(unittest.TestCase):

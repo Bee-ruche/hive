@@ -183,7 +183,11 @@ below.
 - **Stuck**: a deal given back as out of reach by a member with an acceptance before it counts as a deal left to run
   out does ("The loop"). A member gives a task back once at most, since it is never dealt that task again (below):
   the tally counts each member once on a task, and each release out of reach counts, as a refusal or a deal run out does, toward the
-  three distinct members with an earlier acceptance whose failures make it stuck. On a project with fewer than three such members no task
+  three distinct members with an earlier acceptance whose failures make it stuck. The deterministic cutter closes a stuck task, and
+  halves its goal, only when the judge examined and refused a candidate of one of them at least on it (the tally's
+  `judged_failures`): a task stuck by releases and deals left to run out alone is listed in `for_the_cutter` (`because`
+  `unjudged`), open and untouched, at every cut while it stays open, for the AI cutter or the architect to read as they read
+  a task released by all ("The deterministic cutter", 1). On a project with fewer than three such members no task
   is ever stuck, and `released_by_all` (below) is the flag. One given back because a machine cannot run the sandbox says nothing of the task, and
   counts for nothing there: many of them say the project's sandbox is hard to run, which is for the architect.
 - **How to read it.** A release is its member's word: the hive checks nothing of the try, nor whether there was one,
@@ -208,7 +212,8 @@ below.
   from those that do, one family of cases at a time, one clock or one scene at a time, the first step that differs
   before the ones after it. Each rung's goal is on the figures of its own stretch or cases, which the judge keeps by
   case where the project lists them ([practices.md](practices.md), P27).
-- **What the rules already did.** A stuck task whose goal is on figures the project floors is cut again by rule ("The
+- **What the rules already did.** A stuck task whose goal is on figures the project floors, and on which the judge
+  refused a candidate of an established member at least, is cut again by rule ("The
   deterministic cutter", 1), each condition halved, on the same figures, while they stay above their floors; one given back with `goal_beyond` stays
   with that halving, since `goal_beyond` is none of the codes C1 reads. Where those figures move only with the whole
   work, the halved task is out of reach too: the AI cutter reports it to the architect, who closes it if it is not
@@ -413,6 +418,13 @@ within `cutter.changes` lines added or closed:
    figures the project floors (`cutter.floors`): each such condition asks half as much, never less than its floor;
    the proof it holds stays, so that a candidate that changes nothing still meets none of it. The new task names
    the old one as its `parent`, and its context says what was lowered, after the architect's own words.
+   **Only on what the judge measured**: the rules close a stuck task, and halve its goal, only when the judge
+   examined and refused a candidate on it of one at least of the established members whose failures make it stuck
+   (the tally's `judged_failures`: `judge_refused`, `goal_not_met`, `requirement_not_met`, after that member's first
+   acceptance). A task stuck by releases and deals left to run out alone (a release is its member's word, and a deal
+   run out holds no try the judge measured) is neither closed nor cut again by rule, C1 below included: it is listed for the
+   AI cutter or the architect (`for_the_cutter`, `unjudged`), open and untouched, at every cut while it stays open,
+   and waits (`dealt`) while it is dealt.
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
    link or a control, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
