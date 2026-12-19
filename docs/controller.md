@@ -822,8 +822,9 @@ tick last fetched it, and a `--from` other than the project's own pin (the one c
 branch name; the pin reader reads public projects alone: its fetch carries no credential, and a project gone private
 is a CANNOT). For `hole` and `offmain` (a pin the hive advises against) it reads nothing and answers `concern`, `pin-unsafe`. Its guide:
 [`docs/roles/pin-reader.md`](roles/pin-reader.md). It reads the one file `role.sh` makes for it, the hive's
-`git diff <pin> <that commit>` of what the project calls (`tools/judge/`, `.github/workflows/`, `tools/hive/watchdog.sh`,
-`examples/project/`; whole, or a `CANNOT role` when it is larger than 4 MiB or git could not make it), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
+`git diff <pin> <that commit>` of what the project calls (`tools/judge/`, the workflows a caller calls: `run.yml`,
+`next.yml`, `signal.yml`, `page.yml` and any other the `uses:` lines of its published branch name, never the hive's own
+workflows, its tests and its home page; `tools/hive/watchdog.sh`, `examples/project/`; whole, or a `CANNOT role` when it is larger than 4 MiB or git could not make it), adversarially, as a change of the judge; no command, no network, no account. It opens nothing: the
 pin's pull request (the caller's `uses:` lines, the judge check's `ref:` and, with the watchdog, its `COMMIT:` line, moved
 together to a commit that holds `tools/hive/watchdog.sh`) is the person's to open and merge, a change of `.github/`.
 

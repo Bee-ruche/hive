@@ -39293,6 +39293,58 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                                "--pin", "ask", script=script)
         self.assertEqual((code, told), (2, "CANNOT role pin-reader: the hive's diff between the two is larger than the pin reader reads (4194304 bytes)"))
 
+    def test_the_pin_reader_reads_the_workflows_a_caller_calls_and_never_the_hives_own(self):
+        """A simulated trial of 19 December 2026: the pin reader said concern, workflow-changed, for a change of the hive's
+        own tests.yml, which no project calls. Its diff holds, of the hive's workflows, those a caller calls alone (the
+        four a caller may call, and any other the project's uses: lines name), and its input names those the project
+        calls; a change of the hive's own workflows alone is no change of the paths it reads."""
+        hive_dir = self.tmp / "hive-at-workflows"
+        for folder in ("tools/hive", "docs/roles", ".github/workflows"):
+            (hive_dir / folder).mkdir(parents=True)
+        shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
+        (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
+        workflows = hive_dir / ".github/workflows"
+        for name in ("run.yml", "next.yml", "hive.yml", "tests.yml", "home.yml"):
+            (workflows / name).write_text(f"# {name} at the pin\n")
+        sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=hive_dir)
+        sh("git", "commit", "--quiet", "-m", "the pin", cwd=hive_dir)
+        pin = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        for name in ("tests.yml", "home.yml"):
+            (workflows / name).write_text(f"# {name}, the hive's own, changed\n")
+        sh("git", "commit", "--quiet", "-am", "the hive's own workflows", cwd=hive_dir)
+        own = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        for name in ("run.yml", "hive.yml", "tests.yml"):
+            (workflows / name).write_text(f"# {name}, changed again\n")
+        sh("git", "commit", "--quiet", "-am", "the workflows a caller calls", cwd=hive_dir)
+        called = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        (hive_dir / ".git/FETCH_HEAD").write_text(f"{called}\t\tbranch 'main' of https://github.com/Bee-ruche/hive\n")
+        work = self.tmp / "toy"
+        sh("git", "checkout", "--quiet", "stable", cwd=work)
+        (work / ".github/workflows/hive.yml").write_text(f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/hive.yml@{pin}\n")
+        sh("git", "commit", "--quiet", "-am", "the pin", cwd=work)
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+        # (an answer not of its schema: a CANNOT, which keeps what the role was given, .roles/last-pin-reader/)
+        kept = self.home / ".hive/controller/bee-ruche__toy.roles/last-pin-reader"
+        script = hive_dir / "tools/hive/role.sh"
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", called, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual(code, 2, told)
+        diff = (kept / "diff.txt").read_text()
+        self.assertIn("# run.yml, changed again", diff, "a workflow a caller calls")
+        self.assertIn("# hive.yml, changed again", diff, "a workflow the project's uses: lines name")
+        self.assertNotIn("tests.yml", diff, "the hive's own tests, which no project runs")
+        self.assertNotIn("home.yml", diff)
+        self.assertIn("the hive's workflows the project calls (the uses: lines of its published branch name them): hive.yml",
+                      " ".join((self.tmp / "asked").read_text().split()))
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", own, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual(code, 2, told)
+        self.assertEqual((kept / "diff.txt").read_text(), "(no change of these paths between the two commits)\n", "the hive's own workflows alone")
+        self.assertIn("a workflow of the hive's that the project does not call is no reason",
+                      " ".join((REGISTRY / "docs/roles/pin-reader.md").read_text().split()).lower())
+
 
 class TestTheControllerTable(unittest.TestCase):
     """docs/controller.md against the code it directs: every item due can print has a row in the session's table and a
