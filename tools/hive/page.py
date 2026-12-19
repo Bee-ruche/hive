@@ -1285,7 +1285,8 @@ def commit_link(repo_url, commit):
 # Colours: the four parts of the bar are four hues in a fixed order, checked for both surfaces (light #fcfcfb, dark
 # #1a1a19) for colour-blind and normal vision; two of them are faint on the light surface, which is why each part's
 # number is written beside its swatch. Text never wears a data colour: it is --ink or --ink2, which stand at 19:1 and
-# 7.4:1 on the light page and surface, 16:1 and 9.6:1 on the dark ones (the tests compute them).
+# 7.4:1 on the light page and surface, 16:1 and 9.6:1 on the dark ones (TestColours, in test_page.py, computes them, and
+# those on --tint, from this style).
 # Narrow screens (40rem and less): a « stack » table shows each row as a block, see table(); the two boxes of the first
 # screen stand one above the other.
 # What a stranger reads first is unfolded; what the architect reads most is folded (« details »), with its heading in
@@ -1668,6 +1669,23 @@ def plural(count, word):
     return f"{count:,} {word}{'' if count == 1 else 's'}"
 
 
+def attention_hint(attention):
+    """The words after the heading of the folded block on the tasks that need attention (attention_block()): each of its
+    lists that holds something, counted with the rows it leaves out, in the block's order, so that the folded line says
+    there is something to read whatever it is; « nothing left to do » first when nothing is."""
+    def count(key):
+        return len(attention.get(key) or ()) + attention.get(f"{key}_left_out", 0)
+    runs = sum(error["count"] for error in attention["errors"])
+    said = ["nothing left to do"] if attention["starving"] else []
+    said += [words for number, words in ((count("alarms"), plural(count("alarms"), "off-task request")),
+                                         (count("signalled"), f"{count('signalled'):,} to cut again"),
+                                         (count("stuck"), plural(count("stuck"), "stuck task")),
+                                         (count("often"), f"{count('often'):,} often refused or run out"),
+                                         (count("reported"), f"{count('reported'):,} reported"),
+                                         (runs, plural(runs, "run") + " without an answer")) if number]
+    return ", ".join(said) or "no task needs attention"
+
+
 def render_html(data, title, repo_url, join):
     """index.html. The first screen, on a phone too: what this is, in one sentence; how far the project is, beside how
     to take part (the block whose link leads to the join page is at the end of the page); the latest contribution the
@@ -1754,10 +1772,7 @@ def render_html(data, title, repo_url, join):
     folds = []
     attention = data.get("attention")
     if attention is not None:
-        stuck = len(attention["stuck"]) + attention["stuck_left_out"]
-        folds.append(fold("attention", "Tasks that need attention",
-                          "nothing left to do" if attention["starving"] else plural(stuck, "stuck task") if stuck else "no stuck task",
-                          attention_block(attention)))
+        folds.append(fold("attention", "Tasks that need attention", attention_hint(attention), attention_block(attention)))
     if data.get("forecast") is not None and data.get("_forecast_lines"):
         folds.append(fold("forecast", "Forecast", f"level {data['forecast']['level']}", forecast_block(data["forecast"], data["_forecast_lines"])))
     if data.get("map") is not None:

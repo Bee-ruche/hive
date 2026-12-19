@@ -12419,8 +12419,9 @@ PROGRESS_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha2
 # at least on the light page and surface, and on the dark ones (test_hive.py computes it). Bars are drawn by an inline
 # SVG of rectangles (the accent: done; --ready: ready on the person's machine), with a <progress> for screen readers.
 # The five steps: a row of numbered marks (a column on a phone; a step done wears the accent), then each step folded
-# (details.step) but the one in progress. Every rule for them names .stepper or details.step: the home page and the
-# doctor's « Technical details » use this style too.
+# (details.step) but the one in progress, its summary a row with a mark of its own that says whether it is open (a
+# summary laid out as a row loses the browser's). Every rule for them names .stepper or details.step: the home page and
+# the doctor's « Technical details » use this style too.
 SOBER_CSS = """
 :root{color-scheme:light dark;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:#e1e0d9;--accent:#9a6400;--ready:#e6cb93;--code:#f3f1ea}
 @media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--line:#34332f;--accent:#e9ab22;--ready:#6b531e;--code:#24231f}}
@@ -12471,7 +12472,10 @@ ol.stepper li.current{font-weight:650}
 ol.stepper li.current::before{border:3px solid var(--accent);color:var(--ink)}
 ol.stepper .at{display:block;color:var(--ink2);font-weight:400;font-size:.78rem}
 details.step{margin:.7rem 0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
-details.step>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem 1rem;padding:.75rem 1.1rem;font-weight:400}
+details.step>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem .7rem;padding:.75rem 1.1rem;font-weight:400;list-style:none}
+details.step>summary::-webkit-details-marker{display:none}
+details.step>summary::before{content:"▸";flex:none;width:.8rem;color:var(--ink2)}
+details.step[open]>summary::before{content:"▾"}
 details.step>summary h2{flex:1;margin:0}
 details.step[open]>summary{border-bottom:1px solid var(--line)}
 details.step>.in{padding:.3rem 1.1rem 1rem}
@@ -12620,6 +12624,7 @@ PROGRESS_SAY = {
                  "anything that needs my yes.",
         "steps": "The five steps", "step_head": "{step}. {title}", "done_of": "{done} of {total} done",
         "timeline_done": "done", "timeline_current": "in progress, {done} of {total}", "timeline_later": "later",
+        "timeline_ahead": "later, done already", "to_check": "and 1 for you to check",
         "ready_of": ", {ready} ready on your machine", "unchecked": ", and 1 for you to check", "takes": "Takes {time}.",
         "step_done": "Done.", "step_now": "Now: {label}.", "step_later": "Comes after step {before}.",
         "step_ready": "Ready on your machine: the launch publishes it.",
@@ -12677,6 +12682,7 @@ PROGRESS_SAY = {
                  "demande mon accord.",
         "steps": "Les cinq étapes", "step_head": "{step}. {title}", "done_of": "Fait : {done} sur {total}",
         "timeline_done": "fait", "timeline_current": "en cours, {done} sur {total}", "timeline_later": "ensuite",
+        "timeline_ahead": "ensuite, déjà fait", "to_check": "et 1 à vérifier vous-même",
         "ready_of": ", {ready} prêt(s) sur votre machine", "unchecked": ", et 1 à vérifier vous-même", "takes": "Durée : {time}.",
         "step_done": "Fait.", "step_now": "Maintenant : {label}.", "step_later": "Vient après l'étape {before}.",
         "step_ready": "Prêt sur votre machine : le lancement le publiera.",
@@ -13061,8 +13067,10 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
           for index, (counted_done, counted) in enumerate(counts)]
     timeline = [f'<ol class="stepper" aria-label="{e(say["steps"])}">']
     for (title, _), state, (counted_done, counted) in zip(steps, at, counts):
+        # (a step after the person's whose points are all done says so: its block below reads 100 %)
+        said = say["timeline_ahead"] if state == "later" and 0 < counted == counted_done else say["timeline_" + state]
         timeline.append(f'<li class="{state}"' + (' aria-current="step"' if state == "current" else "") + f">{e(title_of(title))}"
-                        f'<span class="at">{e(say["timeline_" + state].format(done=counted_done, total=counted))}</span></li>')
+                        f'<span class="at">{e(said.format(done=counted_done, total=counted))}</span></li>')
     timeline.append("</ol>")
     parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -13117,9 +13125,12 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
         status = (say["step_done"] if not any(state != "done" for label, state, _ in subs if label not in PROGRESS_UNCOUNTED) else
                   say["step_ready"] if left is None else say["step_now"].format(label=label_of(left)) if index == current
                   else say["step_later"].format(before=index))
+        # (what the person checks themselves, the doctor reading none of it, is said in the summary too: a step done and
+        # folded still says it)
         parts += [f'<details class="step{" current" if index == current else ""}"' + (" open" if at[index] == "current" else "") + ">",
                   f'<summary><h2>{e(say["step_head"].format(step=index + 1, title=step_name))}</h2> '
-                  f'<span class="pct">{progress_percent(counted_done, counted)} %</span></summary>', '<div class="in">',
+                  f'<span class="pct">{progress_percent(counted_done, counted)} %</span>'
+                  + (f' <span class="state">{e(say["to_check"])}</span>' if unchecked else "") + "</summary>", '<div class="in">',
                   progress_bar(counted_done, counted, unchecked, lang, here),
                   f"<p>{e(about)} <strong>{e(status)}</strong></p>", f'<p class="soft">{e(say["takes"].format(time=time_taken))}</p>',
                   '<ul class="subs">']

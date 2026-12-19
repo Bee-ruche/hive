@@ -1910,6 +1910,31 @@ class TestWhatTheBrowserIsTold(Case):
         self.assertEqual([link.get("rel") for link in index.links if link["href"].startswith("http")].count(None), 1, "the join page is the project's own")
 
 
+class TestColours(unittest.TestCase):
+    """What the style's comment says of its colours, computed from the style itself: the text's two colours, --ink and
+    --ink2, read at 7:1 or more (WCAG's AAA) on each ground they stand on (the page, the surface, and --tint behind the
+    latest contribution), in the light scheme and in the dark one."""
+
+    @staticmethod
+    def ratio(one, other):
+        def luminance(colour):
+            channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            red, green, blue = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        low, high = sorted((luminance(one), luminance(other)))
+        return (high + 0.05) / (low + 0.05)
+
+    def test_the_text_reads_at_seven_to_one_on_every_ground_light_and_dark(self):
+        light, dark = str(page.CSS).split("@media (prefers-color-scheme:dark)", 1)
+        for scheme, block in (("light", light), ("dark", dark)):
+            found = dict(re.findall(r"--([a-z0-9]+):(#[0-9a-f]{6})", block))
+            for text in ("ink", "ink2"):
+                for ground in ("page", "surface", "tint"):
+                    with self.subTest(scheme=scheme, text=text, ground=ground):
+                        self.assertGreaterEqual(self.ratio(found[text], found[ground]), 7, (found[text], found[ground]))
+        self.assertEqual(round(self.ratio("#000000", "#ffffff"), 6), 21, "the formula: black on white is 21:1")
+
+
 class TestLogins(Case):
     """Wherever a login credits someone, it is set in a fixed-width face, where letters that look alike elsewhere
     differ; and the page of a contribution gives the account's number beside the login."""
@@ -2731,6 +2756,30 @@ class TestAttention(Case):
                        "sha": f"{n + 6}" * 40, "result": "refused", "reason": "judge_refused", "judged": True, "model": None, "detail": {}}]
         return lines
 
+    @staticmethod
+    def hint(files):
+        """The words after the folded block's heading: what the block holds, read while it is folded."""
+        return re.search(r'<details id="attention"><summary><h3>Tasks that need attention</h3><span class="soft"> · ([^<]+)</span></summary>',
+                         files["index.html"]).group(1)
+
+    def test_the_folded_line_counts_every_list_the_block_holds(self):
+        """Folded, the block says what it holds, whichever of its lists that is: an off-task request with no stuck task
+        is no « no stuck task »."""
+        given = "2026-11-12T10:00:00Z"
+        self.ledger(self.lines()[:6] + [  # (three members, each with a contribution accepted; then one gives toy-0002 back)
+            {"type": "deal", "at": given, "until": given, "task": "toy-0002", "member": "login1", "member_id": 1, "repo_id": 1001, "run": "t1"},
+            {"type": "expired", "at": "2026-11-12T10:30:00Z", "task": "toy-0002", "deal": given, "member_id": 1, "fault": False,
+             "released": "out_of_reach", "release": "e" * 40, "signals": [{"code": "off_task_request"}]}])
+        self.put("feed.json", {"project": "toy", "tasks": [{"id": t["id"], "title": t["title"], "status": "open"} for t in self.TASKS]})
+        files = self.make("--tasks", self.tasks(self.TASKS))
+        attention = self.summary(files)["attention"]
+        self.assertEqual((attention["alarms"], attention["stuck"], attention["starving"]), ([{"task": "toy-0002", "title": "Work in src"}], [], False))
+        self.assertEqual(self.hint(files), "1 off-task request, 1 reported", "something to read, and what")
+        self.ledger(self.lines()[:6])
+        self.assertEqual(self.hint(self.make("--tasks", self.tasks(self.TASKS))), "no task needs attention")
+        self.ledger(self.lines())
+        self.assertEqual(self.hint(self.make("--tasks", self.tasks(self.TASKS))), "1 stuck task")
+
     def test_the_stuck_tasks_and_what_is_left(self):
         self.ledger(self.lines())
         self.put("feed.json", {"project": "toy", "tasks": [{"id": t["id"], "title": t["title"], "status": "open"} for t in self.TASKS]})
@@ -2766,6 +2815,8 @@ class TestAttention(Case):
             {"task": "toy-0002", "title": "Work in src", "signals": [{"code": "off_task_request", "count": 1}], "others": 1}])
         self.assertIn("Asked for something other than the task", seen.said)
         self.assertIn("Reported by members", seen.said)
+        self.assertTrue(self.hint(files).startswith("1 off-task request, "), self.hint(files))
+        self.assertIn("2 reported", self.hint(files))
         self.assertNotIn("login", json.dumps(attention), "no member is named")
         self.assertNotIn("telepathy", seen.said, "a code not the hive's own is nothing")
 
@@ -2783,6 +2834,7 @@ class TestAttention(Case):
         attention = self.summary(files)["attention"]
         self.assertEqual(attention["signalled"], [{"task": "toy-0001", "title": "Make f0 faster"}])
         self.assertIn("Closed, to be cut again by the cutter", self.harmless(files).said)
+        self.assertTrue(self.hint(files).startswith("1 to cut again"), self.hint(files))
         smaller = {"id": "toy-0006", "title": "Smaller", "files": ["lib.c"], "parent": "toy-0001"}
         files = self.make("--tasks", self.tasks([*closed, smaller]))
         self.assertEqual(self.summary(files)["attention"]["signalled"], [], "cut again: its child holds the work now")
