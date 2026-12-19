@@ -2830,6 +2830,16 @@ case "$COMMAND" in
       disk_watcher_down
       prune_sandbox_images
     fi
+    # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
+    # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only
+    # root's included. An image that declares any runs no command here. (Its ENTRYPOINT is set aside at the run: sh is
+    # the container's first program, and runs the launcher's deadline.)
+    volumes=$(docker_said image inspect --format '{{json .Config.Volumes}}' "$SANDBOX_IMAGE") \
+      || die "Docker did not say what the sandbox's image ($SANDBOX_IMAGE) declares: nothing was run. Run the command again; if it fails again, tell the user"
+    case "$volumes" in
+      null|"{}") ;;
+      *) die "the project's sandbox's image declares a volume ($(shown "$volumes")), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here. Tell the user" ;;
+    esac
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     # The tip's files set aside stay aside: each is shown to the command read-only at its path, from where it was set
     # aside, through a placeholder removed after the run (sandbox_view, sandbox_shown); the few that cannot be stay aside
@@ -2876,10 +2886,11 @@ case "$COMMAND" in
     install_token
     remove_project_sandboxes
     sandboxing="hive-sandbox-$$-$RANDOM"
+    # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
-      --name "$sandboxing" -e HOME=/tmp/home -e LANG=C.UTF-8 \
+      --name "$sandboxing" --entrypoint sh -e HOME=/tmp/home -e LANG=C.UTF-8 \
       --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
-    SANDBOXED=(sh -c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
+    SANDBOXED=(-c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
     # run leaves it, and the next command removes that container, then lists the clone first, taking as the tip's only

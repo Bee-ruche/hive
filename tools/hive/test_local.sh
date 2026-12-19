@@ -164,7 +164,10 @@ case "${1:-}" in
   # (An image there once a build ended well; its id as STUB_IMAGE_ID says, none if unset. The images of a filter's labels:
   # STUB_IMAGES.)
   image) [ -f "$S/built" ] || exit 1
-         case "$*" in *"{{.Id}}"*) [ -z "${STUB_IMAGE_ID:-}" ] || echo "$STUB_IMAGE_ID" ;; esac
+         case "$*" in
+           *"{{.Id}}"*) [ -z "${STUB_IMAGE_ID:-}" ] || echo "$STUB_IMAGE_ID" ;;
+           *"{{json .Config.Volumes}}"*) echo "${STUB_VOLUMES:-null}" ;;  # (the volumes the image declares: none)
+         esac
          exit 0 ;;
   images) [ -z "${STUB_IMAGES:-}" ] || printf '%s\n' $STUB_IMAGES; exit 0 ;;
   build)
@@ -312,12 +315,13 @@ case "${1:-}" in
     case " $* " in *" -w /"*) ;; *) echo "stub docker: a container with no working folder: $*" >&2; exit 125 ;; esac ;;
   *) exit 0 ;;
 esac
-role="" project="" cname="" labels=() ; : > "$S/mounts"
+role="" project="" cname="" entrypoint="" labels=() ; : > "$S/mounts"
 while [ $# -gt 0 ]; do
   case "$1" in
     --rm|-d|--read-only|--init) shift ;;
     --label) labels+=("$2"); case "$2" in hive.role=*) role="${2#hive.role=}" ;; hive.project=*) project="${2#hive.project=}" ;; esac; shift 2 ;;
     --name) cname="$2"; shift 2 ;;
+    --entrypoint) entrypoint="$2"; shift 2 ;;
     --mount) printf '%s\n' "$2" >> "$S/mounts"; shift 2 ;;
     --*|-e|-w) shift 2 ;;
     *) break ;;
@@ -335,9 +339,10 @@ case " ${full[*]} " in *" --user 65534:65534 "*)
     fi
   done < "$S/mounts" ;;
 esac
-# (The sandbox's command under its deadline, the launcher's own shell script: kept, and the command played as given.)
-if [ "$role" = sandbox ] && [ $# -ge 5 ] && [ "$1 $2 $4" = "sh -c hive-deadline" ]; then
-  printf '%s' "$3" > "$S/deadline-script.sandbox"; printf '%s\n' "$5" > "$S/deadline.sandbox"; shift 5
+# (The sandbox's command under its deadline, the launcher's own shell script, sh the container's entrypoint: kept, and
+# the command played as given.)
+if [ "$role" = sandbox ] && [ "$entrypoint" = sh ] && [ $# -ge 4 ] && [ "$1 $3" = "-c hive-deadline" ]; then
+  printf '%s' "$2" > "$S/deadline-script.sandbox"; printf '%s\n' "$4" > "$S/deadline.sandbox"; shift 4
 fi
 source_of() { sed -n "s|^type=bind,source=\([^,]*\),target=$1\(,readonly\)\{0,1\}\$|\1|p" "$S/mounts" | head -1; }
 cp "$S/mounts" "$S/mounts.$role"
@@ -2158,7 +2163,7 @@ check "sandbox, a proof project: the proof judge's image built from the hive at 
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-proof-judge" ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-checker $PIN" \
    && grep -q "^build --progress=plain --builder default --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
    && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
-   && grep -q "^create .* --network none --label hive.role=sandbox .* hive-proof-checker:$PIN sh -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
+   && grep -q "^create .* --network none --label hive.role=sandbox .* --entrypoint sh .* hive-proof-checker:$PIN -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox"'
 check "sandbox, a proof project: its context the checker's five files alone, the rest of the hive's commit left out" eval \
   '! grep -rqs "not the checker" "$HOME/.hive/push"'
@@ -2636,8 +2641,19 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
 check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
-  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* .* hive-sandbox:$TAG sh -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
+  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint sh .* hive-sandbox:$TAG -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
    && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
+# The image's own settings: sh is the container's entrypoint (the image's ENTRYPOINT never stands in front of the
+# deadline's shell, above), and an image that declares a volume, where Docker would give the command a place to write
+# outside every bound of the sandbox, runs no command; one that declares none ({}) runs.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_VOLUMES='{"/data":{}}' launch "${SANDBOX[@]}"
+check "refused: a sandbox's image that declares a volume, before any container of the sandbox" eval \
+  'refused 2 "the project'"'"'s sandbox'"'"'s image declares a volume ({\"/data\":{}}), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here" \
+   && grep -q "^image inspect --format {{json .Config.Volumes}} hive-sandbox:$TAG\$" "$STUB_DIR/calls" && ! ran sandbox'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_VOLUMES='{}' launch "${SANDBOX[@]}"
+check "a sandbox's image that declares no volume ({}): run" eval '[ "$CODE" -eq 0 ] && ran sandbox'
 check "the project's build: Docker's settings of the launcher's own (the user's plugins alone), the context's daemon named" eval \
   '[ "$(cat "$STUB_DIR/build-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config
 DOCKER_HOST=unix:///var/run/docker.sock
