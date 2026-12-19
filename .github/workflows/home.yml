@@ -51,7 +51,7 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          address="$(head -c 256 tools/hive/address)"
+          address="$(head -c 256 tools/hive/address 2> /dev/null)" || address=""
           if [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]]; then
             echo "home=yes" >> "$GITHUB_OUTPUT"
           else

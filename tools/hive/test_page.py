@@ -3527,7 +3527,7 @@ class TestThePageWorkflow(unittest.TestCase):
         os.chmod(folder / "bin/gh", 0o755)
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "REPOSITORY": "Bee-ruche/toy", "GH_TOKEN": "t", "FAKE_GH_LOG": str(folder / "log"),
                        "FAKE_GH_ANSWER": answer, "FAKE_GH_CODE": str(code)}
-        ran = subprocess.run(["bash", "-e", "-c", self.jobs["build"]["steps"][2]["run"]], env=environment, capture_output=True, text=True, timeout=120)
+        ran = subprocess.run(["bash", "-e", "-c", self.jobs["build"]["steps"][3]["run"]], env=environment, capture_output=True, text=True, timeout=120)
         return ran.returncode, ran.stdout + ran.stderr, (folder / "log").read_text() if (folder / "log").exists() else ""
 
     def test_nothing_is_made_unless_the_repositorys_pages_take_the_site_from_a_workflow(self):
@@ -3634,8 +3634,8 @@ class TestThePageWorkflow(unittest.TestCase):
         """The two steps of build that make the page, as the workflow file writes them: (the published branch's
         files and the list of the branches, the page and its archive). The tests below run these, not a copy."""
         steps = self.jobs["build"]["steps"]
-        self.assertEqual([step.get("name") for step in steps[4:6]], [self.PUBLISHED["name"], self.PAGE["name"]])
-        return steps[4], steps[5]
+        self.assertEqual([step.get("name") for step in steps[5:7]], [self.PUBLISHED["name"], self.PAGE["name"]])
+        return steps[5], steps[6]
 
     def run_steps(self, folder, environment, *steps):
         """Steps of build, run here one after the other as the runner runs a step that names no shell (bash -e), in

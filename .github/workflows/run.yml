@@ -49,7 +49,7 @@ jobs:
         env:
           REPOSITORY: ${{ steps.protocol.outputs.repository }}
         run: |
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -121,7 +121,7 @@ jobs:
         env:
           REPOSITORY: ${{ steps.protocol.outputs.repository }}
         run: |
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - name: Take the plan (one named file, before the job's token is written anywhere)
         env:
@@ -186,7 +186,7 @@ jobs:
         env:
           REPOSITORY: ${{ steps.protocol.outputs.repository }}
         run: |
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -273,7 +273,7 @@ jobs:
         env:
           REPOSITORY: ${{ steps.protocol.outputs.repository }}
         run: |
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - name: Take the plan, the candidates and the judge's answers (named files, before the job's token is written anywhere)
         env:

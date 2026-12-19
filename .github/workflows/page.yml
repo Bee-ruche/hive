@@ -57,7 +57,7 @@ jobs:
         env:
           REPOSITORY: ${{ steps.protocol.outputs.repository }}
         run: |
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive's code at this commit does not name $REPOSITORY in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }
       - name: The repository's GitHub Pages take the site from a workflow (Settings, Pages, Source GitHub Actions), or nothing is made
         env:

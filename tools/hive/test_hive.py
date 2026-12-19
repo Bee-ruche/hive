@@ -11340,7 +11340,7 @@ class TestTheRunWorkflow(unittest.TestCase):
     # copy of the hive that did not write its own there would otherwise run under another hive's name.
     ADDRESS = {"name": "The hive's code names that repository as its own (tools/hive/address), or nothing runs",
                "env": {"REPOSITORY": "${{ steps.protocol.outputs.repository }}"},
-               "run": 'address="$(head -c 256 protocol/tools/hive/address)"\n'
+               "run": 'address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""\n'
                       '[[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]] || { echo "the hive\'s code at this commit does not name $REPOSITORY in '
                       'tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing runs" >&2; exit 1; }\n'}
     STATE_READ = {"uses": CHECKOUT, "with": {"ref": "hive-state", "path": "state", "persist-credentials": False}}
@@ -36051,7 +36051,7 @@ class TestTheSignalWorkflow(unittest.TestCase):
     The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / ".github/workflows/signal.yml"
-    SHA256 = "75fa2635a775ae311c500e902ef514f3db625f914eab93bb5bce146c653f85d9"
+    SHA256 = "3f8ddd401b007643d3f274e7cd66be444b7c87f2631b9ba5f4bedcbc833d38b3"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)

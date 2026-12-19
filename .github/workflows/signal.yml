@@ -52,7 +52,7 @@ jobs:
             sleep $(( attempt * 10 ))
           done
           git -C protocol checkout --quiet --detach "$COMMIT"
-          address="$(head -c 256 protocol/tools/hive/address)"
+          address="$(head -c 256 protocol/tools/hive/address 2> /dev/null)" || address=""
           [[ -n "$address" && "${address,,}" == "${HIVE,,}" ]] || { echo "the hive's code at this commit does not name $HIVE in tools/hive/address: a copy of the hive writes its own repository there (docs/fork.md); nothing is done" >&2; exit 1; }
       - name: The issue's own count of the ledger's lines already read, into a file (the issues' token, gh alone)
         env:
