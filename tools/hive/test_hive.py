@@ -32556,7 +32556,7 @@ class TestTheEstimate(unittest.TestCase):
         self.assertEqual(self.said(feed), ("likely within 30 minutes", "2 task(s) of tier 3 or below look free, and the project's runs come about "
                                            "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:15:00Z; other members "
                                            "may ask too, and the hive deals in its own order"))
-        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:40:00Z", 15)):
+        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:40:00Z", 35)):
             with self.subTest(written=written):
                 self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
         self.assertTrue(self.said(feed, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "a worker's own tier and below")
@@ -32571,6 +32571,19 @@ class TestTheEstimate(unittest.TestCase):
                                            "may ask too, and the hive deals in its own order"))
         self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:25:00Z"})[0], "likely within 20 minutes", "due at 11:45: the one after")
         self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:24:59Z"})[0], "unknown", "past its allowance: late")
+        # Runs shorter than ESTIMATE_RUN_MINUTES may be past by more than one: the first due after the ask is named.
+        ten = {"next_minutes": 10, "schedule": False}
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:38:00Z"}, cadence=ten),
+                         ("likely within 25 minutes", "1 task(s) of tier 3 or below look free, and the project's runs come about every 10 minutes: "
+                          "the first an ask made now can reach is due by 2026-11-12T12:08:00Z; other members may ask too, and the hive deals in "
+                          "its own order"))
+        for minutes in range(10, 21):
+            for age in range(0, minutes + hive.ESTIMATE_RUN_MINUTES + 1):
+                written = hive.iso(hive.now() - hive.dt.timedelta(minutes=age))
+                with self.subTest(minutes=minutes, age=age):
+                    form, why = self.said({**feed, "generated_at": written}, cadence={"next_minutes": minutes, "schedule": False})
+                    due = re.search(r"can reach is due by ([0-9TZ:-]+);", why)
+                    self.assertTrue(form.startswith("likely within") and due and hive.parse_iso(due.group(1)) > hive.now(), (form, why))
 
     def test_no_time_where_none_can_be_worked_out(self):
         feed = self.feed(self.entry("toy-0001"))
@@ -32672,6 +32685,15 @@ class TestTheEstimate(unittest.TestCase):
         self.assertEqual(self.cadence(unguarded, "stable"), {"next_minutes": None, "schedule": True, "calls": True}, "a run with no guard runs on every branch")
         flow = "on: [workflow_dispatch]\njobs:\n  hive: {uses: 'Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40 + "'}\n"
         self.assertEqual(self.cadence(flow), {"next_minutes": None, "schedule": False, "calls": True}, "a form this reader does not take apart still calls")
+        run = "Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40
+        for why, text, calls in (
+                ("a comment", f"on: push\n# calls {run}\njobs: {{}}\n", False),
+                ("a comment after another key", f"jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4  # then {run}\n", False),
+                ("another key's value", f"name: calls {run}\non: push\n", False),
+                ("a quoted key and value", f'jobs:\n  hive:\n    "uses": "{run}"\n', True),
+                ("a key in a list's item", f"jobs:\n  hive:\n    - uses: {run}\n", True)):
+            with self.subTest(why):
+                self.assertEqual(self.cadence(text)["calls"], calls, "only a key « uses: » calls, its comment taken out")
         for why, changed in (
                 ("next.yml at another commit than the run", pinned.replace("next.yml@" + "a" * 40, "next.yml@" + "b" * 40)),
                 ("no actions: write", pinned.replace("      actions: write\n", "      contents: read\n")),
@@ -32707,7 +32729,12 @@ class TestTheEstimate(unittest.TestCase):
                                                                         for n in range(100)], None),
                 ("a run's job and 5000 lines that call next.yml", [(".github/workflows/hive.yml", ["jobs:", "  hive:", uses, "  next:", *[asks] * 5000])], None),
                 ("one line that calls the run in each of 30 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", uses]) for n in range(30)], None),
-                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True, "calls": True})):
+                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True, "calls": True}),
+                # A workflow that calls no run is not read further: its next.yml lines could count beside no run's job.
+                ("5000 lines that call next.yml in a workflow that calls no run", [(".github/workflows/x.yml", ["jobs:", "  next:", *[asks] * 5000])],
+                 {"next_minutes": None, "schedule": False, "calls": False}),
+                ("the same beside the example caller", [(".github/workflows/x.yml", ["jobs:", "  next:", *[asks] * 5000]), example],
+                 {"next_minutes": 20, "schedule": True, "calls": True})):
             with self.subTest(why):
                 started = time.monotonic()
                 self.assertEqual(hive.run_cadence(files, "main"), expected)

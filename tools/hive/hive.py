@@ -20564,7 +20564,10 @@ def room_line(room, lag=None):
 NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
 WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
 RUN_NAMED = ".github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
-RUN_REF = re.compile(r"\.github/workflows/run\.yml@([^\s\"'#,}\]]+)", re.I)  # and the ref it calls it at, in whatever form
+# A key « uses: » that calls the hive's run, on a line of a block (« uses: … », « - uses: … ») or in a flow mapping
+# (« {uses: …} », « …, uses: … »), key and value quoted or not, and the ref it calls it at: read on the line with its
+# comment taken out (without_comment), so that a comment or another key's value that names the run calls nothing.
+RUN_USED = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?[^\s"'#,{}\[\]]*\.github/workflows/run\.yml@([^\s"'#,{}\[\]]+)""", re.I)
 CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
 CADENCE_SECONDS = 5  # the longest run_cadence spends on them
 CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
@@ -20582,18 +20585,22 @@ def run_cadence(files, published):
     actions: write, and next_minutes a whole number from 10 to 180; of several, the shortest. The schedule counts where
     that workflow's « on: » holds « schedule: » with a cron, as the example caller writes it (GitHub starts few of the
     runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does.
-    "calls": whether a workflow names the hive's run at a ref other than the forty zeros, in whatever form, the
-    example's or another this reader does not take apart (a flow mapping, a quoted value): a project whose runs come by
-    a form this reader does not know still calls its run. A workflow that does not name the hive's run (RUN_NAMED) is
-    not read further. None where the reading is cut short by its bounds, which a workflow the example caller's way never
-    reaches: more than CADENCE_LINES_MOST lines that call the run or its next.yml in all, or more than CADENCE_SECONDS
-    (each such line is read with the lines of its job, around it): then how the runs come is not known."""
+    "calls": whether a key « uses: » of a workflow calls the hive's run at a ref other than the forty zeros (RUN_USED),
+    in the example's form or another this reader does not take apart (a flow mapping, quotes): a project whose runs come
+    by a form this reader does not know still calls its run, and a comment or another key's value that names the run
+    calls nothing. A workflow with no such key is not read further, and that is safe: a job that asks for the next run
+    counts only beside a job of the same workflow that calls the run, so none of its lines could count (its lines that
+    call next.yml are scanned once, for the run's name, never read with their job). None where the reading is cut short
+    by its bounds, which a workflow the example caller's way never reaches: more than CADENCE_LINES_MOST lines that call
+    the run or its next.yml in all, or more than CADENCE_SECONDS (each such line is read with the lines of its job,
+    around it): then how the runs come is not known."""
     branch, minutes, scheduled, calls, seen = f"refs/heads/{published}", None, False, False, 0
     deadline = time.monotonic() + CADENCE_SECONDS
     for _, lines in files:
         if time.monotonic() > deadline:
             return None
-        refs = [found.group(1) for line in lines if RUN_NAMED in line.lower() for found in RUN_REF.finditer(line)]
+        refs = [found.group(1) for line in lines if RUN_NAMED in line.lower() and RUN_USED.search(line)
+                for found in RUN_USED.finditer(without_comment(line))]
         if not refs:
             continue
         calls = calls or any(ref != NO_COMMIT for ref in refs)
@@ -20700,9 +20707,9 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
     began, never sooner (or as soon as that one ends, where it ran longer), and the last run wrote its feed after it
     began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's instant and
-    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due reaches the one
-    after it (its plan may have read the asks already); and a deal a member holds ends at its time, with the project's
-    grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
+    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due reaches the first
+    run due after the ask (its plan may have read the asks already); and a deal a member holds ends at its time, with
+    the project's grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
     already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
     « unknown ». So too a next run due past the bound: due by then at the latest, it may start sooner, by how long the
     last run took, which the feed does not say. « nothing » only where an ask made now cannot be dealt within the
@@ -20761,10 +20768,12 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     if due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES) < at:
         return "unknown", (f"{looks}, but the project's next run was due by {iso(due)} and no run has written its feed since {iso(written)}: "
                            "a run may be judging, or its runs have stopped")
-    if at > due:
+    if at >= due:
         # The run due by then is due now, or under way: its plan may have read the asks already, so an ask made now
-        # reaches the one after it.
-        due += dt.timedelta(minutes=minutes)
+        # reaches a later one, the first due after the ask (runs shorter than ESTIMATE_RUN_MINUTES may be past by more
+        # than one).
+        step = dt.timedelta(minutes=minutes)
+        due += step * ((at - due) // step + 1)
     ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
     if ready <= bound:
         steps = max(1, math.ceil((ready - at).total_seconds() / 60 / ESTIMATE_LOOK_MINUTES))

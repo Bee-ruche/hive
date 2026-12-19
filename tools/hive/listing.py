@@ -183,9 +183,12 @@ def public_state(repository):
             except hive.HiveError:
                 feed = None
             try:  # (in the store, which goes with the folder: read now)
+                # Whether git lists the workflows' folder at all: where it cannot, workflow_files gives no file and none
+                # unread, which is no workflow read, not every one read and none calling the run.
+                listed = hive.git_raw(folder, "--literal-pathspecs", "ls-tree", "-z", hive.need_sha(read[3]), "--", hive.WORKFLOWS_FOLDER + "/")
                 files, unread = hive.workflow_files(folder, read[3])
                 cadence = hive.run_cadence(files, read[0]["published"])
-                cadence = None if cadence is None else {**cadence, "whole": not unread}  # (every workflow file read, or not)
+                cadence = None if cadence is None else {**cadence, "whole": listed.returncode == 0 and not unread}  # (every file read, or not)
             except hive.HiveError:
                 cadence = None
     finally:
