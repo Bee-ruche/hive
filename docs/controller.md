@@ -62,7 +62,8 @@ It shows first, and writes nothing and runs no program before the yes (the AI's 
 controller calls it, is run after it, before anything is written): the config as it will be (the bootstrap's file, with any `<key>=<value>`
 given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
 check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
-kept), and the self-test it then runs. On the yes it writes the config (the tick's own rules reading it, as for `set`),
+kept), and the self-test it then runs; GitHub is asked nothing before the yes (the entry's minutes, half-way between the
+project's runs, are asked after it, with the gh of the config as it is written). On the yes it writes the config (the tick's own rules reading it, as for `set`),
 then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
 disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
 not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to

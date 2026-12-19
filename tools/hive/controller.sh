@@ -118,14 +118,14 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
   return 2
 }
 
-# run_minutes: the minute of the hour, on this machine's clock (cron's), at which each of the project's latest runs of
-# hive.yml began, one a line, as GitHub tells the config's gh (its gh_config_dir, never a token of this shell's): asked
+# run_minutes CONF: the minute of the hour, on this machine's clock (cron's), at which each of the project's latest runs of
+# hive.yml began, one a line, as GitHub tells the gh of the config CONF (its gh_config_dir, never a token of this shell's): asked
 # once, given 20 seconds; nothing where it cannot be read. (A run holds the window from its start until its writing is
 # over, and asks for the next one next_minutes after its start: the starts are what is known of the run's schedule.)
 run_minutes() {
   local gh folder said pid waited=0 at epoch minute q_
-  gh="$(grep -a -m 1 '^gh=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
-  folder="$(grep -a -m 1 '^gh_config_dir=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  gh="$(grep -a -m 1 '^gh=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  folder="$(grep -a -m 1 '^gh_config_dir=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   [[ "$gh" =~ ^/ ]] && [ -f "$gh" ] && [ -x "$gh" ] || return 0
   said="$(mktemp "$base.runs.XXXXXX" 2> /dev/null)" || return 0
   if [ -n "$folder" ]; then set -- GH_CONFIG_DIR="$folder"; else set -- -u GH_CONFIG_DIR; fi
@@ -174,10 +174,11 @@ quiet_minute() {
 # cutter's script refuses WSL's bash otherwise). Sets CRON_LINE (none where CRON_NONE says why: mode, system or pace),
 # CRON_ODD (the folders a cron line reads otherwise: the line then written by hand), CRON_MINUTES (its minutes said, where
 # chosen), CRON_NOAI (the AI not found on this PATH), CRON_WSL and CRON_PACE. (DIGEST may be a place-holder: install shows
-# the line before the digest of the files it writes is made.)
+# the line before the digest of the files it writes is made; and with a third word, offline, before its yes, it asks
+# GitHub nothing: its minutes from 0, chosen once the yes is given.)
 cron_entry() {
   local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
-  local period starts chosen="" minutes="" began m
+  local period starts="" chosen="" minutes="" began m
   CRON_LINE="" CRON_NONE="" CRON_ODD="" CRON_MINUTES="" CRON_NOAI="" CRON_WSL="" CRON_PACE=""
   mode="$(grep -a -m 1 '^mode=' "$1" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [ "$mode" = os-scheduler ] || { CRON_NONE=mode; return 0; }
@@ -193,7 +194,7 @@ cron_entry() {
     CRON_NONE=pace; return 0
   fi
   # (the minutes away from the project's runs: three starts read at least, else the fields above, from minute 0)
-  starts="$(run_minutes)"
+  [ "${3:-}" = offline ] || starts="$(run_minutes "$1")"
   if [ "$(printf '%s\n' $starts | grep -c .)" -ge 3 ]; then chosen="$(quiet_minute "$period" $starts)"; fi
   if [ -n "$chosen" ]; then
     for ((m = chosen; m < 60; m += period)); do minutes="${minutes:+$minutes,}$m"; done
@@ -441,8 +442,10 @@ case "$command" in
     [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
     # (the AI the config will name, as the session and the roles call it: asked after the yes, below)
     new_ai="$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" new_mode="$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)"
-    # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead)
-    cron_entry "$new" "<digest>"
+    # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead.
+    # Before the yes, GitHub is asked nothing: its minutes, half-way between the project's runs, are chosen after it, with
+    # the gh of the config as it will be)
+    cron_entry "$new" "<digest>" offline
     case "$CRON_NONE" in
       mode) stop "install writes the cron entry of the os-scheduler mode, and this config's mode is another: the AI's own scheduled task is made in its app, with the lines controller.sh digest $project prints (docs/controller.md, \"The schedule\")" ;;
       system) stop "install writes cron's entry (Linux, WSL, macOS), which this system ($(uname -s 2> /dev/null)) does not have: here the schedule is a task of Windows' Task Scheduler that runs the command controller.sh set or digest prints (docs/controller.md, \"The schedule\")" ;;
@@ -468,7 +471,7 @@ case "$command" in
     [ -z "$earlier" ] || printf '%s\n' "$earlier" | head -n 20 | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
     echo "   + $CRON_LINE"
     [ -z "$CRON_NOAI" ] || echo "   (the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry)"
-    [ -z "$CRON_MINUTES" ] || echo "   $CRON_MINUTES"
+    echo "   (its minutes, after your yes: half-way between the project's latest runs, as GitHub tells the config's gh; from minute 0 where it tells nothing)"
     if [ -n "$st_commit" ]; then
       echo "4. then the check's self-test: on the accepted commit ${st_commit:0:12} (PASS ok expected), then on a copy one digit wrong (FAIL unit-differs expected); its first build takes minutes"
     elif [ -n "$check" ]; then
@@ -479,7 +482,10 @@ case "$command" in
     said="$(ai_runs "$new_ai" "$new_mode")" || stop "$said (nothing was written)"
     # The config (the tick's rules read it), its digest, the entry: back to back, so that no tick falls between.
     put_config "$new" "$shown"
-    line="${CRON_LINE/<digest>/$FOUND}"
+    # (its minutes now, from the project's runs as the gh of the config just written reads them; the rest as shown)
+    cron_entry "$conf" "$FOUND"
+    [ -n "$CRON_LINE" ] && [ -z "$CRON_NONE$CRON_ODD" ] || stop "the config is written (its digest $FOUND), but its cron entry could not be made again: the entry is not written"
+    line="$CRON_LINE"
     said="$(crontab_read "$cron_now")" || stop "the config is written (its digest $FOUND), but crontab -l did not read your crontab ($said): the entry is not written"
     # (the crontab as it was before the first install, kept to go back to, never written over by a later one; kept, or no
     # entry written)
@@ -519,6 +525,7 @@ case "$command" in
     if [ "$entry_done" = 1 ]; then
       echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before the first install: $base.crontab.previous):"
       echo "               $line"
+      [ -z "$CRON_MINUTES" ] || echo "               $CRON_MINUTES"
     else
       echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"
     fi

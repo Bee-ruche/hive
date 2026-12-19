@@ -39228,6 +39228,31 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn("but your crontab could not be kept aside", err)
         self.assertEqual((self.tmp / "crontab").read_text(), table, "no entry written")
 
+    def test_install_asks_github_nothing_before_its_yes_and_asks_with_the_gh_it_writes(self):
+        """The entry's minutes, half-way between the project's runs, are asked of GitHub after the yes, never before it, and
+        with the gh of the config as it is written: a gh= given on the same line is the one asked."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        (self.bin / "crontab").write_text(self.CRONTAB)
+        os.chmod(self.bin / "crontab", 0o755)
+        (self.tmp / "crontab").write_text("")
+        more = {"FAKE_RUN_STARTS": "2026-12-18T02:20:16Z 2026-12-18T02:00:09Z 2026-12-18T01:40:01Z 2026-12-18T01:19:58Z", "TZ": "UTC"}
+        asked = lambda log: (self.tmp / log).read_text() if (self.tmp / log).exists() else ""  # noqa: E731
+        code, out, err = self.tool("install", self.P, answer="no\n", more=more)
+        self.assertEqual(code, 2, (out, err))
+        self.assertNotIn("/actions/workflows/hive.yml/runs", asked("gh.log"), "GitHub asked nothing before the yes")
+        self.assertIn("(its minutes, after your yes: half-way between the project's latest runs", out)
+        other = self.bin / "gh-other"
+        other.write_text(self.GH.replace('"gh.log"', '"gh-other.log"'))
+        os.chmod(other, 0o755)
+        code, out, err = self.tool("install", self.P, f"gh={other}", more=more)
+        self.assertIn(code, (0, 1), (out, err))
+        self.assertIn("/actions/workflows/hive.yml/runs", asked("gh-other.log"), "the gh the config now names")
+        self.assertNotIn("/actions/workflows/hive.yml/runs", asked("gh.log"))
+        (line,), _ = self.installed()
+        self.assertTrue(line.startswith("9,29,49 * * * * bash "), line)
+        self.assertIn("(its minutes, 9,29,49: half-way between the project's runs", out)
+
     def test_install_writes_nothing_without_the_persons_yes_or_where_it_cannot_write_the_entry(self):
         if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
             self.skipTest("install writes cron's entry: Linux, WSL, macOS")
