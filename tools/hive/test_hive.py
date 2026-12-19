@@ -38061,6 +38061,9 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertFalse([rule for rule in rules["allow"] if rule.startswith("Bash(") and not rule.startswith("Bash(bash ~/.hive/controller/hive/tools/hive/")],
                          "no command but the hive's own scripts")
         self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)", rules["deny"], "never the person's tool")
+        for name in ("*.conf", "*.conf.previous", "*.seen/conf", "*.check", "*.seen/check", "*.check-log", "*.check-clone/**", "*.check-work*/**",
+                     "*.crontab.previous"):
+            self.assertIn(f"Read(~/.hive/controller/{name})", rules["deny"], "never the config, the private check, nor a copy of either, nor its log")
         self.assertFalse([rule for rule in rules["allow"] if "controller-tick.sh" in rule], "no tick run by the session: it has run")
         guide = (REGISTRY / "docs/controller.md").read_text()
         block = guide.split("## The session\n", 1)[1].split("```text\n", 1)[1].split("\n```\n", 1)[0]

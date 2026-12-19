@@ -17,8 +17,14 @@
       "WebSearch",
       "Bash(bash ~/.hive/controller/hive/tools/hive/controller.sh:*)",
       "Read(~/.hive/controller/*.conf)",
+      "Read(~/.hive/controller/*.conf.previous)",
+      "Read(~/.hive/controller/*.seen/conf)",
       "Read(~/.hive/controller/*.check)",
-      "Read(~/.hive/controller/*.check-work*/**)"
+      "Read(~/.hive/controller/*.seen/check)",
+      "Read(~/.hive/controller/*.check-log)",
+      "Read(~/.hive/controller/*.check-clone/**)",
+      "Read(~/.hive/controller/*.check-work*/**)",
+      "Read(~/.hive/controller/*.crontab.previous)"
     ]
   }
 }

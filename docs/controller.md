@@ -361,7 +361,8 @@ refused, never asked and never let through; `--tools` naming its built-in tools;
 session of theirs would inherit. Never a flag that skips the AI's permissions. It allows, and everything else is refused:
 
 - reading the hive's clone and the controller's own files (`.out`, `.heartbeat`, `.journal`, `.args`, `.seen/orders`),
-  never the config, the private check or its work folders;
+  never the config, the private check or its work folders, nor any copy of the config or the check (`.seen/conf`,
+  `.seen/check`, `.conf.previous`), the check's log and clone, or the crontab `install` kept, each denied by name;
 - writing no file: its last line says what it did, and `controller-run.sh` writes the journal and the keys told from it;
 - running the hive's own scripts, each by its whole command: `role.sh`, `publish.sh`, `cutter.sh merge` and
   `revert.sh`; never `controller-tick.sh` (the tick has run before `controller-run.sh` wakes this session; the
