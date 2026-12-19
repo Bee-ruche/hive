@@ -108,6 +108,10 @@ class Case(unittest.TestCase):
         self.projects([REPO])
         self.delisted([])
         self.p = Project(Path(self.tmp.name) / "states")
+        # (the sample project is Bee-ruche's, the hive's own organisation: the checks are held here as for anyone else's,
+        # and test_the_hives_own_organisation_is_listed_whatever_its_age takes the exemption back)
+        self.hive_owners, listing.HIVE_OWNERS = listing.HIVE_OWNERS, ()
+        self.addCleanup(setattr, listing, "HIVE_OWNERS", self.hive_owners)
 
     def projects(self, names):
         (self.registry / hive.PROJECTS_FILE).write_text(json.dumps({"projects": names}))
@@ -364,6 +368,24 @@ class TestTheChecks(Case):
     def test_an_owner_ninety_days_old_passes(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-09-03T12:00:00Z"})
         self.assertEqual(self.failed(self.check()), [])
+
+    def test_the_hives_own_organisation_is_listed_whatever_its_age(self):
+        """The owner of the hive's own repository (hive.HIVE_ADDRESS) is not held to the age rule, whatever the case of its
+        name; any other owner is."""
+        self.assertEqual(listing.HIVE_OWNERS, (), "held as anyone's in these tests")
+        listing.HIVE_OWNERS = ("bee-RUCHE",)
+        for answer in ((200, {"created_at": "2026-12-01T00:00:00Z"}), (200, {"created_at": "yesterday"}), (None, None)):
+            with self.subTest(answer=answer):
+                self.p.answers[f"{API}/users/Bee-ruche"] = answer
+                result = self.check()
+                self.assertEqual(self.failed(result), [], result["checks"])
+                self.assertIn("the hive's own organisation (Bee-ruche)", dict((name, said) for name, _, said in result["checks"])["owner"])
+        listing.HIVE_OWNERS = ("someone-else",)
+        self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-12-01T00:00:00Z"})
+        self.assertEqual(self.failed(self.check()), ["owner", "settings", "alive", "cadence", "needs"])
+
+    def test_the_hives_own_organisation_is_the_owner_of_its_address(self):
+        self.assertEqual(self.hive_owners, ("Bee-ruche",))
 
     def test_a_project_named_in_delisted_fails_and_the_file_must_be_the_hives(self):
         self.delisted([{"repository": "bee-ruche/TOY", "date": "2026-12-01", "rule": "rule 3, a volunteer's file"}])

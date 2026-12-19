@@ -16,7 +16,8 @@ project keeps the rules below. The project is shown on the home page while it pa
 
 - its repository is public, not archived, and under an open-source license the hive's list names (MIT, Apache-2.0,
   the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense), as GitHub recognises it;
-- its owner's account is at least 90 days old;
+- its owner's account is at least 90 days old, the hive's own organisation aside (its projects are the hive's own
+  showcase);
 - its settings load, and its judge is of a kind the hive knows;
 - its runs are alive, as its feed says: the feed says a run wrote it within the last day, and no line of its ledger
   is dated more than seven hours after it (a run's longest span: within a run, the ledger's lines are saved before the
@@ -104,7 +105,8 @@ own. The checks:
 - its repository is public, not archived, under one of the licenses approved by the OSI that the listing names (MIT,
   Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0, AGPL-3.0, Unlicense), as
   GitHub recognises it;
-- the account or organisation that owns it is 90 days old at least (a speed bump, not a proof of identity);
+- the account or organisation that owns it is 90 days old at least (a speed bump, not a proof of identity), but for the
+  hive's own organisation, which owns the hive's repository: its projects are listed whatever its age;
 - its settings load with the hive's own loader, and its judge is of a kind the hive holds;
 - its feed (`feed.json` on its branch `hive-state`) says a run wrote it less than 24 hours ago, and no line of its
   ledger is dated more than seven hours after it (a run's longest span);
