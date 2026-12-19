@@ -88,7 +88,9 @@ All kinds. In K3 and K4 a shared board of lemmas is useful (P19), but its items 
 prose.
 
 **P03 The stuck rule.** A task that three established members failed on (refused, run out, given back as out of
-reach) is closed and cut again, smaller or with a lower goal (`docs/cutter.md`, "The loop"). Throwaway accounts count
+reach) is closed and cut again, smaller or with a lower goal (`docs/cutter.md`, "The loop"). The rules close it, and
+halve its goal, only once the judge refused a candidate of one of those members on it: one stuck by releases and
+deals run out alone stays open for the AI cutter or the architect (`unjudged`). Throwaway accounts count
 for nothing. All kinds with a judge.
 
 **P04 A task that cannot hold as written.** A worker that finds its task impossible as written, after an honest try,
