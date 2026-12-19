@@ -603,7 +603,7 @@ SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
-CLONER="" CLONING=""  # (the clone's container, and the folder it clones into: local.sh clone)
+CLONER="" CLONING="" REFRESHER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
@@ -644,6 +644,7 @@ leave() {
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
+  [ -z "$REFRESHER" ] || "$DOCKER" rm -f "$REFRESHER" >/dev/null 2>&1
   # (A clone stopped as it was made: its container removed, then the folder it cloned into, once Docker lists that
   # container no more; one Docker does not say is gone leaves the folder, which the next clone names.)
   if [ -n "$CLONER" ]; then
@@ -1066,7 +1067,7 @@ builder_driver() {  # <what buildx inspect said>: a stop if the builder is not o
 # with no network, which sleeps for the build's bound and a while more (removed once it ends, after the build, and as the
 # launcher leaves): the room free on its own root, which lies on that disk.
 disk_watcher_up() {
-  install_token
+  sweep_left  # (and those a killed launcher left, its watcher among them)
   DISK_WATCHER="hive-disk-$$-$RANDOM"
   docker_said run -d --init --rm --name "$DISK_WATCHER" --label hive.role=disk --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 16 --cpus 1 --memory 64m --memory-swap 64m --pull never --network none --user 65534:65534 -w /tmp \
@@ -1377,20 +1378,26 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # The gate: hive-inner has no route out; this run's gate, on it and on the default bridge, tunnels to github.com:443
 # alone (egress.py). Started for each command, waited for, and removed at its end.
 
-sweep_gates() {  # the gates a launcher of this install left running as it was killed with no trap run (its process is
-  # gone), removed: each held to its labels and its name, hive-egress-<pid>-<n>; a gate whose launcher still runs, this
+SWEPT=""
+sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
+  # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its
+  # labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
   # project's or another's, is left; Docker that does not answer here leaves them all to the next run
-  local ids id name pid
+  local role ids id name pid
   install_token
-  ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-egress-[0-9]+-[0-9]+\$" --filter "label=hive.role=egress" \
-    --filter "label=hive.install=$INSTALL_TOKEN") || return 0
-  for id in $ids; do
-    [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
-    name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
-    [[ $name =~ ^/hive-egress-([0-9]+)-[0-9]+$ ]] || continue
-    pid="${BASH_REMATCH[1]}"
-    [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
-    docker_said rm -f "$id" >/dev/null
+  [ -z "$SWEPT" ] || return 0
+  SWEPT=1
+  for role in egress clone refresh disk; do
+    ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-$role-[0-9]+-[0-9]+\$" --filter "label=hive.role=$role" \
+      --filter "label=hive.install=$INSTALL_TOKEN") || return 0
+    for id in $ids; do
+      [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
+      name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
+      [[ $name =~ ^/hive-$role-([0-9]+)-[0-9]+$ ]] || continue
+      pid="${BASH_REMATCH[1]}"
+      [ "$pid" != "$$" ] && ! kill -0 "$pid" 2>/dev/null || continue
+      docker_said rm -f "$id" >/dev/null
+    done
   done
 }
 egress_up() {
@@ -1399,7 +1406,7 @@ egress_up() {
   fi
   [ "$("$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null)" = true ] \
     || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
-  sweep_gates
+  sweep_left
   GATE_UP=1
   "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
     --cpus 1 --memory 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
@@ -1474,10 +1481,14 @@ take_state() {
   watch_clock_and_owner "$STATE"  # (with no network, reading an owner and a clock: the places are checked after it)
   STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
   # (Bounded in time, GIT_SECONDS, and on the disk that holds the state, as a command in the sandbox is on the clone's:
-  # within, state_free. Past either, the container's client is stopped, which stops its git.)
+  # within, state_free. Past either, the container's client is stopped, which stops its git. The container has a name of
+  # this run's own and this install's label: removed by its name as the launcher leaves, and swept by the next run if
+  # its launcher was killed with no trap run, sweep_left.)
   disk_past
-  said=$(WITHIN_DISK=state_free GIT_MEMORY_KB="" within "$GIT_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=refresh \
-    --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+  install_token
+  REFRESHER="hive-refresh-$$-$RANDOM"
+  said=$(WITHIN_DISK=state_free GIT_MEMORY_KB="" within "$GIT_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$REFRESHER" --network "$INNER" \
+    --label hive.role=refresh --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
     --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state" "${PROTOCOL_MOUNT[@]}" "$IMAGE" sh -c '
       if [ -d /hive/state/.git ]; then
         git -C /hive/state fetch --quiet --depth 1 "$1" hive-state && git -C /hive/state -c core.symlinks=false reset --quiet --hard FETCH_HEAD \
@@ -1486,6 +1497,7 @@ take_state() {
         git -c core.symlinks=false clone --quiet --depth 1 --branch hive-state "$1" /hive/state
       fi && python3 -I -c "$2"' sh "$PROJECT_URL" "$STATE_ASIDE_PY")
   code=$?
+  [ "$code" -ne 0 ] || REFRESHER=""  # (ended well: --rm removed it)
   [ ! -s "$DISK_PAST" ] || die "taking the project's state took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: read nothing of $STATE, and tell the user"
   [ "$code" -eq 0 ] \
     || die "the project's state could not be taken from $PROJECT_URL: run the command again; if it fails again, stop and tell the user (the project's repository may have no branch hive-state yet, or GitHub may not answer)"
@@ -2692,6 +2704,7 @@ case "$COMMAND" in
       die "$CLONE already holds files: the clone is made once, into an empty folder"
     fi
     cloning="$(dirname "$CLONE")/+$FORK.cloning"
+    sweep_left  # (a clone's container a killed launcher left goes first: nothing writes in that folder once it is named)
     if [ -e "$cloning" ] || [ -L "$cloning" ]; then
       { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
         || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
@@ -2710,7 +2723,8 @@ case "$COMMAND" in
     CLONER="hive-clone-$$-$RANDOM"
     disk_past
     WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$CLONER" --network "$INNER" --label hive.role=clone \
-      --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
+      --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+      --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
       git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
     code=$?
     [ ! -s "$DISK_PAST" ] \

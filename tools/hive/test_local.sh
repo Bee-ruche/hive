@@ -1709,7 +1709,7 @@ STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy
 check "go: check, refresh, setup and next, in that order, their lines passed through, check's login given to the rest" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && printf "%s\n" "$OUT" | grep -qx "LOCAL state $HOME/.hive/state/Bee-ruche/toy" \
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
-   && [ "$(grep -o "hive.role=[a-z]*" "$STUB_DIR/calls" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
+   && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
 STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/toy --login alice
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
@@ -2270,7 +2270,7 @@ check "clone: the fork's size asked of GitHub's API first, with no token" eval \
    && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ]'
 check "clone: made in a folder of its own beside the clone's place, by a container of its own name, then renamed into place" eval \
   'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
-   && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone " "$STUB_DIR/calls" \
+   && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls" \
    && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
 # A half-made folder, beside the clone's place (a clone stopped as it was made, its launcher killed with no trap run) or
 # at it (an older launcher's clone stopped in place, with no index): never used, never removed by the launcher; one line
@@ -2339,13 +2339,16 @@ LAUNCHER="$saved_launcher"; took=$(( $(date +%s) - started ))
 check "refused: a clone past its time (the tests' copy: 3 s), stopped" eval '[ "$took" -lt 15 ] && refused 2 "the fork could not be cloned from"'
 rm -rf "$CLONE" && mv "$T/clone-aside" "$CLONE"
 launch refresh --project Bee-ruche/toy
-check "refresh: the state, read-write for this command alone" eval '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh"'
+check "refresh: the state, read-write for this command alone, by a container of a name of its own and this install's label" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state" "$STUB_DIR/mounts.refresh" \
+   && grep -q "^run .* --name hive-refresh-[0-9]*-[0-9]* --network hive-inner --label hive.role=refresh --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls"'
 # Taking the state, bounded on the disk that holds ~/.hive as the clone is: past it, stopped, and one line says so.
 rm -f "$STUB_DIR"/df-calls.*; started=$(date +%s)
 STUB_DF_FREE="100000000 90000000" STUB_REFRESH_SLEEP=40 launch refresh --project Bee-ruche/toy
 took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
-check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said" eval \
-  '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped"'
+check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said, its container removed by its name" eval \
+  '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped" \
+   && grep -q "^rm -f hive-refresh-[0-9]*-[0-9]*\$" "$STUB_DIR/calls"'
 # The state's files named as an agent's instructions or settings, at any depth (its .git apart), removed from its work
 # tree once it is taken, and said; the state's own files kept.
 STATE_DIR="$HOME/.hive/state/Bee-ruche/toy"
@@ -2560,9 +2563,13 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
-for c in "hive-egress-999999-1" "hive-egress-$$-2"; do
+for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-clone-$$-2" \
+    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another"; do
+  role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
+  case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
+  c="${c%%:*}"
   echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
-  printf '%s\n' hive.role=egress "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
+  printf '%s\n' "hive.role=$role" "hive.install=$token" > "$STUB_DIR/labels.$c"
 done
 mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted"
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
@@ -2572,6 +2579,9 @@ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login 
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
+check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
+  '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
+   && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
   '[ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
