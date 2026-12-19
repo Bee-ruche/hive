@@ -188,7 +188,9 @@ language, and what a project shares there (drivers, headers) is the project's to
 may call the skeleton's macros. So a skeleton's macros never place a caller's tokens where a macro name or a `!` goes,
 and never re-emit them as items or statements (`$($t)*`, or a `$name:ident` followed by `!`): a unit could then put a
 refused call together through them. A skeleton macro that only forwards to a fixed macro, as tcpdump's `nd_print!` does
-into `format_args!`, the caller's tokens staying its arguments, is fine.
+into `format_args!`, the caller's tokens staying its arguments, is fine. Nor does a skeleton re-export, under any name,
+`env`, `option_env`, or the include and asm macros (`pub use std::env as e;`): a unit's `use` of that name would read
+as none of them.
 
 ## What the project's programs are given
 
