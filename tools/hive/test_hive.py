@@ -37649,11 +37649,20 @@ if args[:1] == ["inspect"]:  # (whether a container runs: the volume's holder; g
     gone = os.environ.get("FAKE_HOLDER_GONE") == "1" or (os.environ.get("FAKE_HOLDER_GONE") == "after" and os.path.exists(os.path.join(fake, "unit-ran")))
     print("true" if args[-1] in names() and not gone else "false")
     sys.exit(0)
-if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp copies it: a link kept a link)
+if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp copies it: a link kept a link; to « - », one tar
+    # on its output, every byte a file claims in it, holes and all)
     import shutil
     holder, inside = args[1].split(":", 1)
     if os.environ.get("FAKE_CP_FAILS") or holder not in holders():
         sys.exit(1)
+    if args[2] == "-":
+        import tarfile
+        try:
+            with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tar:
+                tar.add(os.path.join(volumes, holders()[holder]), arcname=".")
+        except OSError:  # (its reader stopped reading)
+            pass
+        sys.exit(0)
     shutil.copytree(os.path.join(volumes, holders()[holder]), args[2], symlinks=True, dirs_exist_ok=True)
     sys.exit(0)
 if args[:1] == ["run"] and "-d" in args:  # (the volume's holder: it runs until it is removed)
@@ -37691,6 +37700,8 @@ if args[:1] == ["run"]:
         open(os.path.join(fake, "unit-ran"), "w").close()
     if unit and os.environ.get("FAKE_FILL"):  # (the unit fills its /out: more than the check takes)
         open(os.path.join(mounts["/out"], "huge"), "wb").truncate(int(os.environ["FAKE_FILL"]))
+    if unit and os.environ.get("FAKE_SPARSE"):  # (a file that claims far more than it fills: its holes take no page)
+        open(os.path.join(mounts["/out"], "holes"), "wb").truncate(int(os.environ["FAKE_SPARSE"]))
     if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
         os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
     if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
@@ -37935,12 +37946,21 @@ check_unit() {
         self.assertEqual(holder[-3:], ["sh", "-c", "read -r held || :"], "it runs nothing of the unit's: it holds the volume")
         (unit,) = [c for c in calls if c[:1] == ["run"] and "-d" not in c and c[-3] == "unit"]
         self.assertIn(f"type=volume,source={volume},target=/out", unit)
-        (copied,) = [c for c in calls if c[:1] == ["cp"]]
-        self.assertEqual(copied[1], f"{name}:/hold/.")
-        self.assertLess(calls.index(unit), calls.index(copied))
+        counted, copied = [c for c in calls if c[:1] == ["cp"]]
+        self.assertEqual((counted[1:], copied[1]), ([f"{name}:/hold/.", "-"], f"{name}:/hold/."), "its stream counted first, then copied")
+        self.assertTrue(copied[2].endswith("/x/out"), copied)
+        self.assertLess(calls.index(unit), calls.index(counted))
         self.assertEqual(os.listdir(self.tmp / "volumes"), [], "the volume removed")
         self.assertNotIn(name, (self.tmp / "running").read_text().split(), "its holder removed")
         self.check.write_text(self.check.read_text().replace("OUT_BYTES_MOST=1073741824", "OUT_BYTES_MOST=4096"))
+        # (a file with holes fills no page of the volume, and docker cp writes every byte it claims: docker cp's own stream
+        # of it is counted first, and past what the check takes nothing of it is written on this machine)
+        (self.tmp / "docker.log").unlink()
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_SPARSE": str(5 << 30), "FAKE_WORD": "differs"})
+        self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), err)
+        copies = [c for c in self.docker_calls() if c[:1] == ["cp"]]
+        self.assertEqual([c[2] for c in copies], ["-"], "its stream counted, never copied here")
+        self.assertIn("holds more than the check takes", (self.home / ".hive/controller/owner__toy.check-log").read_text())
         for more, why in (({"FAKE_FILL": "8192"}, "a /out fuller than the check takes"), ({"FAKE_HOLDER_GONE": "after"}, "its holder gone before the copy"),
                           ({"FAKE_CP_FAILS": "1"}, "the copy failed"), ({"FAKE_HOLDER_GONE": "1"}, "no holder: no unit run"),
                           ({"FAKE_VOLUME_FAILS": "1"}, "no /out made: no unit run")):

@@ -504,8 +504,10 @@ The hive's part is the same for every project:
   when the whole check runs out of its time);
 - the unit's `/out`, a volume in Docker's memory, bounded where the unit writes it (`OUT_BYTES_MOST` and a margin for its
   pages, `OUT_FILES_MOST` and a margin of entries), held by a container of the check's own, which runs nothing of the
-  unit's, until what the unit wrote is copied out (`docker cp`, bounded by the volume's size), then removed: a `/out`
-  fuller than the check takes, or one not copied out whole, is `CANNOT unit-unchecked`, never a FAIL;
+  unit's, until what the unit wrote is copied out by `docker cp`, then removed. `docker cp`'s own stream of it is counted
+  first, and kept nowhere: past `OUT_STREAM_MOST` nothing of it is written on the machine (a file with holes fills no page
+  of the volume, and `docker cp` writes every byte it claims). A `/out` fuller than the check takes, or one not copied
+  out whole, is `CANNOT unit-unchecked`, never a FAIL;
 - the log, bounded.
 
 The bootstrap fills the project's part, and the person reads it whole and types their yes to it at their terminal when

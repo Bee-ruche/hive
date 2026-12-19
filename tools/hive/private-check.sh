@@ -264,7 +264,9 @@ fresh() {  # fresh: the exchange emptied (/in, /out, /keep), for a unit or a bui
 # pages, OUT_FILES_MOST and a margin of entries: a full one leaves more than safe_out takes, so that the unit is CANNOT),
 # labelled; held by a container of the check's own, which runs nothing of the unit's, while the unit runs and until what
 # it wrote is copied out (a volume in memory is emptied once no container holds it); copied by docker cp to $EXCHANGE/out,
-# bounded by the volume's size, which safe_out then reads as before.
+# which safe_out then reads as before, once docker cp's own stream of it is measured and found within OUT_STREAM_MOST: the
+# volume's size counts the pages a file fills, and a file with holes fills none of what it claims, which docker cp writes
+# whole.
 out_volume() {  # out_volume VOLUME HOLDER: the volume made and its holder running; status 1 otherwise
   bounded 60 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
     --opt "o=size=$((OUT_BYTES_MOST + OUT_FILES_MOST * 16384 + 1048576)),nr_inodes=$((OUT_FILES_MOST + 16)),uid=65534,gid=65534,mode=0700" \
@@ -280,9 +282,23 @@ held_running() {  # held_running HOLDER: status 0 while the holder runs (its vol
 }
 
 out_copied() {  # out_copied VOLUME HOLDER: what the unit left in its /out copied to $EXCHANGE/out while the holder still holds
-  # it; then the holder and the volume removed. Status 1 when it was not read whole (the holder gone, the copy failed)
-  local ended=0
-  held_running "$2" && MSYS_NO_PATHCONV=1 bounded 300 docker cp "$2:/hold/." "$(host_path "$EXCHANGE/out")" < /dev/null >> "$LOG" 2>&1 || ended=1
+  # it; then the holder and the volume removed. Status 1 when it was not read whole (the holder gone, the copy failed) or
+  # claims more than the check takes. Its size first, as docker cp streams it, counted as it passes and kept nowhere, the
+  # count cut one byte past OUT_STREAM_MOST: nothing of it is written here before that count holds (the holder holds the
+  # volume read-only and runs nothing else, and the unit's container is gone: what is counted is what is copied)
+  local ended=0 streamed=""
+  if held_running "$2"; then
+    streamed="$(MSYS_NO_PATHCONV=1 bounded 300 sh -c 'docker cp "$0" - 2> /dev/null | head -c "$1" | wc -c' "$2:/hold/." "$((OUT_STREAM_MOST + 1))" \
+      < /dev/null 2>> "$LOG" | tr -d ' \r')"
+    if [[ "$streamed" =~ ^[0-9]{1,15}$ ]] && [ "$streamed" -le "$OUT_STREAM_MOST" ]; then
+      MSYS_NO_PATHCONV=1 bounded 300 docker cp "$2:/hold/." "$(host_path "$EXCHANGE/out")" < /dev/null >> "$LOG" 2>&1 || ended=1
+    else
+      echo "(the unit's /out, as docker cp streams it, holds more than the check takes (${streamed:-unread} bytes counted, $OUT_STREAM_MOST at most): nothing of it copied)" >> "$LOG"
+      ended=1
+    fi
+  else
+    ended=1
+  fi
   stop_containers "name=^$2\$"
   docker volume rm -f "$1" < /dev/null > /dev/null 2>&1
   return "$ended"
@@ -536,5 +552,6 @@ stop_all() {  # stop_all [quick]: every container this check started, removed in
 SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 OUT_UNREAD=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
 LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept
 OUT_FILES_MOST=10000 OUT_BYTES_MOST=1073741824  # what the unit may leave in /out for the trusted side: files, bytes
+OUT_STREAM_MOST=$((OUT_BYTES_MOST + (OUT_FILES_MOST + 16) * 3072 + 1048576))  # the most of docker cp's stream of it: those bytes, and each entry's headers
 if [ "${1:-}" = --self-test ]; then shift; self_test "$@"; exit; fi
 main "$@"; exit
