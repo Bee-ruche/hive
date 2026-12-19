@@ -21763,6 +21763,31 @@ class TestTheArchitectsGuide(unittest.TestCase):
         branches, published = ast.literal_eval(ran.stdout.strip())  # (a dict and a name, as remote_branches gives them)
         self.assertEqual((sorted(branches), published), (["hive", "main"], "main"))
 
+    def test_a_forecast_of_the_controller_counts_the_tick_its_own_update_may_take(self):
+        """A simulated trial of 19 December 2026: a tick of the controller went on its own update, and the publication
+        came a tick later than the AI had said. The guide says a tick may be spent so, and has the AI read controller.sh
+        show before it gives a time; the code does what it says: another script than the advised one acts on nothing,
+        WAIT tick, exit 11, which show tells in those words."""
+        guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
+        waits = guide[guide.index("**How long each wait lasts: the code's own cadences.**"):guide.index("**Announced at step 1: the bee's session.**")]
+        for said in ("**A tick may be spent on the controller itself**: when the hive advises a new commit whose `controller-tick.sh` is not the one "
+                     "that ran, that tick takes the new commit into its clone and acts on nothing (`WAIT tick`), and the next tick acts",
+                     "A tick that finds another going (`WAIT busy`) or Docker as full as the config allows (`WAIT docker`) is spent the same way",
+                     "**Before you give a time, read `controller.sh show <PROJECT>`**", "« That tick only WAITED »",
+                     "« Waiting for you: … already told to you »", "say that one tick more is possible"):
+            self.assertIn(said, waits)
+        self.assertIn("for the controller's waits, `controller.sh show` read first, below", guide)
+        self.assertIn("(one more where a tick is spent on the controller's own update: read `controller.sh show` before you give a time)", guide)
+        self.assertIn("a tick may be spent updating the controller itself, when the hive has just advised a new one", architect)
+        tick, show = self.read("tools/hive/controller-tick.sh"), self.read("tools/hive/controller.sh")
+        self.assertIn('if [ "$self_blob" != "$tool_blob" ]; then', tick)
+        self.assertIn("this tick ran another script than the advised commit'\"'\"'s (the clone is now at it): the next tick runs the advised one", tick)
+        self.assertIn('commit="$advised"; beat 11 tick; return 11', tick)
+        self.assertIn("beat 11 busy", tick)
+        self.assertIn("beat 11 docker; return 11", tick)
+        self.assertIn('11) echo "That tick only WAITED (the WAIT line below says on what): nothing was done.', show)
+        self.assertIn('echo "Waiting for you: $(grep -a -c \'^HELD \' "$base.out") item(s) already told to you;', show)
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):

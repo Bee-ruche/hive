@@ -241,7 +241,8 @@ to tell them it ended (two simulated trials of 18 December 2026: waits of twenty
 and « regarde à nouveau » typed again and again). At each one, say in two or three lines: what runs now, and where they
 see it (their terminal, the bee's session, the run's page `https://github.com/<PROJECT>/actions`, `controller.sh
 show`); about how long, from a figure you read, never guessed (the launch's 30 minutes a wait, `next_minutes` in
-`hive.yml`, `pace_minutes` in the controller's config, the judgements' time `measure` printed); and when to come back,
+`hive.yml`, `pace_minutes` in the controller's config, the judgements' time `measure` printed; for the controller's
+waits, `controller.sh show` read first, below); and when to come back,
 as a time on their own clock (`date +%H:%M` on this machine, never UTC unless theirs is), with the words to write you
 then (« regarde si le contrôleur a publié »). Say once that you cannot tell them first. Where the wait is an hour or
 less and they stay near, offer instead to keep watching in this turn: a look every five minutes, read-only, each a
@@ -271,7 +272,15 @@ demandent rien »):
   a later one once its check is green and no run writes, then `<published>` is brought into `<branch>` at the next
   ones: two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20), one or two more
   for that last step. A cut is opened at one tick and merged at a later one; a change of the orders
-  the person merged is read at the next tick. A session the tick wakes lasts 45 minutes at most.
+  the person merged is read at the next tick. A session the tick wakes lasts 45 minutes at most. **A tick may be spent
+  on the controller itself**: when the hive advises a new commit whose `controller-tick.sh` is not the one that ran,
+  that tick takes the new commit into its clone and acts on nothing (`WAIT tick`), and the next tick acts; so the next
+  action may come one tick later than you count (a simulated trial of 19 December 2026: a publication a tick later
+  than the time said). A tick that finds another going (`WAIT busy`) or Docker as full as the config allows
+  (`WAIT docker`) is spent the same way. **Before you give a time, read `controller.sh show <PROJECT>`** (it reads and
+  changes nothing): when it last ticked and its pace, what that tick did (« That tick only WAITED », with its `WAIT`
+  line), its last ticks, and what waits for the person rather than for it (« Waiting for you: … already told to
+  you »); count from its last tick, and say that one tick more is possible.
 - **The opening**: its merge counts from the next run, about `next_minutes` later.
 
 **Announced at step 1: the bee's session.** Step 3 ends with the architect's own work accepted by the judge, made by
@@ -1866,7 +1875,9 @@ install it.
    orders held by itself (no `controller.sh retry`; at an advised hive older than this, and at the first tick of a hive
    that holds it, which has no record yet of the orders before it, the person runs
    `controller.sh retry <owner/name> accept:<the key due gave>` once), checks the newest and, its check and its reviewer
-   passing, publishes it. Without a check, `publish` stays `no` and every acceptance is told to the person.
+   passing, publishes it, in the ticks "How long each wait lasts" counts (one more where a tick is spent on the
+   controller's own update: read `controller.sh show` before you give a time). Without a check, `publish` stays `no`
+   and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
