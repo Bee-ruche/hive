@@ -496,6 +496,22 @@ class TestTheRustImagesRule(Base):
                 signal.alarm(left)
                 self.assertGreaterEqual(left, 28, "the outer clock still runs")
             self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            # Its alarm firing as the body ends (here, the cancel itself interrupted): the handler and the outer alarm are
+            # given back all the same.
+            signal.alarm(100)
+            real = signal.alarm
+
+            def late(seconds):
+                if seconds == 0 and late.first:
+                    late.first = False
+                    raise reference.Refusal("the clock fired as the body ended")
+                return real(seconds)
+            late.first = True
+            with mock.patch.object(reference.signal, "alarm", side_effect=late), self.assertRaises(reference.Refusal):
+                with reference.candidate_clock(5, "the check"):
+                    pass
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            self.assertGreaterEqual(signal.alarm(0), 98)
         finally:
             signal.alarm(0)
             signal.signal(signal.SIGALRM, found)

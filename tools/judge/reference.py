@@ -333,10 +333,12 @@ def candidate_clock(seconds, what):
     try:
         yield
     finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
-        if left:
-            signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
+        try:
+            signal.alarm(0)  # (cancelled first: should it fire as the body ends, what follows is given back all the same)
+        finally:
+            signal.signal(signal.SIGALRM, previous)
+            if left:
+                signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
 
 
 def units_own_rust(folder, files):
