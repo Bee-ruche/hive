@@ -98,7 +98,9 @@ Have each of these before any step. The sections below say each in full.
 - **An assistant that fits**: one that runs commands and, through Docker, reads files with a tool of its own ("Which
   assistants fit", below).
 - **An empty folder to open your assistant in**, such as `hive-desk` in your home folder, on your own machine.
-- **About a gigabyte of disk**, and several minutes, for the first build through Docker.
+- **About a gigabyte of disk**, and several minutes, for the first build through Docker. A project's own build may
+  take up to 8 GiB of the disk that holds Docker's images, and must leave 1 GiB free there: the launcher stops it
+  past either.
 - **Time:** the session stays open while your assistant waits, up to 90 minutes each time.
 - **Your plan's usage settings checked** ("What it costs you and what it cannot touch").
 
@@ -184,7 +186,8 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
   (your router, the other machines and services on that network, and Docker's other containers). The launcher refuses
   a Dockerfile that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its
   digest, and builds it in a builder of its own (a container Docker keeps, with its cache, bounded to 2 processors and
-  4 GiB of memory where Docker's buildx allows it), which sees none of your machine's images, sign-ins or files.
+  4 GiB of memory where Docker's buildx allows it, its cache trimmed to 10 GiB after each build), which sees none of
+  your machine's images, sign-ins or files.
   Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN` step downloads, come from
   the network as they are, unpinned.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the
@@ -208,6 +211,9 @@ nothing installed on your machine:
 - **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. Its command may take up to 8 GiB of
   the disk that holds the clone, and must leave 1 GiB free there: the launcher looks every 5 seconds, and stops it past
   either. A project that needs more cannot be worked this way today.
+- **the clone:** your fork is cloned only if GitHub's API weighs it at 2 GiB at most (its history, packed), within
+  30 minutes. The clone, the project's state and the launcher's own fetches are held to the sandbox's bound on the
+  disk that holds `~/.hive` (8 GiB taken, 1 GiB left free).
 
 One limit today:
 - **One task now only.** The scheduled worker ("Set it up once") is not written for this way yet. After your first
@@ -267,7 +273,8 @@ The check asks nothing of the hive and costs nothing: when it ends well, Docker,
 answer, and that is your first success, which your assistant tells you. Then it makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
 the launcher. The project's own image is built later, at its first command in the sandbox, with network access
-(several minutes; the two images take about a gigabyte of disk). Before it asks for a task, your assistant tells you
+(several minutes; the two images take about a gigabyte of disk, and a project's own build is stopped past 8 GiB of
+Docker's disk, or with less than 1 GiB left free there). Before it asks for a task, your assistant tells you
 what an ask may bring within its 90 minutes, and asks nothing when no task is known to come. The pushes sign in with
 the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
 account): they open no sign-in window.
