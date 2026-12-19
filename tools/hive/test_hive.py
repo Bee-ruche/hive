@@ -41487,7 +41487,7 @@ class TestThePreflight(unittest.TestCase):
               "  - Token: gho_************************************\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n")
 
     def run_it(self, system="Linux", status=None, signed_in=True, helper="!/usr/bin/gh auth git-credential", docker=0, groups="archi docker", docker_said="",
-               missing=(), buildx=0, identity="Octo Cat"):
+               missing=(), buildx=0, identity="Octo Cat", codex=False, args=()):
         folder = Path(tempfile.mkdtemp(prefix="preflight-"))
         self.addCleanup(shutil.rmtree, folder, True)
         bin_ = folder / "bin"
@@ -41497,7 +41497,10 @@ class TestThePreflight(unittest.TestCase):
             "git": f"#!/bin/sh\ncase \"$1 $2 $3\" in '--version  ') echo 'git version 2.47.0' ;; 'config --get user.name'|'config --get user.email') "
                    f"[ -n {shlex.quote(identity)} ] || exit 1; echo {shlex.quote(identity)} ;; config*) printf '%s\\n' {shlex.quote(helper)} ;; *) exit 9 ;; esac\n",
             "docker": f"#!/bin/sh\n[ \"$1 $2\" != 'buildx version' ] || exit {buildx}\n[ \"$1\" = info ] || exit 9\nprintf '%s\\n' {shlex.quote(docker_said)} >&2\nexit {docker}\n",
-            "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n"}
+            "id": f"#!/bin/sh\necho {shlex.quote(groups)}\n", "uname": f"#!/bin/sh\necho {system}\n",
+            # (Claude Code's version, as `claude --version` prints it: no model is called; anything else it is asked fails the test)
+            "claude": "#!/bin/sh\n[ \"$1 $#\" = '--version 1' ] || exit 9\necho '2.1.346 (Claude Code)'\n",
+            **({"codex": "#!/bin/sh\nexit 9\n"} if codex else {})}
         for name, text in stand_ins.items():
             if name not in missing:
                 (bin_ / name).write_text(text)
@@ -41511,7 +41514,7 @@ class TestThePreflight(unittest.TestCase):
             (bin_ / name).write_text(f"#!/bin/sh\nexec {shlex.quote(real)} \"$@\"\n")
             os.chmod(bin_ / name, 0o755)
         log = folder / "log"
-        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT)], env={"PATH": str(bin_), "HOME": str(folder), "GH_DEBUG": "api"},
+        ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *args], env={"PATH": str(bin_), "HOME": str(folder), "GH_DEBUG": "api"},
                              capture_output=True, text=True, timeout=120, cwd=folder)
         self.assertEqual(ran.stderr, "")
         return ran.returncode, ran.stdout.splitlines()
@@ -41519,13 +41522,43 @@ class TestThePreflight(unittest.TestCase):
     def test_a_ready_machine_is_all_ok(self):
         code, lines = self.run_it()
         self.assertEqual(code, 0, lines)
-        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 9, lines)
+        self.assertEqual([line.split(" ")[0] for line in lines], ["OK"] * 10, lines)
         self.assertIn("OK git has an identity for your commits", lines)
         self.assertIn("OK gh signed in to github.com as octo-cat", lines)
         self.assertIn("OK gh's token holds the workflow scope", lines)
         self.assertIn("OK git pushes to github.com through gh", lines)
         self.assertIn("OK Docker answers without sudo", lines)
         self.assertIn("OK Docker's buildx component answers", lines)
+        self.assertIn("OK claude (Claude Code) answers here (2.1.346 (Claude Code)): it has a file reader and runs shell commands, as your bee's "
+                      "session (step 3) needs, and the controller (step 4) runs it headless (claude -p)", lines)
+        self.assertEqual(self.run_it(args=("--controller",))[0], 0)
+
+    def test_the_assistants_said_plainly_and_claude_needed_for_the_controller(self):
+        """A simulated trial of 18 December 2026, Codex CLI as the architect's AI: its bee stopped (no file reader of its own,
+        which the bee's card asks), and the controller ran Claude Code's claude -p, which nothing had said. Whatever the
+        assistant the person talks to, the check says what this machine holds: no claude is a NOTE, MISSING once the
+        controller is wanted (--controller); codex found is said with what it cannot be."""
+        code, lines = self.run_it(missing=("claude",))
+        self.assertEqual(code, 0, lines)
+        self.assertIn("NOTE claude (Claude Code) is not on this PATH: your bee's session (step 3) needs an assistant with a file reader of its own "
+                      "that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever assistant you talk to. "
+                      "With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login) for those two "
+                      "(docs/architect.md, \"Which assistants fit\")", lines)
+        code, lines = self.run_it(missing=("claude",), args=("--controller",))
+        self.assertEqual(code, 1, lines)
+        self.assertTrue([line for line in lines if line.startswith("MISSING claude (Claude Code) is not on this PATH, and the controller runs it "
+                                                                   "headless (claude -p, with Claude Code's own permission flags)")], lines)
+        code, lines = self.run_it(missing=("claude",), codex=True)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: it can be the assistant you talk to here; "
+                                                                   "as your bee it needs a file reader of its own")], lines)
+        for args in (("--controler",), ("--controller", "x")):
+            with self.subTest(args=args):
+                folder = Path(tempfile.mkdtemp(prefix="preflight-"))
+                self.addCleanup(shutil.rmtree, folder, True)
+                ran = subprocess.run([shutil.which("bash"), str(self.SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=folder)
+                self.assertEqual((ran.returncode, ran.stdout), (2, ""), ran.stderr)
+                self.assertIn("preflight.sh [--controller]", ran.stderr)
 
     def test_each_missing_piece_names_the_persons_fix(self):
         for case, given, said in (
