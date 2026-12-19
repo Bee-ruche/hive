@@ -36602,6 +36602,18 @@ class TestTheBound(unittest.TestCase):
         self.assertEqual(loops, {"bounded.sh": 1, "controller-tick.sh": 3, "controller.sh": 1, "cutter.sh": 2, "due-tick.sh": 3, "private-check.sh": 2},
                          "every such wait, counted")
 
+    def test_scrub_cuts_what_looks_like_a_key_and_keeps_a_commit_where_asked(self):
+        # (below the text the tick holds: role.sh's .role-errors and controller-run.sh's .replies; with hex, the runs of
+        # lowercase hexadecimal digits alone a reply names, a commit's or a digest's, kept whole)
+        said = "commit 8686423603d96b713d04d0a5862dfa420998a257 token=abc AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 ghp_abcdefghijkl\n"
+        def scrub(*argv):
+            return subprocess.run([shutil.which("bash"), "-c", '. "$0" && scrub "$@"', str(self.SHARED), *argv], input=said, capture_output=True,
+                                  text=True, timeout=60).stdout
+        self.assertEqual(scrub(), "commit 8686... token=... AbCd... ghp_...\n")
+        self.assertEqual(scrub("hex"), "commit 8686423603d96b713d04d0a5862dfa420998a257 token=... AbCd... ghp_...\n")
+        block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
+        self.assertNotIn("scrub", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
+
     def test_no_git_asks_anyone_for_anything(self):
         # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
         # told to ask nothing, the caller's environment unchanged)
@@ -38194,6 +38206,22 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                                         "2026-12-14T00:00:03Z role cutter FAILED: it answered cannot (codes: none); it ran cutter.sh check 0 time(s) and publish 0 time(s)"])
         self.assertRegex(journal[3], r"^\S+Z session ")
         self.assertEqual(len(journal), 4, "role.sh's CANNOT and FAILED lines alone, before the session's")
+
+    def test_the_sessions_reply_and_its_errors_reach_the_replies_scrubbed(self):
+        """What the session wrote goes to .replies, which controller.sh show prints: anything like a key cut short, as role.sh
+        scrubs a role's words (bounded.sh's scrub); the commits and digests the reply names kept whole."""
+        commit = "8686423603d96b713d04d0a5862dfa420998a257"
+        say = (f"The pin is ready to take: {commit}.\nAn odd line token=Zq9SECRETabc, Authorization: Bearer Kx8SECRET\n"
+               "ghp_SECRETSECRETSECRET1234\nJOURNAL backlog:4:1 told")
+        code, out, err = self.go(self.P, "--digest", self.digest(), "--ai", "fake-ai",
+                                 more={"FAKE_AI_SAY": say, "FAKE_AI_ERR": "warning: api_key=Wv7SECRET and AbCdEfGhIjKlMnOpQrStUvWxYz0123456789\n"})
+        self.assertEqual(code, 0, err)
+        replies = self.file("replies")
+        self.assertIn(commit, replies, "a commit the reply names, kept whole")
+        self.assertNotIn("SECRET", replies)
+        self.assertIn("token=...", replies)
+        self.assertIn("AbCd...", replies, "on its errors, a long run cut")
+        self.assertIn("session backlog:4:1 told", self.file("journal"), "its last line read before it was scrubbed")
 
     def test_an_ai_not_signed_in_where_the_scheduler_runs_it_is_said_plainly(self):
         # (a simulated trial, 17 December 2026: the first cron tick's session said « Not logged in », its sign-in only a variable

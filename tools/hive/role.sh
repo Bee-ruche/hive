@@ -187,21 +187,8 @@ stopped() {  # (in this order: the session's KILL may end role.sh a second after
 trap stopped TERM INT HUP
 bounded() { held_group "$@" < /dev/null; }  # bounded SECONDS COMMAND…: the command, its input none, killed past SECONDS (124)
 plain() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-# scrub: what a program said, made fit for the person's .role-errors: printable, and anything like a key cut short. A value
-# after a name like a key's, whatever its case (quoted, "…" or '…', whole; else up to the next space), a cookie's line, a
-# known token's prefix, and a long run of letters and digits; a quote left open, its value to the line's end. (Its patterns
-# made at its first call alone, on a role's error: each letter of a word in both cases, [bB][eE]...)
-ci() { printf '%s\n' "$1" | awk '{ out = ""; for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); out = out (c ~ /[a-z]/ ? "[" c toupper(c) "]" : c) } printf "%s", out }'; }
-scrub() {
-  if [ -z "${named:-}" ]; then
-    named="($(ci bearer)|$(ci basic)|$(ci token)|$(ci authorization)|$(ci password)|$(ci passwd)|$(ci secret)|$(ci api)[_-]?$(ci key)|$(ci credential))"
-    scheme="(($(ci bearer)|$(ci basic)|$(ci digest)|$(ci token))[[:space:]]+)?" cookie="$(ci cookie)"
-  fi
-  tr -c '[:print:]\n' ' ' \
-    | sed -E "s/([A-Za-z0-9_-]*$named[A-Za-z0-9_-]*)([\"']?[[:space:]]*[=:][[:space:]]*|[[:space:]]+)$scheme(\"[^\"]*\"|'[^']*'|[^[:space:]\"'][^[:space:]]*|[\"'][^\"']*\$)/\\1\\3.../g; s/($cookie:?).*/\\1 .../" \
-    | sed -E 's/(sk-[A-Za-z]{0,3})[A-Za-z0-9_-]{6,}/\1.../g; s/(github_pat_|gh[pousr]_)[A-Za-z0-9_]+/\1.../g' \
-    | sed -E 's/([A-Za-z0-9]{4})[A-Za-z0-9_-]{24,}/\1.../g'
-}
+# (scrub, what a program said made fit for the person's .role-errors: tools/hive/bounded.sh's, sourced above)
+declare -F scrub > /dev/null || cannot "the hive's clone holds no scrub in tools/hive/bounded.sh beside role.sh"
 
 # What the role reads, made here by this script (the role has no shell, no git and no network of its own): files in
 # $work/read, which its settings let it read, and nothing else of the machine.
