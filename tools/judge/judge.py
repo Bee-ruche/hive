@@ -796,7 +796,7 @@ def fetch_history(tooling, text, token=None, budget=600):
 
 # ------------------------------------------------------------------ program
 
-def counted_apart(by_side, scenarios, instructions, most):
+def light_inputs(by_side, scenarios, instructions, most):
     """(light, without_apart): for each side an instruction-count scenario measures, its verification inputs no longer than
     `most` (--instructions-prefix, never the prefix drawn: drawn_prefix), which run again under the counter; and the
     instruction-count scenarios whose side has none. The same at every judgement of the same candidate."""
@@ -984,7 +984,7 @@ def judged(args, parser, beginning):
         if not all(by_side.values()):
             raise JudgeError("a measured side has no verification input to run again in its scenarios: invalid plugin")
         how_many = {s: -(-len(l) // (args.warmup + args.repetitions)) for s, l in by_side.items()}
-        light, without_apart = counted_apart(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)
+        light, without_apart = light_inputs(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)
         inputs_apart = 0
 
         # 2. Stopwatch measurements (the child's processor time, read by the kernel), A and B interleaved; the order of the

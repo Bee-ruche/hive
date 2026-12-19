@@ -1593,13 +1593,13 @@ class TestDrawnPrefix(unittest.TestCase):
         scenarios, counted = {"compression": "f", "decompression": "z"}, ("compression", "decompression")
         drawn = {judge.drawn_prefix(bytes([i]) * 16, 131072) for i in range(16)}
         self.assertGreater(len(drawn), 1)
-        light, without = judge.counted_apart(by_side, scenarios, counted, 131072)
+        light, without = judge.light_inputs(by_side, scenarios, counted, 131072)
         self.assertEqual(({s: [e.name for e in l] for s, l in light.items()}, without), ({"f": ["a", "b"], "z": ["c"]}, []))
-        self.assertEqual(judge.counted_apart(by_side, scenarios, counted, 50)[1], ["decompression"])
-        self.assertEqual(judge.counted_apart(by_side, scenarios, counted, 0)[1], ["compression", "decompression"])
+        self.assertEqual(judge.light_inputs(by_side, scenarios, counted, 50)[1], ["decompression"])
+        self.assertEqual(judge.light_inputs(by_side, scenarios, counted, 0)[1], ["compression", "decompression"])
         with open(judge.__file__, encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("counted_apart(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)", text)
+        self.assertIn("light_inputs(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)", text)
 
 
 class TestImage(unittest.TestCase):
