@@ -12156,6 +12156,9 @@ PROGRESS_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'sha2
 # system's choice, one column that fits a phone. Text is --ink or --ink2, never the accent; the accent stands at 4.5:1
 # at least on the light page and surface, and on the dark ones (test_hive.py computes it). Bars are drawn by an inline
 # SVG of rectangles (the accent: done; --ready: ready on the person's machine), with a <progress> for screen readers.
+# The five steps: a row of numbered marks (a column on a phone; a step done wears the accent), then each step folded
+# (details.step) but the one in progress. Every rule for them names .stepper or details.step: the home page and the
+# doctor's « Technical details » use this style too.
 SOBER_CSS = """
 :root{color-scheme:light dark;--page:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:#e1e0d9;--accent:#9a6400;--ready:#e6cb93;--code:#f3f1ea}
 @media (prefers-color-scheme:dark){:root{--page:#0d0d0d;--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--line:#34332f;--accent:#e9ab22;--ready:#6b531e;--code:#24231f}}
@@ -12194,10 +12197,29 @@ pre{margin:.5rem 0 0;padding:.6rem .7rem;white-space:pre-wrap;overflow-wrap:anyw
 code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 button{margin-top:.5rem;padding:.35rem .9rem;font:inherit;color:var(--ink);background:var(--surface);border:2px solid var(--accent);border-radius:6px;cursor:pointer}
 details summary{cursor:pointer;font-weight:600}
+summary:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+ol.stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.4rem;margin:1rem 0 .4rem;padding:0;list-style:none;counter-reset:step}
+ol.stepper li{position:relative;padding-top:2.3rem;font-size:.84rem;line-height:1.35;text-align:center;counter-increment:step;overflow-wrap:anywhere}
+ol.stepper li::before{content:counter(step);position:absolute;left:50%;top:0;width:2rem;height:2rem;margin-left:-1rem;border:2px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink2);font-weight:700;line-height:1.75rem;text-align:center}
+ol.stepper li::after{content:"";position:absolute;top:1rem;left:calc(50% + 1.1rem);right:calc(-50% + 1.1rem);height:2px;background:var(--line)}
+ol.stepper li:last-child::after{display:none}
+ol.stepper li.done::before{content:"✓";border-color:var(--accent);background:var(--accent);color:var(--surface)}
+ol.stepper li.done::after{background:var(--accent)}
+ol.stepper li.current{font-weight:650}
+ol.stepper li.current::before{border:3px solid var(--accent);color:var(--ink)}
+ol.stepper .at{display:block;color:var(--ink2);font-weight:400;font-size:.78rem}
+details.step{margin:.7rem 0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+details.step>summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem 1rem;padding:.75rem 1.1rem;font-weight:400}
+details.step>summary h2{flex:1;margin:0}
+details.step[open]>summary{border-bottom:1px solid var(--line)}
+details.step>.in{padding:.3rem 1.1rem 1rem}
 .step.current{border-left:4px solid var(--accent)}
 .lines li{margin:.2rem 0;font:.85rem/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 footer{margin-top:2rem;color:var(--ink2);font-size:.85rem}
-@media (max-width:30rem){main{padding:1rem .7rem 2rem}h1{font-size:1.4rem}.figure{font-size:2.1rem}section,.card{padding:.8rem}}
+@media (max-width:30rem){main{padding:1rem .7rem 2rem}h1{font-size:1.4rem}.figure{font-size:2.1rem}section,.card{padding:.8rem}
+ol.stepper{grid-template-columns:1fr;gap:0}ol.stepper li{min-height:2.4rem;padding:.3rem 0 .3rem 2.6rem;text-align:left}
+ol.stepper li::before{left:0;top:.2rem;margin-left:0}ol.stepper li::after{left:.95rem;right:auto;top:2.2rem;width:2px;height:calc(100% - 2rem)}
+ol.stepper .at{display:inline;margin-left:.4rem}}
 """
 PROGRESS_CSS = SOBER_CSS
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?", "yours": "▢"}
@@ -12228,7 +12250,8 @@ PROGRESS_LABELS = {
     "The settings, the charter and the first tasks": ("The project's settings, its charter and its first tasks",
                                                       "Les réglages du projet, sa charte et ses premières tâches"),
     "The hive's branch and hive-state": ("The hive's two working branches", "Les deux branches de travail de la ruche"),
-    "GitHub's settings (one typed yes)": ("GitHub's settings (your one typed yes)", "Les réglages de GitHub (votre seul yes tapé)"),
+    # (the launch sets them, under its one typed yes: the same name in « What you do now » and in the step's list)
+    "GitHub's settings (one typed yes)": ("The launch: GitHub's settings, your one typed yes", "Le lancement : les réglages de GitHub, votre seul yes tapé"),
     "The pin": ("The pin: the version of the hive your project uses", "L'épingle : la version de la ruche que votre projet utilise"),
     "The pause lifted": ("The pause lifted", "La pause levée"),
     "A first run": ("A first run of the hive on GitHub", "Une première exécution de la ruche sur GitHub"),
@@ -12334,6 +12357,7 @@ PROGRESS_SAY = {
         "go_on": "Where are we in step {step} of the hive ({title})? Tell me what comes next, and wait for my answer before "
                  "anything that needs my yes.",
         "steps": "The five steps", "step_head": "{step}. {title}", "done_of": "{done} of {total} done",
+        "timeline_done": "done", "timeline_current": "in progress, {done} of {total}", "timeline_later": "later",
         "ready_of": ", {ready} ready on your machine", "unchecked": ", and 1 for you to check", "takes": "Takes {time}.",
         "step_done": "Done.", "step_now": "Now: {label}.", "step_later": "Comes after step {before}.",
         "step_ready": "Ready on your machine: the launch publishes it.",
@@ -12390,6 +12414,7 @@ PROGRESS_SAY = {
         "go_on": "Où en est l'étape {step} de la ruche ({title}) ? Dites-moi la suite, et attendez ma réponse avant tout ce qui "
                  "demande mon accord.",
         "steps": "Les cinq étapes", "step_head": "{step}. {title}", "done_of": "Fait : {done} sur {total}",
+        "timeline_done": "fait", "timeline_current": "en cours, {done} sur {total}", "timeline_later": "ensuite",
         "ready_of": ", {ready} prêt(s) sur votre machine", "unchecked": ", et 1 à vérifier vous-même", "takes": "Durée : {time}.",
         "step_done": "Fait.", "step_now": "Maintenant : {label}.", "step_later": "Vient après l'étape {before}.",
         "step_ready": "Prêt sur votre machine : le lancement le publiera.",
@@ -12742,10 +12767,11 @@ def progress_copy(mark, text, say):
 
 def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
     """index.html, as text, in the person's language (en or fr): how far along the five steps (one percentage and its
-    bar, what is ready on the person's machine and not yet published as a lighter part of it), what they do now (with
-    the command, the line or the sentence to paste, and a Copy button), the five steps each with its percentage, its bar,
-    one plain sentence and its sub-steps, what can be shared (once the project is open, the line to share), and the
-    doctor's MISSING and WRONG lines, folded, said to be data. `local`: progress_local's answer, or None."""
+    bar, what is ready on the person's machine and not yet published as a lighter part of it, and the five steps in a
+    row: done, in progress, later), what they do now (with the command, the line or the sentence to paste, and a Copy
+    button), the five steps each with its percentage, its bar, one plain sentence and its sub-steps, folded but the one
+    in progress, what can be shared (once the project is open, the line to share), and the doctor's MISSING and WRONG
+    lines, folded, said to be data. `local`: progress_local's answer, or None."""
     if lang not in PROGRESS_LANGUAGES:
         raise HiveError(f"--lang: one of {', '.join(PROGRESS_LANGUAGES)}")
     say, index_of = PROGRESS_SAY[lang], 0 if lang == "en" else 1
@@ -12764,6 +12790,18 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
     step, done, total = progress_where(steps, current)
     percent, prepared = progress_way(steps), progress_way(steps, ready)
     heading = say["title"].format(repository=repository) if isinstance(repository, str) and repository else say["title_none"]
+    # The five steps in a row, as the figure counts them (progress_way): done before the step the person is at (whole, by
+    # progress_steps' own rule), and that one too once it is whole (the last, every step done); in progress there; later
+    # after it, even where some of its points are done already (the controller's ride with the launch). Below, the step
+    # in progress is the one open.
+    counts = [progress_counts(subs) for _, subs in steps]
+    at = ["done" if index < current or index == current and 0 < counted == counted_done else "current" if index == current else "later"
+          for index, (counted_done, counted) in enumerate(counts)]
+    timeline = [f'<ol class="stepper" aria-label="{e(say["steps"])}">']
+    for (title, _), state, (counted_done, counted) in zip(steps, at, counts):
+        timeline.append(f'<li class="{state}"' + (' aria-current="step"' if state == "current" else "") + f">{e(title_of(title))}"
+                        f'<span class="at">{e(say["timeline_" + state].format(done=counted_done, total=counted))}</span></li>')
+    timeline.append("</ol>")
     parts = ["<!DOCTYPE html>", f'<html lang="{lang}">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(PROGRESS_CSP)}">', '<meta name="referrer" content="no-referrer">',
@@ -12771,7 +12809,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
              f'<p class="kicker">{e(say["kicker"])}</p>', f"<h1>{e(heading)}</h1>",
              '<section class="overall">', f'<p class="figure">{percent} %</p>', f'<p class="soft">{e(say["of_way"])}</p>',
              f'<progress class="sr" value="{percent}" max="100">{percent} %</progress>', progress_svg(percent, prepared - percent, 100),
-             f"<p><strong>{e(say['where'].format(step=step, title=title_of(steps[current][0])))}</strong></p>",
+             f"<p><strong>{e(say['where'].format(step=step, title=title_of(steps[current][0])))}</strong></p>", *timeline,
              f"<p>{e(say['counted'].format(done=done, total=total))}</p>"]
     if ready:
         parts.append(f'<p class="soft"><span class="key"></span>{e(say["ready"].format(ready=len(ready)))}</p>')
@@ -12817,9 +12855,9 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
         status = (say["step_done"] if not any(state != "done" for label, state, _ in subs if label not in PROGRESS_UNCOUNTED) else
                   say["step_ready"] if left is None else say["step_now"].format(label=label_of(left)) if index == current
                   else say["step_later"].format(before=index))
-        parts += [f'<section class="step{" current" if index == current else ""}">',
-                  f'<div class="head"><h2>{e(say["step_head"].format(step=index + 1, title=step_name))}</h2>'
-                  f'<span class="pct">{progress_percent(counted_done, counted)} %</span></div>',
+        parts += [f'<details class="step{" current" if index == current else ""}"' + (" open" if at[index] == "current" else "") + ">",
+                  f'<summary><h2>{e(say["step_head"].format(step=index + 1, title=step_name))}</h2> '
+                  f'<span class="pct">{progress_percent(counted_done, counted)} %</span></summary>', '<div class="in">',
                   progress_bar(counted_done, counted, unchecked, lang, here),
                   f"<p>{e(about)} <strong>{e(status)}</strong></p>", f'<p class="soft">{e(say["takes"].format(time=time_taken))}</p>',
                   '<ul class="subs">']
@@ -12831,7 +12869,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
             parts.append(f'<li class="{state}{" here" if label in ready else ""}"><span class="mark" aria-hidden="true">{e(PROGRESS_MARKS[state])}</span>'
                          f'{e(label_of(label))} <span class="{"state" if shown else "sr"}">({e(words)})</span>'
                          + (f' <span class="state">({e(PROGRESS_READY_WORDS[lang])})</span>' if label in ready else "") + "</li>")
-        parts += ["</ul>", "</section>"]
+        parts += ["</ul>", "</div>", "</details>"]
     parts.append(f'<section class="share"><h2>{e(say["share"])}</h2>')
     opened = all(state == "done" for _, state, _ in steps[4][1])
     share = progress_share(seen, name) if shared and opened and name else None
