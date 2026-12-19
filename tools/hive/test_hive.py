@@ -37664,6 +37664,9 @@ if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp c
             pass
         sys.exit(0)
     shutil.copytree(os.path.join(volumes, holders()[holder]), args[2], symlinks=True, dirs_exist_ok=True)
+    for folder, _, _ in os.walk(args[2]):  # (a folder's mode as the unit left it: docker cp keeps it)
+        if os.path.basename(folder).startswith("locked"):
+            os.chmod(folder, 0o300)
     sys.exit(0)
 if args[:1] == ["run"] and "-d" in args:  # (the volume's holder: it runs until it is removed)
     name = args[args.index("--name") + 1]
@@ -37702,6 +37705,9 @@ if args[:1] == ["run"]:
         open(os.path.join(mounts["/out"], "huge"), "wb").truncate(int(os.environ["FAKE_FILL"]))
     if unit and os.environ.get("FAKE_SPARSE"):  # (a file that claims far more than it fills: its holes take no page)
         open(os.path.join(mounts["/out"], "holes"), "wb").truncate(int(os.environ["FAKE_SPARSE"]))
+    if unit and os.environ.get("FAKE_LOCKED"):  # (a folder the unit leaves with no right to read it: see cp, above)
+        os.makedirs(os.path.join(mounts["/out"], "locked", "deep"), exist_ok=True)
+        open(os.path.join(mounts["/out"], "locked", "deep", "file"), "w").write("x\n")
     if unit and os.environ.get("FAKE_PLANT"):  # (the unit's code leaves a link where its answers go: to what it must never read)
         os.symlink("/held-out", os.path.join(mounts["/out"], "answers"))
     if unit and os.environ.get("FAKE_BY_TREE"):  # (the unit's answers right only where its file is the accepted one, byte for byte)
@@ -37970,6 +37976,16 @@ check_unit() {
                 self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), (why, err))
                 self.assertEqual(os.listdir(self.tmp / "volumes"), [], "no volume left")
                 self.assertEqual((self.tmp / "unit-ran").exists(), "no unit run" not in why)
+
+    def test_a_folder_the_unit_left_unreadable_is_removed_all_the_same(self):
+        """docker cp writes what the unit left as this account's, its modes kept: a folder with no right to read it (0300)
+        cannot be emptied by its user's removal, nor by the containers' user's. The check makes it readable first (u+rwX):
+        nothing of it is left behind, the unit CANNOT (its output not read whole), never a FAIL."""
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_LOCKED": "1", "FAKE_WORD": "differs"})
+        self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), err)
+        self.assertNotIn("Permission denied", err)
+        self.assertEqual([p.name for p in (self.home / ".hive/controller").iterdir() if ".check-work." in p.name], [], "its work folder removed whole")
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"), "the next check runs on")
 
     def test_every_changed_path_is_a_units_or_one_it_names(self):
         for name, word in (("hive/tasks.jsonl", None), ("port/src/lib2.rs", None), ("README.md", "unmapped-path"),

@@ -99,7 +99,7 @@ main() {
   stop_containers "label=$LABEL"
   stop_volumes "label=$LABEL"
   # (quietly: what its containers' user left there, this account may not remove; the image, once known, removes it below)
-  for path in "$base".check-work.*; do [ ! -d "$path" ] || [ -L "$path" ] || { chmod -R u+w "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null; }; done
+  for path in "$base".check-work.*; do [ ! -d "$path" ] || [ -L "$path" ] || { chmod -R u+rwX "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null; }; done
   WORK="$(mktemp -d "$base.check-work.XXXXXX")" && chmod 700 "$WORK" || { word CANNOT no-work-folder; return; }
   cd "$WORK" || { word CANNOT no-work-folder; return; }   # (never the tick's folder)
 
@@ -164,7 +164,7 @@ main() {
   # removed by that user, by the image now known)
   for path in "$base".check-work.*; do
     [ "$path" != "$WORK" ] && [ -d "$path" ] && [ ! -L "$path" ] || continue
-    clear_exchange "$path/x"; chmod -R u+w "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null
+    clear_exchange "$path/x"; chmod -R u+rwX "$path" 2>/dev/null; rm -rf "$path" 2>/dev/null
   done
 
   while IFS= read -r unit; do
@@ -212,7 +212,7 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
   # OUT_FILES_MOST entries (files and folders) and OUT_BYTES_MOST bytes at most; status 1 for anything else
   # (the walk listed whole first: a walk that failed is a CANNOT, never a shorter copy the trusted side reads as differs)
   local entry rel count=0 size=0 one listing="$EXCHANGE/out.list"
-  chmod -R u+w "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe" "$listing"; mkdir "$EXCHANGE/out.safe" || return 1
+  chmod -R u+rwX "$EXCHANGE/out.safe" 2>/dev/null; rm -rf "$EXCHANGE/out.safe" "$listing"; mkdir "$EXCHANGE/out.safe" || return 1
   [ "$OUT_UNREAD" = 0 ] || return 1   # (what the unit wrote, not copied out whole: no trusted call reads a part of it)
   find "$EXCHANGE/out" -mindepth 1 -print0 > "$listing" 2>/dev/null || { rm -f "$listing"; return 1; }
   while IFS= read -r -d '' entry; do
@@ -233,11 +233,13 @@ safe_out() {  # safe_out: the unit's /out copied to out.safe: directories and pl
 }
 
 clear_exchange() {  # clear_exchange FOLDER: an exchange (in, out, keep, out.safe) emptied out of FOLDER, quietly; status 1
-  # when any of the three is left. On Linux, what the containers' user 65534 made in a folder of its own there is not this
+  # when any of the three is left. What docker cp wrote there is this account's, made readable first (u+rwX: a folder the
+  # unit left with no right to read it, docker cp keeps its mode, cannot be emptied otherwise). On Linux, what the
+  # containers' user 65534 made in a folder of its own there (a trusted call's /in and /keep) is not this
   # account's to remove: that user removes it, in a container of its own (the sandbox's image, no network, no right),
   # run only where this account's own removal left something
   local part mounts=()
-  chmod -R u+w "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" "$1/out.safe" 2>/dev/null
+  chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" "$1/out.safe" 2>/dev/null
   [ -e "$1/in" ] || [ -e "$1/out" ] || [ -e "$1/keep" ] || return 0
   [ -n "$IMAGE" ] || return 1
   for part in in out keep; do
@@ -248,7 +250,7 @@ clear_exchange() {  # clear_exchange FOLDER: an exchange (in, out, keep, out.saf
   bounded 120 docker run --rm --name "$RUN_ID-clear-$((SANDBOX_COUNT + 1))" --label "$LABEL" --network none --cap-drop ALL \
     --security-opt no-new-privileges --user 65534:65534 --read-only "${mounts[@]}" "$IMAGE" \
     sh -c 'chmod -R u+rwX /x 2>/dev/null; for d in /x/*; do rm -rf "$d"/* "$d"/.[!.]* "$d"/..?*; done' < /dev/null >> "$LOG" 2>&1
-  chmod -R u+w "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" 2>/dev/null
+  chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" 2>/dev/null
   [ ! -e "$1/in" ] && [ ! -e "$1/out" ] && [ ! -e "$1/keep" ]
 }
 
@@ -545,7 +547,7 @@ stop_all() {  # stop_all [quick]: every container this check started, removed in
   [ -z "${WORK:-}" ] || {
     cd / 2>/dev/null
     [ "${1:-}" = quick ] || [ -z "${EXCHANGE:-}" ] || clear_exchange "$EXCHANGE"
-    chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK" 2>/dev/null; WORK=""
+    chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK" 2>/dev/null; WORK=""
   }
 }
 
