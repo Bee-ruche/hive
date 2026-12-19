@@ -39489,6 +39489,35 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual((kept / "diff.txt").read_text(), "(no change of these paths between the two commits)\n", "the hive's own workflows alone")
         self.assertIn("a workflow of the hive's that the project does not call is no reason",
                       " ".join((REGISTRY / "docs/roles/pin-reader.md").read_text().split()).lower())
+        # (past twenty workflow names a CANNOT, never names dropped: a workflow left out of the diff would go unread)
+        many = "".join(f"  w{n}:\n    uses: Bee-ruche/hive/.github/workflows/w{n}.yml@{pin}\n" for n in range(21))
+        (work / ".github/workflows/hive.yml").write_text("jobs:\n" + many)
+        sh("git", "commit", "--quiet", "-am", "twenty-one workflows", cwd=work)
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", called, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual((code, told), (2, "CANNOT role pin-reader: the uses: lines of the project's published branch name more than twenty of "
+                                           "the hive's workflows: the pin reader reads twenty at most"))
+
+    def test_the_workflows_a_caller_calls_call_nothing_else_of_the_hives(self):
+        """The pin reader's diff (role.sh) holds, of the hive's .github/, the four workflows a caller may call and those the
+        project's uses: lines name. A change the four reach some other way would go unread: another reusable workflow of
+        the hive's, a local action (.github/actions/), a fifth workflow a caller may call. Each fails here first, so that
+        role.sh's list is changed with it."""
+        role = (REGISTRY / "tools/hive/role.sh").read_text(encoding="utf-8")
+        four = ("run.yml", "next.yml", "signal.yml", "page.yml")
+        self.assertIn("called=(" + " ".join(f".github/workflows/{name}" for name in four) + ")", role)
+        callable_ = sorted(path.name for path in (REGISTRY / ".github/workflows").glob("*.y*ml")
+                           if re.search(r"(?m)^\s*workflow_call\s*:", path.read_text(encoding="utf-8")))
+        self.assertEqual(callable_, sorted(four), "a workflow a caller may call that role.sh's list lacks")
+        self.assertFalse((REGISTRY / ".github/actions").exists(), "a local action, which the pin reader's diff does not hold")
+        for name in four:
+            text = (REGISTRY / ".github/workflows" / name).read_text(encoding="utf-8")
+            for used in re.findall(r"(?m)^\s*(?:-\s*)?uses\s*:\s*['\"]?([^'\"\s#]+)", text):
+                with self.subTest(workflow=name, uses=used):
+                    self.assertFalse(used.startswith("./"), "a local workflow or action, which the pin reader's diff does not hold")
+                    self.assertNotIn("bee-ruche/hive/", used.lower(), "another workflow of the hive's, which the pin reader's diff does not hold")
+                    self.assertRegex(used, r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}\Z", "an action pinned to a commit")
 
 
 class TestTheControllerTable(unittest.TestCase):
