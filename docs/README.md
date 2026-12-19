@@ -20,6 +20,7 @@ repository's [README](../README.md) if you are new.
 | [architect.md](architect.md) | Putting your project in the hive, from « I have a project » to « my hive runs », in five steps |
 | [settings-guide.md](settings-guide.md) | Every setting of a project, one by one: its default, when to change it, what changing it risks |
 | [listing.md](listing.md) | Being listed on the hive's home page, and the rules a listed project keeps |
+| [fork.md](fork.md) | Running a project on your own copy of the hive: what to change, what stays, what you give up |
 
 ## How it works
 
