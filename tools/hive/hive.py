@@ -735,12 +735,30 @@ def bounded(file_bytes=None):
         resource.setrlimit(resource.RLIMIT_FSIZE, (lowered(in_force, file_bytes), lowered(above, file_bytes)))
 
 
+def git_verb(args):
+    """The command of git's a call runs (« ls-tree » in « --literal-pathspecs ls-tree … »): its first word that is no
+    option of git's own, past « -c » and « -C » and their values. What names the call when it cannot start."""
+    words = iter(args)
+    for word in words:
+        if word in ("-c", "-C"):
+            next(words, None)
+        elif not str(word).startswith("-"):
+            return str(word)
+    return str(args[0]) if args else ""
+
+
+# What a git that cannot start raises (git missing, a command line longer than the system takes, a bound that cannot
+# be set): the call fails as one whose git failed does, a HiveError that names it (git_verb) and the error's type.
+LAUNCH_FAILURES = (OSError, ValueError, subprocess.SubprocessError)
+
+
 def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=True, attributes=True):
     """Runs git on a repository, never through a shell, with hooks off; isolated from the machine's configuration
     (the hive's side) unless the caller is the volunteer's own clone. attributes=False: the command reads no
     .gitattributes at all, neither a work tree's nor a commit's (the empty tree is its attribute source), so that what
     a tree says never changes how the hive merges, counts lines or finds binary files. attributes=<a tree's id>: the
-    command follows that tree's .gitattributes files and no other (stored_otherwise). Needs git 2.40."""
+    command follows that tree's .gitattributes files and no other (stored_otherwise). Needs git 2.40. A git that cannot
+    start raises HiveError (LAUNCH_FAILURES), as one that does not end in time does."""
     environment = isolated_environment() if isolated else dict(os.environ)
     environment.update(env or {})
     try:
@@ -749,6 +767,8 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
                                 timeout=timeout, env=environment, errors="replace", preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
         raise HiveError(f"git {args[0]}: timeout after {timeout} s") from e
+    except LAUNCH_FAILURES as e:
+        raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
     if VOLUNTEER_SIDE:
         result.stderr = ""
         if check and result.returncode != 0:
@@ -764,8 +784,8 @@ def git_capped(repo, *args, limit, timeout=300, env=None):
     try:
         process = subprocess.Popen(["git", *GIT_BASE, "-C", str(repo), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    stdin=subprocess.DEVNULL, env={**isolated_environment(), **(env or {})}, preexec_fn=bounded)
-    except OSError as e:
-        raise HiveError(f"git {args[0]}: {type(e).__name__}") from e
+    except LAUNCH_FAILURES as e:
+        raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
     late = []
     timer = threading.Timer(timeout, lambda: (late.append(True), process.kill()))
     timer.start()
@@ -788,12 +808,14 @@ def git_capped(repo, *args, limit, timeout=300, env=None):
 
 def git_raw(repo, *args, stdin=b"", timeout=120):
     """A git command whose input and output are bytes, as git has them (names are bytes for git). Returns the
-    finished process; raises HiveError only if it does not end in time."""
+    finished process; raises HiveError only if it does not end in time, or cannot start (LAUNCH_FAILURES)."""
     try:
         return subprocess.run(["git", *GIT_BASE, "-C", str(repo), *args], input=stdin, capture_output=True, timeout=timeout,
                               env=isolated_environment(), preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
         raise HiveError(f"git {args[0]}: timeout after {timeout} s") from e
+    except LAUNCH_FAILURES as e:
+        raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
 
 def is_sha(value):
@@ -853,10 +875,13 @@ def reads_as_dot_git(name):
     return stem in (".git", "git~1") or "\\" in text
 
 
+PLAIN_PATH_CHARS = 200  # the longest path the hive accepts to see changed (plain_path)
+
+
 def plain_path(path):
     """A path the hive accepts to see changed: printable ASCII, relative, no empty or dot component, and none that
     some system reads as « .git » (reads_as_dot_git)."""
-    if not path or len(path) > 200 or any(not (" " <= c <= "~") for c in path) or path != path.strip() or "\\" in path:
+    if not path or len(path) > PLAIN_PATH_CHARS or any(not (" " <= c <= "~") for c in path) or path != path.strip() or "\\" in path:
         return False
     return all(part and part not in (".", "..") and not reads_as_dot_git(part.encode()) for part in path.split("/"))
 
@@ -2585,6 +2610,11 @@ def merge_tree(repo, tip, candidate, limits):
     # the project's own may be twice as large as the project had it where the candidate started: the project's own
     # files are as large as the project made them.
     most, files = limits.get("file_bytes", DEFAULTS["limits"]["file_bytes"]), [entry for entry in changed if entry[1] not in ("000000", TREE_MODE)]
+    # Their paths are named to git below, on its command line, which the system bounds: a path longer than a plain one
+    # may be (PLAIN_PATH_CHARS, in bytes) is refused first, as check_structure refuses it on what would land. So the
+    # line holds a few thousand short paths at most (changed_entries' bound).
+    if any(len(path.encode("utf-8", "surrogateescape")) > PLAIN_PATH_CHARS for _, _, _, _, path in files):
+        raise Refusal("bad_path")
 
     def size_of(sha):
         size = git(repo, "cat-file", "-s", need_sha(sha), check=False).stdout.strip()
@@ -5896,11 +5926,13 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             outcome.update(result="refused", reason=refusal.reason, detail=clean_detail(refusal.detail))
             if refusal.reason == "judge_changed":
                 outcome["judged"] = False  # (by a judge its member did not work under: counted with the hive's side, never as a refusal the judge examined)
-        except HiveError as error:
-            log(f"{entry['sha'][:12]}: {error}")
+        except AssertionError:
+            raise  # (an invariant of the hive's own that does not hold: never a candidate's doing, and never quiet)
+        except Exception as error:  # noqa: BLE001 (whatever else fails on one candidate is a failure to derive it: the others go on)
+            log(f"{entry['sha'][:12]}: {error if isinstance(error, HiveError) else type(error).__name__}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
-            if "timeout" in str(error):
+            if isinstance(error, HiveError) and "timeout" in str(error):
                 outcome.update(result="error", kind="hive", unproven=True)  # a slow machine proves nothing about a candidate
             elif derives(repo, tip, config):
                 outcome.update(result="error", kind="hive")

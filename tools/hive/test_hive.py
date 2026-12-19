@@ -910,6 +910,45 @@ class TestIntegration(Base):
         self.assertEqual((ledger.standing(101, hive.now(), config)[1] is None, ledger.standing(102, hive.now(), config)[:2]),
                          (False, (0, None)), "its member waits; the other member does not")
 
+    def test_a_git_that_cannot_start_on_one_candidate_stops_nobody_else(self):
+        """A git the system does not start for one candidate (here, as a command line longer than it takes would stop
+        it) is the hive's failure to derive that candidate, as a git that fails is: in the judging step and in the
+        write step alike, it is marked, the others are judged and integrated in the same run, and three such runs end
+        it (judge_failed), the hive deriving the project's own tip all along."""
+        bob = self.w.fork("bob", 102)
+        odd = self.alice.submit("toy-0001", content=LIB + "/* odd */\n")
+        fine = bob.write("src/b.c", "int b;\n").commit().marker("toy-0002").push()
+        real = subprocess.run
+
+        def cannot_start(command, **options):  # (the merge names the files a candidate changed to git: lib.c is odd's alone)
+            if "ls-tree" in command and command[-2:] == ["--", "lib.c"]:
+                raise OSError(7, "Argument list too long")
+            return real(command, **options)
+
+        with mock.patch.object(hive.subprocess, "run", side_effect=cannot_start), mock.patch("sys.stderr") as err:
+            seen = []
+            for _ in range(hive.JUDGE_ATTEMPTS):
+                marked = {o["sha"]: (o["result"], o.get("kind")) for o in self.w.run()}
+                self.assertEqual(marked[odd], ("error", "hive"))
+                seen.append(marked.get(fine))
+            self.assertEqual(seen, [("accepted", None), None, None], "the other candidate is integrated at the first of these runs")
+            self.assertEqual(self.one(self.w.run())["reason"], "judge_failed")
+        self.assertIn(f"{odd[:12]}: git ls-tree: OSError\n", "".join(call.args[0] for call in err.write.call_args_list))
+        self.assertEqual([(e["type"], e["kind"]) for e in self.w.events() if e["sha"] == odd and e["type"] == "error"],
+                         [("error", "hive")] * hive.JUDGE_ATTEMPTS)
+
+    def test_an_invariant_of_the_hives_own_that_breaks_on_a_candidate_stops_the_step(self):
+        """What the hive cannot derive is that candidate's failure, whatever is raised, but for an assertion of the hive's
+        own code: a broken invariant is never charged to a candidate, and it stops the step where a person sees it."""
+        self.alice.submit("toy-0001")
+
+        def broken(*_):
+            raise AssertionError("an invariant of the hive's own")
+
+        with mock.patch.object(hive, "derive", side_effect=broken), self.assertRaisesRegex(AssertionError, "invariant of the hive's own"):
+            self.w.run()
+        self.assertEqual(self.w.events(), [])
+
     def test_a_task_the_judge_keeps_refusing_gets_a_higher_hint(self):
         """The task's tier is the project's own; its hint, for people, rises by one for every three different members refused, among those the judge has accepted something from: one
         account sending junk, or three accounts that never did anything, do not push a task out of lighter models' reach."""
@@ -1885,6 +1924,58 @@ class TestStructure(Base):
 
         with mock.patch.object(hive, "git", side_effect=failing), self.assertRaisesRegex(hive.HiveError, "merge-tree failed"):
             hive.merge_tree(repo, tip, long, {"commits": 6, "files": 3})
+
+    def test_a_path_longer_than_a_plain_one_is_refused_before_any_path_is_named_to_git(self):
+        """A folder written by hand may give a file a name of any length, longer than a system takes in one word of a
+        command line (128 KiB on Linux). The merge names the files a candidate changed to git: a path longer than a
+        plain one may be is refused first (bad_path, as check_structure refuses it), and no command line holds it."""
+        blob = sh("git", "hash-object", "-w", "--stdin", cwd=self.alice.work, stdin="int x;\n").stdout.strip()
+        name = "x" * (130 << 10)
+        src = sh("git", "mktree", cwd=self.alice.work, stdin="".join(line + "\n" for line in self.listing("HEAD:src") + [f"100644 blob {blob}\t{name}"])).stdout.strip()
+        self.crafted([f"040000 tree {src}\tsrc" if line.endswith("\tsrc") else line for line in self.listing("HEAD")], "toy-0002")
+        real, longest = subprocess.run, [0]
+
+        def watched(command, **options):
+            longest[0] = max(longest[0], *(len(str(word)) for word in command))
+            return real(command, **options)
+
+        with mock.patch.object(hive.subprocess, "run", side_effect=watched):
+            self.refused("bad_path")
+        self.assertLess(longest[0], len(name), "no command line named the path")
+        repo, tip = self.w.harvest, self.w.tip()
+        kept = "".join(line + "\n" for line in sh("git", "ls-tree", tip, cwd=repo).stdout.splitlines() if not line.endswith("\tsrc"))
+        blob = sh("git", "hash-object", "-w", "--stdin", cwd=repo, stdin="int y;\n").stdout.strip()
+
+        def naming(file):  # a commit on the tip whose folder src holds one file, of that name
+            inner = sh("git", "mktree", cwd=repo, stdin=f"100644 blob {blob}\t{file}\n").stdout.strip()
+            root = sh("git", "mktree", cwd=repo, stdin=kept + f"040000 tree {inner}\tsrc\n").stdout.strip()
+            return sh("git", "commit-tree", root, "-p", tip, "-m", "one name", cwd=repo).stdout.strip()
+
+        for file in ("y" * (hive.PLAIN_PATH_CHARS - 4), "é" * 98):  # (with « src/ », 200 bytes: the most a plain path holds)
+            with self.subTest(len(file)):
+                self.assertTrue(hive.is_sha(hive.merge_tree(repo, tip, naming(file), {"commits": 5, "files": 3})), "merged")
+                with self.assertRaises(hive.Refusal) as refusal:
+                    hive.merge_tree(repo, tip, naming(file + "z"), {"commits": 5, "files": 3})
+                self.assertEqual(refusal.exception.reason, "bad_path", "one byte more")
+
+    def test_a_git_that_cannot_start_is_a_failure_that_names_its_call(self):
+        """A git the system does not start (none on the machine, a command line longer than it takes, a bound it cannot
+        set) ends the call as a git that fails does: a HiveError that names the call and the error's kind, which the
+        steps know what to do with, never an error of another type."""
+        repo, tip = self.w.harvest, self.w.tip()
+        for failure in (OSError(7, "Argument list too long"), FileNotFoundError(2, "No such file or directory", "git"),
+                        ValueError("embedded null byte"), subprocess.SubprocessError("Exception occurred in preexec_fn.")):
+            said = rf"\Agit ls-tree: {type(failure).__name__}\Z"
+            with self.subTest(type(failure).__name__):
+                with mock.patch.object(hive.subprocess, "run", side_effect=failure):
+                    with self.assertRaisesRegex(hive.HiveError, said):
+                        hive.git(repo, "ls-tree", tip)
+                    with self.assertRaisesRegex(hive.HiveError, said):
+                        hive.git_raw(repo, "--literal-pathspecs", "ls-tree", "-z", tip, "--", "lib.c")
+                with mock.patch.object(hive.subprocess, "Popen", side_effect=failure), self.assertRaisesRegex(hive.HiveError, said):
+                    hive.git_capped(repo, "ls-tree", "-z", tip, limit=1 << 10)
+        self.assertEqual([hive.git_verb(args) for args in (("-c", "a=b", "-C", "/x", "--literal-pathspecs", "ls-tree", "-z"), ("fetch", "--quiet"))],
+                         ["ls-tree", "fetch"])
 
     def test_a_submit_for_an_unknown_or_a_closed_task_is_not_a_candidate(self):
         self.alice.submit("toy-9999")
