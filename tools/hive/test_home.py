@@ -868,6 +868,15 @@ class TestTheStateReadFromGit(test_hive.Base):
                             ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
                 test_hive.leads_git(*command, cwd=self.w.published)
             read, feed, cadence = listing.public_state("Bee-ruche/toy")
+            # git that cannot list the workflows' folder: no workflow read, never « every one read and none calling ».
+            real = hive.git_raw
+
+            def unlisted(repo, *args, **options):
+                if "ls-tree" in args and args[-1] == hive.WORKFLOWS_FOLDER + "/":
+                    return mock.Mock(returncode=128, stdout=b"", stderr=b"fatal: not a tree object")
+                return real(repo, *args, **options)
+            with mock.patch.object(hive, "git_raw", side_effect=unlisted):
+                self.assertEqual(listing.public_state("Bee-ruche/toy")[2], {"next_minutes": None, "schedule": False, "calls": False, "whole": False})
         self.assertEqual(cadence, {"next_minutes": 20, "schedule": True, "calls": True, "whole": True}, "read from the published commit, as its settings are")
         config, tasks, ledger = read[:3]
         self.assertEqual((config["repo"], config["judge"]["kind"], sorted(tasks)[:2]), ("Bee-ruche/toy", "common", ["toy-0001", "toy-0002"]))
