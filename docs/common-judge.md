@@ -126,8 +126,9 @@ it (`judge.drawn_prefix`; `judge.json` says it, `judge.verification.instructions
 counts nothing, as `--no-instructions` (`judge.counts_instructions`; `inputs.perturb` cuts a prefix of 0 to nothing). Which verification inputs run again under the counter, and so which counted scenarios get none,
 is read on `--instructions-prefix` itself (`judge.light_inputs`): the same at every judgement of the same candidate.
 An instruction count is never a proof on its own (`sure_` is the stopwatch's alone): a goal that counts instructions
-also asks a stopwatch gain beside it, in the same goal's `and` (`gain_<timed metric>` with its own `min`, beside its
-`sure_<timed metric>`).
+should also ask a stopwatch gain beside it, in the same goal's `and` (`gain_<timed metric>` with a `min` above 0, beside
+its `sure_<timed metric>`); `hive.py doctor` says it in a NOTE (`goals-instructions`) for a goal still to do that does
+not.
 
 **Functions never allowed.** `analysis.NEVER_ALLOWED` names the functions that serve to deceive the measurement, not to
 compute: the clock (`clock_gettime`, `time`, `clock`, `timespec_get`, `ftime`…), other processes and programs (every

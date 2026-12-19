@@ -98,6 +98,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `goals-suspects`, for a common project whose goals still to do ask a measured gain (`gain_<metric>`): WRONG when
   `judge.require` puts no bound of 0 or less on `suspects` ([common-judge.md](common-judge.md), "What stops the count is
   refused where it is taken").
+- `goals-instructions`, for a common project: a NOTE for each goal still to do that asks a gain in instructions
+  (`gain_instructions…` with a `min` above 0) and no timed gain beside it ([common-judge.md](common-judge.md), "The
+  counted inputs' length is drawn").
 - `goals-cases`, for a project whose `judge.metrics` keeps a metric by case as well as its sum (`<metric>_<case>`,
   [practices.md](practices.md), P27): a NOTE for each goal still to do that names a sum and none of its cases (right
   for a task whose subject is the whole, which the doctor cannot tell; a task about some cases names their figures),

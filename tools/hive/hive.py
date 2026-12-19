@@ -13032,7 +13032,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
-                        ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects),
+                        ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects), ("goals-instructions", doctor_instruction_goals),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
@@ -15253,6 +15253,38 @@ def doctor_suspects(out, seen):
                                        f"{', ...' if len(gains) > 4 else ''}) and judge.require puts no bound of 0 on suspects, the figure "
                                        "the judge's suspicious constructs count through; list suspects in judge.metrics and require {\"name\": \"suspects\", \"max\": 0} (docs/common-judge.md, "
                                        "\"The suspicious constructs\")")
+
+
+def doctor_instruction_goals(out, seen):
+    """A common project's goals still to do that ask a gain in instructions (a gain_instructions… condition with a min
+    above 0) and, in the same goal, no gain of another figure with a min above 0 (a timed one: the stopwatch's): a NOTE
+    each (docs/common-judge.md, "The counted inputs' length is drawn": an instruction count is never a proof on its own,
+    and such a goal should also ask the stopwatch's gain). A NOTE, not WRONG: goals written before that advice (the
+    example project's among them) ask the stopwatch's proof alone beside the count. Nothing for another kind, or a project
+    whose goals ask no gain in instructions."""
+    if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
+        return
+
+    def gain(condition, instructions):
+        name = condition.get("name") if isinstance(condition, dict) else None
+        return isinstance(name, str) and name.startswith("gain_") and name.startswith("gain_instructions") == instructions \
+            and number(condition.get("min")) and condition["min"] > 0
+
+    asked, alone = 0, []
+    for where, goal in still_to_do(seen):
+        conditions = [goal, *goal.get("and", [])] if goal.get("kind") == "metric" else []
+        if any(gain(c, True) for c in conditions):
+            asked += 1
+            if not any(gain(c, False) for c in conditions):
+                alone.append(where)
+    if alone:
+        out.say("NOTE", "goals-instructions", f"{len(alone)} goal(s) still to do ask a gain in instructions and no timed gain beside it "
+                                              f"({', '.join(safe_text(where, 40) for where in alone[:4])}{', ...' if len(alone) > 4 else ''}): "
+                                              "an instruction count is never a proof on its own; such a goal should also ask the "
+                                              "stopwatch's gain, a gain_<metric> with a min above 0 in its and (docs/common-judge.md, "
+                                              "\"The counted inputs' length is drawn\")")
+    elif asked:
+        out.say("OK", "goals-instructions", "each goal still to do that asks a gain in instructions asks a timed gain beside it")
 
 
 def tip_report_stale(seen):
