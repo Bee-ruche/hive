@@ -5,7 +5,7 @@
 #
 #   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>] [--gh]
 #
-# Once, before the first tick: git clone https://github.com/Bee-ruche/hive ~/.hive/architect (each tick then brings it to
+# Once, before the first tick: git clone https://github.com/<the hive: its tools/hive/address> ~/.hive/architect (each tick then brings it to
 # the hive's main). --cpus and --memory bound the container (2 and 2g unless given, more than 0 CPUs, 1500m of memory at
 # least as its /tmp in memory may take 1g, no swap beyond it), --timeout its time (900 seconds unless given, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
@@ -179,11 +179,11 @@ tick_with_answers() {  # tick_with_answers (main's variables): --gh. One contain
   trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-    -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
+    -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$hive_repository" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -w /tmp "$image" sleep "$seconds" \
     > /dev/null 2>> "$notes.err" || { trap - TERM INT; echo "the container could not be started (what Docker said: $notes.err)"; return 2; }
   exec_bounded "$deadline" "$name" "$notes.out" "$notes.err" /dev/null "$name" sh -c '
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
-bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 mkdir /tmp/answers'
   asked=0 round=0 code_due=2
@@ -257,7 +257,7 @@ let_go_busy() {  # the mark let go as the tick ends, while it is still this tick
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
-  local megabytes notes args code next hive commit image lock token name pid elapsed gh=0 q_
+  local megabytes notes args code next hive commit image lock token name pid elapsed gh=0 q_ hive_repository
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
@@ -287,6 +287,9 @@ main() {
   [[ "$seconds" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "--timeout: a whole number of seconds, 1 to 99999: stop" >&2; return 2; }
   notes="$HOME/.hive/due/${project/\//__}"  # (owner__name: no owner holds « _ », so no two projects share a name)
   hive="$HOME/.hive/architect"
+  # (the hive the tick takes, its clone and the container's: the one this script's own tree names, tools/hive/address)
+  hive_repository="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" \
+    || { echo "no address of the hive beside this script (tools/hive/address, one line owner/name): take the hive again: stop" >&2; return 2; }
   mkdir -p "$HOME/.hive/due" || return 2
   # (the project's mark, from before .args is read until it is written again: another tick of it only waits, and reads
   # and writes nothing)
@@ -305,7 +308,7 @@ main() {
   if [ -d "$hive/.git" ]; then
     git -C "$hive" fetch --quiet origin main && git -C "$hive" reset --quiet --hard FETCH_HEAD && git -C "$hive" clean -ffdx --quiet
   else
-    git clone --quiet https://github.com/Bee-ruche/hive "$hive"
+    git clone --quiet "https://github.com/$hive_repository" "$hive"
   fi || { echo "the hive could not be taken: stop" >&2; return 2; }
   refresh_lock "$lock"  # (fresh again before a build, which may take minutes the first time; the lock is given back before the run)
   commit="$(git -C "$hive" rev-parse HEAD)" && image="hive-tool:$(git -C "$hive" rev-parse HEAD:tools/hive/Dockerfile)" \
@@ -326,10 +329,10 @@ main() {
     trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
     MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
       --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-      -e HOME=/tmp -e PROJECT="$project" -e HIVE_COMMIT="$commit" -e ARGS="$args" -e LIMIT="$seconds" -w /tmp "$image" sh -s \
+      -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$hive_repository" -e HIVE_COMMIT="$commit" -e ARGS="$args" -e LIMIT="$seconds" -w /tmp "$image" sh -s \
       > "$notes.out" 2> "$notes.err" <<'EOF' &
 bounded() { timeout -k 10 "$LIMIT" "$@"; code=$?; [ "$code" != 124 ] && [ "$code" != 137 ] || exit 14; return "$code"; }
-bounded git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
+bounded git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 13
 bounded git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 13
 bounded python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo /tmp/repo --registry /tmp/hive $ARGS
 EOF
@@ -362,8 +365,21 @@ EOF
   if [ "$code" = 3 ]; then echo "a clone failed: what the container said is in $notes.err"; else echo "due ended with $code: its lines are in $notes.out"; fi
   return "$code"
 }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# TestTheAddress holds each copy to the others)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
+  local LC_ALL=C text_
+  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
+  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded busy_gone take_busy let_go_busy main " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded busy_gone take_busy let_go_busy main hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

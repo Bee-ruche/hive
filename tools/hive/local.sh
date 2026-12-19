@@ -114,6 +114,19 @@ SHA_RE='^[0-9a-f]{40}$'
 die() { printf 'hive: %s\n' "$*" >&2; exit 2; }
 say() { printf '%s\n' "$*"; }
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# TestTheAddress holds each copy to the others)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
+  local LC_ALL=C text_
+  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
+  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
 
 # The PATH, before any program is run (uname, tr, mkdir included): every entry named from the root, none below
 # ~/.hive, where the clones, the store and the slot lie (nothing kept there, a clone's folder included, is run on this
@@ -749,6 +762,9 @@ needs_own() {  # the needs' folder and the two above it: the user's own, written
 
 [ -d "$PROTOCOL/.git" ] && [ -f "$PROTOCOL/tools/hive/hive.py" ] || die "the hive's protocol is not at $PROTOCOL: take it as the guide's « The run » says"
 PROTOCOL_TOOLS=$(below_hive "$PROTOCOL/tools/hive" "the protocol's tools") || exit 2
+# The hive this protocol is: its own address, beside its tools (tools/hive/address), the one its proof check is fetched from.
+HIVE_REPOSITORY=$(hive_address "$PROTOCOL_TOOLS/address") \
+  || die "the hive's protocol at $PROTOCOL names no hive of its own (tools/hive/address, one line owner/name): take it again, as the guide's « The run » says"
 # The protocol's tools are bound for containers that run as 65534 (the gate, the check, names, needs), and native Linux
 # Docker reads a bound folder through its modes (Docker Desktop, on Windows and macOS, does not, and Git Bash's modes are
 # made up): on Linux, each is made readable by all, public code, and writable by its owner alone (go-w,a+rX), when a
@@ -1310,22 +1326,23 @@ hive_git_within() {  # <input file> <git's words…>: the same, bounded (within)
 }
 hive_pin() {  # HIVE_PIN: the commit of the hive a proof project's run uses, fetched from the hive's address, on its main
   # The one its caller names (.github/workflows/hive.yml at the commit « start » printed: « uses:
-  # Bee-ruche/hive/…/run.yml@<commit> », one commit, not forty zeros), never the protocol's clone's, whose commit may be
-  # another. It must be a commit of the hive's main: GitHub serves by its id a commit of any fork of the hive, and the
-  # proof checker built from another's files could say « accepted » of anything.
-  local caller pins
+  # <the hive>/…/run.yml@<commit> », the hive this protocol's tools/hive/address names, in any case: one commit, not forty
+  # zeros), never the protocol's clone's, whose commit may be another. It must be a commit of the hive's main: GitHub
+  # serves by its id a commit of any fork of the hive, and the proof checker built from another's files could say
+  # « accepted » of anything. A project whose run is another hive's names none here: its own hive's protocol takes it.
+  local caller pins named pin
   caller=$(store_git_within /dev/null show "$TIP:.github/workflows/hive.yml" 2>/dev/null | head -c 65536 | tr -d '\r')
   pins=$(printf '%s\n' "$caller" \
-    | sed -n -E 's|^[[:space:]]*uses:[[:space:]]*["'\'']?[Bb][Ee][Ee]-[Rr][Uu][Cc][Hh][Ee]/[Hh][Ii][Vv][Ee]/\.github/workflows/run\.yml@([0-9a-f]{40})["'\'']?[[:space:]]*(#.*)?$|\1|p' \
-    | sort -u)
+    | sed -n -E 's|^[[:space:]]*uses:[[:space:]]*["'\'']?([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/\.github/workflows/run\.yml@([0-9a-f]{40})["'\'']?[[:space:]]*(#.*)?$|\1 \2|p' \
+    | while read -r named pin; do [ "$(lower "$named")" != "$(lower "$HIVE_REPOSITORY")" ] || printf '%s\n' "$pin"; done | sort -u)
   { [[ $pins =~ $SHA_RE ]] && [ "$pins" != 0000000000000000000000000000000000000000 ]; } \
-    || die "the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: Bee-ruche/hive/.github/workflows/run.yml@<commit>): the hive's proof check is not taken here"
+    || die "the project's commit names no one commit of the hive its run uses (.github/workflows/hive.yml, uses: $HIVE_REPOSITORY/.github/workflows/run.yml@<commit>): the hive's proof check is not taken here"
   HIVE_PIN="$pins"
   local STORE="$HIVE_STORE"
   ensure_store
-  store_fetch --quiet --no-tags "$GITHUB/Bee-ruche/hive" "+refs/heads/main:refs/hive/main" "$HIVE_PIN" \
+  store_fetch --quiet --no-tags "$GITHUB/$HIVE_REPOSITORY" "+refs/heads/main:refs/hive/main" "$HIVE_PIN" \
     && hive_git cat-file -e "$HIVE_PIN^{commit}" 2>/dev/null \
-    || die "the hive's commit the project's run uses ($HIVE_PIN), or the hive's main, could not be fetched from $GITHUB/Bee-ruche/hive: run the command again"
+    || die "the hive's commit the project's run uses ($HIVE_PIN), or the hive's main, could not be fetched from $GITHUB/$HIVE_REPOSITORY: run the command again"
   hive_git merge-base --is-ancestor "$HIVE_PIN" refs/hive/main 2>/dev/null \
     || die "the hive's commit the project's run uses ($HIVE_PIN) is not on the hive's main: the hive's proof check is taken from the hive's main alone"
 }

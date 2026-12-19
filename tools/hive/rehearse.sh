@@ -57,7 +57,7 @@ if [ -z "$gh" ]; then
 elif ! login="$(api --method GET user --jq .login)" || ! [[ "$login" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
   say CANNOT "github: gh is not signed in here: whether the hive's commit is on its main, and the repository and its branches, are read by the launch itself"
 else
-  if said_pin="$(api --method GET "repos/Bee-ruche/hive/compare/$pin...main" --jq .status)"; then
+  if said_pin="$(api --method GET "repos/$HIVE_REPOSITORY/compare/$pin...main" --jq .status)"; then
     case "$said_pin" in
       ahead|identical) say OK "github-pin: the hive's commit $pin is on the hive's main" ;;
       *) say WRONG "github-pin: the hive's commit $pin is not on the hive's main ($(shown "$said_pin")): write in its place the advised commit of the hive's hive/pins.json, in the three lines that name it" ;;

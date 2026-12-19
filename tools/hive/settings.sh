@@ -52,6 +52,20 @@ say() { echo "$1 $2"; [ "$1" != WRONG ] || wrongs=$((wrongs + 1)); }
 shown() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 300; }  # (GitHub's or the project's words, printed: no character of control)
 shown_whole() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 4000; }  # (a ruleset as it reads: every field of it shown)
 said_gh() { shown "$(head -c 600 "$scratch/said")"; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# TestTheAddress holds each copy to the others)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
+  local LC_ALL=C text_
+  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
+  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+HIVE_REPOSITORY="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" || stop "no address of the hive beside this script (tools/hive/address, one line owner/name): take the hive afresh"
 project="${1:-}"
 [ $# -ge 1 ] && shift || stop "settings.sh <owner/name> [--published <branch>] [--check <name>]"
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -327,8 +341,8 @@ done
 actions="$(api --method GET "repos/$project/actions/permissions" --jq '[(.enabled|tostring), (.allowed_actions // "")] | join(" ")')" || actions="(not read)"
 case "$actions" in
   "true all") say OK "Actions on, every action and reusable workflow allowed" ;;
-  "true selected") say NOTE "a list of allowed actions: it must hold Bee-ruche/hive/.github/workflows/run.yml and next.yml and the actions they name" ;;
-  *) say WRONG "Actions permissions: $(shown "$actions"); the run is Bee-ruche/hive's reusable workflow: gh api -X PUT repos/$project/actions/permissions -F enabled=true -f allowed_actions=all" ;;
+  "true selected") say NOTE "a list of allowed actions: it must hold $HIVE_REPOSITORY/.github/workflows/run.yml and next.yml and the actions they name" ;;
+  *) say WRONG "Actions permissions: $(shown "$actions"); the run is $HIVE_REPOSITORY's reusable workflow: gh api -X PUT repos/$project/actions/permissions -F enabled=true -f allowed_actions=all" ;;
 esac
 workflow="$(api --method GET "repos/$project/actions/permissions/workflow" --jq '[.default_workflow_permissions, (.can_approve_pull_request_reviews|tostring)] | join(" ")')" || workflow="(not read)"
 if [ "$workflow" = "read false" ]; then

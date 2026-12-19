@@ -48,6 +48,21 @@ ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
 KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
 fail() { echo "::error::watchdog: $*"; exit 1; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# TestTheAddress holds each copy to the others)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
+  local LC_ALL=C text_
+  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
+  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+# (the hive this watchdog is, and whose signal a workflow of the project may still call: the one its tree names, beside it)
+HIVE_REPOSITORY="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" || fail "the hive's code holds no tools/hive/address beside watchdog.sh (one line owner/name): the issue is left as it is"
 name_ok() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ && ! "$1" =~ \.\. ]]; }  # (a branch's name of the shape the hive takes)
 
 iso() {  # iso VAR <seconds since 1970>: the instant as the ledger writes it, in UTC (bash's own clock format)
@@ -109,7 +124,7 @@ else:
       while IFS= read -r -d '' path; do
         case "$path" in *.[yY][mM][lL]|*.[yY][aA][mM][lL]) ;; *) continue ;; esac
         if blob "$published" "$path" "$WORKFLOW_BYTES"; then
-          if grep -qiE '^[^#]*bee-ruche/hive/\.github/workflows/signal\.ya?ml@' "$scratch/blob"; then signal=yes; fi
+          if grep -qiE "^[^#]*${HIVE_REPOSITORY//./\\.}/\.github/workflows/signal\.ya?ml@" "$scratch/blob"; then signal=yes; fi
         else
           [ "$signal" = yes ] || signal=unreadable
         fi
@@ -213,8 +228,8 @@ if [ -f "$facts" ] && [ ! -L "$facts" ]; then
 fi
 # Two writers of one issue: the signal's job brings the issue's text back to its own after each run, which wipes the
 # instants this watchdog keeps; nothing would ever alarm. Say it loudly, and write nothing.
-[ "$signal" != yes ] || fail "a workflow of the project still calls Bee-ruche/hive's signal.yml, which writes the same issue after each run: take that job out of the caller (docs/hosting.md, \"The watchdog: one issue, kept by the hour\"); the issue is left as it is"
-[ "$signal" != unreadable ] || fail "a file of the project's .github/workflows/ on the published branch could not be read (a link, a folder, more than a MiB), so whether it still calls Bee-ruche/hive's signal.yml, a second writer of the same issue, is not known: the issue is left as it is"
+[ "$signal" != yes ] || fail "a workflow of the project still calls $HIVE_REPOSITORY's signal.yml, which writes the same issue after each run: take that job out of the caller (docs/hosting.md, \"The watchdog: one issue, kept by the hour\"); the issue is left as it is"
+[ "$signal" != unreadable ] || fail "a file of the project's .github/workflows/ on the published branch could not be read (a link, a folder, more than a MiB), so whether it still calls $HIVE_REPOSITORY's signal.yml, a second writer of the same issue, is not known: the issue is left as it is"
 if [ "$got_facts" != 4 ]; then
   add "cannot:facts" "CANNOT facts: the watchdog's own reading of the clone (alarm_hours, the feed's time) is missing or of another shape: the job's log says why"
   feed=""
@@ -445,7 +460,7 @@ for said in "${lines[@]}"; do block="$block$said"$'\n'; done
 block="$block$notes"
 mark="<!-- hive-due since keys=${kept[*]} -->"
 [ "${#mark}" -le 24000 ] || fail "the line of instants would be too long for the issue: the issue is left as it is"
-intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone (hive.py due, offline) and from GitHub's activity of the repository (docs/hosting.md in Bee-ruche/hive, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), when no run wrote the feed for that long, or at once when the activity shows a push the hive's run never makes; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
+intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone (hive.py due, offline) and from GitHub's activity of the repository (docs/hosting.md in $HIVE_REPOSITORY, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), when no run wrote the feed for that long, or at once when the activity shows a push the hive's run never makes; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
 if [ "${#keys[@]}" = 0 ] && [ -z "$block" ]; then
   text="$intro"$'\n\n'"Nothing is due."$'\n\n'"$mark"
 else

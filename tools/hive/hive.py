@@ -677,7 +677,7 @@ class Refusal(Exception):
 # beside this one (tools/hive/address, one line). Every address the tools name of the hive is made from it: the calls of
 # its workflows a project's files are read for, the lines a person pastes, where the hive is cloned and fetched from.
 # Beside the tools, not in hive/: the local bee's containers are given this folder alone, and the file comes with it.
-# Bee-ruche/hive's names Bee-ruche/hive; a copy of the hive writes its own there, once (docs/fork.md). A file that is
+# The file of each hive names that hive; a copy of the hive writes its own name there, once (docs/fork.md). A file that is
 # missing or of another shape stops every command: no hive is taken for another.
 ADDRESS_FILE = Path(__file__).resolve().with_name("address")
 ADDRESS_BYTES = 256  # the most read of it: owner/name is 140 characters at most
@@ -699,7 +699,7 @@ def hive_address(path=ADDRESS_FILE):
 
 
 try:
-    HIVE_REPOSITORY = hive_address()  # the hive's own repository, as owner/name (« Bee-ruche/hive » in Bee-ruche's)
+    HIVE_REPOSITORY = hive_address()  # the hive's own repository, as owner/name
 except HiveError as unread:
     sys.exit(f"hive: {unread}")
 HIVE_ADDRESS = f"https://github.com/{HIVE_REPOSITORY}"  # its address: where it is cloned, and an older pin fetched from (fetch_pin)

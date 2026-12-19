@@ -135,6 +135,21 @@ mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 # timeout; its process group, and on Windows the tree Windows knows, killed past the bound; no git asks anything)
 . "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null && declare -F kill_group > /dev/null \
   || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# TestTheAddress holds each copy to the others)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else
+  local LC_ALL=C text_
+  [ -f "$1" ] && text_="$(head -c 257 "$1" 2> /dev/null && printf x)" || return 1
+  text_="${text_%x}" && text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+# (the hive the notes' container takes, and whose calls the pin is read on: the one this clone names, beside this script)
+HIVE_REPOSITORY="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" || cannot "the hive's clone holds no tools/hive/address beside role.sh (one line owner/name)"
 # Stopped itself (TERM, INT or HUP: the controller's session killed with its process group at its time bound, or a person's
 # Ctrl-C), it stops what it runs: each command it bounds runs in a process group of its own, which a kill of the session's
 # group never reaches, and a container lives on in Docker whatever ends its client. The group running now is sent TERM at
@@ -238,8 +253,8 @@ case "$role" in
       run_the_notes() {
         MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$notes_name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
           --memory 2g --memory-swap 2g --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e HIVE_COMMIT="$hive_commit" \
-          -e PROJECT="$project" -e RANGE_LINES="$range_lines" -w /tmp "$image" sh -c 'cat > /tmp/range && [ "$(grep -c . /tmp/range)" = "$RANGE_LINES" ] || exit 12
-git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
+          -e HIVE_REPOSITORY="$HIVE_REPOSITORY" -e PROJECT="$project" -e RANGE_LINES="$range_lines" -w /tmp "$image" sh -c 'cat > /tmp/range && [ "$(grep -c . /tmp/range)" = "$RANGE_LINES" ] || exit 12
+git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" \
   && git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state < /dev/null \
   && python3 -I /tmp/hive/tools/hive/hive.py notes --state /tmp/state --commits /tmp/range --last 200 < /dev/null' \
           < "$work/range" > "$work/notes.out" 2> "$work/notes.err"
@@ -296,7 +311,7 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
       bounded 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
         -c credential.helper= --git-dir="$clone" fetch --quiet --no-tags --depth 1 \
         "https://github.com/$project" "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
-      pins="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
+      pins="$(plain --git-dir="$clone" grep -h -o -i -E "${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" refs/heads/published \
         -- .github/workflows 2> /dev/null | sed 's/.*@//' | sort -u | head -n 5)"
       [ "$pins" = "$from" ] || cannot "--from is not the project's pin (the « uses: » lines of its published branch name: $(printf '%s' "${pins:-none}" | tr '\n' ' '))"
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
