@@ -3478,8 +3478,9 @@ class TestASlowGitHub(Base):
 
     def test_the_record_steps_time_for_tries_again_is_the_smaller_one(self):
         """The record job has 10 minutes (run.yml): the workflow's compare asked three times (210 s at most), the first
-        listing (60 s), the state's push (180 s) and the record command's time for tries again hold within them. The
-        commands whose jobs have room keep the larger time (NETWORK_RETRY_SECONDS)."""
+        listing (60 s), one push of the state (180 s) and the record command's time for tries again, the one this bounds,
+        hold within them; the rest is the job's own, as before (NETWORK_RETRY_SECONDS says what). The commands whose jobs
+        have room keep the larger time."""
         workflow = (REGISTRY / ".github/workflows/run.yml").read_text(encoding="utf-8")
         minutes = int(re.search(r"^  record:\n(?:    .*\n)*?    timeout-minutes: ([0-9]+)$", workflow, re.M).group(1))
         self.assertLess(hive.RECORD_RETRY_SECONDS, hive.NETWORK_RETRY_SECONDS)

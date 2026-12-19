@@ -771,8 +771,12 @@ NETWORK_PAUSES = (10, 20)  # the seconds before its second try, and before its t
 # and NETWORK_TRY_LEAST seconds for it (its call's own time, if shorter), and it has its call's own time or what is
 # left, whichever is less (retry_time). 300 s where the job has room: the plan's fall within its command's deadline
 # (PLAN_SECONDS, from before its first listing: 60 + 600 + 300 s of 1320), the image step's within the judging job's
-# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: the workflow's compare asked three
-# times (210 s at most), the first listing (60 s), the state's push (180 s) and RECORD_RETRY_SECONDS (120 s): 570 s.
+# half hour of set-up, apply's within its 30 minutes. The record job has 10 minutes: what this bounds there is what the
+# tries again add, RECORD_RETRY_SECONDS (120 s), which with the workflow's compare asked three times (210 s at most),
+# the first listing (60 s) and one push of the state (180 s) make 570 s. The rest is the job's own, as before this
+# bound: the plan taken, the project cloned, and the rounds save_state pushes again when another writer saves to
+# hive-state at the same moment (STATE_PUSHES). A record job stopped at its 10 minutes leaves nothing half done: the
+# state is one commit, pushed whole or not at all, and what the plan dealt and was not recorded is dealt at a next run.
 NETWORK_RETRY_SECONDS = 300
 RECORD_RETRY_SECONDS = 120
 NETWORK_TRY_LEAST = 60
