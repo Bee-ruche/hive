@@ -409,12 +409,13 @@ def listed_tasks(path):
     return tasks
 
 
-def counted(listed, lines, now, config=None):
+def counted(listed, lines, now, config=None, exempt=()):
     """The hive's tally of the tasks as of `now` (hive.tally, docs/cutter.md), or None when the tasks hold a value it
     cannot count: the page then goes on without the tasks that need attention and their map. `config`: the project's
-    settings (read_settings), by which the tally says whether the grace's tightening holds; None, and it says none."""
+    settings (read_settings), by which the tally says whether the grace's tightening holds; None, and it says none.
+    `exempt`: the project's owner working as its own bee, whom the tightening counts for nothing (hive.own_accounts)."""
     try:
-        return hive.tally(listed, lines, now, config=config)
+        return hive.tally(listed, lines, now, config=config, exempt=exempt)
     except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
         return None
 
@@ -1185,7 +1186,8 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     }
     data["trusted_base"] = read_base(state)
     # The hive's tally, once, for the two sections it gives, of the lines the page counts: each answer once, none from the future.
-    counts = counted(listed, [event["tally"] for event in events if event.get("tally") is not None], now, settings) if listed is not None else None
+    exempt = hive.own_accounts(events, settings) if settings is not None else ()  # (the owner as its own bee, by its deals' login)
+    counts = counted(listed, [event["tally"] for event in events if event.get("tally") is not None], now, settings, exempt) if listed is not None else None
     data["attention"] = attention(counts, titles) if counts is not None else None
     data["map"] = task_map(listed, counts, titles) if counts is not None else None
     # The forecast in numbers and codes (summary.json), and its lines in the hive's own sentences (index.html alone).
