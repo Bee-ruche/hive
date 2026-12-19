@@ -42310,7 +42310,11 @@ class TestTheWatchdog(unittest.TestCase):
                                           ("larger, and the signal's", {"a.yml": caller + "#" + "x" * (1 << 20) + "\n", "b.yml": signal}, "yes"),
                                           ("its line taken out by a comment", {"hive.yml": caller + "#" + signal.replace("\n", "\n#")[:-1]}, "no"),
                                           ("in another file", {"hive.yml": caller, "other.yaml": signal}, "yes"),
-                                          ("a file of another kind", {"hive.yml": caller, "notes.md": signal}, "no")):
+                                          ("a file of another kind", {"hive.yml": caller, "notes.md": signal}, "no"),
+                                          ("an owner whose name ends with the hive's", {"hive.yml": caller + signal.replace("Bee-ruche/HIVE", "xBee-ruche/HIVE")}, "no"),
+                                          ("another hive's", {"hive.yml": caller + signal.replace("Bee-ruche/HIVE", "copy-owner/hive-copy")}, "no"),
+                                          ("quoted", {"hive.yml": caller + signal.replace("uses: Bee-ruche/HIVE", "uses: 'Bee-ruche/HIVE")
+                                                                                   .replace("1" * 40 + "\n", "1" * 40 + "'\n")}, "yes")):
             with self.subTest(case):
                 self.assertEqual(self.read(self.project(workflows=workflows)).splitlines()[2], f"signal={expected}")
 
@@ -43397,12 +43401,16 @@ if bare == repo and method == "GET":''')
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "a workflow")
         git("checkout", "--quiet", "-f", "main")
         self.assertIn("hive-state holds .github/", self.launch()[2])
-        self.make_clone(self.FILE)
-        (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: evil-bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}\n")
-        git("add", "-A")
-        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "elsewhere")
-        git("branch", "-f", "hive", "main")
-        self.assertIn("names the hive by other than one commit of forty hexadecimal digits", self.launch()[2])
+        # (an owner whose name ends with the hive's, and another hive: no pin of this hive's, whose address the launch names)
+        for elsewhere in ("evil-bee-ruche/hive", "xBee-ruche/hive", "copy-owner/hive-copy"):
+            self.make_clone(self.FILE)
+            (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: {elsewhere}/.github/workflows/run.yml@{'a' * 40}\n")
+            git("add", "-A")
+            git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "elsewhere")
+            git("branch", "-f", "hive", "main")
+            said = self.launch()[2]
+            self.assertIn("names the hive by other than one commit of forty hexadecimal digits", said, elsewhere)
+            self.assertIn(f"(the hive is {hive.HIVE_REPOSITORY}, whose tools these are;", said, elsewhere)
         self.make_clone(self.FILE)
         (self.clone / ".github/workflows/hive.yml").write_text(f"    uses: 'Bee-ruche/hive/.github/workflows/run.yml@{'a' * 40}'\n")
         git("add", "-A")

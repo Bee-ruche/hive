@@ -313,7 +313,7 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
       bounded 300 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c core.hooksPath=/dev/null \
         -c credential.helper= --git-dir="$clone" fetch --quiet --no-tags --depth 1 \
         "https://github.com/$project" "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
-      pins="$(plain --git-dir="$clone" grep -h -o -i -E "${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" refs/heads/published \
+      pins="$(plain --git-dir="$clone" grep -h -o -i -E "(^|[^A-Za-z0-9_.-])${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" refs/heads/published \
         -- .github/workflows 2> /dev/null | sed 's/.*@//' | sort -u | head -n 5)"
       [ "$pins" = "$from" ] || cannot "--from is not the project's pin (the « uses: » lines of its published branch name: $(printf '%s' "${pins:-none}" | tr '\n' ' '))"
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"

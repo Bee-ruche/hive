@@ -126,7 +126,7 @@ else:
       while IFS= read -r -d '' path; do
         case "$path" in *.[yY][mM][lL]|*.[yY][aA][mM][lL]) ;; *) continue ;; esac
         if blob "$published" "$path" "$WORKFLOW_BYTES"; then
-          if grep -qiE "^[^#]*${HIVE_REPOSITORY//./\\.}/\.github/workflows/signal\.ya?ml@" "$scratch/blob"; then signal=yes; fi
+          if grep -qiE "^([^#]*[^#A-Za-z0-9_.-])?${HIVE_REPOSITORY//./\\.}/\.github/workflows/signal\.ya?ml@" "$scratch/blob"; then signal=yes; fi
         else
           [ "$signal" = yes ] || signal=unreadable
         fi

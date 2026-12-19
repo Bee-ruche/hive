@@ -383,7 +383,7 @@ for file in charter.md backlog.jsonl project.json; do
   git cat-file blob "HEAD:hive/$file" > "/tmp/out/$file" 2> /dev/null || rm -f "/tmp/out/$file"
 done
 named="$(printf "%s" "$HIVE_REPOSITORY" | sed "s/[.]/[.]/g")"  # (the hive this container took, a dot of its name a dot alone)
-pins="$(git grep -h -o -i -E "$named/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" HEAD -- .github/workflows 2> /dev/null | sed "s/.*@//" | sort -u)"
+pins="$(git grep -h -o -i -E "(^|[^A-Za-z0-9_.-])$named/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" HEAD -- .github/workflows 2> /dev/null | sed "s/.*@//" | sort -u)"
 probes=no
 case "$pins" in ""|*[!0-9a-f]*) ;; *) git -C /tmp/hive merge-base --is-ancestor 776c20b8e1fb5f3765cfea74a0350d93680d299b "$pins" 2> /dev/null && probes=yes ;; esac
 echo "$probes" > /tmp/out/probes.txt
