@@ -24269,6 +24269,23 @@ class TestTheDoctor(Base):
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
         self.assertEqual(self.said(self.doctor()[1], "goals-suspects"), [], "no goal on a measured gain")
 
+    def test_a_gain_in_instructions_should_ask_a_timed_gain_beside_it(self):
+        """goals-instructions: a NOTE for a goal still to do that asks a gain in instructions with no timed gain (a gain_ of
+        another figure, its min above 0) beside it; OK when every such goal has one; nothing when no goal asks one."""
+        plugin = "class Project:\n    pass\n"
+        metrics, confirm = ("gain_instructions_c", "gain_speed", "sure_speed"), ("sure_speed",)
+        alone = {"kind": "metric", "name": "gain_instructions_c", "min": 0.02, "and": [{"name": "sure_speed", "min": 1}]}
+        _, lines = self.exact_project(plugin, alone, metrics=metrics, confirm=confirm)
+        self.assertEqual([word for word, _ in self.said(lines, "goals-instructions")], ["NOTE"], lines)
+        self.assertIn("1 goal(s) still to do ask a gain in instructions and no timed gain beside it (task toy-0005)",
+                      self.text(lines, "goals-instructions"))
+        for goal, said in (({**alone, "and": [{"name": "sure_speed", "min": 1}, {"name": "gain_speed", "min": 0.01}]}, ["OK"]),
+                           ({**alone, "and": [{"name": "sure_speed", "min": 1}, {"name": "gain_speed", "min": 0}]}, ["NOTE"]),
+                           ({"kind": "metric", "name": "gain_speed", "min": 0.02, "and": [{"name": "sure_speed", "min": 1}]}, [])):
+            with self.subTest(goal=goal):
+                _, lines = self.exact_project(plugin, goal, metrics=metrics, confirm=confirm)
+                self.assertEqual([word for word, _ in self.said(lines, "goals-instructions")], said, lines)
+
     def test_an_exact_figure_the_settings_use_is_declared_by_the_plugin_where_the_judge_reads_it(self):
         """The judge reads its plugin at the tip of the branch the hive writes, and the settings and tasks on the branch the
         project publishes: a value_<metric> or base_<metric> that main's goals or judge.require use, or a sure_<metric> where
