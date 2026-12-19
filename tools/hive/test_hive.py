@@ -1123,6 +1123,9 @@ class TestIntegration(Base):
         sh("git", "push", "--quiet", "origin", "main", cwd=self.w.seed)
         self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), {line["changes"]})
         self.w.upstream_commit("src/moved.c", "int moved;\n")  # (the project moves on meanwhile)
+        with mock.patch.object(hive, "git_raw", side_effect=hive.HiveError("git log: timeout")), mock.patch.object(hive, "log") as said:
+            self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), set(), "git out of its time: none, the run goes on")
+        self.assertIn("could not be read", said.call_args[0][0])
         self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), {line["changes"]})
         again = {**tasks["toy-0004"], "id": "toy-0009"}
         with self.w.tasks_file.open("a") as f:
@@ -24060,16 +24063,25 @@ class TestTheDoctor(Base):
         self.assertEqual([hive.pattern_matches(p, path) for p, path in (("src/*.c", "src/a.c"), ("src/*.c", "src/sub/a.c"), ("miniz*.h", "miniz.h"),
                                                                         ("*.c", ".a.c"), ("lib.c", "lib.c"), ("lib.?", "lib.cc"))],
                          [True, False, True, False, True, False])
+        self.assertEqual([hive.pattern_beneath(p, folder) for p, folder in (("src/*.c", "src/"), ("s*/*.c", "src/"), ("*.c", "src/"),
+                                                                            ("src/*.c", "src/sub/"))], [True, True, False, False])
         tasks = [{**task, "files": ["lib.c"]} for task in TASKS[:5]]
-        for sources, files, word in ((["lib.c", "src/*.c"], ["lib.c"], "OK"), (["*.c"], ["src/"], "WRONG"), (["lib.c", "src/*.c"], ["src/"], "OK"),
-                                     (["lib.h"], ["lib.c"], "WRONG"), (["src/*.c"], ["src/sub/x.c"], "WRONG")):
+        tasks[2] = {**tasks[2], "files": ["nowhere.txt"]}  # (a closed task: not still to do, never said)
+        for sources, files, words in ((["lib.c", "src/*.c"], ["lib.c"], {"OK"}), (["*.c"], ["src/"], {"WRONG"}),
+                                      (["lib.c", "src/*.c"], ["src/"], {"OK"}), (["lib.h"], ["lib.c"], {"WRONG"}),
+                                      (["src/*.c"], ["src/sub/x.c"], {"WRONG"}), (["s*/*.c", "lib.c"], ["src/"], {"OK"}),
+                                      (["src/b*.c", "lib.c"], ["src/"], {"NOTE", "OK"})):
             with self.subTest(sources=sources, files=files):
                 self.healthy()
                 self.w.upstream_commit(self.PLUGIN, f"class Project:\n    SOURCES = {sources!r}\n")
                 self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*tasks[:4], {**tasks[4], "files": files}]))
                 code, lines = self.doctor()
-                self.assertEqual((code == 1, self.word(lines, "judge-sources")), (word == "WRONG", word), lines)
-                if word == "WRONG":
+                said = self.said(lines, "judge-sources")
+                self.assertEqual((code == 1, {word for word, _ in said}), ("WRONG" in words, words), lines)
+                self.assertNotIn("nowhere.txt", self.text(lines, "judge-sources"))
+                if words == {"NOTE", "OK"}:
+                    self.assertIn("task toy-0005: src/ holds 1 file(s) SOURCES does not cover (src/a.c)", self.text(lines, "judge-sources"))
+                if words == {"WRONG"}:
                     self.assertIn(f"task toy-0005 names {files[0]}, which no pattern of the plugin's SOURCES", self.text(lines, "judge-sources"))
         for plugin, said in (("class Project:\n    def __init__(self, o):\n        self.SOURCES = [o['code']]\n", ["NOTE"]),
                              ("class Project:\n    pass\n", [])):

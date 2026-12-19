@@ -417,24 +417,38 @@ class TestTreesOnTheHost(Base):
 
 
 class TestTheRustImagesRule(Base):
-    """In the « rust » image, a unit's file names no assembly, no file read at compile time, no symbol named or placed for
-    the linker, no foreign code and no module from another file, anywhere in it (whole words); and no reference path the
-    skeleton shares holds a file in the units' language."""
+    """In the « rust » image, a unit's file, read on its code alone (comments and literals left out), holds no built-in
+    macro that reads a file or gives assembly, no foreign function, ABI or crate, no module from another file, and no
+    attribute that names, places or links a symbol or reads another path; and no file in the units' language is both under
+    a skeleton path and a reference path."""
 
-    HONEST = ("//! A leaf.\npub fn answer(input: &[u8], out: &mut [u8]) -> Result<usize, ()> {\n    let used = input.len();\n"
-              "    let path = 1; let linked = path; let included = linked;\n    mod_inline::f(included);\n    out[0] = used as u8;\n    Ok(1)\n}\n"
-              "mod mod_inline { pub fn f(_: i32) {} }\n#[cfg(test)]\nmod tests {}\n#![allow(dead_code)]\n")
+    HONEST = ("//! A leaf: no extern, no include!, no asm! here (a comment).\n"
+              "/* a block /* nested */ naming #[no_mangle] and mod x; */\n"
+              "pub fn answer(input: &[u8], out: &mut [u8]) -> Result<usize, ()> {\n    let used = input.len();\n"
+              "    let path = 1; let linked = path; let included = linked;\n    let s = \"extern \\\"C\\\" { include!() } mod y;\";\n"
+              "    let r = r#\"#[path = \"x\"] asm!()\"#; let b = br\"include_bytes!\"; let q = '\\''; let d = '\"';\n"
+              "    let include = |x: i32| x; let _ = include(1); let _ = Holder.include(2);\n"
+              "    mod_inline::f(included + s.len() as i32 + r.len() as i32 + b.len() as i32 + q as i32 + d as i32);\n"
+              "    out[0] = used as u8;\n    Ok(1)\n}\n"
+              "struct Holder;\nimpl Holder { fn include(&self, x: i32) -> i32 { x } }\nfn extern_name<'a>(x: &'a str) -> &'a str { x }\n"
+              "mod mod_inline { pub fn f(_: i32) {} }\n#[cfg(test)]\nmod tests {}\n#![allow(dead_code, clippy::used_underscore_binding)]\n"
+              "#[inline] #[derive(Clone)] struct Other;\n")
 
-    def test_what_a_unit_may_not_name(self):
+    def test_what_a_unit_may_not_hold(self):
         self.assertIsNone(reference.rust_refusal(self.HONEST))
-        for text in ("core::arch::global_asm!(\"nop\");", "use core::arch::asm as a;", "naked_asm!()", "const B: &[u8] = include_bytes!(\"x\");",
-                     "include!(\"../../x.rs\");", "include_str!(\"x\")", "#[link_section = \".text\"] static X: u8 = 0;", "#[no_mangle] pub fn f() {}",
-                     "#[unsafe(no_mangle)] pub fn f() {}", "#[export_name = \"f\"] pub fn g() {}", "extern \"C\" { fn f(); }", "extern crate x;",
-                     "#[link_name = \"f\"]", "#[link(name = \"c\")]", "#[path = \"../x.rs\"]\nmod x {}", "# [ used ] static X: u8 = 0;",
-                     "mod other;", "pub mod $name ;", "macro_rules! m { ($a:ident) => { #[$a] fn f() {} } }\nm!(no_mangle);",
-                     "// a comment naming extern"):
+        for text in ("core::arch::global_asm!(\"nop\");", "use core::arch::asm as a;", "use core::{include_bytes as b};", "naked_asm!()",
+                     "const B: &[u8] = include_bytes!(\"x\");", "include ! (\"x\");", "include_str!(\"x\")",
+                     "#[link_section = \".text\"] static X: u8 = 0;", "#[no_mangle] pub fn f() {}", "#[unsafe(no_mangle)] pub fn f() {}",
+                     "#[export_name = \"f\"] pub fn g() {}", "extern \"C\" { fn f(); }", "extern {}", "extern crate x;", "pub extern fn f() {}",
+                     "unsafe extern \"C\" fn f() {}", "#[link_name = \"f\"]", "#[link(name = \"c\")]", "# [ used ] static X: u8 = 0;",
+                     "#![cfg_attr(all(), no_mangle)]", "#[cfg_attr(all(), path = \"../x.rs\")]\nmod x {}", "#[path = \"../x.rs\"]\nmod x {}",
+                     "mod other;", "pub mod r#other ;", "#[cfg(all())]\nmod\n  other\n;", "pub mod $name ;",
+                     "macro_rules! m { ($a:ident) => { #[$a] fn f() {} } }\nm!(no_mangle);",
+                     "macro_rules! m { ($a:ident) => { $a!(\"x\") } }\nm!(include_str);"):
             with self.subTest(text=text):
                 self.assertIsNotNone(reference.rust_refusal(text))
+        self.assertEqual(reference.rust_code("a /* b /* c */ d */ e // f\ng \"h\\\"i\" r##\"j\"#k\"## 'l' '\\n' 'm"),
+                         "a   e  \ng \"\" \"\" ' ' ' ' 'm")
 
     def test_a_candidates_unit_is_held_to_it(self):
         folder = self.root / "unit"

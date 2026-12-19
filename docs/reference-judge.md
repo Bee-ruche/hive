@@ -152,11 +152,14 @@ outcome (`reference.shared_with_skeleton`), so that the project's architect conf
 **The `rust` image's own rule.** In a project of the `rust` image, no file in the units' own language (`.rs`) is both under a
 skeleton path and under a reference path: the judge refuses to judge with one (a failure to judge, the project's to mend: `reference.shared_sources`), and
 `hive.py doctor` says WRONG on `judge`. And each `.rs` file of a candidate's unit is refused (`reference.units_own_rust`)
-when it names anywhere, comments included and as a whole word, `asm`, `global_asm`, `naked_asm`, `include`,
-`include_str`, `include_bytes`, `link_section`, `no_mangle`, `export_name`, `link_name` or `extern`, or holds a `path`,
-`link` or `used` attribute, or a module read from another file (`mod name;`): a port is the unit's own Rust, never
-assembly, bytes read at compile time, a symbol named or placed for the linker, or foreign code it links to, whatever
-the project's own build refuses on top. The other images have no such rule: their units are in the reference's
+when its code (read with its comments and its string and character literals left out: `reference.rust_code`)
+calls `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!` or `naked_asm!`, imports one of them with
+`use`, or calls a macro through a macro's fragment (`$name!`); holds `extern "…"`, `extern {`, `extern fn` or `extern
+crate`; declares a module read from another file (`mod name;`, in any spelling); or holds, inside an attribute (`#[…]`
+or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
+macro's fragment. A word in a comment or a string, or an identifier of that name (`fn include`), is no refusal: a port
+is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or placed for the linker, or foreign
+code it links to, whatever the project's own build refuses on top. The other images have no such rule: their units are in the reference's
 language, and what a project shares there (drivers, headers) is the project's to mean.
 
 ## What the project's programs are given

@@ -228,8 +228,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `judge-tasks`, for a reference, relay or proof judge: each open task is one the judge takes. A reference task names a
   unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
   proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
-- `judge-sources`, for a common judge: each file an open task or a line of the backlog names is one its plugin's
-  `SOURCES` covers (a folder, one holding a pattern), since the judge refuses a candidate that changes any other file
+- `judge-sources`, for a common judge: each file a task still to do or a line of the backlog names is one its
+  plugin's `SOURCES` covers (a folder: one holding at the tip a file a pattern matches, or above a pattern; a NOTE for
+  its files `SOURCES` does not cover), since the judge refuses a candidate that changes any other file
   ([common-judge.md](common-judge.md), "Nothing outside `SOURCES`"); WRONG otherwise, a NOTE when `SOURCES` is no
   literal of `class Project` the doctor reads.
 - `sandbox`: `bee/sandbox/sans-docker.sh` at that tip, protected: a worker runs project code only through it.

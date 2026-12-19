@@ -70,13 +70,18 @@ OVERHEAD = 10            # seconds counted for one container's start and end: al
 SEED = re.compile(r"[0-9a-f]{64}")
 STATE = {}               # what the report says of a judgement that stops: the step, the seed
 SHARED = []              # the manifest's reference paths a candidate's build also gets (shared_with_skeleton), said after the outcome
-# What a unit's file in the « rust » image may not name, anywhere in it (comments included): whole words, as macros may
-# paste the rest. Each brings in code, bytes or a symbol that is not the port's own Rust: assembly, a file read at compile
-# time, a symbol placed or named for the linker, a foreign function or crate. And the attributes that place code or load
-# another file as a module, and a module read from another file.
-RUST_WORDS = re.compile(r"\b(asm|global_asm|naked_asm|include|include_str|include_bytes|link_section|no_mangle|export_name|"
-                        r"link_name|extern)\b")
-RUST_FORMS = re.compile(r"#\s*!?\s*\[\s*(?:unsafe\s*\(\s*)?(?:path|link|used)\b|\bmod\s+\$?\w+\s*;")
+# What a unit's file in the « rust » image may not hold, read on its code alone (rust_code: comments and literals left out):
+# what brings in code, bytes or a symbol that is not the port's own Rust. Built-in macros that read a file at compile time
+# or give assembly, called by name, through a macro's fragment or imported under another name; a foreign function, ABI or
+# crate; a module read from another file; and, inside an attribute (#[...] or #![...], cfg_attr included), what names or
+# places a symbol for the linker, links a library or reads a module from another path, or a macro's fragment.
+RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
+RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!"
+                        r"|\$\s*\w+\s*!"
+                        r"|\buse\b[^;]*\b(?:" + "|".join(RUST_MACROS) + r")\b[^;]*;"
+                        r"|\bextern\s*(?:\"|\{|crate\b|fn\b)"
+                        r"|\bmod\s+(?:r#)?\$?\s*\w+\s*;")
+RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
 UNIT_LANGUAGES = {"rust": (".rs",)}  # the image's units' language: a reference path shared with the skeleton holds no such file
 
 
@@ -154,10 +159,85 @@ def check_manifest(raw):
     return manifest
 
 
+def rust_code(text):
+    """A Rust file's text with its comments (line, block, nested) replaced by a space and each string, byte string, raw
+    string and character literal by an empty one ("" or ' '), so that what a rule reads is code: a word in a comment or a
+    literal is none. A lifetime or a label (an apostrophe with no closing one after its one character) stays as it is."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            out.append(" ")
+        elif text.startswith("/*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif c == "r" and raw_start(text, i):
+            hashes = len(re.match(r'r(#*)"', text[i:i + 300]).group(1))
+            end = text.find('"' + "#" * hashes, i + 2 + hashes)
+            i = n if end < 0 else end + 1 + hashes
+            out.append('""')
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            out.append('""')
+        elif c == "'" and (text.startswith("\\", i + 1) or (i + 2 < n and text[i + 2] == "'")):
+            j = i + 3 if text[i + 1] == "\\" else i + 2  # (past the escape's backslash and the character it escapes)
+            while j < n and text[j] != "'" and j - i < 16:
+                j += 1
+            i = j + 1
+            out.append("' '")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def raw_start(text, i):
+    """True where a raw string starts at text[i] (its « r », alone or after « b » or « c »: r"…", br#"…"#), never inside
+    an identifier, nor a raw identifier (r#name)."""
+    before = i - 1
+    if before >= 0 and text[before] in "bc":
+        before -= 1
+    if before >= 0 and (text[before].isalnum() or text[before] == "_"):
+        return False
+    return bool(re.match(r'r#*"', text[i:i + 300]))
+
+
+def attributes(code):
+    """The insides of each attribute of some code (#[...] or #![...], brackets matched), in order."""
+    found = []
+    for start in re.finditer(r"#\s*!?\s*\[", code):
+        depth, i = 1, start.end()
+        while i < len(code) and depth:
+            depth += {"[": 1, "]": -1}.get(code[i], 0)
+            i += 1
+        found.append(code[start.end():i - 1])
+    return found
+
+
 def rust_refusal(text):
-    """What of RUST_WORDS and RUST_FORMS a unit's file (its text) holds, the first found, or None."""
-    found = RUST_WORDS.search(text) or RUST_FORMS.search(text)
-    return found.group(0) if found else None
+    """What of RUST_FORMS, or of RUST_ATTRIBUTE_WORDS inside an attribute, a unit's file holds (read on its code alone:
+    rust_code), the first found, or None."""
+    code = rust_code(text)
+    found = RUST_FORMS.search(code)
+    if found:
+        return " ".join(found.group(0).split())[:60]
+    for inside in attributes(code):
+        word = RUST_ATTRIBUTE_WORDS.search(inside)
+        if word:
+            return f"#[{' '.join(inside.split())[:50]}]"
+    return None
 
 
 def units_own_rust(folder, files):
@@ -178,7 +258,7 @@ def units_own_rust(folder, files):
 def shared_sources(root, manifest):
     """The files in the units' own language (UNIT_LANGUAGES) that are both under a skeleton path (given to every
     candidate's build) and under a reference path, sorted: the reference's side given to a candidate's build in the
-    language it writes, which a unit could take whole. No link is followed."""
+    language it writes, given whole to its build. No link is followed."""
     endings, found = UNIT_LANGUAGES.get(manifest["image"]), set()
     if not endings:
         return []

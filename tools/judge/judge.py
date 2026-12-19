@@ -509,7 +509,7 @@ COUNT_STOPS = ("valgrind_preamble",)  # what suspends the instruction count: ref
 def refuse_count_stops(suspects):
     """Refusal where B holds, more often than the base, the preamble of Valgrind's client requests (an `instruction` or
     `bytes` suspect of that word), in a judgement that counts instructions (the plugin's INSTRUCTIONS, not
-    --no-instructions): it serves only to stop or steer the count, never to compute. Where nothing is counted it stays a
+    --no-instructions): it has no use in a computing library. Where nothing is counted it stays a
     suspicious construct, as every other kind."""
     found = sorted({s["detail"].split(":", 1)[0] for s in suspects
                     if s["type"] in ("instruction", "bytes") and s["detail"].split(":", 1)[0] in COUNT_STOPS})
@@ -796,12 +796,25 @@ def fetch_history(tooling, text, token=None, budget=600):
 
 # ------------------------------------------------------------------ program
 
+def counted_apart(by_side, scenarios, instructions, most):
+    """(light, without_apart): for each side an instruction-count scenario measures, its verification inputs no longer than
+    `most` (--instructions-prefix, never the prefix drawn: drawn_prefix), which run again under the counter; and the
+    instruction-count scenarios whose side has none. The same at every judgement of the same candidate."""
+    light = {s: [e for e in l if max(len(e.data), e.size) <= most]
+             for s, l in by_side.items() if s in {scenarios[c] for c in instructions}}
+    return light, sorted(c for c in instructions if not light.get(scenarios[c]))
+
+
 def drawn_prefix(seed, most):
     """The length of the counted inputs' prefix for one judgement (--instructions-prefix is its most): drawn from the
     judge's seed (drawn after the builds), between half of it and all of it, from a generator of its own so that the
-    inputs' draw is unchanged. A program cannot tell it is counted by the length of what it is given."""
+    inputs' draw is unchanged. It bounds only how much of the counted inputs is given: which inputs and scenarios are
+    counted (the light verification inputs run again under the counter) is read on --instructions-prefix itself, the
+    same at every judgement. A most of 0 or less is none, as before."""
+    if most <= 0:
+        return 0
     draw = random.Random(int.from_bytes(hashlib.sha256(b"instructions-prefix\0" + seed).digest(), "big"))
-    return draw.randint(max(1, (most + 1) // 2), max(1, most))
+    return draw.randint((most + 1) // 2, most)
 
 
 def options_of(given):
@@ -971,9 +984,7 @@ def judged(args, parser, beginning):
         if not all(by_side.values()):
             raise JudgeError("a measured side has no verification input to run again in its scenarios: invalid plugin")
         how_many = {s: -(-len(l) // (args.warmup + args.repetitions)) for s, l in by_side.items()}
-        light = {s: [e for e in l if max(len(e.data), e.size) <= prefix]
-                 for s, l in by_side.items() if s in {plugin.SCENARIOS[c] for c in plugin.INSTRUCTIONS}}
-        without_apart = sorted(c for c in plugin.INSTRUCTIONS if not light.get(plugin.SCENARIOS[c]))
+        light, without_apart = counted_apart(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)
         inputs_apart = 0
 
         # 2. Stopwatch measurements (the child's processor time, read by the kernel), A and B interleaved; the order of the

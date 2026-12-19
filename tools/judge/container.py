@@ -41,7 +41,7 @@ ETC = {"hostname": "", "hosts": "127.0.0.1\tlocalhost\n", "resolv.conf": ""}  # 
 
 def hostname():
     """A container's host name, drawn for each one: twelve lower-case hexadecimal digits, the shape Docker gives a container
-    by default (its id's beginning). No fixed name tells a program that it runs in the judge."""
+    by default (its id's beginning)."""
     return secrets.token_hex(6)
 
 

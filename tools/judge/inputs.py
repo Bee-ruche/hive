@@ -55,7 +55,7 @@ def write(folder, inputs, sides):
         f.write("\n".join(lines) + "\n")
 
 
-# perturb: each file's copy is made of windows of WINDOW_LEAST to WINDOW_MOST bytes, drawn at random offsets of the file
+# perturb's spliced mode: each file's copy is made of windows of WINDOW_LEAST to WINDOW_MOST bytes, drawn at random offsets of the file
 # itself or of another file of the corpus (OWN_SHARE of them the file's own), then one byte in FLIP_EVERY changed.
 WINDOW_LEAST, WINDOW_MOST, OWN_SHARE, FLIP_EVERY = 4096, 65536, 0.5, 256
 
@@ -69,26 +69,30 @@ def window(source, start, length):
     return out
 
 
-def perturb(rng, files, prefix=None):
-    """Copy of files [(name, bytes)], the same names and lengths (each cut to `prefix` first, if given), whose bytes are
-    drawn: windows (WINDOW_LEAST to WINDOW_MOST bytes) taken at random offsets of the file itself or of another file of
-    the corpus, spliced, then one byte in FLIP_EVERY (at least one) changed at random. Reproducible from `rng` alone.
+def perturb(rng, files, prefix=None, spliced=False):
+    """Copy of files [(name, bytes)], the same names and lengths (each cut to `prefix` first, if given), reproducible from
+    `rng` alone.
 
-    The corpus's kinds of content, and inputs no candidate knows in advance: what it could keep of the public corpus
-    (a table of answers, a copy) matches no window boundary nor any run of FLIP_EVERY bytes. This narrows what a program
-    can recognise; it does not make the inputs secret material: their windows still come from a corpus the project
-    publishes."""
+    By default, a few bytes changed at random (one per 64 KiB, at least one), as before: the same shapes as the corpus,
+    unpredictable answers, so nothing can be cached from one repetition to the next. With `spliced` (a plugin asks for it,
+    for inputs any bytes of which stay valid), each file of WINDOW_LEAST bytes or more is made anew of windows of
+    WINDOW_LEAST to WINDOW_MOST bytes taken at random offsets of itself or of another file of the corpus, then one byte in
+    FLIP_EVERY changed at random; a shorter file is changed as by default. Neither makes the inputs secret."""
     pool = [d for _, d in files if d]
     result = []
     for name, d in files:
-        own, length = d, len(d[:prefix] if prefix else d)
-        b = bytearray()
-        while len(b) < length:
-            size = min(length - len(b), rng.randint(WINDOW_LEAST, WINDOW_MOST))
-            source = own if rng.random() < OWN_SHARE else rng.choice(pool)
-            b += window(source, rng.randrange(len(source)), size)
-        for _ in range(max(1, length // FLIP_EVERY) if length else 0):
-            b[rng.randrange(length)] ^= rng.randrange(1, 256)
+        b = bytearray(d[:prefix] if prefix else d)
+        if spliced and len(b) >= WINDOW_LEAST:
+            length, b = len(b), bytearray()
+            while len(b) < length:
+                size = min(length - len(b), rng.randint(WINDOW_LEAST, WINDOW_MOST))
+                source = d if rng.random() < OWN_SHARE else rng.choice(pool)
+                b += window(source, rng.randrange(len(source)), size)
+            for _ in range(max(1, length // FLIP_EVERY)):
+                b[rng.randrange(length)] ^= rng.randrange(1, 256)
+        else:
+            for _ in range(max(1, len(b) // 65536) if b else 0):
+                b[rng.randrange(len(b))] ^= rng.randrange(1, 256)
         result.append((name, bytes(b)))
     return result
 

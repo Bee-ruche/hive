@@ -719,26 +719,43 @@ class TestInputs(unittest.TestCase):
         corpus = [("k000", bytes(200_000)), ("k001", b"")]
         a = inputs.perturb(random.Random(1), corpus)
         self.assertEqual(a, inputs.perturb(random.Random(1), corpus))
-        self.assertEqual([(name, len(d)) for name, d in a], [("k000", 200_000), ("k001", 0)], "the same names and lengths")
-        self.assertTrue(650 <= sum(1 for x in a[0][1] if x) <= 200_000 // 256, "one byte in 256 changed")
+        self.assertEqual(sum(1 for x in a[0][1] if x), 3)
         self.assertEqual(a[1][1], b"")
-        self.assertEqual([(n, len(d)) for n, d in inputs.perturb(random.Random(1), [("k000", b"sphere")])], [("k000", 6)])
-        self.assertEqual([len(d) for _, d in inputs.perturb(random.Random(1), corpus, 1000)], [1000, 0], "cut to the prefix")
 
-    def test_perturb_splices_windows_drawn_from_the_corpus(self):
-        """Each copy is made of windows drawn from the file itself and from the other files, at drawn offsets: no copy is
-        the file with a few bytes changed, and two draws differ."""
+    def test_by_default_a_few_bytes_as_before(self):
+        """The default draws what the helper always drew (one byte per 64 KiB, at least one, the same draws from the same
+        rng), so that a plugin's figures stay comparable; names and lengths kept, the prefix cut first."""
+        def before(rng, files, prefix=None):
+            result = []
+            for name, d in files:
+                b = bytearray(d[:prefix] if prefix else d)
+                for _ in range(max(1, len(b) // 65536) if b else 0):
+                    b[rng.randrange(len(b))] ^= rng.randrange(1, 256)
+                result.append((name, bytes(b)))
+            return result
+        corpus = [("k000", bytes(range(256)) * 900), ("k001", b"sphere"), ("k002", b"x" * 5000), ("k003", b"")]
+        for prefix in (None, 1000):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(inputs.perturb(random.Random(5), corpus, prefix), before(random.Random(5), corpus, prefix))
+
+    def test_spliced_when_asked_windows_drawn_from_the_corpus(self):
+        """Asked for (spliced=True), each copy of 4 KiB or more is made of windows drawn from the file itself and from the
+        other files, at drawn offsets, then one byte in 256 changed: the same names and lengths, two draws differ; a
+        shorter file is changed as by default."""
         rng = random.Random(7)
-        corpus = [(f"k{i:03d}", bytes([i + 1]) * 300_000) for i in range(4)]
-        drawn = inputs.perturb(rng, corpus)
-        for (_, original), (_, copy) in zip(corpus, drawn):
-            self.assertEqual(len(copy), len(original))
+        corpus = [(f"k{i:03d}", bytes([i + 1]) * 300_000) for i in range(4)] + [("k004", b"sphere"), ("k005", b"")]
+        drawn = inputs.perturb(rng, corpus, spliced=True)
+        self.assertEqual([(name, len(d)) for name, d in drawn], [(name, len(d)) for name, d in corpus])
+        for (_, original), (_, copy) in zip(corpus[:4], drawn[:4]):
             self.assertGreater(sum(1 for x, y in zip(copy, original) if x != y), 300_000 // 256, "windows of other files in it")
             self.assertGreater(len({x for x in copy}), 2)
-        self.assertNotEqual(drawn, inputs.perturb(rng, corpus), "drawn anew at each call")
+        self.assertEqual(sum(1 for x, y in zip(drawn[4][1], b"sphere") if x != y), 1, "a short file: one byte, as by default")
+        self.assertEqual(drawn[5][1], b"")
+        self.assertNotEqual(drawn, inputs.perturb(rng, corpus, spliced=True), "drawn anew at each call")
         text = bytes(range(256)) * 1000
-        copy = inputs.perturb(random.Random(3), [("k000", text)])[0][1]
+        copy = inputs.perturb(random.Random(3), [("k000", text)], spliced=True)[0][1]
         self.assertNotEqual(copy[:4096], text[:4096], "the file's own windows start at a drawn offset")
+        self.assertEqual([len(d) for _, d in inputs.perturb(random.Random(1), [("k000", text)], 5000, spliced=True)], [5000])
 
 
 def ended(pid, seconds=5):
@@ -1565,8 +1582,24 @@ class TestDrawnPrefix(unittest.TestCase):
         self.assertTrue(all(65536 <= n <= 131072 for n in drawn), drawn)
         self.assertGreater(len(set(drawn)), 32, "drawn, not fixed")
         self.assertEqual(drawn, [judge.drawn_prefix(seed, 131072) for seed in seeds], "the same seed, the same length")
-        self.assertEqual([judge.drawn_prefix(seeds[0], most) for most in (1, 2)], [1, judge.drawn_prefix(seeds[0], 2)])
+        self.assertEqual([judge.drawn_prefix(seeds[0], most) for most in (0, -1, 1)], [0, 0, 1], "0: nothing counted, as before")
         self.assertIn(judge.drawn_prefix(seeds[0], 2), (1, 2))
+
+    def test_the_counted_scenarios_do_not_depend_on_the_draw(self):
+        """Which verification inputs run again under the counter, and which counted scenarios get none, are read on the
+        fixed most: two seeds, whatever prefix each draws, give the same."""
+        by_side = {"f": [inputs.Input("f", "a", bytes(100_000), 100_000), inputs.Input("f", "b", bytes(10), 10)],
+                   "z": [inputs.Input("z", "c", bytes(120_000), 120_000)]}
+        scenarios, counted = {"compression": "f", "decompression": "z"}, ("compression", "decompression")
+        drawn = {judge.drawn_prefix(bytes([i]) * 16, 131072) for i in range(16)}
+        self.assertGreater(len(drawn), 1)
+        light, without = judge.counted_apart(by_side, scenarios, counted, 131072)
+        self.assertEqual(({s: [e.name for e in l] for s, l in light.items()}, without), ({"f": ["a", "b"], "z": ["c"]}, []))
+        self.assertEqual(judge.counted_apart(by_side, scenarios, counted, 50)[1], ["decompression"])
+        self.assertEqual(judge.counted_apart(by_side, scenarios, counted, 0)[1], ["compression", "decompression"])
+        with open(judge.__file__, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("counted_apart(by_side, plugin.SCENARIOS, plugin.INSTRUCTIONS, args.instructions_prefix)", text)
 
 
 class TestImage(unittest.TestCase):
