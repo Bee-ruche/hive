@@ -416,8 +416,8 @@ case "$command" in
       esac
     done
     mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
-    new="" shown="" cron_now="" cron_new=""
-    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    new="" shown="" cron_now="" cron_new="" kept_=""
+    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "${kept_:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     # (the config as it will be: the bootstrap's file, the changes given, the check named by its whole path)
     new="$(mktemp "$conf.new.XXXXXX")" && tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
     for change in ${changes[@]+"${changes[@]}"}; do
@@ -488,9 +488,11 @@ case "$command" in
     line="$CRON_LINE"
     said="$(crontab_read "$cron_now")" || stop "the config is written (its digest $FOUND), but crontab -l did not read your crontab ($said): the entry is not written"
     # (the crontab as it was before the first install, kept to go back to, never written over by a later one; kept, or no
-    # entry written)
+    # entry written. Copied whole beside it first, then put in place by a rename: a copy cut short (a full disk) is taken
+    # away, never left as the copy kept)
     if [ ! -e "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ]; then
-      (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+      kept_="$(mktemp "$base.crontab.XXXXXX" 2> /dev/null)" \
+        && { cp "$cron_now" "$kept_" 2> /dev/null && mv -f "$kept_" "$base.crontab.previous" 2> /dev/null || rm -f "$kept_"; }
     fi
     [ -f "$base.crontab.previous" ] && [ ! -L "$base.crontab.previous" ] \
       || stop "the config is written (its digest $FOUND), but your crontab could not be kept aside ($base.crontab.previous): the entry is not written"

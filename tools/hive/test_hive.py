@@ -37679,6 +37679,9 @@ if args[:1] == ["cp"]:  # (what the holder's volume holds, copied as docker cp c
     holder, inside = args[1].split(":", 1)
     if os.environ.get("FAKE_CP_FAILS") or holder not in holders():
         sys.exit(1)
+    if args[2] == "-" and os.environ.get("FAKE_CP_STREAM_FAILS"):  # (its stream cut short by an error: part of it, then a failure)
+        sys.stdout.buffer.write(b"\0" * 1000)
+        sys.exit(1)
     if args[2] == "-":
         import tarfile
         try:
@@ -37991,6 +37994,13 @@ check_unit() {
         copies = [c for c in self.docker_calls() if c[:1] == ["cp"]]
         self.assertEqual([c[2] for c in copies], ["-"], "its stream counted, never copied here")
         self.assertIn("holds more than the check takes", (self.home / ".hive/controller/owner__toy.check-log").read_text())
+        # (docker cp's stream cut short by an error: what was counted is a part of it, never its size; nothing copied)
+        (self.tmp / "docker.log").unlink()
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_CP_STREAM_FAILS": "1", "FAKE_WORD": "differs"})
+        self.assertEqual((code, word), (2, "CANNOT unit-unchecked\n"), err)
+        self.assertEqual([c[2] for c in self.docker_calls() if c[:1] == ["cp"]], ["-"], "counted, its stream failed: never copied")
+        self.assertIn("could not be counted: docker cp's stream ended with 1 after 1000 bytes",
+                      (self.home / ".hive/controller/owner__toy.check-log").read_text())
         for more, why in (({"FAKE_FILL": "8192"}, "a /out fuller than the check takes"), ({"FAKE_HOLDER_GONE": "after"}, "its holder gone before the copy"),
                           ({"FAKE_CP_FAILS": "1"}, "the copy failed"), ({"FAKE_HOLDER_GONE": "1"}, "no holder: no unit run"),
                           ({"FAKE_VOLUME_FAILS": "1"}, "no /out made: no unit run")):
@@ -39227,6 +39237,32 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertEqual(code, 2, (out, err))
         self.assertIn("but your crontab could not be kept aside", err)
         self.assertEqual((self.tmp / "crontab").read_text(), table, "no entry written")
+
+    def test_install_keeps_the_crontab_before_it_whole_or_writes_no_entry(self):
+        """The crontab as it was is copied whole beside its place, then put there by a rename: a copy cut short (a full disk,
+        here a cp that writes part of it and fails) is taken away, never left as the copy kept, and no entry is written."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        (self.bin / "crontab").write_text(self.CRONTAB)
+        real = shutil.which("cp")
+        (self.bin / "cp").write_text("#!/bin/sh\nfor last in \"$@\"; do :; done\n"
+                                     "case \"$last\" in *.crontab.??????) if [ -n \"${FAKE_CP_CUT:-}\" ]; then head -c 10 \"$1\" > \"$last\"; exit 1; fi ;; esac\n"
+                                     f"exec {real} \"$@\"\n")
+        for name in ("crontab", "cp"):
+            os.chmod(self.bin / name, 0o755)
+        mine = "MAILTO=\"\"\n0 3 * * * /usr/bin/backup --all --and-a-long-line-to-be-cut\n"
+        (self.tmp / "crontab").write_text(mine)
+        kept = self.dir / "bee-ruche__toy.crontab.previous"
+        code, out, err = self.tool("install", self.P, more={"FAKE_CP_CUT": "1"})
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("but your crontab could not be kept aside", err)
+        self.assertFalse(kept.exists(), "no part of it left as the copy kept")
+        self.assertEqual([p.name for p in self.dir.iterdir() if ".crontab." in p.name], [], "nothing of the cut copy left")
+        self.assertEqual((self.tmp / "crontab").read_text(), mine, "no entry written")
+        code, out, err = self.tool("install", self.P)
+        self.assertIn(code, (0, 1), (out, err))
+        self.assertEqual(kept.read_text(), mine, "kept whole")
+        self.assertEqual(kept.stat().st_mode & 0o077, 0, "the person's alone")
 
     def test_install_asks_github_nothing_before_its_yes_and_asks_with_the_gh_it_writes(self):
         """The entry's minutes, half-way between the project's runs, are asked of GitHub after the yes, never before it, and
