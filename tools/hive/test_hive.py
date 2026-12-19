@@ -39036,8 +39036,15 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         os.symlink(self.tmp / "elsewhere.jsonl", work / "linked.jsonl")
         calls = self.tmp / "calls"  # (role.sh's own file: each call cutter.sh takes as the role's, counted there, refused or not)
         calls.write_text("")
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(work),
-               "HIVE_ROLE_CALLS": str(calls)}
+        # (a gh and a docker that answer nothing, at once: a CI runner has real ones, and a call the role's rules let go on
+        # must end here as it does on a machine with neither, never by reaching GitHub or building an image)
+        absent = self.tmp / "absent"
+        absent.mkdir()
+        for tool in ("gh", "docker"):
+            (absent / tool).write_text("#!/bin/sh\necho \"$0: not on this machine\" >&2\nexit 127\n")
+            (absent / tool).chmod(0o755)
+        env = {"PATH": f"{absent}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P,
+               "HIVE_ROLE_WORK": str(work), "HIVE_ROLE_CALLS": str(calls)}
         run = lambda *argv: subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/cutter.sh"), *argv], env=env, capture_output=True,  # noqa: E731
                                            text=True, timeout=60)
         for argv, said in ((("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl")), "takes its project alone"),
