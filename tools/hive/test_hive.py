@@ -21802,6 +21802,48 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("In this conversation, it is given alone, in a code block of its own, last in its message (section 8, \"The line, alone\").",
                       guide[guide.index("**What they get at the end: the line to share.**"):guide.index("**Then you work alone.**")])
 
+    def test_the_private_check_is_said_in_plain_words_and_its_reading_offered(self):
+        """The same trial: the person was asked to read 105 lines of shell, which she could not judge. The guide keeps every
+        step of the check (shown whole before a yes typed at their terminal, the self-test after it, their confirmation in
+        their own words), says in plain words what they can check without reading shell, and offers the reading to those
+        who read shell. What it says of the hive's part is the skeleton's, install's and the tick's own."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        four = guide[guide.index("4. **The private check.**"):guide.index("**Publishing: the second pull request, the one way.**")]
+        for said in ("it is shown to them whole, and they type their yes to it, at their terminal", "a yes an AI relays is not one",
+                     "**What they can check without reading shell**, said to them in plain words before that yes",
+                     "**what the hive's part does, the same for every project**",
+                     "runs the commit's code in a container with no network, no token and no capability, its tree read-only",
+                     "it pushes nothing and writes nothing on GitHub, the tick runs it with none of the controller's credentials",
+                     "**what the part you wrote does**, in your words", "**what they see themselves**: the self-test below",
+                     "Reading the part itself, between its two FILLED lines, stays offered, for those who read shell",
+                     "Only after that yes, `install` proves the check, its self-test, never run before their yes",
+                     "ask them to confirm, in their own words, that they ran the self-test and saw it hold"):
+            self.assertIn(said, four)
+        self.assertNotIn("the person reads it whole and types their yes", guide)
+        self.assertIn("you first tell them in plain words what the check does and what they can check of it without reading shell", guide)
+        controller, skeleton = self.flat("docs/controller.md"), self.read("tools/hive/private-check.sh")
+        self.assertIn("it runs the unit's code only in a container with no network, no token and no capability, as an unprivileged user, that "
+                      "code's tree read-only, and never where the expected answers, the held-out file or the comparison are", controller)
+        self.assertIn("with none of the controller's credentials in its environment", controller)
+        self.assertIn("Reading its shell is for those who can", controller)
+        for value in ('PROJECT=""', 'SANDBOX_DIR=""', 'HELD_OUT=""', 'MEMORY="2g" CPUS="2"'):
+            self.assertIn(value, skeleton[skeleton.index("FILLED by the bootstrap"):skeleton.index("FILLED (end)")], "the plain values at its top")
+        # (the hive's part: each container of the check with no network and no capability, the commit's tree read-only;
+        # no push and no gh in it, only comments saying « never pushed »)
+        self.assertIn('--network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534', " ".join(skeleton.split()))
+        self.assertIn('target=/work,readonly', skeleton)
+        self.assertIsNone(re.search(r"(?m)^[^#\n]*\bpush\b", skeleton), "the skeleton pushes nothing")
+        self.assertIsNone(re.search(r"(?m)^[^#\n]*\bgh\s", skeleton), "the skeleton runs no gh")
+        # (what install shows and what its yes covers, as its own words say)
+        for said in ("`install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and the whole file "
+                     "otherwise", "Their yes covers the very bytes shown, read or not (`install` keeps their SHA-256 and says « as you read it »): a "
+                     "later change of the check asks it again."):
+            self.assertIn(said, four)
+        tool = self.read("tools/hive/controller.sh")
+        self.assertIn("""cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$1")""", tool)
+        self.assertIn('echo "the whole of $2, which runs on this machine:"', tool)
+        self.assertIn("the record of the check as you read it", tool)
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):

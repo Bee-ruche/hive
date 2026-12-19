@@ -114,8 +114,9 @@ reads no work of its owner's own bee (invited people keep it). In substance:
    better. About an hour.
 4. **The controller** (an hour or two). You write its configuration and the private check; its orders and its
    watchdog went with the launch's push already. Their hands, each in a terminal of theirs: `controller.sh set` with
-   its own typed yes (it shows the check written for their project, which they read before that yes, and prints the
-   scheduler's entry), then the check's self-test (one command: right on an accepted commit, wrong on a copy one digit
+   its own typed yes (it shows the check written for their project before that yes, and prints the scheduler's entry;
+   you first tell them in plain words what the check does and what they can check of it without reading shell), then
+   the check's self-test (one command: right on an accepted commit, wrong on a copy one digit
    wrong), and the entry for their machine's scheduler (one line that installs it). Then, once
    the self-test held, their merge of the pull request you prepare that lets the controller publish alone (`publish`
    yes): until then nothing is published.
@@ -1838,10 +1839,27 @@ install it.
    pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
    `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
    expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
-   bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
-   it, at their terminal, when they name it in the config (`controller.sh install … --private-check <its whole path>`,
-   step 2, which shows it before that yes); a yes an AI relays is not one. Only after that yes, `install` proves the
-   check, its self-test, never run before they read it: `--self-test <the last accepted commit> <the published
+   bee's and seeds from `seed`. That part runs on the person's machine: it is shown to them whole, and they type their
+   yes to it, at their terminal, when they name it in the config (`controller.sh install … --private-check <its whole
+   path>`, step 2, which shows it before that yes); a yes an AI relays is not one. **What they can check without
+   reading shell**, said to them in plain words before that yes (a simulated trial of 19 December 2026: a person asked to
+   read 105 lines of shell could not judge them):
+   - **what the hive's part does, the same for every project** (`docs/controller.md`, "The private check, run by the
+     tick"; `install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and
+     the whole file otherwise): on an accepted commit, before any publication, it builds the project's sandbox image
+     from `<published>`'s files alone, runs the commit's code in a container with no network, no token and no
+     capability, its tree read-only, and compares its answers in a container apart, which alone sees the expected
+     answers and the held-out file; it pushes nothing and writes nothing on GitHub, the tick runs it with none of the
+     controller's credentials, and its word is one line, `PASS`, `FAIL` or `CANNOT`;
+   - **what the part you wrote does**, in your words: its units, its cases and how many, the held-out file it reads,
+     and the plain values at its top they can recognize (`PROJECT`, `SANDBOX_DIR`, `HELD_OUT`, the bounds);
+   - **what they see themselves**: the self-test below, which must say `PASS` on an accepted commit and `FAIL` on a copy
+     one digit wrong, and « PROVEN » in `controller.sh show` after it.
+
+   Reading the part itself, between its two FILLED lines, stays offered, for those who read shell; never a step they
+   must pretend to take. Their yes covers the very bytes shown, read or not (`install` keeps their SHA-256 and says
+   « as you read it »): a later change of the check asks it again. Only after that yes, `install` proves the
+   check, its self-test, never run before their yes: `--self-test <the last accepted commit> <the published
    branch's tip>`, which you give them with both commits written in, forty hexadecimal digits each, read by you, as
    they cannot know them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse
    origin/<published>` after a fetch (by hand, at a hive older than `install`: `bash
