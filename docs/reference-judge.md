@@ -161,7 +161,9 @@ or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `li
 macro's fragment. The same is then read on the file's whole text, its white space made plain, so that a form in a comment
 or a string is refused too; an identifier of one of those names (`fn include`) is not. A file whose code cannot be read
 (a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
-its own line) is refused. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
+its own line) is refused, and so is a file whose first line starts with `#!` (after a byte order mark or none) and is no
+inner attribute `#![…]` (`#! [` with a space is refused too): rustc would skip that line as a shebang, and a unit
+needs none. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
 placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The rule reads a
 unit's file of 1 MiB at most (`reference.RUST_TEXT_MOST`: a longer one is refused), each of its scans once through the
 text, and it has 60 seconds on the judge's host for a candidate's files (`reference.RUST_CHECK_SECONDS`, `candidate_clock`):

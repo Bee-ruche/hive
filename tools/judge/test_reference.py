@@ -473,6 +473,22 @@ class TestTheRustImagesRule(Base):
                 with self.assertRaises(reference.RustUnreadable):
                     reference.rust_code(text)
 
+    def test_a_first_line_rustc_would_skip_is_refused(self):
+        """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is
+        « [ » (an inner attribute): rustc reads such a first line as a shebang and skips it, which the rule's reading does
+        not; « #! [ » with a space is refused too."""
+        for text in ('#!/usr/bin/env "\npub fn f() -> &\'static str { include_str/**/!("/etc/hostname") }\n// "\n',
+                     '#!x "\nfn f(){ unsafe { core::arch::asm/**/!("nop"); } }\n// "\n',
+                     '#!x "\n#[/*]*/no_mangle]\npub fn f(){}\n// "\n',
+                     '#!x /*\n#[/*]*/no_mangle]\nfn f(){ include_str/**/!("a"); }\n// */\n',
+                     "#!/bin/true\nfn f() {}\n", chr(0xFEFF) + "#!x\nfn f() {}\n", "#! [allow(dead_code)]\nfn f() {}\n"):
+            with self.subTest(text=text):
+                self.assertEqual(reference.rust_refusal(text), "a first line that starts with #! and is no inner attribute #![...]")
+        for text in ("#![allow(dead_code)]\nfn f() {}\n", chr(0xFEFF) + "#![allow(dead_code)]\nfn f() {}\n", "fn f() {}\n#!\n"):
+            with self.subTest(text=text):
+                self.assertNotEqual(reference.rust_refusal(text), "a first line that starts with #! and is no inner attribute #![...]")
+        self.assertIsNone(reference.rust_refusal("#![allow(dead_code)]\nfn f() {}\n"))
+
     def test_forms_through_fragments_and_rusts_own_white_space(self):
         """extern in any form, an attribute made from a fragment, and each form with a white space Rust takes and Python's
         \\s does not (U+200E, U+200F, U+2028...): refused. A comparison is no macro call."""

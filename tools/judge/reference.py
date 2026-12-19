@@ -284,7 +284,12 @@ def rust_hit(code, unclosed=True):
 def rust_refusal(text):
     """What a unit's file holds that the « rust » image's rule refuses (rust_hit), read on its code (rust_code) and then
     on its whole text (its white space made plain), the first found, or None: a mistake of the code's reading can only
-    refuse more. A file whose code cannot be read (RustUnreadable) is refused."""
+    refuse more. A file whose code cannot be read (RustUnreadable) is refused, and so is one whose first line rustc would
+    read as a shebang and skip: it starts with « #! » (after a byte order mark or none) and the next character is not
+    « [ ». A unit needs no shebang; « #! [ » with a space between is refused too."""
+    body = text[1:] if text.startswith(chr(0xFEFF)) else text
+    if body.startswith("#!") and not body.startswith("#!["):
+        return "a first line that starts with #! and is no inner attribute #![...]"
     try:
         code = rust_code(text)
     except RustUnreadable as error:
