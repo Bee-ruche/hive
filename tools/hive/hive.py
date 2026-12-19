@@ -17248,6 +17248,8 @@ HOST_FILES = (".github", ".claude", "AGENTS.md", "CLAUDE.md")
 ON_THE_HOST = tuple(name.lower().encode() for name in (os.path.dirname(SANDBOX), *TOOL_FILES, *HOST_FILES))
 SUBMODULE_MODE = 0o160000  # the mode of an entry that is a sub-module: a commit of another repository
 TIP_ENTRIES = 200_000  # a project whose tip holds more files and folders than this is larger than « start » reads
+TIP_BYTES = 4 << 30  # a project whose tip's files weigh more than this together (4 GiB, well past what a project's own
+# checkout weighs) is larger than « start » writes out (tip_weight)
 PROOF_SECONDS = 240  # how long « start » may take to show that the work tree holds the tip's files (less than OBJECTS_SECONDS)
 PIECE_BYTES = 1 << 20  # a file of the work tree is read, hashed and compared this many bytes at a time
 # Where git would look instead of the folders a worker command names: never taken from the environment.
@@ -19174,6 +19176,53 @@ def link_stays_inside(path, target):
             if not plain or plain == b".git" or name.lower() == b"git~1":
                 return False
     return True
+
+
+def tip_weight(clone, tip):
+    """Before « start » writes any of the tip out: what its checkout will write, as git itself lists the tip's tree
+    (ls-tree -r -t -l, read as it comes and never past the bound: each entry's size as its object declares it, its
+    bytes never unpacked, so a few bytes of a pack that declare gigabytes weigh gigabytes here), its files counted at
+    each path that holds them. Past TIP_ENTRIES entries (files and folders, as tip_entries counts them), past TIP_BYTES
+    of files together, past a record longer than PIECE_BYTES (no path git can write is that long), or past
+    PROOF_SECONDS, as the proof after the checkout is held to: TIP_TOO_LARGE, one line, and nothing of the clone has
+    changed. What git itself cannot list here is not this function's to stop on: the checkout and work_tree_proof,
+    after it, stop on what they cannot write or show."""
+    entries, weight, found, waiting, late = 0, 0, None, b"", threading.Event()
+    try:
+        process = subprocess.Popen(clone.command("ls-tree", "-r", "-t", "-l", "-z", f"{need_sha(tip)}^{{tree}}"), stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, env=clone.environment(), cwd=clone.root, preexec_fn=bounded)
+    except OSError:
+        return
+    alarm = threading.Timer(PROOF_SECONDS, lambda: (late.set(), process.kill()))
+    alarm.start()
+    try:
+        while found is None:
+            chunk = process.stdout.read(PIECE_BYTES)
+            if not chunk:
+                break
+            *records, waiting = (waiting + chunk).split(b"\0")
+            for record in records:
+                entries += 1
+                fields = record.split(b"\t", 1)[0].split()
+                if len(fields) == 4 and fields[1] == b"blob" and fields[0] != b"120000" and fields[3].isdigit():
+                    weight += int(fields[3])
+                if entries > TIP_ENTRIES:
+                    found = f"its tip holds more than {TIP_ENTRIES} files and folders"
+                elif weight > TIP_BYTES:
+                    found = f"its tip's files weigh more than {TIP_BYTES} bytes together"
+                if found is not None:
+                    break
+            if found is None and len(waiting) > PIECE_BYTES:
+                found = "its tip names a file by a path longer than this tool reads"
+    finally:
+        alarm.cancel()
+        process.kill()
+        process.stdout.close()
+        process.wait()
+    if found is None and late.is_set() and process.returncode != 0:
+        found = f"showing that the work tree holds its tip's files took more than {PROOF_SECONDS} seconds"
+    if found is not None:
+        raise HiveError(TIP_TOO_LARGE.format(found=found))
 
 
 def tip_link_leaving(clone, tip):
@@ -21165,7 +21214,9 @@ def cmd_start(args):
 
     A tip that holds a link leading out of the work tree, or into its .git, is refused before anything changes
     (tip_link_leaving, link_stays_inside): the agent opens the files by their path on the host, where a link is
-    followed. « hive: STOP: … », exit code 3."""
+    followed. « hive: STOP: … », exit code 3. So is, before its checkout writes any of it, a tip larger than this
+    tool writes out (tip_weight): more than TIP_ENTRIES entries, or files that weigh more than TIP_BYTES together as
+    their objects declare it (a few bytes of a pack can declare gigabytes). One line, exit code 2."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
     clone = plain_clone()
@@ -21184,6 +21235,9 @@ def cmd_start(args):
     # The commit the task starts from is the one the project's own address announces now, fetched if the clone lacks it:
     # never the clone's own reference for it (refs/remotes/upstream/<branch>), which is whatever ran in the clone last.
     tip = project_tip(clone, project_address(config["repo"], args.upstream_url), config["branch"])
+    # A tip larger than this tool writes out, by its entries or by what its files weigh as their objects declare it,
+    # refused before its checkout writes any of it.
+    tip_weight(clone, tip)
     # A link of the tip that leads out of the work tree, or into its .git, would lead the agent, who reads and edits the
     # files by their path on the host, to files that are not the project's: refused before anything of the clone changes.
     leaving = tip_link_leaving(clone, tip)
