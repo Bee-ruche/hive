@@ -614,7 +614,7 @@ value once it has checked it on the machine ([controller.md](controller.md), "Th
 | `docker_max_containers` | The most containers the machine runs | Asked: 3 proposed | Too low: ticks wait (`WAIT docker`); too high: a slow machine |
 | `pace_minutes` | How often the tick runs | The project's `next_minutes` or more | Faster: more questions and wakes; slower: items wait longer |
 | `mode` | `os-scheduler` or `ai-scheduler` | The cheapest the machine offers (a headless AI: the first) | — |
-| `ai` | The headless AI's command | `claude`; the bootstrap writes the whole path it found | Another AI's command line; nothing on a command line chooses another |
+| `ai` | The headless AI's command: Claude Code's, whatever AI the architect works with (`controller.sh set` refuses one that does not run as `claude -p`) | `claude`; the bootstrap writes the whole path it found | Another AI's command line; nothing on a command line chooses another |
 | `model_routine`, `model_cutter`, `model_reviewer` | The session's and the roles' models | Proposed from the work: a strong model for the reviewer and the pin reader | A weaker model costs less and reads less well |
 | `hive_clone` | No longer read: a config that names it is refused (the clone is `~/.hive/controller/hive`, the one the session's rules name) | — | Never: take the line out, then `controller.sh digest` |
 | `tick_timeout` | The tick's time, 10 to 3600 seconds | 900 | Longer for a large project; a tick past it is killed |

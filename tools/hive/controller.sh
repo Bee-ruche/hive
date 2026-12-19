@@ -13,6 +13,8 @@
 # person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
 # entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
 # by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
+# set refuses an AI that does not run as the controller's session and roles call it, Claude Code's headless mode (claude
+# -p): asked of its --help alone, no model called (ai_runs).
 #
 # Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
 # tools/hive/test_hive.py (TestTheControllerTool) runs it.
@@ -42,12 +44,42 @@ shift 2
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || stop "the folder of this script cannot be found"
 tick="$here/controller-tick.sh"
 [ -f "$tick" ] || stop "no controller-tick.sh beside this script"
+# (the hive's bound on a command, beside this script: its process group, and on Windows the tree Windows knows, killed past it)
+. "$here/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || stop "no tools/hive/bounded.sh beside this script"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || stop "HOME is not a folder"
 dir="$HOME/.hive/controller"
 [ -d "$dir" ] && [ ! -L "$dir" ] && [ ! -L "$HOME/.hive" ] || stop "no $dir (a folder of this machine's own): the bootstrap makes it"
 base="$dir/${lower/\//__}"
 conf="$base.conf"
+
+# ai_runs AI MODE: whether the headless AI a config names (AI, or claude where it names none) runs as the controller's
+# session and its roles call it: Claude Code's print mode, « <ai> -p <prompt> » with --permission-mode dontAsk and
+# --allowedTools (docs/controller.md, "The schedule" and "The roles"). Asked of its --help alone, with no input and 20
+# seconds at most: no model is called, no sign-in needed. Only where one must run here: the os-scheduler mode, or an ai the
+# config names. Status 0; else one plain sentence on standard output, and status 1. (A simulated trial of 18 December
+# 2026: an architect who worked with another assistant had the controller's roles run by Claude Code, which no text said.)
+ai_runs() {
+  local named="$1" mode="$2" found said code word missing="" helped="" needs
+  [ -n "$named" ] || [ "$mode" = os-scheduler ] || return 0
+  needs="the controller's session and its roles run Claude Code's headless mode (claude -p), whatever AI you work with: install Claude Code on this machine, sign it in once (claude auth login), and name it in the config (controller.sh set $project ai=claude)"
+  found="${named:-claude}"
+  case "$found" in
+    /*|[A-Za-z]:/*) [ -f "$found" ] && [ -x "$found" ] || { echo "the AI the config names, $found, is no program of this machine: $needs"; return 1; } ;;
+    *) found="$(command -v "$found" 2> /dev/null)" && [ -n "$found" ] \
+         || { echo "the AI the config names, ${named:-claude (none named)}, is no command on this PATH: $needs"; return 1; } ;;
+  esac
+  said="$(mktemp "$base.ai-help.XXXXXX" 2> /dev/null)" || { echo "the AI's help could not be read (no room in $dir)"; return 1; }
+  bounded_group 20 "$found" --help < /dev/null > "$said" 2>&1; code=$?
+  for word in --print --permission-mode dontAsk; do grep -a -q -F -e "$word" "$said" || missing="$missing${missing:+, }$word"; done
+  grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" || missing="$missing${missing:+, }--allowedTools"
+  helped="$(head -c 4096 "$said" | head -n 1 | tr -c '\40-\176' '?' | cut -c1-120)"
+  rm -f "$said"
+  [ "$code" != 124 ] || { echo "the AI the config names, $found, gave no answer to --help within 20 seconds: $needs"; return 1; }
+  [ -z "$missing" ] && [ "$code" = 0 ] && return 0
+  echo "the AI the config names, $found, does not run as the controller calls it: its --help (\"$helped\") names no ${missing:-option, and ended with $code}; $needs"
+  return 1
+}
 
 digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
   local said
@@ -220,6 +252,11 @@ case "$command" in
     else
       [ "$before" != "$after" ] || { echo "$key: already ${after:-absent}: nothing changes, and no digest is printed"; echo "(the digest of the config as it is, and the schedule's entry that carries it: controller.sh digest $project)"; exit 0; }
     fi
+    # (the AI the config will name, as the session and the roles call it: refused before the yes, the config as it was)
+    after_ai="$(grep -a -m 1 '^ai=' "$conf" | cut -d= -f2- | tr -d '\r')" after_mode="$(grep -a -m 1 '^mode=' "$conf" | cut -d= -f2- | tr -d '\r')"
+    [ "$key" != ai ] || after_ai="$value"
+    [ "$key" != mode ] || after_mode="$value"
+    said="$(ai_runs "$after_ai" "$after_mode")" || stop "$said"
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"

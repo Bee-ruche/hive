@@ -35,7 +35,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another |
+| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's `--permission-mode dontAsk` and `--allowedTools`, and `controller.sh set` refuses, before its yes, an AI whose `--help` names none of them (asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |

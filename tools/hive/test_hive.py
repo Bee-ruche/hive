@@ -38601,6 +38601,22 @@ class TestTheControllerTool(unittest.TestCase):
         shutil.copy(TestTheControllerTick.SCRIPT, self.tmp / "controller-tick.sh")
         shutil.copy(REGISTRY / "tools/hive/controller-settings.json", self.tmp / "controller-settings.json")
         shutil.copy(REGISTRY / "tools/hive/private-check.sh", self.tmp / "private-check.sh")  # (the skeleton the shown check is held to)
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", self.tmp / "bounded.sh")
+        # (the headless AI, as its --help reads in Claude Code 2.1.346: what set and install ask of it, no model called)
+        (self.bin / "claude").write_text(self.CLAUDE_HELP)
+        os.chmod(self.bin / "claude", 0o755)
+
+    CLAUDE_HELP = """#!/bin/sh
+[ "$1" = --help ] || exit 1
+cat <<'EOF'
+Usage: claude [options] [command] [prompt]
+  --allowedTools, --allowed-tools <tools...>
+  --permission-mode <mode>              Permission mode to use for the session
+                                        (choices: "acceptEdits", "bypassPermissions", "default",
+                                        "dontAsk", "plan")
+  -p, --print                           Print response and exit (useful for
+EOF
+"""
 
     def tool(self, *argv, answer="yes\n", tty=True, more=None):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
@@ -38884,13 +38900,47 @@ class TestTheControllerTool(unittest.TestCase):
                 code, out, err = self.tool("set", self.P, change)
                 self.assertEqual(code, 2, (out, err))
                 self.assertEqual(self.file("conf"), before, "the config as it was")
-        code, out, err = self.tool("set", self.P, "ai=sh")
+        code, out, err = self.tool("set", self.P, "ai=claude")
         self.assertEqual(code, 0, (out, err))
-        self.assertRegex(self.file("conf"), r"(?m)^ai=/\S*sh$", "the AI's name made its whole path, at the person's yes")
+        self.assertEqual(re.search(r"(?m)^ai=(.*)$", self.file("conf")).group(1), str(self.bin / "claude"), "the AI's name made its whole path, at the person's yes")
         self.assertEqual(self.tool("set", self.P, "ai=no-such-ai-here")[0], 2, "a name this PATH does not find: refused")
         code, out, err = self.tool("set", self.P, "daily_hour=")
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")
+
+    def test_set_refuses_an_ai_the_controller_cannot_call_as_it_calls_claude(self):
+        """(a simulated trial of 18 December 2026: an architect who worked with another assistant had the controller's roles run
+        by Claude Code, which no text said.) The session and the roles run « <ai> -p <prompt> » with --permission-mode dontAsk
+        and --allowedTools: set asks the AI the new config names for its --help alone (no model called, 20 seconds at most),
+        and refuses, before the yes and in a plain sentence, one whose help names none of them; in the os-scheduler mode, or
+        wherever the config names an ai."""
+        before = self.file("conf")
+        (self.bin / "codex").write_text("#!/bin/sh\nprintf '%s\\n' 'Usage: codex [OPTIONS] [PROMPT]' '  -p, --profile <CONFIG_PROFILE>'\n")
+        (self.bin / "slow-ai").write_text("#!/bin/sh\nsleep 60\n")
+        for name in ("codex", "slow-ai"):
+            os.chmod(self.bin / name, 0o755)
+        for value, said in (("codex", "names no --print, --permission-mode, dontAsk, --allowedTools"), ("sh", "does not run as the controller calls it"),
+                            ("slow-ai", "gave no answer to --help within 20 seconds")):
+            with self.subTest(ai=value):
+                started = time.monotonic()
+                code, out, err = self.tool("set", self.P, f"ai={value}")
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+                self.assertIn("whatever AI you work with: install Claude Code on this machine, sign it in once (claude auth login)", err)
+                self.assertEqual(self.file("conf"), before, "refused before the yes: nothing written")
+                self.assertNotIn("Type yes", out + err)
+                self.assertLess(time.monotonic() - started, 50)
+        # (the config names none: claude on the PATH, in the os-scheduler mode; a key changed with no AI found is refused too)
+        (self.bin / "claude").rename(self.tmp / "claude-aside")
+        code, out, err = self.tool("set", self.P, "pace_minutes=30")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("is no command on this PATH", err)
+        # (the AI's own scheduler: no headless AI needed here, unless the config names one)
+        code, out, err = self.tool("set", self.P, "mode=ai-scheduler")
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(self.tool("set", self.P, "ai=codex")[0], 2, "an ai the config names is checked in any mode")
+        (self.tmp / "claude-aside").rename(self.bin / "claude")
+        self.assertEqual(self.tool("set", self.P, "mode=os-scheduler")[0], 0)
 
     def test_show_says_where_things_stand(self):
         self.run_tick(self.P, "--digest", self.digest())
