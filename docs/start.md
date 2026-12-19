@@ -80,7 +80,7 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
 - **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When
-  nothing can come within those 90 minutes (every task held past them, or none left), it asks nothing and stops at
+  no task is known to come within those 90 minutes (every task held past them, or none left), it asks nothing and stops at
   once, and tells you when to paste the line again.
 - **A task may still not come.** Other members may be dealt first. Then your assistant takes its ask back, and tells
   you whether a task could still come. A task dealt and left would cost your account a wait.
@@ -172,7 +172,7 @@ your account.
    about a gigabyte of disk.
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.
-6. Before it asks the hive for a task, it tells you what to expect within 90 minutes. If nothing can come, it asks
+6. Before it asks the hive for a task, it tells you what to expect within 90 minutes. If no task is known to come, it asks
    nothing, tells you when to paste the line again, and stops. Otherwise it asks, then waits.
 7. If a task comes, it does it, checks it in the project's sandbox, and pushes it to your fork, with the
    credential your git already holds for GitHub: no sign-in window opens.
@@ -191,7 +191,7 @@ You may ask it where things stand at any time.
 - **`hive: STOP`** stops everything. Your assistant runs nothing more and tells you. An ask of yours may then stay on
   your fork, and a task dealt for it and left would cost your account a wait. Do not clean up your machine after a
   STOP (section 11 says what to do instead).
-- **Nothing can come within 90 minutes.** Your assistant asked nothing, at no cost, and said when to paste the line
+- **No task is known to come within 90 minutes.** Your assistant asked nothing, at no cost, and said when to paste the line
   again.
 - **No task within 90 minutes, after an ask.** Your assistant took its ask back, and says whether a task could still
   come. Paste the line again later.

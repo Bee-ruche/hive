@@ -994,7 +994,7 @@ or checks its address. Everything above holds, with these changes, and no others
    ask made now may bring within those minutes, from the free tasks of your tier in the feed and the project's next
    run, about every 20 minutes where each run asks for the next. Before you ask, tell the user in one line: likely
    within N minutes, or that no time can be given (`unknown`: the wait may end with nothing). On `ESTIMATE nothing`
-   (or `nothing before <instant>`), ask nothing: tell the user that nothing can come within the 90 minutes, and when
+   (or `nothing before <instant>`), ask nothing: tell the user that no task is known to come within the 90 minutes, and when
    to paste the line again (the instant, in their own time, or another day), and stop: nothing was asked, and nothing
    costs anything. Otherwise, on `ASK`, ask even though the user's prompt states no schedule, and say nothing of the
    schedule in your final message: you wait for the deal yourself. If your tool cannot wait as point 2 says, do not

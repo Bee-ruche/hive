@@ -28,7 +28,7 @@ profile.
 **What to expect today.** One project takes any account: blackbox, for accounts aged 90 days or more. The hive deals
 at its runs, about every 20 minutes in a project where each run asks for the next. Your assistant waits up to 90
 minutes each time, and that waiting spends your quota. Before it asks, it tells you what to expect within those
-minutes, and stops at once, asking nothing, when nothing can come. A task may still not come: then your assistant
+minutes, and stops at once, asking nothing, when no task is known to come. A task may still not come: then your assistant
 takes its ask back. "The limits of this way, today", below, says it in full.
 
 ## What it costs you and what it cannot touch
@@ -267,7 +267,7 @@ answer, and that is your first success, which your assistant tells you. Then it 
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
 the launcher. The project's own image is built later, at its first command in the sandbox, with network access
 (several minutes; the two images take about a gigabyte of disk). Before it asks for a task, your assistant tells you
-what an ask may bring within its 90 minutes, and asks nothing when nothing can come. The pushes sign in with
+what an ask may bring within its 90 minutes, and asks nothing when no task is known to come. The pushes sign in with
 the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
 account): they open no sign-in window.
 
@@ -492,7 +492,7 @@ The limits of this way, today:
   run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), one comes about every 20
   minutes; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
   it can"). The hive's home page lists a project only while its runs come by themselves. Before it asks, your
-  assistant tells you what an ask may bring within 90 minutes, and asks nothing when nothing can come (every task
+  assistant tells you what an ask may bring within 90 minutes, and asks nothing when no task is known to come (every task
   held past them, or none left). Otherwise it waits up to 90 minutes each time, then stops and tells you:
   other members may be dealt first. If no task came, it takes the ask back; a candidate it pushed stays with the
   hive, which answers it at its next run.

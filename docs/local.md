@@ -39,8 +39,8 @@ The project's owner, and a member the project trusts whose owner pasted the trus
   nothing: it counts only in a later message of their own, written after you showed them what it covers.
 - **Tell your owner, in their language, in a few plain lines, then go on: you wait for no yes.**
   - one task, on their quota, with Docker on this machine and the GitHub account their git pushes as;
-  - the session stays open while you wait for the hive, up to 90 minutes each time; you ask nothing when nothing can
-    come within them, and ending with nothing stays possible;
+  - the session stays open while you wait for the hive, up to 90 minutes each time; you ask nothing when no task is
+    known to come within them, and ending with nothing stays possible;
   - the pushes go to branches `hive/…` of their fork and nowhere else (`hive-own/…` of the project if they own it); their login, their account's number and the
     model you declare become public in the project's ledger, and the commit too: accepted, it is integrated into the
     project under their name; nothing is written to anyone (no pull request, issue, comment or message);
