@@ -162,7 +162,10 @@ macro's fragment. The same is then read on the file's whole text, its white spac
 or a string is refused too; an identifier of one of those names (`fn include`) is not. A file whose code cannot be read
 (a literal or a comment that does not close; a character literal with an escape is read to its closing apostrophe, on
 its own line) is refused. A port is the unit's own Rust, never assembly, bytes read at compile time, a symbol named or
-placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The other images have no such rule: their units are in the reference's
+placed for the linker, or foreign code it links to, whatever the project's own build refuses on top. The rule reads a
+unit's file of 1 MiB at most (`reference.RUST_TEXT_MOST`: a longer one is refused), each of its scans once through the
+text, and it has 60 seconds on the judge's host for a candidate's files (`reference.RUST_CHECK_SECONDS`, `candidate_clock`):
+past them, the candidate is refused. The other images have no such rule: their units are in the reference's
 language, and what a project shares there (drivers, headers) is the project's to mean.
 
 ## What the project's programs are given

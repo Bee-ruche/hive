@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -499,7 +500,36 @@ class TestTheRustImagesRule(Base):
         with self.assertRaisesRegex(Refusal, "port/leaf.rs names what a port to Rust may not use"):
             reference.units_own_rust(str(folder), ["port/leaf.rs"])
         source = inspect.getsource(reference.judge)
-        self.assertIn('        if manifest["image"] == "rust":\n            units_own_rust(candidate_sources, unit["files"])\n', source)
+        self.assertIn('        if manifest["image"] == "rust":\n            with candidate_clock(RUST_CHECK_SECONDS, "reading the unit\'s files '
+                      'for the rust image\'s rule"):\n                units_own_rust(candidate_sources, unit["files"])\n', source)
+        (folder / "port/leaf.rs").write_bytes(b"/" * (reference.RUST_TEXT_MOST + 1))
+        with self.assertRaisesRegex(Refusal, "port/leaf.rs is longer than"):
+            reference.units_own_rust(str(folder), ["port/leaf.rs"])
+
+    def test_each_reading_is_linear_and_the_whole_check_bounded_in_time(self):
+        """Every scan of the rule goes once through the text: texts made to make a scan go back on itself are read in well
+        under a second, whatever they lead to. And the check of a candidate's files has a clock: past it, the candidate is
+        refused (candidate_clock)."""
+        for name, text in (("use statements with no semicolon", "use asm " * 20000), ("use statements, no name", "use x::y " * 20000),
+                           ("attributes that never close", "#[" * 80000), ("white space after #", "#" + " " * 160000 + "x"),
+                           ("white space after mod", "mod" + " " * 160000 + "x"), ("white space after $", "$" + " " * 160000 + "x"),
+                           ("white space after a comma in a use", "use a," + " " * 160000 + "b"), ("raw string hashes", "r" + "#" * 160000)):
+            with self.subTest(name):
+                started = time.monotonic()
+                reference.rust_refusal(text)
+                reference.rust_hit(text, unclosed=False)
+                self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(reference.rust_hit("#[" * 80000), "an attribute that does not close")
+        self.assertIsNotNone(reference.rust_refusal("use asm " * 20000))
+        folder = self.root / "slow"
+        (folder / "port").mkdir(parents=True)
+        (folder / "port/leaf.rs").write_text("pub fn f() {}\n")
+        started = time.monotonic()
+        with mock.patch.object(reference, "rust_refusal", side_effect=lambda text: time.sleep(5)), \
+                self.assertRaisesRegex(Refusal, "the check took more than 1 s on the judge's host"):
+            with reference.candidate_clock(1, "the check"):
+                reference.units_own_rust(str(folder), ["port/leaf.rs"])
+        self.assertLess(time.monotonic() - started, 3.0)
 
     def test_a_shared_path_holds_no_file_in_the_units_language(self):
         tree = self.root / "tip"
