@@ -1331,7 +1331,8 @@ fi
 # Every container runs under an init (--init): what a project's command or the tool leaves behind is reaped as it
 # ends, and never fills the processes' bound (--pids-limit) of a long check. Every image a container runs is one of this
 # machine's, built here (--pull never): a name missing from Docker's images is never pulled from a registry in its place.
-LIMITS=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus "$CPUS" --memory "$MEMORY" --pull never)
+# Its memory is its memory alone (--memory-swap as --memory: no swap beyond it, the tmpfs mounts' pages included).
+LIMITS=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --pull never)
 # The protocol's tools alone (not its .git, whose settings may hold an address with a token), read-only.
 PROTOCOL_MOUNT=(--mount "type=bind,source=$(host_path "$PROTOCOL_TOOLS"),target=/hive/protocol/tools/hive,readonly")
 
@@ -2956,7 +2957,7 @@ case "$COMMAND" in
         absent="$absent $name"
       fi
     done
-    MOUNTS+=(--mount "type=tmpfs,target=/work/.git")
+    MOUNTS+=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=67108864")  # (64 MiB: what git writes beside what it reads there)
     for name in $GIT_VIEW; do
       if [ -e "$CLONE/.git/$name" ] || [ -L "$CLONE/.git/$name" ]; then
         source=$(in_clone ".git/$name") || exit 2
@@ -2979,10 +2980,11 @@ case "$COMMAND" in
     install_token
     remove_project_sandboxes
     sandboxing="hive-sandbox-$$-$RANDOM"
-    # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell.)
+    # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell. Its /tmp holds
+    # 1 GiB at most, within its memory.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
       --name "$sandboxing" --entrypoint sh -e HOME=/tmp/home -e LANG=C.UTF-8 \
-      --tmpfs /tmp:rw,exec,mode=1777 -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
+      --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
     SANDBOXED=(-c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
