@@ -89,10 +89,11 @@ such an offer.
 
 - **It runs on their quota, in this session, waiting included:** while you wait, you look at the hive's state every
   five minutes. One task: first a wait for the hive, then the work, then another wait for the judge's answer. A
-  project's runs come about every 20 minutes where each run asks for the next, hours apart where GitHub's schedule
-  alone starts them, and you wait up to 90 minutes each time. Before you ask, `next` says on its `ESTIMATE` line what
-  an ask may bring within those minutes, and you ask nothing when no task is known to come (the guide's "One task now",
-  point 1); otherwise ending with nothing stays possible. The session stays open while you wait.
+  project's runs come at the project's pace where each run asks for the next, which the `ESTIMATE` line gives, and
+  hours apart where GitHub's schedule alone starts them; you wait up to 90 minutes each time. Before you ask, `next`
+  says on its `ESTIMATE` line what an ask may bring within those minutes, and you ask nothing when no task is known
+  to come (the guide's "One task now", point 1); otherwise ending with nothing stays possible. The session stays open
+  while you wait.
 - **They can say stop at any time.** Before a task is dealt, you take the ask back, at no cost (unless a run of the
   hive read the ask first: the guide's "One task now" says what you then do). With a task dealt and nothing pushed,
   you tell them what leaving it costs, and they choose to go on or to leave it. Once the candidate is pushed, there is

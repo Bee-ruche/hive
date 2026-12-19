@@ -74,9 +74,9 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
   project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
   members-only.
-- **The hive deals at its runs.** A project's runs come about every 20 minutes where each run asks for the next one,
-  hours apart where GitHub's schedule alone starts them. The hive's home page lists only projects whose runs come by
-  themselves.
+- **The hive deals at its runs.** A project's runs come at its own pace where each run asks for the next one (your
+  assistant's estimate gives it), hours apart where GitHub's schedule alone starts them. The hive's home page lists
+  only projects whose runs come by themselves.
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
 - **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When

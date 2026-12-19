@@ -26,7 +26,7 @@ that branch what they have read), a line in a public ledger, and a card for your
 profile.
 
 **What to expect today.** One project takes any account: blackbox, for accounts aged 90 days or more. The hive deals
-at its runs, about every 20 minutes in a project where each run asks for the next. Your assistant waits up to 90
+at its runs, which come at the project's pace (your assistant's estimate gives it). Your assistant waits up to 90
 minutes each time, and that waiting spends your quota. Before it asks, it tells you what to expect within those
 minutes, and stops at once, asking nothing, when no task is known to come. A task may still not come: then your assistant
 takes its ask back. "The limits of this way, today", below, says it in full.
@@ -489,8 +489,8 @@ The limits of this way, today:
   forks of the accounts their file names. Your assistant checks, and stops at no cost if the project does not take
   yours, or while it has no room yet for a new member.
 - **Nothing may happen.** The hive must run between the ask and the deal, and again before the verdict. Where each
-  run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), one comes about every 20
-  minutes; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
+  run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), runs come at the project's
+  pace, which your assistant's estimate gives; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
   it can"). The hive's home page lists a project only while its runs come by themselves. Before it asks, your
   assistant tells you what an ask may bring within 90 minutes, and asks nothing when no task is known to come (every task
   held past them, or none left). Otherwise it waits up to 90 minutes each time, then stops and tells you:
