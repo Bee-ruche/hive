@@ -722,7 +722,7 @@ message only (never in a commit's message, the fork, an issue or any other publi
   ordinary « out of reach »).
 
 Stopping honestly is the right thing to do, and it has a price worth knowing. A deal given back costs the account
-the project's first wait (two hours); past three deals given back (but for `cannot_run`) or left to run out, counted
+the project's first wait (two hours); past three deals given back (`cannot_run` included) or left to run out, counted
 together since your last accepted task and over the seven days up to the release, the wait after each one more you give back doubles. A deal left to run out by itself (the project's hive
 does not read a deal given back yet, or a probe back, a branch of the fork was in the way, or the deal's time and grace were up before you could give it back) holds the account
 until its end and its grace, and then the account waits two hours the first time, then four, then

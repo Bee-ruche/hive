@@ -546,7 +546,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `more_guardians`: the active members reach four fifths of what the guardians cover;
   - `raise_most_active`: the active members reach four fifths of `members.most_active`. Where both bounds are set, only
     the one that binds is named, or both where they are equal: raising the other alone changes nothing;
-  - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
+  - `stuck_tasks`: stuck tasks, or tasks left to the cutter for what members signalled: no rule cuts them again but
+    the halving of a floored goal the judge refused a candidate on;
   - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused (each
     member once, on however many tasks: one account alone never raises it) and the judge's errors.
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect

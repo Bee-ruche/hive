@@ -1489,8 +1489,8 @@ def attention_block(attention):
     block = []
     if attention.get("alarms"):
         block.append(el("p", [el("strong", "Asked for something other than the task: "), codes([a["task"] for a in attention["alarms"]]),
-                              ". A member with a contribution accepted on the project gave the task back because something in the "
-                              "project (its text, a file) asked for something else. Read the task and its files."
+                              ". Two members at least, each with a contribution accepted on the project, gave the task back because "
+                              "something in the project (its text, a file) asked for something else. Read the task and its files."
                               + left_out(attention["alarms_left_out"], "Other tasks")]))
     if attention.get("signalled"):
         block.append(el("p", [el("strong", "To be cut again by the cutter: "), codes([s["task"] for s in attention["signalled"]]),

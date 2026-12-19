@@ -9364,7 +9364,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "invite_more": ("members.only", "every account the project invites is active: invite more to take more volunteers"),
     "more_guardians": ("guardians.accounts", "the active members near what the guardians cover: name another guardian, or raise members.per_guardian"),
     "raise_most_active": ("members.most_active", "the active members near the most the project takes: raise members.most_active"),
-    "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's"),
+    "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks: no rule cuts them again but the halving of a floored goal the judge refused a "
+                    "candidate on: the AI cutter's, or the architect's"),
     "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed: look at the judge"),
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
@@ -17346,8 +17347,9 @@ def due(out, args, project, repo):
     stuck = [task for task in result["stuck"] if isinstance(task, str) and TASK_ID.match(task)]
     released = [task for task in result["released_by_all"] if isinstance(task, str) and TASK_ID.match(task) and task not in result["stuck"]]
     for task in stuck[:DUE_SAME_MOST]:
-        out.say("DUE", "stuck", [("task", task)], "stuck: members with an acceptance failed on it (the tally's stuck): cut it again smaller, or "
-                "close it (docs/cutter.md, \"Deals given back\")", key=f"stuck:{task}")
+        out.say("DUE", "stuck", [("task", task)], "stuck: members with an acceptance failed on it (the tally's stuck), and the cut halves only "
+                "a floored goal the judge refused a candidate on: cut it again smaller or clearer, or close it (docs/cutter.md, \"Deals "
+                "given back\")", key=f"stuck:{task}")
     for task in released[:DUE_SAME_MOST]:  # (a person decides: one account's give-backs may mark many tasks, and none is cut by rule)
         out.say("DUE", "released", [("task", task)], "given back as out of reach by every member active now with an acceptance (the tally's "
                 "released_by_all), which may be one account: a person decides whether to cut it again or close it (docs/cutter.md, "
@@ -21215,7 +21217,7 @@ def cmd_next(args):
                      "start. If this next was given the digest the user accepted (--needs-accepted) and no line says NEEDS-UNACCEPTED, or their "
                      "own words list the packages those lines name, install those alone, from the system's archive, as the guide says, and run "
                      "next again; otherwise give the deal back")
-                  + ", at no cost but the first wait: hive.py release ... --because cannot_run (the guide's \"Giving the deal back\"), and tell "
+                  + ", at a release's cost: hive.py release ... --because cannot_run (the guide's \"Giving the deal back\"), and tell "
                   "the user each of those lines")
             return
         print(f"THEN: put the clone on the project's tip for this task: hive.py start --project "

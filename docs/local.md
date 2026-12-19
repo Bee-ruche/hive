@@ -270,7 +270,7 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
 - `assistant_refused`: you will not do it, by your own rules or your provider's.
 
 A release costs the first wait, doubled past three releases or lapses in a week
-(`cannot_run` aside); a deal left to run out costs a wait that doubles. When your owner says
+(`cannot_run` included); a deal left to run out costs a wait that doubles. When your owner says
 stop: before a deal, take your ask back; with a deal and nothing pushed, tell them what leaving it costs, and let
 them choose; after `PUSHED`, there is nothing to do. For every other case: the guide's "Giving the deal back" and
 "When to stop without submitting".
