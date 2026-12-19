@@ -3014,8 +3014,8 @@ case "$COMMAND" in
     fi
     # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
     # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only
-    # root's included. An image that declares any runs no command here. (Its ENTRYPOINT is set aside at the run: sh is
-    # the container's first program, and runs the launcher's deadline.)
+    # root's included. An image that declares any runs no command here. (Its ENTRYPOINT and its HEALTHCHECK are set aside
+    # at the run: /bin/sh is the container's first program, and runs the launcher's deadline.)
     volumes=$(docker_said image inspect --format '{{json .Config.Volumes}}' "$SANDBOX_IMAGE") \
       || die "Docker did not say what the sandbox's image ($SANDBOX_IMAGE) declares: nothing was run. Run the command again; if it fails again, tell the user"
     case "$volumes" in
@@ -3071,10 +3071,12 @@ case "$COMMAND" in
     CLONE_FREE_KB=$(free_kb "$CLONE")  # (read once: the first look of disk_watch)
     [[ $CLONE_FREE_KB =~ ^[0-9]+$ ]] \
       || die "the room free on the disk that holds the clone could not be read, so the sandbox's command was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
-    # (--entrypoint sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell. Its /tmp holds
-    # 1 GiB at most, within its memory.)
+    # (--entrypoint /bin/sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell, nor a
+    # command its PATH names sh; --no-healthcheck: no HEALTHCHECK of the image's runs beside it, out of its reach. That sh
+    # is still the image's, as all the command runs is: the deadline in the container is a bound at best, and the one
+    # that holds is the launcher's, by the container's name. Its /tmp holds 1 GiB at most, within its memory.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
-      --name "$sandboxing" --entrypoint sh -e HOME=/tmp/home -e LANG=C.UTF-8 \
+      --name "$sandboxing" --entrypoint /bin/sh --no-healthcheck -e HOME=/tmp/home -e LANG=C.UTF-8 \
       --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
     SANDBOXED=(-c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone
