@@ -1546,7 +1546,11 @@ install it.
      in mind, and say that the most counts every container of the machine, the architect's own included (a tick that
      finds as many waits, and `controller.sh show` says so);
    - the scheduler: the operating system's (cron, the Task Scheduler, launchd), and whether a headless AI runs here
-     (`claude -p` for Claude: `command -v claude`, and its folder); else the AI's own scheduled tasks.
+     (`claude -p` for Claude: `command -v claude`, and its folder); else the AI's own scheduled tasks. The controller's
+     session and its roles are Claude Code's headless mode (`claude -p` with its permission flags), whatever AI the
+     person works with: `controller.sh install` and `set` refuse another AI's command. Where they work with another
+     assistant (Codex, for one), say so before step 2, in plain words: the controller needs Claude Code installed on
+     this machine and signed in once (`claude auth login`), for it alone.
 2. **The config.** Take the hive into the controller's clone and the commit the hive advises:
    ```bash
    if [ -d ~/.hive/controller/hive/.git ]; then git -C ~/.hive/controller/hive fetch --quiet origin
@@ -1563,17 +1567,27 @@ install it.
    case) with every key of `docs/controller.md`'s table ("The machine's config") that is not marked optional,
    each with its reason in one line: `mode` (`os-scheduler` when a headless AI runs here), `pace_minutes` (the project's `next_minutes`, or the nearest
    above it that divides 60 for cron), `tick_timeout` (`900`: the image's first build takes minutes), and the values of
-   step 1. **`set` or `digest`: one of the two, never one for the other.** The file's rules are checked, and the digest
-   and the schedule's entry printed, by one command of the person's, at their terminal, with its yes:
-   - **with a private check** (step 4): `controller.sh set <owner/name> private_check=<its whole path>`, which also
-     shows them the check; it prints `new digest …` and the entry. Give no separate `controller.sh digest` then (it would
-     only repeat them);
-   - **with none** (a kind the skeleton does not serve, or no check chosen): `controller.sh digest <owner/name>`, which
-     prints `digest …` and the entry.
-   `set` changes one key: a key the file already holds with that value is no change, and `set` answers « nothing
-   changes », asks no yes and prints no digest. So never give a `set` of a key you wrote into the file yourself (`ai`,
-   `pace_minutes`, …) for its digest (a simulated trial of 18 December 2026: `set ai=…`, given for the digest, printed
-   none); a later change of a key is a `set`, and its yes.
+   step 1. **`install`: one command, one yes.** Under cron (Linux, WSL, macOS), the file's rules are checked, the
+   schedule's entry written with the digest, and the private check proven, by one command of the person's, in a
+   terminal of theirs (never with `!`: it asks its yes at their terminal), once step 4's check is written:
+   ```bash
+   bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --private-check ~/.hive/controller/<owner>__<name>.check --self-test <the last accepted commit> <the published branch's tip>
+   ```
+   with both commits written in (step 4); with no private check (a kind the skeleton does not serve), `install
+   <owner/name>` alone. Before its yes it shows the config, the part of the check written for the project and the cron
+   line it puts in place of the project's earlier one, and writes nothing; on the yes, the config, then at once the
+   entry, then the self-test; it ends with a summary, each part `DONE` or `NOT DONE` and what to do. Ask them to paste
+   here that summary (no secret in it), so that you read the ticks against its digest. Never compose a cron line and
+   never ask for a digest: the entry carries the digest of the files `install` wrote, which `crontab -l` shows you (it
+   reads, and you may run it). Run again, it writes the same entry, and skips a self-test already proven for those
+   bytes. Where it refuses before the yes (another system, a pace cron cannot keep evenly, no `crontab`: `sudo apt
+   install cron`), its line says what to do. A later change of a key: `controller.sh install <owner/name> <key>=<value>`,
+   one yes, the entry rewritten with it. At an advised hive older than `install` (`grep -c '^  install)'
+   ~/.hive/controller/hive/tools/hive/controller.sh` says 0), the person runs that hive's three steps instead, each in
+   their terminal: `controller.sh set <owner/name> private_check=<its whole path>` (with none, `controller.sh digest
+   <owner/name>`), the self-test, and the line `set` prints to install the entry, pasted as it prints it, never one you
+   compose (a simulated trial of 18 December 2026: a line composed from a digest copied by hand, and a tick refused
+   between `set` and the line).
 3. **The orders.** Propose each order with its default and one line on why for this project (`docs/controller.md`,
    "The standing orders"; `docs/settings-guide.md`): `publish` no (no private check exists yet; once the check gives
    `PASS` and `FAIL` where it should, step 4, `yes` is proposed by a second pull request, which the person merges or not);
@@ -1593,8 +1607,8 @@ install it.
    read, as `bee/judge` or `bee/check.sh`; never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`:
    it refuses every commit whose `SAME_PATHS` differ from `<published>`'s tip, and the person's own pull requests
    change those there, `publish` yes, the opening, a pin, which would leave every commit accepted before that merge
-   `CANNOT sandbox-changed` for good; a changed check costs the person four steps: `controller.sh set` and its
-   yes, the new digest in the scheduler's entry, the self-test again, and `controller.sh retry`; a change on `<published>`
+   `CANNOT sandbox-changed` for good; a changed check costs the person `controller.sh install` again, its yes and its
+   self-test, then `controller.sh retry`; a change on `<published>`
    of the files it does name, the judge's or the sandbox's, leaves the same way the work accepted before it, until a
    newer acceptance: make it when no accepted work waits for its publication), `IGNORED` (the
    changed paths no unit owns that the check may leave, named one by one: `hive/tasks.jsonl hive/backlog.jsonl`, never a
@@ -1602,13 +1616,13 @@ install it.
    `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
    expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
    bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
-   it, at their terminal, when they name it in the config (`controller.sh set <owner/name> private_check=<its whole
-   path>`, which shows it, and prints the digest and the schedule's entry); a yes an AI relays is not one. Only after
-   that yes, the person proves the check, in a terminal of theirs, with one command, its self-test, never run before
-   they read it:
-   `bash ~/.hive/controller/<owner>__<name>.check --self-test <the last accepted commit> <the published branch's tip>`,
-   which you give them with both commits written in, forty hexadecimal digits each, read by you, as they cannot know
-   them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse origin/<published>` after a fetch.
+   it, at their terminal, when they name it in the config (`controller.sh install … --private-check <its whole path>`,
+   step 2, which shows it before that yes); a yes an AI relays is not one. Only after that yes, `install` proves the
+   check, its self-test, never run before they read it: `--self-test <the last accepted commit> <the published
+   branch's tip>`, which you give them with both commits written in, forty hexadecimal digits each, read by you, as
+   they cannot know them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse
+   origin/<published>` after a fetch (by hand, at a hive older than `install`: `bash
+   ~/.hive/controller/<owner>__<name>.check --self-test <the two commits>`, after `set`'s yes).
    It runs the check as the tick runs it on that commit (`PASS ok`), then on a copy one digit wrong of a unit's file the
    commit changes, made as a local commit of the check's own clone, pushed nowhere and with no address rewritten
    (`FAIL unit-differs`), and says whether both held. Its first build of the sandbox's image takes minutes, which this
@@ -1654,15 +1668,12 @@ install it.
      your own, into the entry or a file: the entry holds nothing else. The session's rights are the hive's own
      settings file, which `controller-run.sh` gives it (`docs/controller.md`, "The session's rights"): show it to the
      person, and add nothing of it to their user-level settings, which every other session of theirs would inherit;
-     never a flag that skips the AI's permissions. Under cron (Linux, WSL, macOS), `controller.sh set` (and `digest`)
-     prints that entry whole at the person's terminal, after their yes: its time fields from the pace, its `--path`
-     folders, `HIVE_IN_WSL=yes` before the command in WSL (the cutter's script refuses WSL's bash without it), and the one
-     line, for that same terminal, that installs it with no editor in place of the project's earlier entry:
-     `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh <owner/name> '; echo '<the entry>') | crontab -`. Cron
-     must be running on that machine, which it says too (in WSL it often is not: `sudo service cron start`, or systemd
-     turned on in `/etc/wsl.conf`). The digest is printed at their terminal alone: ask them to paste here its one line,
-     `new digest …` after `set`, `digest …` after `digest` (the one of the two step 2 names; sixty-four hexadecimal digits, no secret), so that you read the ticks against it; nothing else of
-     that terminal's;
+     never a flag that skips the AI's permissions. Under cron (Linux, WSL, macOS), `controller.sh install` (step 2)
+     writes that entry itself, on its yes: its time fields from the pace, its `--path` folders, `HIVE_IN_WSL=yes` before
+     the command in WSL (the cutter's script refuses WSL's bash without it), in place of the project's earlier entry and
+     never beside it, the digest in it the files' own. Cron must be running on that machine, which its summary says too
+     (in WSL it often is not: `sudo service cron start`, or systemd turned on in `/etc/wsl.conf`). Of that terminal, only
+     `install`'s summary is pasted here (no secret in it), nothing else;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named, and its rules those `controller.sh digest` prints for it
      (the hive's settings file's, and the tick's own, which that file leaves out), no other.
@@ -1681,9 +1692,9 @@ install it.
    **On Windows with the hive in WSL, two cases**, told apart by your one question ("Commands the architect types": which
    terminals they open), never by WSL's signs, which say where the hive runs, not how the person works:
    - **They work inside Linux alone** (WSL's terminal, Ubuntu's; no PowerShell): cron, in that terminal, the entry
-     `controller.sh set` prints, and not a word of PowerShell or of the Task Scheduler (a simulated trial of 17 December
+     `controller.sh install` writes, and not a word of PowerShell or of the Task Scheduler (a simulated trial of 17 December
      2026: a person with Linux terminals alone was given both, of no use to her). Say what keeps it ticking: cron running
-     in the distribution (`controller.sh set` says whether it does; `sudo service cron start`, or systemd turned on in
+     in the distribution (`install`'s summary says whether it does; `sudo service cron start`, or systemd turned on in
      `/etc/wsl.conf`), and WSL awake, which Windows stops after a while with no terminal of it open: a terminal of it left
      open, or WSL's idle stop turned off (`vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`; it keeps
      WSL's memory taken). That file is the person's: offer the change, and on their yes they write it themselves, with
@@ -1731,7 +1742,8 @@ install it.
    signed in, for one), is a failed tick, never a quiet one, whatever the code (on Windows: `docs/controller.md`, "The
    session's shell" and "One home, on Windows"): find why, fix it, and start the entry again before the page below. Then hand them one page, kept as
    `~/.hive/controller/<owner>__<name>.md`: what runs and when, what it costs, what it will ask them, how to see where
-   things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config: `controller.sh
+   things stand (`controller.sh show`), how to change a choice (an order: a pull request; the config, under cron:
+   `controller.sh install <owner/name> <key>=<value>`, one yes, the entry rewritten with it; elsewhere `controller.sh
    set`, then the new digest in the entry), how to pause it (the scheduler's entry disabled, at once; or
    `"paused": "yes"` in the orders, by a pull request, while the watchdog still keeps its issue), and how to remove it:
    the scheduler's entry (under cron, `crontab -l | grep -v -i -F 'controller-run.sh <owner/name> ' | crontab -`); then, once the person has kept what they want of it (the private check,

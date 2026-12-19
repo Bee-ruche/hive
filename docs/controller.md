@@ -51,6 +51,28 @@ each file once, computes the digest of those very bytes (each framed by its name
 file is not an absent one), and reads nothing else of them; it copies what it read to
 `~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
 
+**Installing, in one command.** Under cron (Linux, WSL, macOS; the `os-scheduler` mode), the person installs the
+controller with one command, in their own terminal, and one typed yes:
+
+```bash
+bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --private-check <its whole path> --self-test <accepted commit> <published tip>
+```
+
+It shows first, and writes nothing before the yes: the config as it will be (the bootstrap's file, with any `<key>=<value>`
+given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
+check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
+kept), and the self-test it then runs. On the yes it writes the config (the tick's own rules reading it, as for `set`),
+then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
+disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
+not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
+do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was is kept
+as `<owner>__<name>.crontab.previous`. A `crontab -l` that fails other than for having no crontab yet is no empty
+crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
+entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
+keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). It says whether cron
+runs, and in WSL what keeps it awake. The barrier is `set`'s: the person's yes at their terminal, and the digest the
+entry carries, which a tick holds the files to.
+
 The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
 ```bash
@@ -66,7 +88,8 @@ the new config, writes it only if they hold (the old one kept as `.conf.previous
 new digest and the schedule's command that carries it ("The schedule", below): the person puts the new digest in their
 entry (a change of their scheduler; with the AI scheduler, a change of the scheduled task, which the app asks them
 for). `controller.sh set` prints the new digest and the schedule's line itself, and under cron the whole entry with the
-line that installs it: no `digest` after it.
+line that installs it: no `digest` after it. Under cron, `controller.sh install <owner/name> <key>=<value>` makes the
+change and writes the entry with its new digest, on one yes.
 `controller.sh digest <owner/name>` prints the digest as the files are now, after the same yes at the terminal (the
 tick's own `--print-digest` prints it at a terminal alone), and `controller.sh show <owner/name>`
 the config, the orders the last tick read, its last ticks and what is due. The standing orders are not on the machine:
@@ -268,9 +291,10 @@ GitHub notifies.
   `pace_minutes` where cron keeps it evenly, its minutes half-way between the project's runs (below), `--path` for
   the folders of `docker` and of the AI that `/usr/bin:/bin` lacks, `HIVE_IN_WSL=yes` before `bash` in WSL, and the line that installs it with no editor, in place of the
   project's earlier entry (each `set` changes the digest): `(crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh
-  <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. cron itself must be
+  <owner/name> '; echo '<the entry>') | crontab -`, which the person runs in their own terminal. `controller.sh
+  install` makes that same entry and writes it itself, on its one yes ("The digest", above). cron itself must be
   running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
-  `/etc/wsl.conf`), and `controller.sh set` says whether it is, on Linux.
+  `/etc/wsl.conf`), and `controller.sh set` and `install` say whether it is, on Linux.
   **Its minutes, away from the runs.** A run holds the merge window from its start until its writing is over (a few
   minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start: with a pace equal
   to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
@@ -510,7 +534,9 @@ machine that writes both the check and its record.
 **Its self-test, and its record.** The person proves the check once, in their own terminal, before `publish` is yes:
 `bash ~/.hive/controller/<owner>__<name>.check --self-test <an accepted commit> <the published tip>` runs it on that
 commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit changes, a local commit of the check's own
-clone, pushed nowhere (`FAIL unit-differs`). It holds the tick's busy mark while it runs, as a tick does (a tick that begins
+clone, pushed nowhere (`FAIL unit-differs`); `controller.sh install … --self-test <an accepted commit> <the published
+tip>` runs it so, once the config and the entry are written, and not again while the record below holds those very
+bytes and commits. It holds the tick's busy mark while it runs, as a tick does (a tick that begins
 meanwhile waits, `WAIT busy`), and refuses to start while a tick holds it. When both held it writes one line, by a rename, to
 `<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »

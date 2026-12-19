@@ -599,8 +599,9 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 
 ## The machine's config: `~/.hive/controller/<owner>__<name>.conf`
 
-On the architect's machine, outside the repository, changed with `controller.sh set <owner/name> <key>=<value>` (which
-prints the scheduler's new line for you to install: until then the scheduled tick refuses). The bootstrap writes each
+On the architect's machine, outside the repository, changed with `controller.sh install <owner/name> <key>=<value>`
+under cron (one yes: the change and the scheduler's entry that carries it), or `controller.sh set <owner/name>
+<key>=<value>` (which prints the scheduler's new line for you to install: until then the scheduled tick refuses). The bootstrap writes each
 value once it has checked it on the machine ([controller.md](controller.md), "The machine's config").
 
 | Key | What it does | Default, and how the bootstrap chooses it | When to change it, and what it risks |

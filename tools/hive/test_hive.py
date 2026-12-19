@@ -20617,8 +20617,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
         for said in ("**The workflows, read as GitHub reads them, before the launch line.**", "|| echo \"$f: DOES NOT READ\"",
                      "`judge-check.yml`'s job is the one the launch line waits for: `judge` (its key under `jobs:`, or its `name:`), else the line "
                      "gets `--check <that name>`",
-                     "**`set` or `digest`: one of the two, never one for the other.**", "`set` answers « nothing changes », asks no yes and prints no digest",
-                     "`new digest …` after `set`, `digest …` after `digest`",
+                     "**`install`: one command, one yes.**", "Never compose a cron line and never ask for a digest",
+                     "the entry carries the digest of the files `install` wrote", "Ask them to paste here that summary",
+                     "never one you compose (a simulated trial of 18 December 2026: a line composed from a digest copied by hand",
+                     "the controller needs Claude Code installed on this machine and signed in once (`claude auth login`), for it alone",
                      "**Before they paste it, the wait said**", "which GitHub starts about every `next_minutes` (read it in `.github/workflows/hive.yml`",
                      "**Every wait, said.**", "as a time on their own clock (`date +%H:%M` on this machine, never UTC unless theirs is)",
                      "offer instead to keep watching in this turn", "on Linux itself, on macOS, in Git Bash, not a word of it",
@@ -38907,6 +38909,126 @@ EOF
         code, out, err = self.tool("set", self.P, "daily_hour=")
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")
+
+    CRONTAB = """#!/bin/sh
+# crontab, as it reads and writes this account's table: -l prints it (none: « no crontab for … », 1), a file or - installs it
+case "$1" in
+  -l) [ -z "${FAKE_CRONTAB_FAILS:-}" ] || { echo "crontab: cannot open your crontab: Permission denied" >&2; exit 1; }
+      [ -f "$FAKE/crontab" ] || { echo "no crontab for someone" >&2; exit 1; }
+      cat "$FAKE/crontab" ;;
+  -) cat > "$FAKE/crontab" ;;
+  *) [ -f "$1" ] && cp "$1" "$FAKE/crontab" && echo "$1" >> "$FAKE/crontab-installs" ;;
+esac
+"""
+    SELF_TEST = """#!/bin/bash
+# a filled check, as its self-test goes: its words logged, and on a pass the record the skeleton writes, of these very bytes
+printf '%s\\n' "$*" >> "$FAKE/self-tests"
+[ "$1" = --self-test ] || exit 2
+[ -z "${FAKE_SELF_TEST_FAILS:-}" ] || { echo "self-test: FAILED: the accepted commit must give PASS ok"; exit 1; }
+sum="$(sha256sum < "${BASH_SOURCE[0]}" | cut -c1-64)"
+printf 'proven at=2026-12-19T00:00:00Z check=%s commit=%s published=%s wrong=%s\\n' "$sum" "$2" "$3" eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee \\
+  > "$HOME/.hive/controller/bee-ruche__toy.check-proven"
+echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong"
+"""
+
+    def installed(self):
+        """The lines of this project's entry in the stand-in's crontab, and the whole of it."""
+        table = (self.tmp / "crontab").read_text() if (self.tmp / "crontab").exists() else ""
+        return [line for line in table.splitlines() if f"controller-run.sh {self.P.lower()} " in line.lower()], table
+
+    def test_install_records_the_config_writes_the_entry_and_proves_the_check_on_one_yes(self):
+        """(a simulated trial of 18 December 2026: the person pasted set, the self-test and a cron line the AI composed with a
+        digest copied by hand; a tick between set and the cron line refused.) One command, one yes typed at the terminal: all
+        it does shown first; the config written, the tick's own rules reading it; the entry with the digest of those files,
+        in place of the project's earlier one (whatever the case of its name), the person's other lines kept; then the
+        check's self-test; a summary. Run again: the same entry, and no self-test of bytes it already proved."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        for name, text in (("crontab", self.CRONTAB), ("pgrep", "#!/bin/sh\n[ -z \"${FAKE_CRON_DOWN:-}\" ] && [ \"$2\" = cron ]\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        check = self.tmp / "toy.check"
+        check.write_text(self.SELF_TEST)
+        os.chmod(check, 0o755)
+        mine = "MAILTO=\"\"\n0 3 * * * /usr/bin/backup --all\n"
+        (self.tmp / "crontab").write_text(mine + "*/20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00 --path /x\n"
+                                          "*/20 * * * * bash ~/old/controller-run.sh Bee-ruche/other --digest 11\n")
+        accepted, published = "c" * 40, "d" * 40
+        argv = ("install", self.P, "--private-check", str(check), "--self-test", accepted, published, "pace_minutes=30")
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 0, (out, err))
+        digest = self.digest()
+        (line,), table = self.installed()
+        self.assertEqual(line, f"*/30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {digest} --path {self.bin}",
+                         "the digest of the files written, never typed")
+        self.assertTrue(table.startswith(mine), "the person's own lines kept")
+        self.assertIn("controller-run.sh Bee-ruche/other --digest 11", table, "another project's entry kept")
+        self.assertIn("bee-ruche/TOY --digest 00", (self.dir / "bee-ruche__toy.crontab.previous").read_text(), "the crontab before, kept")
+        self.assertIn("pace_minutes=30\n", self.file("conf"))
+        self.assertIn(f"private_check={check}\n", self.file("conf"))
+        self.assertEqual((self.dir / "bee-ruche__toy.check-confirmed").read_text().strip(), hashlib.sha256(check.read_bytes()).hexdigest())
+        before = out.split("== install")[0]
+        for shown in ("1. the config", "   - pace_minutes=20", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
+                      "the whole of " + str(check), "3. your crontab:", "   - */20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00",
+                      f"   + */30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest <digest> --path {self.bin}",
+                      "4. then the check's self-test: on the accepted commit cccccccccccc"):
+            self.assertIn(shown, before, "shown before the yes")
+        for said in ("the config:    DONE", f"the digest:    {digest}", "the entry:     DONE, in your crontab, in place of 1 earlier line(s)",
+                     "cron:          cron runs on this machine.", "the self-test: DONE: held"):
+            self.assertIn(said, out)
+        self.assertEqual((self.tmp / "self-tests").read_text(), f"--self-test {accepted} {published}\n")
+        code, out, err = self.run_tick(self.P, "--digest", line.split("--digest ")[1].split()[0])
+        self.assertEqual(code, 10, ("the scheduled tick holds the entry's digest", out, err))
+        # (run again: idempotent, one entry, the self-test not run again on bytes it proved)
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(len(self.installed()[0]), 1)
+        self.assertIn("the self-test: DONE: PROVEN for these very bytes", out)
+        self.assertEqual((self.tmp / "self-tests").read_text().count("--self-test"), 1)
+        # (the self-test failing, and cron not running: the entry written all the same, said NOT DONE, status 1)
+        check.write_text(self.SELF_TEST + "# changed\n")
+        code, out, err = self.tool(*argv, more={"FAKE_SELF_TEST_FAILS": "1", "FAKE_CRON_DOWN": "1"})
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: it did not hold", out)
+        self.assertIn("cron:          NOT DONE: cron does not seem to run", out)
+        self.assertEqual(self.installed()[0], [f"*/30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {self.digest()} --path {self.bin}"])
+        # (no self-test asked, the check not proven for its bytes: said, status 1)
+        code, out, err = self.tool("install", self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: not proven for these bytes: run this command again with --self-test", out)
+        # (in WSL: the entry says so)
+        code, out, err = self.tool("install", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
+        self.assertRegex(self.installed()[0][0], r"^\*/30 \* \* \* \* HIVE_IN_WSL=yes bash ")
+        self.assertIn("WSL:           cron ticks only while the distribution is awake", out)
+
+    def test_install_writes_nothing_without_the_persons_yes_or_where_it_cannot_write_the_entry(self):
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        (self.bin / "crontab").write_text(self.CRONTAB)
+        os.chmod(self.bin / "crontab", 0o755)
+        mine = "0 3 * * * /usr/bin/backup --all\n"
+        (self.tmp / "crontab").write_text(mine)
+        conf = self.file("conf")
+        for argv, more, tty, answer, said in (
+                (("install", self.P), {}, False, "yes\n", "typed at their terminal, and there is none here"),
+                (("install", self.P), {}, True, "no\n", "not confirmed: nothing changed"),
+                (("install", self.P), {"FAKE_CRONTAB_FAILS": "1"}, True, "yes\n", "crontab -l did not read your crontab (crontab: cannot open your crontab: Permission denied): nothing was written"),
+                (("install", self.P, "pace_minutes=45"), {}, True, "yes\n", "cron cannot keep a pace of 45 minutes evenly"),
+                (("install", self.P, "mode=ai-scheduler"), {}, True, "yes\n", "install writes the cron entry of the os-scheduler mode"),
+                (("install", self.P, "ai=sh"), {}, True, "yes\n", "does not run as the controller calls it"),
+                (("install", self.P, "project=other/toy"), {}, True, "yes\n", "project is the bootstrap's"),
+                (("install", self.P, "--self-test", "c" * 40), {}, True, "yes\n", "--self-test takes the accepted commit and the published branch's tip"),
+                (("install", self.P, "pace_minutes=30", "pace_minutes=60"), {}, True, "yes\n", "pace_minutes is given twice")):
+            with self.subTest(argv=argv, more=more, answer=answer):
+                code, out, err = self.tool(*argv, tty=tty, answer=answer, more=more)
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+                self.assertEqual((self.file("conf"), (self.tmp / "crontab").read_text()), (conf, mine), "nothing written")
+                self.assertFalse((self.dir / "bee-ruche__toy.set-lock").exists())
+        self.conf(private_check=None)
+        code, out, err = self.tool("install", self.P, "--self-test", "c" * 40, "d" * 40)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("--self-test proves a private check, and the config names none", err)
 
     def test_set_refuses_an_ai_the_controller_cannot_call_as_it_calls_claude(self):
         """(a simulated trial of 18 December 2026: an architect who worked with another assistant had the controller's roles run

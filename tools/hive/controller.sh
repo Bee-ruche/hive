@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 # The person's tool for the controller's config on this machine (docs/controller.md, "The machine's config"):
 #
+#   controller.sh install <owner/name> [--private-check <file>] [--self-test <accepted commit> <published tip>] [<key>=<value>]...
+#                                                   the config recorded, the cron entry written, the check proven: one yes
 #   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
 #   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
 #   controller.sh retry <owner/name> <key>          an item told (a failure, or one waiting on the person) wakes the session again
 #
+# install shows, before anything is written, the config as it will be, the private check it names (the part written for
+# the project), the cron entry it puts in place of the project's earlier one, and the self-test it runs; asks the person's
+# one yes, typed at their terminal; writes the config (the tick's own rules reading it), then at once the entry with the
+# digest of the files just written (never typed by anyone: the entry and the config cannot disagree), then runs the check's
+# self-test (not again for bytes it already proved), and says in one summary what is done and what is not (status 1 then).
+# It writes cron's entry alone (Linux, WSL, macOS, the os-scheduler mode); elsewhere it refuses before the yes and says
+# what to do instead.
 # set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
 # yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
 # only if they hold; it then prints the new digest and the schedule's command line that carries it, and under cron the whole entry
 # for this machine with the one line that installs it (entry, below). The schedule entry the
 # person installed carries the old one, so a scheduled tick refuses with CANNOT conf until the person installs the new
 # entry (with the AI scheduler, a change of the scheduled task, which the app asks the person for): nothing repairs that
-# by itself. The controller's session never runs set: it is the person's, or their AI's at their word.
-# set refuses an AI that does not run as the controller's session and roles call it, Claude Code's headless mode (claude
-# -p): asked of its --help alone, no model called (ai_runs).
+# by itself. The controller's session never runs set nor install: they are the person's, or their AI's at their word.
+# set and install refuse an AI that does not run as the controller's session and roles call it, Claude Code's headless
+# mode (claude -p): asked of its --help alone, no model called (ai_runs).
 #
 # Run it from the controller's clone of the hive (~/.hive/controller/hive): it calls controller-tick.sh beside it.
 # tools/hive/test_hive.py (TestTheControllerTool) runs it.
@@ -36,7 +45,7 @@ confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no t
   [ "$said" = yes ] || stop "not confirmed: nothing changed"
 }
 
-[ $# -ge 2 ] || stop "controller.sh digest|set|show|release|retry <owner/name> [<key>=<value>|<commit>|<key>]"
+[ $# -ge 2 ] || stop "controller.sh install|digest|set|show|release|retry <owner/name> [<key>=<value>|<commit>|<key>|--private-check <file> --self-test <commit> <published>]"
 command="$1" project="$2"
 shift 2
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
@@ -73,7 +82,7 @@ ai_runs() {
   bounded_group 20 "$found" --help < /dev/null > "$said" 2>&1; code=$?
   for word in --print --permission-mode dontAsk; do grep -a -q -F -e "$word" "$said" || missing="$missing${missing:+, }$word"; done
   grep -a -q -F -e --allowedTools "$said" || grep -a -q -F -e --allowed-tools "$said" || missing="$missing${missing:+, }--allowedTools"
-  helped="$(head -c 4096 "$said" | head -n 1 | tr -c '\40-\176' '?' | cut -c1-120)"
+  helped="$(head -c 4096 "$said" | head -n 1 | tr -d '\r\n' | tr -c '\40-\176' '?' | cut -c1-120)"
   rm -f "$said"
   [ "$code" != 124 ] || { echo "the AI the config names, $found, gave no answer to --help within 20 seconds: $needs"; return 1; }
   [ -z "$missing" ] && [ "$code" = 0 ] && return 0
@@ -137,31 +146,31 @@ quiet_minute() {
   return 0
 }
 
-# entry DIGEST: the schedule's entry for this machine, whole (docs/controller.md, "The schedule"), printed after the person's
-# yes as the digest is. In the os-scheduler mode, under cron (Linux, WSL, macOS): its time fields from the config's pace,
-# its minutes half-way between the project's runs where their latest starts can be read (run_minutes: a tick while a run
-# goes only waits for it, and a pace equal to next_minutes keeps it there), else from minute 0; --path for the folders of
-# docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the cutter's script refuses WSL's bash
-# otherwise), and the one line that installs it with no editor, in place of this project's earlier entry (each set changes
-# the digest). It installs nothing: the person runs that line. Elsewhere, where the doc gives it.
-entry() {
-  local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" line safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
+# cron_entry CONF DIGEST: the schedule's cron entry for this machine (docs/controller.md, "The schedule"), made once for
+# set, digest and install from the config CONF. In the os-scheduler mode, under cron (Linux, WSL, macOS): its time fields
+# from the config's pace, its minutes half-way between the project's runs where their latest starts can be read
+# (run_minutes: a tick while a run goes only waits for it, and a pace equal to next_minutes keeps it there), else from
+# minute 0; --path for the folders of docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the
+# cutter's script refuses WSL's bash otherwise). Sets CRON_LINE (none where CRON_NONE says why: mode, system or pace),
+# CRON_ODD (the folders a cron line reads otherwise: the line then written by hand), CRON_MINUTES (its minutes said, where
+# chosen), CRON_NOAI (the AI not found on this PATH), CRON_WSL and CRON_PACE. (DIGEST may be a place-holder: install shows
+# the line before the digest of the files it writes is made.)
+cron_entry() {
+  local mode pace fields hours run folder found folders="" paths="" odd="" wsl="" safe='^[A-Za-z0-9/_.+-]+$' plain='^(~/|/)[A-Za-z0-9/_.+-]+$'
   local period starts chosen="" minutes="" began m
-  mode="$(grep -a -m 1 '^mode=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
-  [ "$mode" = os-scheduler ] || return 0
-  case "$(uname -s 2>/dev/null)" in
-    Linux|Darwin) ;;
-    *) echo "the entry: a task of Windows' Task Scheduler that runs the os-scheduler command above (docs/controller.md, \"The schedule\")"; return 0 ;;
-  esac
-  pace="$(grep -a -m 1 '^pace_minutes=' "$conf" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+  CRON_LINE="" CRON_NONE="" CRON_ODD="" CRON_MINUTES="" CRON_NOAI="" CRON_WSL="" CRON_PACE=""
+  mode="$(grep -a -m 1 '^mode=' "$1" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
+  [ "$mode" = os-scheduler ] || { CRON_NONE=mode; return 0; }
+  case "$(uname -s 2>/dev/null)" in Linux|Darwin) ;; *) CRON_NONE=system; return 0 ;; esac
+  pace="$(grep -a -m 1 '^pace_minutes=' "$1" 2>/dev/null | cut -d= -f2 | tr -d '\r')"
   [[ "$pace" =~ ^[0-9]{1,4}$ ]] && pace=$((10#$pace)) || pace=0
+  CRON_PACE="$pace"
   if [ "$pace" -ge 5 ] && [ "$pace" -lt 60 ] && [ $((60 % pace)) -eq 0 ]; then fields="*/$pace * * * *" period=$pace
   elif [ "$pace" -ge 60 ] && [ "$pace" -le 1440 ] && [ $((pace % 60)) -eq 0 ] && [ $((24 % (pace / 60))) -eq 0 ]; then  # (hours that divide a day: */5 would fire at 20 then at 0)
     hours=$((pace / 60)) period=60
     if [ "$hours" -eq 1 ]; then fields="0 * * * *"; elif [ "$hours" -eq 24 ]; then fields="0 0 * * *"; else fields="0 */$hours * * *"; fi
   else
-    echo "cron: no even entry for a pace of $pace minutes: a pace that divides 60, or a whole number of hours that divides 24 (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"
-    return 0
+    CRON_NONE=pace; return 0
   fi
   # (the minutes away from the project's runs: three starts read at least, else the fields above, from minute 0)
   starts="$(run_minutes)"
@@ -170,16 +179,17 @@ entry() {
     for ((m = chosen; m < 60; m += period)); do minutes="${minutes:+$minutes,}$m"; done
     case "$fields" in "*/"*) fields="$minutes * * * *" ;; *) fields="$chosen ${fields#0 }" ;; esac
     began="$(printf '%s\n' $starts | sort -n -u | tr '\n' ',')"
+    CRON_MINUTES="(its minutes, ${fields%% *}: half-way between the project's runs, whose latest starts on GitHub were at minutes ${began%,} of the hour, as a tick while a run goes only waits for it; runs come a little later each day: when controller.sh show often says WAIT window, controller.sh digest $project gives new minutes)"
   fi
   # (the script by the controller's clone's own path, ~ as cron's shell reads it, where this is that clone)
   run="$here/controller-run.sh"
   [ "$here" != "$(cd "$HOME/.hive/controller/hive/tools/hive" 2>/dev/null && pwd -P)" ] || run="~/.hive/controller/hive/tools/hive/controller-run.sh"
   # (the folders of docker and of the AI, as this terminal's PATH finds them, but those cron's own PATH holds)
-  found="$(grep -a -m 1 '^ai=' "$conf" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
+  found="$(grep -a -m 1 '^ai=' "$1" 2>/dev/null | cut -d= -f2- | tr -d '\r')"
   [ -n "$found" ] || found=claude
   # (the config's ai by its name, as controller-run.sh runs it, found on this PATH; by its whole path, that path)
   case "$found" in /*) ;; *) found="$(command -v "$found" 2>/dev/null)" ;; esac
-  case "$found" in /*) ;; *) found=""; echo "(the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry; add --path <its folder> where cron's PATH lacks it)" ;; esac
+  case "$found" in /*) ;; *) found="" CRON_NOAI=1 ;; esac
   for folder in "$(dirname "$(command -v docker 2>/dev/null || echo .)")" "${found:+$(dirname "$found")}"; do
     case "$folder" in /*) ;; *) continue ;; esac
     case " $folders " in *" $folder "*) continue ;; esac
@@ -188,24 +198,102 @@ entry() {
     if [[ "$folder" =~ $safe && ! "$folder" =~ : ]]; then paths="$paths --path $folder"; else odd="$odd $folder"; fi
   done
   if { [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; }; then wsl="HIVE_IN_WSL=yes "; fi
-  line="$fields ${wsl}bash $run $project --digest $1$paths"
-  echo "the entry for cron (os-scheduler), every $pace minutes:"
-  echo "  $line"
-  [ -z "$chosen" ] || echo "(its minutes, ${fields%% *}: half-way between the project's runs, whose latest starts on GitHub were at minutes ${began%,} of the hour, as a tick while a run goes only waits for it; runs come a little later each day: when controller.sh show often says WAIT window, controller.sh digest $project gives new minutes)"
   [[ "$run" =~ $plain ]] || odd="$odd $run"
-  if [ -n "$odd" ]; then
-    echo "(a folder holds a space or a sign a cron line reads otherwise:$odd): write the entry by hand (crontab -e), with that folder"
+  CRON_LINE="$fields ${wsl}bash $run $project --digest $2$paths" CRON_ODD="$odd" CRON_WSL="$wsl"
+  return 0
+}
+
+# cron_runs: on Linux, whether cron runs (pgrep), said in one line; elsewhere nothing (macOS's launchd starts it)
+cron_runs() {
+  [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
+  command -v crontab > /dev/null 2>&1 || { echo "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron)"; return 1; }
+  if pgrep -x cron > /dev/null 2>&1 || pgrep -x crond > /dev/null 2>&1; then echo "cron runs on this machine."
+  else echo "cron does not seem to run on this machine, and the entry ticks only where it does: start it (sudo service cron start; with systemd: sudo systemctl enable --now cron)."; return 1; fi
+}
+
+# entry DIGEST: the schedule's entry for this machine, whole, printed after the person's yes as the digest is (cron_entry),
+# and the one line that installs it with no editor, in place of this project's earlier entry (each set changes the digest):
+# it installs nothing, the person runs that line (install writes it, on its own yes). Elsewhere, where the doc gives it.
+entry() {
+  cron_entry "$conf" "$1"
+  case "$CRON_NONE" in
+    mode) return 0 ;;
+    system) echo "the entry: a task of Windows' Task Scheduler that runs the os-scheduler command above (docs/controller.md, \"The schedule\")"; return 0 ;;
+    pace) echo "cron: no even entry for a pace of $CRON_PACE minutes: a pace that divides 60, or a whole number of hours that divides 24 (controller.sh set $project pace_minutes=<it>), or the minutes listed by hand (docs/controller.md, \"The schedule\")"; return 0 ;;
+  esac
+  [ -z "$CRON_NOAI" ] || echo "(the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry; add --path <its folder> where cron's PATH lacks it)"
+  echo "the entry for cron (os-scheduler), every $CRON_PACE minutes:"
+  echo "  $CRON_LINE"
+  [ -z "$CRON_MINUTES" ] || echo "$CRON_MINUTES"
+  if [ -n "$CRON_ODD" ]; then
+    echo "(a folder holds a space or a sign a cron line reads otherwise:$CRON_ODD): write the entry by hand (crontab -e), with that folder"
   else
     echo "to install it in place of this project's earlier entry, with no editor, in a terminal of yours on this machine:"
-    echo "  (crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh $project '; echo '$line') | crontab -"
+    echo "  (crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh $project '; echo '$CRON_LINE') | crontab -"
   fi
-  if [ "$(uname -s 2>/dev/null)" = Linux ]; then
-    command -v crontab > /dev/null 2>&1 || echo "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron)"
-    if pgrep -x cron > /dev/null 2>&1 || pgrep -x crond > /dev/null 2>&1; then echo "cron runs on this machine."
-    else echo "cron does not seem to run on this machine, and the entry ticks only where it does: start it (sudo service cron start; with systemd: sudo systemctl enable --now cron)."; fi
-  fi
-  [ -z "$wsl" ] || echo "in WSL, cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again); only for a person who also uses Windows' PowerShell, a Task Scheduler entry that wakes it at each tick, not tried for real yet (docs/controller.md, \"The schedule\")."
+  cron_runs
+  [ -z "$CRON_WSL" ] || echo "in WSL, cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again); only for a person who also uses Windows' PowerShell, a Task Scheduler entry that wakes it at each tick, not tried for real yet (docs/controller.md, \"The schedule\")."
   return 0
+}
+
+# show_check COPY NAMED: the private check NAMED, as COPY holds the bytes read once (the bytes shown are the bytes kept),
+# shown for the person's yes: it runs on this machine. The project's part alone where the rest is the hive's skeleton
+# beside this script, byte for byte; else the whole of it.
+show_check() {
+  local lines
+  if grep -q -E '^# -+ FILLED by the bootstrap' "$1" && grep -q -E '^# -+ FILLED \(end\)' "$1" && [ -f "$here/private-check.sh" ] \
+     && cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$1") \
+               <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$here/private-check.sh"); then
+    echo "the part of $2 written for this project, which runs on this machine (the rest is the hive's skeleton):"
+    sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$1" | head -n 400 | tr -c '\n\t -~' '?'
+    lines="$(sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$1" | wc -l | tr -d ' ')"
+    [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $2 before your yes)"
+  else
+    echo "the whole of $2, which runs on this machine:"
+    # (800 lines: the hive's skeleton itself is above 400, and a change of it is what the person must see whole)
+    head -n 800 "$1" | tr -c '\n\t -~' '?'
+    lines="$(wc -l < "$1" | tr -d ' ')"
+    [ "${lines:-0}" -le 800 ] || echo "(and $((lines - 800)) more lines, not shown here: read them in $2 before your yes)"
+  fi
+}
+
+# put_config NEW SHOWN: the config NEW (a file beside it) put in the config's place by a rename, the old one kept as
+# .conf.previous; the private check's record made from SHOWN, the bytes the person read and said yes to (none given: the
+# record as it is), put in place with the config and put back with it. The tick's own rules then read it (its digest): a
+# config they refuse is put back, with its record, and nothing is changed. Sets FOUND, the digest. The caller holds the
+# set lock and removes NEW, SHOWN and the record's spare copies when it ends.
+put_config() {
+  local had_record=0 sum
+  [ ! -f "$base.check-confirmed" ] || { cp -p "$base.check-confirmed" "$base.check-confirmed.previous" && had_record=1; } \
+    || stop "the private check's record could not be kept"
+  if [ -n "$2" ]; then
+    sum="$(file_sha256 "$2")"; [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || stop "the private check's SHA-256 could not be made"
+    printf '%s\n' "$sum" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
+      || stop "the private check's SHA-256 could not be kept"
+  fi
+  if ! { cp -p "$conf" "$conf.previous" && mv -f "$1" "$conf"; }; then
+    if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
+    stop "the new config could not be put in place"
+  fi
+  if ! FOUND="$(digest)"; then
+    mv -f "$conf.previous" "$conf"
+    if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
+    stop "the tick's rules refuse it (its line above): the config is as it was"
+  fi
+  rm -f "$base.check-confirmed.previous"
+}
+
+# crontab_read FILE: this account's crontab, as crontab -l prints it, into FILE: none at all (« no crontab for … ») is an
+# empty one; any other failure is no reading, status 1 with what crontab said on standard output (never taken for empty: a
+# crontab written from it would lose the person's own entries)
+crontab_read() {
+  local said
+  if crontab -l > "$1" 2> "$1.err"; then rm -f "$1.err"; return 0; fi
+  said="$(head -c 400 "$1.err" | head -n 1 | tr -d '\r\n' | tr -c '\40-\176' '?')"
+  rm -f "$1.err"
+  case "$said" in *"no crontab for"*) : > "$1"; return 0 ;; esac
+  printf '%s\n' "${said:-crontab -l failed and said nothing}"
+  return 1
 }
 
 case "$command" in
@@ -260,48 +348,16 @@ case "$command" in
     echo "in $conf:"
     echo "  - ${before:-$key (absent)}"
     echo "  + ${after:-$key (absent)}"
-    if [ "$key" = private_check ] && [ -n "$value" ]; then  # (it runs on this machine: the person reads what they say yes to)
-      # (the project's part alone when the rest is the hive's skeleton beside this script, byte for byte; else the whole)
-      if grep -q -E '^# -+ FILLED by the bootstrap' "$shown" && grep -q -E '^# -+ FILLED \(end\)' "$shown" && [ -f "$here/private-check.sh" ] \
-         && cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$shown") \
-                   <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$here/private-check.sh"); then
-        echo "the part of $value written for this project, which runs on this machine (the rest is the hive's skeleton):"
-        sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | head -n 400 | tr -c '\n\t -~' '?'
-        lines="$(sed -n '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/p' "$shown" | wc -l | tr -d ' ')"
-        [ "${lines:-0}" -le 400 ] || echo "(and $((lines - 400)) more lines of it, not shown here: read them in $value before your yes)"
-      else
-        echo "the whole of $value, which runs on this machine:"
-        # (800 lines: the hive's skeleton itself is above 400, and a change of it is what the person must see whole)
-        head -n 800 "$shown" | tr -c '\n\t -~' '?'
-        lines="$(wc -l < "$shown" | tr -d ' ')"
-        [ "${lines:-0}" -le 800 ] || echo "(and $((lines - 800)) more lines, not shown here: read them in $value before your yes)"
-      fi
-    fi
+    # (it runs on this machine: the person reads what they say yes to)
+    [ "$key" != private_check ] || [ -z "$value" ] || show_check "$shown" "$value"
     confirm "This changes the controller's config: the scheduled tick then refuses until you put the new digest in its entry."
     # One set at a time; the new config made beside the old one and put in its place by a rename; the old one kept to put back.
     mkdir "$base.set-lock" 2> /dev/null || stop "another set of this project goes ($base.set-lock: remove it if none does)"
     trap 'rm -f "${new:-}" "${shown:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
     { grep -a -v "^$key=" "$conf" | tr -d '\r'; [ -z "$after" ] || printf '%s\n' "$after"; } > "$new" || stop "the new config could not be written"
-    # (the private check the person read and said yes to: the SHA-256 of the bytes shown, which digest and the tick hold it
-    # to; put in place with the config, and put back with it)
-    had_record=0; [ ! -f "$base.check-confirmed" ] || { cp -p "$base.check-confirmed" "$base.check-confirmed.previous" && had_record=1; } \
-      || stop "the private check's record could not be kept"
-    if [ -n "$shown" ]; then
-      sum="$(file_sha256 "$shown")"; [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || stop "the private check's SHA-256 could not be made"
-      printf '%s\n' "$sum" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
-        || stop "the private check's SHA-256 could not be kept"
-    fi
-    if ! { cp -p "$conf" "$conf.previous" && mv -f "$new" "$conf"; }; then
-      if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
-      stop "the new config could not be put in place"
-    fi
-    if ! found="$(digest)"; then
-      mv -f "$conf.previous" "$conf"
-      if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
-      stop "the tick's rules refuse it (its line above): the config is as it was"
-    fi
-    rm -f "$base.check-confirmed.previous"
+    put_config "$new" "$shown"
+    found="$FOUND"
     echo "changed in $conf."
     printf 'new digest %s\n' "$found"
     echo "the scheduled tick now refuses (CANNOT conf) until the person puts the new digest in its entry:"
@@ -309,6 +365,134 @@ case "$command" in
     printf '  ai-scheduler: step 0 of the task'"'"'s prompt: bash %s %s --digest %s\n' "$tick" "$project" "$found"
     entry "$found"
     echo "(to go back: mv $conf.previous $conf, and the old entry holds again; a private check changed: set it again, for your yes)" ;;
+  install)
+    # What the guide had the person paste in pieces (set, the self-test, the cron line with the digest set printed), one
+    # command with one yes: everything shown first, nothing written before the yes; then the config, the entry with the
+    # digest of the files just written (never typed: the entry and the config cannot disagree), the self-test, a summary.
+    [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
+    checkfile="" st_commit="" st_published="" changes=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --private-check) [ $# -ge 2 ] && [ -n "$2" ] || stop "--private-check takes the check's path"; checkfile="$2"; shift 2 ;;
+        --self-test) [ $# -ge 3 ] && [[ "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^[0-9a-f]{40}$ ]] \
+                       || stop "--self-test takes the accepted commit and the published branch's tip, forty hexadecimal digits each"
+                     st_commit="$2" st_published="$3"; shift 3 ;;
+        *=*) [ "${#1}" -le 440 ] && [[ "$1" =~ ^([a-z_]{1,32})=([^[:cntrl:]]*)$ ]] || stop "a change is <key>=<value>, on one line"
+             case "${BASH_REMATCH[1]}" in
+               project|machine_id) stop "${BASH_REMATCH[1]} is the bootstrap's, drawn once: it is not changed" ;;
+               private_check) stop "the private check is named with --private-check <its path>" ;;
+             esac
+             for change in ${changes[@]+"${changes[@]}"}; do [ "${change%%=*}" != "${BASH_REMATCH[1]}" ] || stop "${BASH_REMATCH[1]} is given twice"; done
+             changes+=("$1"); shift ;;
+        *) stop "$1: install takes --private-check <file>, --self-test <accepted commit> <published tip> and <key>=<value> changes" ;;
+      esac
+    done
+    mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
+    new="" shown="" cron_now="" cron_new=""
+    trap 'rm -f "${new:-}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    # (the config as it will be: the bootstrap's file, the changes given, the check named by its whole path)
+    new="$(mktemp "$conf.new.XXXXXX")" && tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
+    for change in ${changes[@]+"${changes[@]}"}; do
+      key="${change%%=*}" value="${change#*=}"
+      if [ "$key" = ai ] && [ -n "$value" ] && [[ ! "$value" =~ ^(/|[A-Za-z]:/) ]]; then  # (by its whole path, found here once)
+        resolved="$(command -v "$value" 2> /dev/null)"
+        [[ "$resolved" =~ ^(/|[A-Za-z]:/) ]] || stop "ai: $value is no command on this PATH: give its whole path"
+        value="$resolved"
+      fi
+      { grep -a -v "^$key=" "$new"; [ -z "$value" ] || printf '%s=%s\n' "$key" "$value"; } > "$new.x" && mv -f "$new.x" "$new" || stop "the new config could not be written"
+    done
+    if [ -n "$checkfile" ]; then
+      case "$checkfile" in /*|[A-Za-z]:/*) ;; *) checkfile="$(cd "$(dirname "$checkfile")" 2> /dev/null && pwd -P)/${checkfile##*/}" ;; esac
+      [ -f "$checkfile" ] && [ ! -L "$checkfile" ] || stop "--private-check: $checkfile is not a plain file of this machine"
+      { grep -a -v '^private_check=' "$new"; printf 'private_check=%s\n' "$checkfile"; } > "$new.x" && mv -f "$new.x" "$new" || stop "the new config could not be written"
+    fi
+    check="$(grep -a -m 1 '^private_check=' "$new" | cut -d= -f2-)"
+    if [ -n "$check" ]; then  # (the bytes shown are the bytes kept: a copy read once)
+      [ -f "$check" ] && [ ! -L "$check" ] || stop "private_check: $check is not a plain file of this machine (--private-check <file> names another)"
+      shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$check" "$shown" || stop "private_check: $check could not be read"
+    fi
+    [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
+    # (the AI the config will name, as the session and the roles call it)
+    said="$(ai_runs "$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" "$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)")" || stop "$said"
+    # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead)
+    cron_entry "$new" "<digest>"
+    case "$CRON_NONE" in
+      mode) stop "install writes the cron entry of the os-scheduler mode, and this config's mode is another: the AI's own scheduled task is made in its app, with the lines controller.sh digest $project prints (docs/controller.md, \"The schedule\")" ;;
+      system) stop "install writes cron's entry (Linux, WSL, macOS), which this system ($(uname -s 2> /dev/null)) does not have: here the schedule is a task of Windows' Task Scheduler that runs the command controller.sh set or digest prints (docs/controller.md, \"The schedule\")" ;;
+      pace) stop "cron cannot keep a pace of $CRON_PACE minutes evenly: give a pace that divides 60, or a whole number of hours that divides 24, in this same command (pace_minutes=<it>)" ;;
+    esac
+    [ -z "$CRON_ODD" ] || stop "a folder holds a space or a sign a cron line reads otherwise ($CRON_ODD): install cannot write the entry; write it by hand (crontab -e), as controller.sh digest $project prints it"
+    command -v crontab > /dev/null 2>&1 || stop "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron), then run this command again"
+    cron_now="$(mktemp "$base.crontab.XXXXXX")" || stop "no room in $dir"
+    said="$(crontab_read "$cron_now")" || stop "crontab -l did not read your crontab ($said): nothing was written"
+    earlier="$(grep -a -i -F "controller-run.sh $project " "$cron_now")"
+    # Everything it does, shown before the one yes.
+    echo "controller.sh install $project does this, on your one yes:"
+    echo "1. the config $conf, as it will be (a line changed marked - before, + after):"
+    tr -d '\r' < "$conf" > "$new.was" || stop "the config could not be read"
+    grep -a -v -x -F -f "$new" "$new.was" | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
+    while IFS= read -r line; do
+      if grep -a -q -x -F -e "$line" "$new.was"; then printf '     %s\n' "$line"; else printf '   + %s\n' "$line"; fi
+    done < "$new" | tr -c '\n\40-\176' '?'
+    rm -f "$new.was"
+    if [ -n "$check" ]; then echo "2. its private check:"; show_check "$shown" "$check"
+    else echo "2. no private check is named: nothing is published alone (a kind of judge the skeleton does not serve)"; fi
+    echo "3. your crontab: the entry of $project, every $CRON_PACE minutes, with the digest of the files above, made once they are written:"
+    [ -z "$earlier" ] || printf '%s\n' "$earlier" | head -n 20 | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
+    echo "   + $CRON_LINE"
+    [ -z "$CRON_NOAI" ] || echo "   (the AI: the config's ai, or claude where it names none, is not on this PATH: its folder is not in the entry)"
+    [ -z "$CRON_MINUTES" ] || echo "   $CRON_MINUTES"
+    if [ -n "$st_commit" ]; then
+      echo "4. then the check's self-test: on the accepted commit ${st_commit:0:12} (PASS ok expected), then on a copy one digit wrong (FAIL unit-differs expected); its first build takes minutes"
+    elif [ -n "$check" ]; then
+      echo "4. no self-test asked (--self-test <accepted commit> <published tip>): its record is read, and said below"
+    fi
+    confirm "This writes the controller's config, the record of the check as you read it, and the cron entry above, then runs what step 4 says."
+    # The config (the tick's rules read it), its digest, the entry: back to back, so that no tick falls between.
+    put_config "$new" "$shown"
+    line="${CRON_LINE/<digest>/$FOUND}"
+    said="$(crontab_read "$cron_now")" || stop "the config is written (its digest $FOUND), but crontab -l did not read your crontab ($said): the entry is not written"
+    rm -f "$base.crontab.previous" && (umask 077 && cp "$cron_now" "$base.crontab.previous") 2> /dev/null
+    cron_new="$(mktemp "$base.crontab.XXXXXX")" && { grep -a -v -i -F "controller-run.sh $project " "$cron_now"; printf '%s\n' "$line"; } > "$cron_new" \
+      && crontab "$cron_new" || stop "the config is written (its digest $FOUND), but crontab did not take the entry: it is not written"
+    written="$(crontab -l 2> /dev/null | grep -a -i -F "controller-run.sh $project ")"
+    entry_done=1; [ "$written" = "$line" ] || entry_done=0
+    cron_said="$(cron_runs)"; cron_up=$?
+    # The self-test, once the entry is in: it holds the tick's busy mark, so that a tick of the entry only waits meanwhile.
+    proved="" proven_done=1
+    if [ -n "$check" ]; then
+      sum="$(file_sha256 "$check")"
+      record="$( { [ ! -f "$base.check-proven" ] || [ -L "$base.check-proven" ] || head -c 400 "$base.check-proven"; } | head -n 1)"
+      if [[ "$record" =~ ^proven\ at=([0-9TZ:-]{20})\ check=$sum\ commit=([0-9a-f]{40})\ published=([0-9a-f]{40})\ wrong=[0-9a-f]{40}$ ]] \
+         && { [ -z "$st_commit" ] || [ "${BASH_REMATCH[2]}:${BASH_REMATCH[3]}" = "$st_commit:$st_published" ]; }; then
+        proved="DONE: PROVEN for these very bytes at ${BASH_REMATCH[1]} (PASS on ${BASH_REMATCH[2]:0:12}), not run again"
+      elif [ -n "$st_commit" ]; then
+        echo
+        echo "the self-test (it takes minutes the first time):"
+        env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$check" --self-test "$st_commit" "$st_published" < /dev/null
+        if [ $? = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"
+        else proved="NOT DONE: it did not hold (its lines above): once the check is mended, run this command again" proven_done=0; fi
+      else
+        proved="NOT DONE: not proven for these bytes: run this command again with --self-test <the accepted commit> <the published tip>" proven_done=0
+      fi
+    fi
+    echo
+    echo "== install $project: what is done"
+    echo "the config:    DONE, $conf (the one before: $conf.previous)"
+    if [ -n "$check" ]; then echo "the check:     DONE, $check, as you read it"; else echo "the check:     none named"; fi
+    echo "the digest:    $FOUND"
+    if [ "$entry_done" = 1 ]; then
+      echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before: $base.crontab.previous):"
+      echo "               $line"
+    else
+      echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"
+    fi
+    [ -z "$cron_said" ] || { if [ "$cron_up" = 0 ]; then echo "cron:          $cron_said"; else echo "cron:          NOT DONE: $cron_said"; fi; }
+    [ -z "$CRON_WSL" ] || echo "WSL:           cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again)"
+    [ -z "$check" ] || echo "the self-test: $proved"
+    echo "(to go back: crontab $base.crontab.previous, then mv $conf.previous $conf)"
+    [ "$entry_done" = 1 ] && [ "$cron_up" = 0 ] && [ "$proven_done" = 1 ] || exit 1
+    exit 0 ;;
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
@@ -422,5 +606,5 @@ case "$command" in
       found="$({ grep -a -E '^(WAIT|CANNOT) ' "$base.out"; grep -a -E '^(DUE|HELD) ' "$base.out"; } | head -n 40 | tr -c '\n\40-\176' '?' | cut -c1-200)"
       if [ -n "$found" ]; then echo "$found"; else echo "nothing"; fi
     else echo "no tick yet"; fi ;;
-  *) stop "a command controller.sh does not have (digest, set, show, release, retry)" ;;
+  *) stop "a command controller.sh does not have (install, digest, set, show, release, retry)" ;;
 esac

@@ -27,9 +27,9 @@ fixes the prerequisites' check names for your machine, if any; a « oui » to ea
 the launch (step 3, section 7), which makes the repository, pushes it, sets its settings, lifts the pause and starts
 the first run; **the launch of your first bee**: a new session of your AI in an empty folder, where you paste
 `docs/join.md`'s trusted line with your project's name; that bee is your own account, your project's first volunteer,
-and what it meets tests the whole chain and improves the cutter and the judge; at step 4, the private check's
-self-test (one command), `controller.sh set` with its own typed yes, and one line for your machine's scheduler; at step
-5, a « oui », then your own merge of the opening's pull request (your AI never merges it). Each typed yes goes in a
+and what it meets tests the whole chain and improves the cutter and the judge; at step 4, one command,
+`controller.sh install`, with its own typed yes: it records your config, writes your machine's scheduler entry and proves
+the private check (its self-test); at step 5, a « oui », then your own merge of the opening's pull request (your AI never merges it). Each typed yes goes in a
 terminal of yours, never in your AI's conversation; on Windows with the hive in WSL, as `wsl -d <distribution> -- bash
 -lc '<the command>'` (for a command with no quote in it; your AI says otherwise). A project open to any account refuses accounts younger than its age floor (90 days): say so to
 whom you share the line with. Your AI does the rest, and asks you only what
@@ -555,8 +555,10 @@ its guide, section 11): from then on the project moves on without your prompting
   what it keeps for you (a new pin, a task every member gave back, a new measure). You change one by a pull request you
   merge, or by asking your AI, which opens it for you.
 - **Your machine's config**, `~/.hive/controller/<owner>__<name>.conf`: the account, gh, Docker's limits, the pace,
-  the models. You change it with `controller.sh set <owner/name> <key>=<value>` (or ask your AI): it shows the change
-  and prints the new line for your scheduler, which you install; until then the scheduled tick refuses to run.
+  the models. You change it with `controller.sh install <owner/name> <key>=<value>` (or ask your AI for the command): it
+  shows the change, and on your yes writes it and your scheduler's entry with it (under cron; elsewhere
+  `controller.sh set`, which prints the new line for your scheduler, which you install: until then the scheduled tick
+  refuses to run).
 - **Where it stands**: `bash ~/.hive/controller/hive/tools/hive/controller.sh show <owner/name>`.
 - **The watchdog**, on GitHub: an issue « Hive: action due » opens when an item stays due longer than `alarm_hours`,
   so you hear of a controller that stopped (a machine off, Docker down) even while your machine is off.
