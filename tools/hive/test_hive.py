@@ -18827,11 +18827,13 @@ class TestTheForecast(unittest.TestCase):
     def config(self, **more):
         return hive.config_of({**CONFIG, "cutter": {"open": 4, "open_more": 0}, **more}, "hive/project.json")
 
-    def tallied(self, left=6, dealable=3, areas=3, active=1, done=(), stuck=(), signalled=(), disagreements=None, errors=None):
+    def tallied(self, left=6, dealable=3, areas=3, active=1, done=(), stuck=(), signalled=(), disagreements=None, errors=None, doubted=None):
         rows = {f"toy-{n:04d}": {"status": "done" if f"toy-{n:04d}" in done else "open", "errors": dict(errors or {}) if n == 1 else {}}
                 for n in range(1, 8)}
+        disagreed = sum((disagreements or {}).values())
         return {"tasks": rows, "left": left, "dealable": dealable, "areas": areas, "active_members": active, "stuck": list(stuck),
-                "signalled": list(signalled), "disagreements": dict(disagreements or {}), "disagreed_by": sum((disagreements or {}).values())}
+                "signalled": list(signalled), "disagreements": dict(disagreements or {}), "disagreed_by": disagreed,
+                "doubted_by": disagreed if doubted is None else doubted}
 
     def accepted(self, count):
         return [{"type": "verdict", "task": "toy-0001", "member_id": 7, "at": self.at(1 + n), "result": "accepted"} for n in range(count)]
@@ -18930,8 +18932,10 @@ class TestTheForecast(unittest.TestCase):
                          [["raise_most_active"], ["raise_most_active"], ["more_guardians"], ["more_guardians", "raise_most_active"]])
         self.assertIn({"code": "stuck_tasks", "count": 2},
                       self.foresee(tallied=self.tallied(stuck=("toy-0002",), signalled=("toy-0003", "toy-0002")))["suggestions"], "each task once")
-        self.assertIn({"code": "judge_doubt", "count": 2}, self.foresee(tallied=self.tallied(disagreements={"toy-0002": 1}, errors={"judge": 1}))["suggestions"])
+        # (the judge's doubt counts members, the tally's doubted_by: a task's count of the judge's errors alone raises nothing)
+        self.assertIn({"code": "judge_doubt", "count": 2}, self.foresee(tallied=self.tallied(disagreements={"toy-0002": 1}, doubted=2))["suggestions"])
         self.assertNotIn("judge_doubt", self.codes(self.foresee(tallied=self.tallied(disagreements={"toy-0002": 1}))))
+        self.assertNotIn("judge_doubt", self.codes(self.foresee(tallied=self.tallied(errors={"judge": 5}, doubted=1))), "one member")
 
     def test_with_the_proofs_and_the_tip_the_stock_tells_the_lines_a_cut_may_publish_now(self):
         """A cleared line a cut may publish now: a goal on a figure (no proof needed), or a « correct » one the judge showed
@@ -32213,6 +32217,32 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         counted = self.tally(*lines)
         self.assertEqual((counted["disagreements"]["toy-0004"], counted["disagreed_by"]), (2, 2))
         self.assertIn({"code": "judge_doubt", "count": 2}, foresee(counted), "two members")
+
+    def test_the_judges_doubt_counts_each_member_once_whether_it_disagreed_or_the_judge_failed_on_its_candidate(self):
+        """The forecast's judge_doubt counts distinct established members, on every task, either way (the tally's
+        doubted_by): those whose own check passed where the judge refused, and those on whose candidate the judge failed
+        (an « error » line of kind judge). One account counts once, however many tasks and lines; an account with no
+        acceptance before the judge failed on its candidate counts for nothing."""
+        def failed(member, task, dealt, clock):  # (a run the judge failed on a candidate of that deal, as the ledger's error line says it)
+            return {"type": "error", "kind": "judge", "at": self.at(clock), "run": 1, "task": task, "deal": self.at(dealt), "member_id": member,
+                    "repo_id": member + 1000, "sha": "e" * 40}
+        lines = [*self.proven(1, 2), self.deal(1, "toy-0004", "10:00:00"),
+                 self.signalled(self.judged(1, "toy-0004", "10:00:00", "10:30:00", "judge_refused"), ("local_check", "passed")),
+                 self.deal(1, "toy-0001", "11:00:00"), failed(1, "toy-0001", "11:00:00", "11:20:00"), failed(1, "toy-0001", "11:00:00", "11:40:00"),
+                 self.deal(1, "toy-0004", "12:00:00"), failed(1, "toy-0004", "12:00:00", "12:30:00")]
+        for member, hour in ((7, "13"), (8, "14")):  # (accounts with no acceptance on the project)
+            lines += [self.deal(member, "toy-0001", f"{hour}:00:00"), failed(member, "toy-0001", f"{hour}:00:00", f"{hour}:30:00")]
+        config = hive.config_of({**CONFIG, "cutter": {"open": 4}}, "hive/project.json")
+        foresee = lambda counted: hive.forecast(config, {**counted, "active_members": 2}, [line for line in map(hive.tally_line, lines) if line],  # noqa: E731
+                                                {}, hive.parse_iso(self.at("23:00:00")))["suggestions"]
+        counted = self.tally(*lines)
+        self.assertEqual((counted["tasks"]["toy-0001"]["errors"], counted["disagreed_by"], counted["doubted_by"]), ({"judge": 4}, 1, 1),
+                         "each line said on its task; the members counted once")
+        self.assertNotIn("judge_doubt", [s["code"] for s in foresee(counted)], "one account alone, both ways and on two tasks")
+        lines += [self.deal(2, "toy-0001", "15:00:00"), failed(2, "toy-0001", "15:00:00", "15:30:00")]
+        counted = self.tally(*lines)
+        self.assertEqual((counted["disagreed_by"], counted["doubted_by"]), (1, 2))
+        self.assertIn({"code": "judge_doubt", "count": 2}, foresee(counted), "a second established member")
 
     def test_a_probe_answer_says_its_outlook_and_effort(self):
         t, proven = "toy-0006", self.proven(1)

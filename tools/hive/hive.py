@@ -7248,7 +7248,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
     marked, said = {}, {}
-    gathered = {"headroom": set(), "disagreements": {}, "alarms": set(), "felt": {}, "effort": {}, "confidence": {}}
+    gathered = {"headroom": set(), "disagreements": {}, "alarms": set(), "felt": {}, "effort": {}, "confidence": {}, "judge_failed": set()}
 
     def established_at(member, at):
         return member in first and first[member] < at
@@ -7325,6 +7325,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         elif line["type"] == "error":
             kind = line["kind"] or "unknown"
             row["errors"][kind] = row["errors"].get(kind, 0) + 1
+            if kind == "judge" and established_at(line["member_id"], line["at"]):  # (each member once, as the disagreements)
+                gathered["judge_failed"].add(line["member_id"])
         else:
             heard(line, row)
             if line["result"] == "accepted":
@@ -7413,6 +7415,9 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "headroom": sorted(gathered["headroom"]),
             "disagreements": {task_id: len(members) for task_id, members in sorted(gathered["disagreements"].items())},
             "disagreed_by": len(set().union(*gathered["disagreements"].values())),  # (distinct members, on every task)
+            # (distinct established members, on every task, either way: their own check passed where the judge refused, or the
+            # judge failed on their candidate; the forecast's judge_doubt)
+            "doubted_by": len(set().union(*gathered["disagreements"].values()) | gathered["judge_failed"]),
             "alarms": sorted(task_id for task_id in gathered["alarms"] if task_id in left),
             "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
                             for code in ("felt", "effort", "confidence")},
@@ -9172,7 +9177,8 @@ SUGGESTIONS = {  # code: (what it names, the tool's sentence); the forecast give
     "more_guardians": ("guardians.accounts", "the active members near what the guardians cover: name another guardian, or raise members.per_guardian"),
     "raise_most_active": ("members.most_active", "the active members near the most the project takes: raise members.most_active"),
     "stuck_tasks": ("hive/backlog.jsonl", "stuck tasks have no rule left to cut them again: the AI cutter's, or the architect's"),
-    "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed: look at the judge"),
+    "judge_doubt": ("the judge", "established members' own checks passed where the judge refused, or the judge failed on their "
+                    "candidates: look at the judge"),
     "assistant_refusals": ("the tasks' own text", "volunteers' assistants would not do some tasks left (released assistant_refused): see "
                            "which, and whether each says plainly what is asked and why; never word a task to get round an assistant's own "
                            "rules"),
@@ -9340,9 +9346,9 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     stuck = len(set(tallied["stuck"]) | set(tallied.get("signalled", ())))
     if stuck:
         suggest("stuck_tasks", stuck)
-    # (the established members whose own check passed where the judge refused, each counted once, whatever it said on how
-    # many tasks: one account alone never raises the doubt; and the judge's own failures)
-    doubt = tallied.get("disagreed_by", 0) + sum(row["errors"].get("judge", 0) for row in rows.values())
+    # (the established members whose own check passed where the judge refused, or on whose candidate the judge failed, each
+    # counted once, whatever it said or met on how many tasks: one account alone never raises the doubt)
+    doubt = tallied.get("doubted_by", 0)
     if doubt >= JUDGE_DOUBT:
         suggest("judge_doubt", doubt)
     # Releases assistant_refused by members with an acceptance before them, as « stuck » and the aim count: accounts made

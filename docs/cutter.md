@@ -275,7 +275,8 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   size, and the verdicts by `confidence`); and `signalled`, the tasks C1 closed for the AI cutter from which no task
   has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
   distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every
-  task), and `calibration`, the distinct established members who said each value (by size, and by verdict for
+  task; `doubted_by`, the same members and those on whose candidate the judge failed, each once, which the forecast's
+  `judge_doubt` counts), and `calibration`, the distinct established members who said each value (by size, and by verdict for
   `confidence`): one member who says the same again and again counts once. An account with no acceptance before it said a code counts in `by` and in nothing else, so throwaway
   accounts steer nothing. `health` adds them up.
 - **What the deterministic cutter does with them**: C1 alone ("The deterministic cutter", below). It closes only what
@@ -525,8 +526,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `raise_most_active`: the active members reach four fifths of `members.most_active`. Where both bounds are set, only
     the one that binds is named, or both where they are equal: raising the other alone changes nothing;
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
-  - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused (each
-    member once, on however many tasks: one account alone never raises it) and the judge's errors.
+  - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused, or on
+    whose candidate the judge failed (its errors of kind `judge`): each member once, either way and on however many
+    tasks, so that one account alone never raises it (the tally's `doubted_by`).
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
