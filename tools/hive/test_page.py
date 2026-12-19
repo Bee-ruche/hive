@@ -2766,10 +2766,15 @@ class TestAttention(Case):
         """Folded, the block says what it holds, whichever of its lists that is: an off-task request with no stuck task
         is no « no stuck task »."""
         given = "2026-11-12T10:00:00Z"
-        self.ledger(self.lines()[:6] + [  # (three members, each with a contribution accepted; then one gives toy-0002 back)
+        self.ledger(self.lines()[:6] + [  # (three members, each with a contribution accepted; then two give toy-0002 back
+            # with the same word: an alarm, which one account's word alone is not)
             {"type": "deal", "at": given, "until": given, "task": "toy-0002", "member": "login1", "member_id": 1, "repo_id": 1001, "run": "t1"},
             {"type": "expired", "at": "2026-11-12T10:30:00Z", "task": "toy-0002", "deal": given, "member_id": 1, "fault": False,
-             "released": "out_of_reach", "release": "e" * 40, "signals": [{"code": "off_task_request"}]}])
+             "released": "out_of_reach", "release": "e" * 40, "signals": [{"code": "off_task_request"}]},
+            {"type": "deal", "at": "2026-11-12T11:00:00Z", "until": given, "task": "toy-0002", "member": "login2", "member_id": 2,
+             "repo_id": 1002, "run": "t2"},
+            {"type": "expired", "at": "2026-11-12T11:30:00Z", "task": "toy-0002", "deal": "2026-11-12T11:00:00Z", "member_id": 2,
+             "fault": False, "released": "out_of_reach", "release": "f" * 40, "signals": [{"code": "off_task_request"}]}])
         self.put("feed.json", {"project": "toy", "tasks": [{"id": t["id"], "title": t["title"], "status": "open"} for t in self.TASKS]})
         files = self.make("--tasks", self.tasks(self.TASKS))
         attention = self.summary(files)["attention"]

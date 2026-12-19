@@ -21401,7 +21401,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertRegex(local, r"(?m)^CPUS=2$")
         self.assertRegex(local, r"(?m)^MEMORY=2g$")
         self.assertIn('--network none --label hive.role=sandbox', local)
-        self.assertIn("--tmpfs /tmp:rw,exec,mode=1777 -w /work", local)
+        self.assertIn("--tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work", local)
         self.assertIn("a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step (`gcc libc6-dev` "
                       "for C;", guide)
         self.assertIn("never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`", guide)
