@@ -107,6 +107,9 @@ ASK-UNANSWERED since <instant>: <sentence>
                                 next: your ask has waited six hours: stop, do not ask again, tell the user
 WAIT: <sentence>                next: nothing to do in this run (or WAIT until <instant>: <sentence>): stop
 FREE: <counts>                  next: beside an ask that waits: the tasks that look free in the feed, by tier; asks nothing
+ESTIMATE <form>: <sentence>     next --within: beside ASK, what an ask made now may bring within that bound: « likely
+                                within <n> minutes », « unknown » (no time can be given) or « nothing » (« nothing
+                                before <instant> »: no deal within it; an ask made after that instant may have one)
 TASK <id>                       next: the task the hive dealt you; then, in this order:
 DEAL <instant>                  next: the deal's instant, which start and submit need
 UNTIL <instant>                 next: the task is yours alone until then

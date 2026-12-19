@@ -84,6 +84,9 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
                                   next: your ask has waited six hours: stop, do not ask again, tell the user
   WAIT: <sentence>                next: nothing to do in this run (or WAIT until <instant>: <sentence>): stop
   FREE: <counts>                  next: beside an ask that waits: the tasks that look free in the feed, by tier; asks nothing
+  ESTIMATE <form>: <sentence>     next --within: beside ASK, what an ask made now may bring within that bound: « likely
+                                  within <n> minutes », « unknown » (no time can be given) or « nothing » (« nothing
+                                  before <instant> »: no deal within it; an ask made after that instant may have one)
   TASK <id>                       next: the task the hive dealt you; then, in this order:
   DEAL <instant>                  next: the deal's instant, which start and submit need
   UNTIL <instant>                 next: the task is yours alone until then
@@ -17200,6 +17203,10 @@ def fork_copies(repository, address):
 
 WORK_MARGIN_HOURS = 1  # a worker starts on a deal only if it has this long left
 ASK_PATIENCE_HOURS = 6  # an ask the hive has not answered for this long is the user's to look at
+# next --within (estimate): what an ask made now may bring within the bound of a worker that waits with its user.
+ESTIMATE_RUN_MINUTES = 15  # from the instant a project's next run is due until its deals are in the state a worker takes
+ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes (the guide's « One task now »): an estimate rounds up to it
+WITHIN_MOST = 24 * 60  # the longest bound --within takes, in minutes
 STATE_BYTES = 16 << 20  # a file of the hive's state larger than this is not read
 CONFIG_BYTES = 64 << 10  # nor a clone's .git/config larger than this
 PACKED_LINE_BYTES = 1024  # a line of its .git/packed-refs is read this many bytes at a time (a commit id and a reference's name)
@@ -20416,6 +20423,14 @@ def account_given(value):
     return int(value)
 
 
+def within_given(value):
+    """next --within: the minutes a worker that waits with its user waits at most for a deal, a whole number from 1 to
+    WITHIN_MOST written in digits."""
+    if not re.fullmatch(r"[1-9][0-9]{0,3}", value or "") or int(value) > WITHIN_MOST:
+        raise argparse.ArgumentTypeError(f"the minutes the worker waits at most, from 1 to {WITHIN_MOST}")
+    return int(value)
+
+
 def worker_trust(config, account):
     """(level, closed) for this worker, from the project's file (docs/protocol.md, "Three levels of trust") and its
     account's number, which the launcher gives (--account): level « owner » when it works as the repository's owner from
@@ -20544,6 +20559,172 @@ def room_line(room, lag=None):
     return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 look free in the feed{probes}; "
             f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)"
             + (f"; and {since}" if since is not None else ""))
+
+
+NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
+WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
+
+
+def run_cadence(files, published):
+    """How a project's runs come, read from its workflow files on its published commit (files: [(path, its lines)], as
+    workflow_files reads them from a store, or workflows_in in a worker's clone; read as text, never run):
+    {"next_minutes": the minutes between two runs that a job asks for after each run (docs/hosting.md, "The next run,
+    asked for by the run"), or None; "schedule": whether GitHub's schedule is asked to start the run}. Both are read in
+    a workflow that holds a job calling the hive's run at a commit (not the example's forty zeros), on the published
+    branch (its « if: » names that branch, or it has none). The job that asks for the next run counts only as the
+    example caller writes it and the doctor's line next-run holds it: at the commit of that run's job, guarded by
+    « if: ${{ !cancelled() && github.ref == 'refs/heads/<published>' }} », its « needs: » naming that job, given
+    actions: write, and next_minutes a whole number from 10 to 180; of several, the shortest. The schedule counts where
+    that workflow's « on: » holds « schedule: » with a cron, as the example caller writes it (GitHub starts few of the
+    runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does."""
+    branch, minutes, scheduled = f"refs/heads/{published}", None, False
+    for _, lines in files:
+        runs = {}  # the jobs that call the run on the published branch: name -> the commit they call it at
+        for index, line in enumerate(lines):
+            used = CALLER_USES.fullmatch(line)
+            if not used or not is_sha(used.group(1)) or used.group(1) == NO_COMMIT:
+                continue
+            written, _ = job_keys(lines, index)
+            guard = CALLER_IF.fullmatch(written) if written else None
+            if written is None or (guard and guard.group(1) == branch):
+                runs.setdefault(job_of(lines, index)[0], used.group(1))
+        if not runs:
+            continue
+        scheduled = scheduled or asks_schedule(lines)
+        for index, line in enumerate(lines):
+            used = CALLER_NEXT.fullmatch(line)
+            if not used or used.group(1) not in runs.values():
+                continue
+            written, _ = job_keys(lines, index)
+            after_all = NEXT_IF.fullmatch(written or "")
+            _, keys = job_of(lines, index)
+            needs, granted, given = keys.get("needs", (None, "")), keys.get("permissions", (None, "")), keys.get("with", (None, ""))
+            named = [name.strip(" \"'") for name in needs[1].strip("[]").split(",") if name.strip(" \"'")] if needs[1] else \
+                [item[2:].strip(" \"'") for item in children(lines, needs[0]) if item.startswith("- ")] if needs[0] is not None else []
+            may_start = granted[1] == "write-all" or (granted[0] is not None and not granted[1] and
+                                                      any(re.fullmatch(r"actions:\s*[\"']?write[\"']?", item) for item in children(lines, granted[0])))
+            said = next((item.partition(":")[2].strip() for item in (children(lines, given[0]) if given[0] is not None else [])
+                         if item.partition(":")[0].strip() == "next_minutes"), None)
+            if (after_all and after_all.group(1) == branch and any(runs.get(name) == used.group(1) for name in named) and may_start
+                    and said and NEXT_MINUTES_SAID.fullmatch(said) and 10 <= int(said) <= 180):
+                minutes = int(said) if minutes is None else min(minutes, int(said))
+    return {"next_minutes": minutes, "schedule": scheduled}
+
+
+def asks_schedule(lines):
+    """Whether a workflow's « on: », alone on its line at the file's first depth, asks GitHub's schedule for runs: a
+    « schedule: » below it, and a « cron: » below that, in the block form the example caller writes."""
+    for index, line in enumerate(lines):
+        if WORKFLOW_ON.fullmatch(without_comment(line)):
+            below = children(lines, index)
+            return any(re.match(r"schedule\s*:", item) for item in below) and any(re.search(r"\bcron\s*:", item) for item in below)
+    return False
+
+
+def workflows_in(objects, commit):
+    """[(path, its lines)] of the workflow files of a commit the project's own address announced, as workflow_files gives
+    them, read in a worker's clone as bytes this tool hashes (Objects), as settings_in reads the settings: the commit,
+    its folders .github and .github/workflows, and the plain files there whose names end in .yml or .yaml, the first
+    WORKFLOWS_MOST of them by name, each of WORKFLOW_BYTES at most (a larger one is left out). No such folder: none.
+    Read as text, never run."""
+    folder = commit_header(objects.held("commit", commit))[0]
+    for name in WORKFLOWS_FOLDER.encode().split(b"/"):
+        entry = folder_listing(objects.held("tree", folder)).get(name)
+        if entry is None or entry[0] != FOLDER_MODE:
+            return []
+        folder = entry[1]
+    listed = [(name, sha) for name, (mode, sha) in sorted(folder_listing(objects.held("tree", folder)).items())
+              if mode in (0o100644, 0o100755) and name.endswith((b".yml", b".yaml"))][:WORKFLOWS_MOST]
+    files = []
+    for name, sha in listed:
+        data = objects.held("blob", sha)
+        if len(data) <= WORKFLOW_BYTES:
+            files.append((f"{WORKFLOWS_FOLDER}/{name.decode('utf-8', errors='replace')}", data.decode("utf-8", errors="replace").split("\n")))
+    return files
+
+
+def caller_cadence(clone, commit, published):
+    """run_cadence of the project's published commit, read in the worker's clone as bytes this tool hashes
+    (workflows_in), or None where it cannot be read there (an object the clone lacks, one larger than this tool reads, a
+    folder git would not write): the estimate then gives no time, and the command goes on. An object that is not what
+    its name says stops the command, as everywhere (NotPlain)."""
+    try:
+        with Objects(clone) as objects:
+            return run_cadence(workflows_in(objects, commit), published)
+    except NotPlain:
+        raise
+    except HiveError:
+        return None
+
+
+def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
+    """What an ask made now may bring within `within` minutes, the bound of a worker that waits with its user (the
+    guide's « One task now »), as next --within says it on its ESTIMATE line: (form, sentence), the form « likely within
+    <n> minutes », « unknown », « nothing » or « nothing before <instant> ». From the feed as next read it (numbers,
+    instants and hashes alone: feed_room, the deals' ends), the tasks the project publishes at `commit`, and how its runs
+    come (cadence: run_cadence, or None where it could not be read). A time is given only where one can be worked out:
+    the next run of a project whose caller asks for one after each run starts `next_minutes` after the last run began at
+    the latest, and the last run wrote its feed after it began (as it starts, and again as it ends): its deals are in the
+    state ESTIMATE_RUN_MINUTES later; and a deal a member holds ends at its time, with the project's grace. A run that may
+    be judging (a held deal whose candidate the feed says was seen), a next run already late, a project whose runs come
+    when GitHub's schedule or a person starts one: no time can be given, « unknown ». « nothing » only where an ask made
+    now cannot be dealt within the bound: no task left of a tier the worker takes (published since the feed included),
+    none free before the first deal held ends, or the next run due too late; « nothing before » names the instant after
+    which an ask may be. Free tasks are those the feed says look free of a tier the worker takes, probes left out, and
+    those published since the feed, which the next run deals. It sees neither the other members' asks, nor the worker's
+    day, nor the tasks it held in vain, which the deal weighs: « likely » is no promise. Numbers, instants and the
+    tool's own words: no text of the feed."""
+    at, listed = now(), feed_tasks(feed)
+    known = {entry["id"] for entry in feed["tasks"] if isinstance(entry, dict) and isinstance(entry.get("id"), str)} \
+        if isinstance(feed.get("tasks"), list) else set()
+    fresh = sum(1 for task_id, task in tasks.items() if task_id not in known and not task.get("closed") and task.get("kind") != "probe"
+                and max(1, int(task.get("tier", 1))) <= tier)
+    room = feed_room(feed)
+    if room is None and listed:
+        return "unknown", "the feed lists more tasks than this tool weighs"
+    free = (sum(room["tiers"][:tier]) if room else 0) + fresh
+    mine = fresh + sum(1 for entry in listed.values() if entry["tier"] <= tier and not entry["probe"] and entry["status"] in ("open", "dealt"))
+    held = [deal for deal in (feed["deals"].values() if isinstance(feed.get("deals"), dict) else ()) if isinstance(deal, dict)]
+    judging = any(deal.get("candidate") is True for deal in held)
+    ends = sorted(until + dt.timedelta(hours=grace_hours) for until in (instant(deal.get("until")) for deal in held) if until)
+    bound = at + dt.timedelta(minutes=within)
+    if not mine:
+        return "nothing", f"no task of tier {tier} or below is left to do: the hive deals none until the project's cutter writes more"
+    if not free:
+        if judging or not ends:
+            return "unknown", (f"no task of tier {tier} or below looks free now: a held one frees when its member's candidate is refused, or "
+                               "its member gives it back, which nobody can foresee")
+        if ends[0] > bound:
+            return f"nothing before {iso(ends[0])}", (f"no task of tier {tier} or below looks free now: each is held by a member, or shares a "
+                                                      f"file with one held, and the first deal held ends at {iso(ends[0])} with the project's "
+                                                      "grace, unless its member delivers or gives it back first")
+        return "unknown", (f"no task of tier {tier} or below looks free now; the first deal held ends at {iso(ends[0])} with the project's "
+                           "grace, within the bound, unless its member delivers first")
+    looks = f"{free} task(s) of tier {tier} or below look free"
+    minutes = cadence.get("next_minutes") if isinstance(cadence, dict) else None
+    written = instant(feed.get("generated_at"))
+    if cadence is None:
+        return "unknown", f"{looks}, but the project's workflows could not be read here: its next run cannot be foreseen"
+    if minutes is None:
+        return "unknown", (f"{looks}, but no job of the project's caller asks for its next run after each run: its runs come when GitHub's "
+                           "schedule or a person starts one, which nobody can foresee")
+    if written is None:
+        return "unknown", f"{looks}, but the feed names no instant of the run that wrote it: its next run cannot be foreseen"
+    if judging:
+        return "unknown", f"{looks}, but a run may be judging candidates: the next starts once it ends, which nobody can foresee"
+    due = written + dt.timedelta(minutes=minutes)
+    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
+    if ready < at:
+        return "unknown", (f"{looks}, but the project's next run was due by {iso(due)} and no run has written its feed since {iso(written)}: "
+                           "a run may be judging, or its runs have stopped")
+    if ready <= bound:
+        steps = max(1, math.ceil((ready - at).total_seconds() / 60 / ESTIMATE_LOOK_MINUTES))
+        return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and the project's runs come about every {minutes} minutes: "
+                                                                       f"the next is due by {iso(due)}; other members may ask too, and the "
+                                                                       "hive deals in its own order")
+    back = ready - dt.timedelta(minutes=within)
+    return f"nothing before {iso(back)}", (f"the project's runs come about every {minutes} minutes, and its next is due by {iso(due)}: its "
+                                          f"deals come past the bound; an ask made after {iso(back)} has them within it")
 
 
 def feed_family(feed, task_id):
@@ -20758,10 +20939,14 @@ def cmd_next(args):
                        list as open; too little left of the deal to start.
     Beside an ask that waits (WAIT or ASK-UNANSWERED), a FREE line: the tasks that look free in the feed, by tier,
     those held and those left (feed_room); numbers alone, asking nothing.
+    With --within <minutes> (the bound of a worker that waits with its user: the local bee's launcher gives it), an
+    ESTIMATE line after ASK: what an ask made now may bring within that bound, for a worker of --tier (estimate).
     A feed that names another repository than the project's is another project's state: the command ends in one line
     that says to clone this project's own, and believes nothing of it."""
     if not LOGIN.match(args.login):
         raise HiveError("--login: your GitHub login")
+    if args.tier not in (1, 2, 3):
+        raise HiveError("--tier: 1, 2 or 3")
     clone = plain_clone()
     fork = own_fork(clone, args.project, args.login, args.fork)
     try:
@@ -20825,6 +21010,12 @@ def cmd_next(args):
         elif asked is None:
             print(f"ASK: you hold no task. If this worker runs at least every {again} hours, ask for one: hive.py ready --project "
                   f"{config['repo']} {said_again(args)}{said_needs(args)}")
+            if args.within is not None:
+                # What an ask made now may bring within the bound of a worker that waits with its user (estimate): said
+                # before the ask, so that no wait is begun for what cannot come within it.
+                form, why = estimate(feed, tasks, commit, caller_cadence(clone, commit, config["published"]), args.tier, args.within,
+                                     config["grace_hours"])
+                print(f"ESTIMATE {form}: {why}")
         elif now() - since >= dt.timedelta(hours=ASK_PATIENCE_HOURS):
             print(f"ASK-UNANSWERED since {iso(since)}: the hive has not dealt you a task for {ASK_PATIENCE_HOURS} hours: stop, do not "
                   "ask again in this run, tell the user")
@@ -22213,6 +22404,10 @@ def main(argv=None):
     account_flag(p)
     needs_flags(p)
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state (the hive's state for it)")
+    p.add_argument("--within", type=within_given, help="the minutes you wait at most for a deal, with your user (« One task now »: 90): "
+                                                       "beside ASK, an ESTIMATE line says what an ask made now may bring within them")
+    p.add_argument("--tier", type=int, default=3, help="the hardest tier this worker takes (1, 2 or 3), as you give it to ready: for the "
+                                                       "ESTIMATE line")
     p.set_defaults(run=cmd_next)
     p = sub.add_parser("start", help="volunteer: set aside what an earlier run left, put the clone on the task's branch at the "
                                      "project's tip, and show that its work tree holds that tip's files and nothing else (before the work)")
