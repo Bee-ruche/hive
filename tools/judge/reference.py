@@ -81,7 +81,8 @@ SHARED = []              # the manifest's reference paths a candidate's build al
 # linker, links a library or reads a module from another path, or a macro's fragment (RUST_ATTRIBUTE_WORDS). Every scan
 # is linear in the text; the text is RUST_TEXT_MOST characters at most, and the whole rule has RUST_CHECK_SECONDS.
 RUST_MACROS = ("include", "include_str", "include_bytes", "asm", "global_asm", "naked_asm")
-RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)"
+RUST_ENVIRONMENT = ("env", "option_env")  # (what reads the build's environment at compile time: refused as calls, never as a module's name)
+RUST_FORMS = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)"
                         r"|\$\s*\w+\s*!(?!=)"
                         r"|\bextern\b"
                         r"|#\s*(?:!\s*)?\$"
@@ -91,12 +92,17 @@ RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MA
 RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
 # The same, read on a file's whole text (rust_hit's second reading), where comments and literals are words of prose: no
-# macro's fragment (it means something in code alone, which the first reading reads), and inside an attribute only the
-# names that name or place a symbol for the linker, never common words (path, link, used) a string may hold.
-RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;")
+# fragment in a use statement or an attribute (one means something in code alone, which the first reading reads), and
+# inside an attribute only the names that name or place a symbol for the linker, never common words (path, link, used)
+# a string may hold.
+# A fragment called as a macro is refused there too (a name, never a number: « $5! » in prose is none), and so are the
+# names no prose holds, even with no « ! » after them (RUST_WORDS_TEXT): a macro's name given to a fragment as a word.
+RUST_WORDS_TEXT = ("include_str", "include_bytes", "option_env", "global_asm", "naked_asm")
+RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS + RUST_ENVIRONMENT) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;"
+                             r"|\$\s*[A-Za-z_]\w*\s*!(?!=)|\b(?:" + "|".join(RUST_WORDS_TEXT) + r")\b")
 RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b")
 RUST_ATTRIBUTE_WORDS_TEXT = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section)\b")
-RUST_RAW_STRING = re.compile(r'r(#*)"')
+
 # Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space where the rule reads.
 RUST_SPACES = {code: " " for code in (*range(0x09, 0x0E), 0x20, 0x85, 0x200E, 0x200F, 0x2028, 0x2029)}
 RUST_TEXT_MOST = 1 << 20      # bytes of a unit's file the rule reads (the most unit_bytes allows): a longer file is refused
@@ -183,22 +189,104 @@ class RustUnreadable(ValueError):
 
 
 def rust_code(text):
-    """A Rust file's text with its comments (line, block, nested) replaced by a space and each string, byte string, raw
-    string and character literal by an empty one ("" or ' '), so that what a rule reads is code: a word in a comment or a
-    literal is none; then each of Rust's white-space characters a plain space (RUST_SPACES). A lifetime or a label (an
-    apostrophe with no closing one after its one character) stays as it is. A character literal with an escape is read
-    to its closing apostrophe, on its own line; a literal or a comment that does not close is RustUnreadable, and so is
-    code (outside comments and literals) that holds a character outside ASCII: a port's code is ASCII. A byte order mark
-    that opens the file is no part of it, as for rustc."""
+    """A Rust file's code as rustc's lexer reads it, token by token: its comments (line, block, nested) replaced by a space
+    and each literal (string, byte string, raw string, raw byte string, character, byte) by an empty one ("" or ' '),
+    its suffix kept after it; numbers, identifiers, raw identifiers (r#name), lifetimes and labels ('name) as they are;
+    each of Rust's white-space characters a plain space (RUST_SPACES). A literal's prefix (r, b, br) counts only at a
+    token's start, and a literal's suffix (an identifier right after it) is part of it, as for rustc: so no character
+    is read as opening or closing a literal where rustc reads none. A literal or a comment that does not open or close as
+    rustc reads it, a C string literal (c"…", cr"…", which no edition this image's rule reads keeps in one form), and code
+    that holds a character outside ASCII (a port's code is ASCII) are RustUnreadable. A byte order mark that opens the
+    file is no part of it, as for rustc."""
     out, n = [], len(text)
     i = 1 if text.startswith(chr(0xFEFF)) else 0
+
+    def at(k):
+        return text[k] if k < n else ""
+
+    def identifier_end(k):
+        while k < n and identifier_part(text[k]):
+            k += 1
+        return k
+
+    def suffix_end(k):  # (rustc's eat_literal_suffix: an identifier right after a literal is its suffix)
+        return identifier_end(k + 1) if k < n and identifier_start(text[k]) else k
+
+    def double_quoted(k, what):  # (k just past the opening quote; the index past the closing one)
+        while k < n:
+            if text[k] == '"':
+                return k + 1
+            k += 2 if text[k] == "\\" and at(k + 1) in ("\\", '"') else 1
+        raise RustUnreadable(f"a {what} that does not close")
+
+    def raw_quoted(k, what):  # (k at the first « # » or « " » after the prefix)
+        start = k
+        while k < n and text[k] == "#":
+            k += 1
+        hashes = k - start
+        if at(k) != '"' or hashes > 255:
+            raise RustUnreadable(f"a raw {what} that does not open as rustc reads one")
+        end = text.find('"' + "#" * hashes, k + 1)
+        if end < 0:
+            raise RustUnreadable(f"a raw {what} that does not close")
+        return end + 1 + hashes
+
+    def single_quoted(k, what):  # (rustc's single_quoted_string: k just past the opening apostrophe)
+        if at(k + 1) == "'" and at(k) != "\\":
+            return k + 2
+        while k < n:
+            c = text[k]
+            if c == "'":
+                return k + 1
+            if c == "/" or (c == "\n" and at(k + 1) != "'"):
+                break
+            k += 2 if c == "\\" else 1
+        raise RustUnreadable(f"a {what} that does not close")
+
+    def digits_end(k, hexadecimal=False):
+        allowed = "0123456789abcdefABCDEF_" if hexadecimal else "0123456789_"
+        while k < n and text[k] in allowed:
+            k += 1
+        return k
+
+    def exponent_end(k):
+        if at(k) in ("-", "+"):
+            k += 1
+        return digits_end(k)
+
+    def number_end(k):  # (rustc's number: k at its first digit)
+        first, k = text[k], k + 1
+        if first == "0" and at(k) in ("b", "o", "x"):
+            start, hexadecimal = k + 1, at(k) == "x"
+            k = digits_end(start, hexadecimal)
+            if not any(c in ("0123456789abcdefABCDEF" if hexadecimal else "0123456789") for c in text[start:k]):
+                return k
+        elif first == "0" and at(k) not in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "_", ".", "e", "E"):
+            return k
+        else:
+            k = digits_end(k)
+        if at(k) == "." and at(k + 1) != "." and not identifier_start(at(k + 1)):
+            k += 1
+            if at(k) in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"):
+                k = digits_end(k)
+                if at(k) in ("e", "E"):
+                    k = exponent_end(k + 1)
+        elif at(k) in ("e", "E"):
+            k = exponent_end(k + 1)
+        return k
+
+    def literal(end, placeholder):  # (the literal up to `end`, then its suffix)
+        j = suffix_end(end)
+        out.append(placeholder + text[end:j])
+        return j
+
     while i < n:
-        c = text[i]
-        if text.startswith("//", i):
+        c, first, second = text[i], at(i + 1), at(i + 2)
+        if c == "/" and first == "/":
             j = text.find("\n", i)
             i = n if j < 0 else j
             out.append(" ")
-        elif text.startswith("/*", i):
+        elif c == "/" and first == "*":
             depth, i = 1, i + 2
             while i < n and depth:
                 if text.startswith("/*", i):
@@ -210,31 +298,45 @@ def rust_code(text):
             if depth:
                 raise RustUnreadable("a block comment that does not close")
             out.append(" ")
-        elif c == "r" and raw_start(text, i):
-            hashes = len(RUST_RAW_STRING.match(text, i).group(1))
-            end = text.find('"' + "#" * hashes, i + 2 + hashes) if hashes <= 255 else -1
-            if end < 0:
-                raise RustUnreadable("a raw string that does not close")
-            i = end + 1 + hashes
-            out.append('""')
+        elif ord(c) in RUST_SPACES:
+            out.append(c)
+            i += 1
+        elif c == "r" and first == "#" and identifier_start(second):  # a raw identifier
+            j = identifier_end(i + 3)
+            out.append(text[i:j])
+            i = j
+        elif c == "r" and first in ("#", '"'):
+            i = literal(raw_quoted(i + 1, "string"), '""')
+        elif c == "b" and first == "'":
+            i = literal(single_quoted(i + 2, "byte literal"), "' '")
+        elif c == "b" and first == '"':
+            i = literal(double_quoted(i + 2, "byte string"), '""')
+        elif c == "b" and first == "r" and second in ("#", '"'):
+            i = literal(raw_quoted(i + 2, "byte string"), '""')
+        elif c == "c" and (first == '"' or (first == "r" and second in ("#", '"'))):
+            raise RustUnreadable("a C string literal (c\"…\", cr\"…\"), which this image's rule does not read")
+        elif identifier_start(c):  # an identifier or a keyword
+            j = identifier_end(i + 1)
+            out.append(text[i:j])
+            i = j
+        elif c in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"):
+            end = number_end(i)
+            j = suffix_end(end)
+            out.append(text[i:j])
+            i = j
+        elif c == "'":
+            if second != "'" and first and (identifier_start(first) or first in ("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")):
+                j = identifier_end(i + 2)  # (rustc's lifetime_or_char: past its first character, what continues an identifier)
+                if at(j) == "'":  # (a character literal of more than one character: rustc refuses it later)
+                    out.append("' '")
+                    i = j + 1
+                else:  # a lifetime or a label
+                    out.append(text[i:j])
+                    i = j
+            else:
+                i = literal(single_quoted(i + 1, "character literal"), "' '")
         elif c == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                i += 2 if text[i] == "\\" else 1
-            if i >= n:
-                raise RustUnreadable("a string that does not close")
-            i += 1
-            out.append('""')
-        elif c == "'" and (text.startswith("\\", i + 1) or (i + 2 < n and text[i + 2] == "'")):
-            j = i + 2
-            if text[i + 1] == "\\":  # (past the apostrophe, the backslash and the character it escapes, to the closing one)
-                j = i + 3
-                while j < n and text[j] not in "'\n":
-                    j += 1
-                if j >= n or text[j] != "'":
-                    raise RustUnreadable("a character literal that does not close on its line")
-            i = j + 1
-            out.append("' '")
+            i = literal(double_quoted(i + 1, "string"), '""')
         else:
             out.append(c)
             i += 1
@@ -244,22 +346,17 @@ def rust_code(text):
     return code.translate(RUST_SPACES)
 
 
+def identifier_start(c):
+    """True for a character that may start an identifier as rustc reads one: an ASCII letter, « _ », and any other
+    character outside ASCII that is not one of Rust's white space (the code's ASCII rule refuses those)."""
+    return (c.isascii() and (c.isalpha() or c == "_")) or (bool(c) and not c.isascii() and ord(c) not in RUST_SPACES)
+
+
 def identifier_part(c):
-    """True for a character that may continue an identifier as rustc reads one: a letter, a digit, « _ », and any other
-    character outside ASCII that is not one of Rust's white space (each of Unicode's XID_Continue, combining marks and
-    connectors included, is one; any other makes rustc stop on the file anyway)."""
-    return c.isalnum() or c == "_" or (not c.isascii() and ord(c) not in RUST_SPACES)
-
-
-def raw_start(text, i):
-    """True where a raw string starts at text[i] (its « r », alone or after « b » or « c »: r"…", br#"…"#), never inside
-    an identifier (identifier_part), nor a raw identifier (r#name)."""
-    before = i - 1
-    if before >= 0 and text[before] in "bc":
-        before -= 1
-    if before >= 0 and identifier_part(text[before]):
-        return False
-    return RUST_RAW_STRING.match(text, i) is not None
+    """True for a character that may continue an identifier as rustc reads one: an ASCII letter or digit, « _ », and any
+    other character outside ASCII that is not one of Rust's white space (each of Unicode's XID_Continue, combining marks
+    and connectors included, is one; any other makes rustc stop on the file anyway)."""
+    return (c.isascii() and (c.isalnum() or c == "_")) or (bool(c) and not c.isascii() and ord(c) not in RUST_SPACES)
 
 
 def rust_hit(code, whole_text=False):
