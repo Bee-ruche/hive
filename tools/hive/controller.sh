@@ -329,6 +329,14 @@ case "$command" in
         echo "The last $misses_ sessions, woken for the same items, told nothing: it is woken for them less often (an hour, then longer, a day at most) until they, the hive or the config change; controller.sh retry <owner/name> <key> wakes it at the next tick."
       fi
     fi
+    # (a role that failed since the session was last woken: role.sh's own line, CANNOT (no answer read) or FAILED (it answered
+    # cannot), in the journal after the tick that woke the session (controller-run.sh puts it there), or still waiting in
+    # .role-errors (a role run by hand, or a session at work))
+    woke_="$(grep -a -n ' code=10 ' "$base.journal" 2> /dev/null | tail -n 1 | cut -d: -f1)"
+    failed_="$( { if [ -n "$woke_" ] && [ ! -L "$base.journal" ]; then tail -n "+$woke_" "$base.journal"; fi
+                  if [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ]; then cat "$base.role-errors"; fi; } 2> /dev/null \
+      | grep -a -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z role (reviewer|pin-reader|cutter) (CANNOT|FAILED): ' | tail -n 1 | cut -c1-400 | tr -c '\n\40-\176' '?')"
+    [ -z "$failed_" ] || echo "A ROLE FAILED since the session was last woken: $failed_ (more in the session's last replies, below)."
     if [ -f "$base.seen/orders" ]; then
       alone="$(grep -E '^(publish|revert|cut|records_cross|regressions|recut_released|pin)=yes$' "$base.seen/orders" | cut -d= -f1 | tr '\n' ' ')"
       echo "Alone, it may: ${alone:-nothing }(the project's hive/controller.json, changed by a pull request you merge)."

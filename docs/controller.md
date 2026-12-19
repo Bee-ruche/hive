@@ -356,8 +356,9 @@ bound (`publish.sh`'s `--own` and `--workflow`, `cutter.sh`'s `--workflow`, `--c
 the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode no script of the hive starts the session:
 nothing binds it so.)
 
-The roles run with narrower rights still, each a settings file `role.sh` writes for it: the reviewer and the pin reader
-read the files `role.sh` made for them and nothing else; the cutter runs `cutter.sh` and writes in its own folder.
+The roles run with narrower rights still, each a settings file `role.sh` writes for it, and its prompt says them in
+words: the reviewer and the pin reader read the files `role.sh` made for them and nothing else; the cutter runs
+`cutter.sh check` and `publish`, each alone, and writes in its own folder ("The roles", below).
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
 app keeps; the bootstrap gives it the same rules (the file above) and one more, its step 0's,
@@ -709,9 +710,27 @@ the person why. The notes read are those of the accepted candidates whose commit
 release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
 not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
 `CANNOT role`). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
-`.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, what the role was given is kept in
-`<owner>__<name>.roles/last-<role>/` (each file 256 KiB at most, overwritten the next time). (Real run 6: a reviewer
-that answered `sources-unread` left no trace of what it read.)
+`.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, a CANNOT or an answer of `cannot`,
+what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
+at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)
+
+**A role's tools, and its failure said.** Each role's prompt names its tools in words, as the session's names its own:
+the reviewer and the pin reader, their file reader alone and no shell; the cutter, its file reader, writing in its work
+folder, and its shell for two commands alone, `cutter.sh check` and `cutter.sh publish`, each written as its input
+writes it and alone (nothing before or after it, no `cd`, `;`, `&&`, `|`, redirection or `VAR=`; `HIVE_IN_WSL`, where
+the person's entry sets it, is in its environment already), any other command refused, which refuses neither of those
+two. Its AI runs with `--output-format json`: Claude Code's result, one object of JSON, which `role.sh` reads with awk
+alone (the person's machine may have neither jq nor Python) for the answer's text, whether the AI ended in error, and the
+calls its rules refused (`permission_denials`). `role.sh` then adds to `.role-errors`, in its own fixed words, never the
+role's: the calls refused, each by its tool and the first words of what it was given; a role that gave no answer it
+reads, `<time> role <role> CANNOT: <why>`; and a role that answered `cannot`, `<time> role <role> FAILED: …`, with its
+codes or reason, how many calls were refused, and for the cutter how many times it ran `cutter.sh check` and `publish`
+(as `cutter.sh` counts the calls it takes as the role's, in a file of `role.sh`'s the role cannot write: none at all is a
+cutter that never reached its work). `controller-run.sh` writes those CANNOT and FAILED lines in the journal, before the
+session's own line, and the whole of `.role-errors` first in `.replies`; `controller.sh show` says the last one, since
+the session was last woken, at its top. (A simulated trial of 18 December 2026: the cutter's first command, an
+exploration of its folder, `cd …; ls; cat …`, was refused; its AI took that refusal for its whole shell's, never ran
+`cutter.sh check`, and answered `cannot` with no code, which the person learnt only from its session's own record.)
 
 **The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
 It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
@@ -743,7 +762,8 @@ absent among them). Where its guide names `~/.hive/protocol`, the controller's h
 by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with `HIVE_IN_WSL=yes`
 where the person's scheduler entry begins with it: their word that the controller works there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
 and `publish` alone, word for word, and writes only in its work folder (an `Edit` rule: Claude Code matches no
-`Write(path)` rule).
+`Write(path)` rule). Its input names each file `cutter.sh read` wrote, so that it lists no folder; its work folder is
+emptied of an earlier run's files, and the deterministic cut's `proposal.jsonl` copied there, the tasks file it completes.
 
 ```json
 {"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}

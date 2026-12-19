@@ -82,6 +82,10 @@ refused() { line REFUSED "" "$1" 2; }
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
+# (a call made as the controller's cutter role, counted for role.sh, which tells the person whether the role ran its commands
+# at all: the command's word alone, one a line, added to role.sh's own file, a plain file it made before the role began)
+[ -z "${HIVE_ROLE_PROJECT:-}" ] || [ -z "${HIVE_ROLE_CALLS:-}" ] || [ -L "$HIVE_ROLE_CALLS" ] || [ ! -f "$HIVE_ROLE_CALLS" ] \
+  || printf '%s\n' "$COMMAND" >> "$HIVE_ROLE_CALLS" 2> /dev/null
 project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do

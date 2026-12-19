@@ -407,7 +407,8 @@ container runs). It needs bash, git, Docker, and, to publish, `gh` signed in as 
 Bash (Git for Windows): open « Git Bash » from the Start menu; PowerShell's `bash` may be WSL's, which `cutter.sh`
 refuses, as it refuses Cygwin's. An architect who works inside WSL on purpose (a Linux of WSL2, with its own HOME, `gh`
 signed in there, git, and Docker Desktop's WSL integration) is refused too, and says so to run it:
-`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …`. On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
+`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …` (never as the controller's role, whose environment holds it
+already: "Run as the controller's role", below). On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
 account `gh` is signed in as is the one that pushes, opens and merges: give it the right to push to the project. The hive's tool runs in its image, as the
 architect's tick runs it: the container takes the hive, the project and its state from GitHub, with no account, and
 holds no credential; nothing of this machine is shown to it but the files you propose, on its standard input.
@@ -454,8 +455,12 @@ container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Yo
 When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), `cutter.sh read`
 has already run: read its files where your input says, and never run it yourself. You run `cutter.sh check` and
 `cutter.sh publish` alone, word for word as your input writes them (`bash ~/.hive/controller/hive/tools/hive/cutter.sh
-check …`), and write your proposal (and the backlog you propose) in the work folder it names, and nowhere else. You
-run no git: what "The run" and "Writing tasks" read with git is among `cutter.sh read`'s files, as the published
+check …`), each alone: nothing before or after it (no `cd`, `;`, `&&`, `|`, redirection, `VAR=` or `echo $?`), and
+never `HIVE_IN_WSL=yes` before it: where the controller works in WSL, your environment holds it already. Your shell runs
+no other command (no `ls`, `cat`, `cd` or `python`): read the files your input names with your file reader, by their
+whole paths; another command refused is no refusal of these two. Write your proposal (and the backlog you propose) in
+the work folder your input names, and nowhere else: the deterministic cut's proposal is there already
+(`proposal.jsonl`), to complete. You run no git: what "The run" and "Writing tasks" read with git is among `cutter.sh read`'s files, as the published
 branch holds it: `charter.md`, `backlog.jsonl` and `project.json` (a file absent there is absent on the published
 branch: no charter, no backlog, or no project file), and `probes.txt`. What this guide takes from the architect's
 prompt, your input gives as facts: the architect's account, that you merge nothing (the controller's session merges

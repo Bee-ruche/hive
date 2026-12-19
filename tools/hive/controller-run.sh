@@ -70,7 +70,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait now_ gone
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait now_ gone told_roles
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -396,6 +396,17 @@ main() {
   else
     queued="" dropped=""
   fi
+  # (what role.sh kept for the person while the session ran, moved aside before it is read: a role that adds to it meanwhile
+  # starts a new one; left in place by a run that tells the person nothing, below. role.sh's own lines in it, a role that gave
+  # no answer (CANNOT) or answered cannot (FAILED), in its fixed words, are journaled before the session's line; the whole
+  # of it goes first in .replies)
+  told_roles=""
+  if { [ "$signedout" = 0 ] || [ "$out_count" = 0 ]; } && [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ] \
+     && mv -f "$base.role-errors" "$base.role-errors.told" 2> /dev/null; then
+    told_roles="$base.role-errors.told"
+    [ -L "$base.journal" ] || grep -a -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z role (reviewer|pin-reader|cutter) (CANNOT|FAILED): ' "$told_roles" \
+      | head -n 10 | cut -c1-400 | tr -c '\n\40-\176' '?' >> "$base.journal"
+  fi
   if [ ! -L "$base.journal" ]; then
     if [ "$signedout" = 1 ]; then
       printf '%s session (its AI is not signed in where the scheduler runs it: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, "The schedule")\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
@@ -431,12 +442,9 @@ main() {
   if [ "$signedout" = 0 ] || [ "$out_count" = 0 ]; then
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
-    # (what a role's AI said when it ended in error, role.sh's, first: controller.sh show prints the first lines; the person
-    # reads it here, the session never. Moved aside before it is read: a role that adds to it meanwhile starts a new one)
-    if [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ] && mv -f "$base.role-errors" "$base.role-errors.told" 2> /dev/null; then
-      head -n 60 "$base.role-errors.told"
-      rm -f "$base.role-errors.told"
-    fi
+    # (what role.sh kept for the person, first: a role that failed, the calls its rules refused, what its AI said when it
+    # ended in error; controller.sh show prints the first lines; the person reads it here, the session never)
+    if [ -n "$told_roles" ]; then head -n 60 "$told_roles"; rm -f "$told_roles"; fi
     # (a session not signed in did nothing: none of its words kept, an error that may print a key left out)
     [ "$signedout" = 1 ] || printf '%s\n' "$reply" | head -n 200 | cut -c1-500
     # (what the session wrote on its errors, apart: never its reply's last line)
