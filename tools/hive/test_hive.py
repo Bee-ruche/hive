@@ -14443,6 +14443,41 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertLess(hive.time.monotonic() - began, 20, "it is stopped once the time is up")
         self.assertEqual(self.started(NOW), self.start)
 
+    def test_a_tip_whose_files_weigh_more_than_start_writes_out_is_refused_before_its_checkout(self):
+        """Before « start » writes the tip out, what its checkout will write is weighed as git lists the tip's tree, each
+        file's size as its object declares it (a few bytes of a pack can declare gigabytes), at each path that holds it:
+        past TIP_BYTES together, one line, and nothing of the clone changed, its work tree nor its HEAD; at the bound, the
+        task starts. So it is past TIP_ENTRIES files and folders, past a record of the listing longer than PIECE_BYTES,
+        and past PROOF_SECONDS: each refused before the checkout writes anything."""
+        work = self.alice.work
+        listed = [line.split() for line in sh("git", "ls-tree", "-r", "-t", "-l", self.start, cwd=work).stdout.splitlines()]
+        weight = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        larger = "the project is larger than this tool reads ({found}). The task is not started: stop, and tell the user"
+        before, head = self.work_tree(), (work / ".git/HEAD").read_text()
+
+        def unchanged():
+            self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
+        with mock.patch.object(hive, "TIP_BYTES", weight - 1):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip's files weigh more than {weight - 1} bytes together"))
+        unchanged()
+        with mock.patch.object(hive, "TIP_ENTRIES", len(listed) - 1), mock.patch.object(hive, "tip_entries", side_effect=AssertionError("not reached")):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip holds more than {len(listed) - 1} files and folders"))
+        unchanged()
+        with mock.patch.object(hive, "PIECE_BYTES", 16):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found="its tip names a file by a path longer than this tool reads"))
+        unchanged()
+        real = subprocess.Popen
+
+        def never_lists(command, **options):
+            return real(["sleep", "30"], **options) if list(command[-6:-1]) == ["ls-tree", "-r", "-t", "-l", "-z"] else real(command, **options)
+        began = hive.time.monotonic()
+        with mock.patch.object(hive.subprocess, "Popen", side_effect=never_lists), mock.patch.object(hive, "PROOF_SECONDS", 2):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found="showing that the work tree holds its tip's files took more than 2 seconds"))
+        self.assertLess(hive.time.monotonic() - began, 20, "the listing is stopped once the time is up")
+        unchanged()
+        with mock.patch.object(hive, "TIP_BYTES", weight):
+            self.assertEqual(self.started(NOW), self.start)
+
     def test_a_file_is_hashed_in_pieces_as_git_names_it_and_only_if_it_gives_as_many_bytes_as_its_size(self):
         """A file of the work tree is hashed as git names a file's bytes (their size first, then the bytes), piece by
         piece: no file is held whole. The size is taken once; a file that then gives fewer bytes, or more, has no id
