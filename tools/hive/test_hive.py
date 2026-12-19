@@ -21840,9 +21840,14 @@ class TestTheArchitectsGuide(unittest.TestCase):
         # said in the plain words, as the skeleton does it)
         self.assertIn('aside 0 docker build --quiet --tag "$image" "$(host_path "$PUBLISHED_TREE/$SANDBOX_DIR")"', skeleton)
         self.assertIn("(the one step with network: the architect's own Dockerfile, never a volunteer's)", " ".join(skeleton.split()).replace("# ", ""))
-        for said in ("it fetches the project from GitHub with no account, and builds the project's sandbox image from the project's own "
-                     "Dockerfile as `<published>` holds it", "that build runs the Dockerfile's steps on their machine with network"):
+        for said in ("it fetches the project from GitHub with none of the controller's accounts or tokens (their own git settings still "
+                     "apply), and builds the project's sandbox image from the project's own Dockerfile as `<published>` holds it",
+                     "that build runs the Dockerfile's steps on their machine with network"):
             self.assertIn(said, four)
+        self.assertNotIn("from GitHub with no account", four)
+        # (its fetch: git with no system settings, the person's own global ones and their credential helper left as they are)
+        self.assertIn('bare() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$clone" "$@"; }', skeleton)
+        self.assertIn('bare fetch --quiet --no-tags "https://github.com/$PROJECT"', skeleton)
         self.assertIsNone(re.search(r"(?m)^[^#\n]*\bpush\b", skeleton), "the skeleton pushes nothing")
         self.assertIsNone(re.search(r"(?m)^[^#\n]*\bgh\s", skeleton), "the skeleton runs no gh")
         # (what install shows and what its yes covers, as its own words say)
