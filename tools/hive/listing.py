@@ -37,10 +37,12 @@ say: the project's architect writes that state, and the checks believe it as far
               run after each run (the hive's next.yml, as hive.run_cadence reads it: the doctor's line next-run, OK), or
               a run wrote its feed less than SCHEDULED_HOURS hours ago (whatever starts its runs: GitHub's schedule,
               which starts few of the runs it is asked for, docs/hosting.md, "GitHub starts it when it can", or
-              another). A project is never dropped for a form this reader does not know: past those, it fails only
-              where every workflow file was read and none calls the hive's run (hive.run_cadence's « calls »); a
-              workflow that calls it in another form, or workflows past the reader's bounds, pass with a note. Read
-              from the published commit the state's read fetched, as text, never run.
+              another). It fails where every workflow file was read and none calls the run of this hive
+              (hive.run_cadence's « calls », on this hive's own address, hive.HIVE_REPOSITORY: a project of another
+              hive is listed on that hive's page, not here), whatever its feed says. A project is never dropped for a
+              form this reader does not know: a workflow that calls the run in another form, or workflows past the
+              reader's bounds, pass with a note. Read from the published commit the state's read fetched, as text,
+              never run.
   warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
               processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
               entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
@@ -93,7 +95,7 @@ LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0
 OWNER_DAYS_LEAST = 90
 # (the hive's own organisation, the owner of this repository: its projects are listed whatever its age, the speed bump
 # being for projects of others; the founder's word of 19 December 2026)
-HIVE_OWNERS = (hive.HIVE_ADDRESS.rstrip("/").split("/")[-2],)
+HIVE_OWNERS = (hive.HIVE_REPOSITORY.partition("/")[0],)
 ALIVE_HOURS = 24
 # How old the feed of a project where no job asks for the next run (next.yml) may be for its runs to be seen to come:
 # about the wait of « One task now » (90 minutes), and a run's quiet span.
@@ -106,8 +108,8 @@ FEED_BEHIND = dt.timedelta(hours=7)
 UNREACHED = ("unreachable", "unfetched")  # the codes of hive.Unread that say its branches did not answer: no rule broken
 WARNING_SENTENCE = "Before you paste this line"
 # The entry line of docs/join.md ("One task now"), with the project's name: test_home.py holds it to that text.
-ENTRY_LINE = ("Work for the hive on {repository} with me, one task now: take https://github.com/Bee-ruche/hive afresh into "
-              "~/.hive/protocol and follow its docs/enter.md.")
+ENTRY_LINE = ("Work for the hive on {repository} with me, one task now: take " + hive.HIVE_ADDRESS + " afresh into "
+              "~/.hive/protocol and follow its docs/enter.md.")  # (the hive it takes: this hive's own address, hive.HIVE_ADDRESS)
 # What a reader of the README is never shown: an HTML comment, a CDATA section, a processing instruction and a
 # declaration; one left open hides the rest of the file.
 HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<!\[CDATA\[.*?(?:\]\]>|\Z)|<\?.*?(?:\?>|\Z)|<![^>]*(?:>|\Z)", re.S)
@@ -435,8 +437,11 @@ class Listing:
         """The check « cadence », from how the project's runs come (hive.run_cadence on its published commit, with
         « whole »: every workflow file read; or None where it was not read, or the reader's bounds cut it short) and the
         instant its feed says a run wrote it (or None): (passed, what was found). A project is never dropped for a form
-        this reader does not know: it fails only where every workflow was read, none calls the hive's run, and no run
-        wrote its feed within SCHEDULED_HOURS."""
+        this reader does not know: it fails only where every workflow was read and none calls the hive's run (this
+        hive's, hive.HIVE_REPOSITORY: a project of another hive is listed on that hive's page, whatever its feed says),
+        or, the run called in a form this reader does not take apart, where no run wrote its feed within SCHEDULED_HOURS."""
+        if isinstance(cadence, dict) and cadence.get("whole", True) and "calls" in cadence and not cadence["calls"]:
+            return False, f"no workflow of its published branch calls the run of this hive, {hive.HIVE_REPOSITORY}"
         aged = written is not None and written <= self.instant + AHEAD
         hours = max((self.instant - written).total_seconds() / 3600, 0) if aged else None
         fresh = aged and self.instant - written <= dt.timedelta(hours=SCHEDULED_HOURS)

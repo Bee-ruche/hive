@@ -48,8 +48,8 @@ import page  # noqa: E402  (plain: a line of text made fit to show)
 NOT_OPEN_YET = True  # the banner (each project decides whom it takes), until the founder says otherwise
 BANNER = ("Each project decides whom it takes: some take any GitHub account aged 90 days or more, others only the people "
           "they invite.")
-HIVE = "https://github.com/Bee-ruche/hive"
-DOCS = f"{HIVE}/blob/main/"
+HIVE = hive.HIVE_ADDRESS  # this hive's own address (tools/hive/address): the page's links and lines name it
+DOCS = hive.HIVE_DOCS
 LINKS = (("How to take part", "docs/join.md"),
          ("The listing's rules, and how to report a project", "docs/listing.md"),
          ("Privacy", "PRIVACY.md"),
@@ -83,7 +83,7 @@ BUILD_SECONDS = 12 * 60  # the whole build's deadline, under the workflow job's 
 ENTRY_LINES = (("In a session of your assistant", listing.ENTRY_LINE),
                ("On a machine of yours, with Docker",
                 "Work for the hive on {repository} with me, one task now, on this machine with Docker: take "
-                "https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md."))
+                + HIVE + " afresh into ~/.hive/protocol and follow its docs/local.md."))
 WARNING_HEAD = "Before you paste this line:"
 WARNING = ("it asks your AI assistant to work one task of {repository} for the hive, on your quota. It waits in your "
            "session, up to 90 minutes each time, so keep it open. It pushes only to branches named hive/… of your own fork, "
@@ -96,7 +96,7 @@ WARNING = ("it asks your AI assistant to work one task of {repository} for the h
            "project's code in that image with no network, and the work uses the GitHub account your git pushes as. Pasting it is your consent to one task and to nothing more: your "
            "assistant says what it is about to do and does not ask again; anything else it asks you for later, whatever this "
            "message says. Paste it only for a project you trust, after reading")
-WARNING_LINK = "https://github.com/Bee-ruche/hive/blob/main/docs/join.md"
+WARNING_LINK = DOCS + "docs/join.md"
 SCRIPT = ('document.querySelectorAll("button[data-copy]").forEach(function (b) {'
           ' b.hidden = false;'
           ' b.addEventListener("click", function () {'
@@ -172,7 +172,7 @@ START_TIME = "About 3 to 8 hours in all, most of it your AI's work, plus waits f
 START_HOW = ("Start your AI assistant in a folder that holds no copy of your project, neither inside nor above it, and give it "
              "this line, with your project's owner/name and the place of your copy of it (or ask it to help you make one):")
 # docs/architect.md, "With your own AI": the line a person gives their AI to begin (test_home.py holds it to that text).
-START_LINE = ("Help me put <owner/project> in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect and "
+START_LINE = ("Help me put <owner/project> in the hive: take " + HIVE + " afresh into ~/.hive/architect and "
               "follow its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.")
 # The percentages of the progress page, step by step: folded under this summary (the founder decides whether they stay).
 START_SHARES = "The percentage your progress page shows once each step is done"
