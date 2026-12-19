@@ -726,15 +726,16 @@ main() {
   hgit merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null || { refuse "advised" "the advised commit is not one of the hive's main"; return 2; }
   tool_blob="$(hgit rev-parse --verify --quiet "$advised:tools/hive/controller-tick.sh" 2>/dev/null)" \
     || { refuse "advised" "the hive advises a commit older than its controller: the controller waits until the hive advises one that holds it"; return 2; }
+  # (the advised commit names the hive this tick took, as its clone does, before anything of it is checked out: never
+  # another hive's code under this one's name; a commit older than the address names none, and waits as an older one does)
+  hgit show "$advised:tools/hive/address" > "$TICK_WORK/address" 2> /dev/null && [ "$(hive_address "$TICK_WORK/address")" = "$hive_repository" ] \
+    || { refuse "advised" "the advised commit names another hive than $hive_repository in its tools/hive/address, or none: the controller waits until the hive advises one that names it"; return 2; }
   hgit checkout --quiet --force --detach "$advised" && hgit clean -ffdx --quiet || { refuse "hive" "the advised commit could not be checked out"; return 2; }
   if [ "$self_blob" != "$tool_blob" ]; then  # (this tick is not the advised one: the clone held another, now reset; nothing acted on)
     printf 'WAIT tick hive=%s: this tick ran another script than the advised commit'"'"'s (the clone is now at it): the next tick runs the advised one\n' "$advised" | put "$notes.out"
     commit="$advised"; beat 11 tick; return 11  # (counted with the failures: three in a row wake the person)
   fi
   refresh_lock "$TICK_LOCK"
-  # (the advised commit names the hive this tick took, as its clone did: never another hive's code under this one's name)
-  hgit show "$advised:tools/hive/address" > "$TICK_WORK/address" 2> /dev/null && [ "$(hive_address "$TICK_WORK/address")" = "$hive_repository" ] \
-    || { refuse "advised" "the advised commit names another hive than $hive_repository in its tools/hive/address, or none: nothing is done"; return 2; }
   commit="$advised" dockerfile="$(hgit rev-parse --verify --quiet "$advised:tools/hive/Dockerfile" 2>/dev/null)"
   [[ "$dockerfile" =~ ^[0-9a-f]{40}$ ]] || { refuse "hive" "the advised commit holds no tool image"; return 2; }
   # The tool image: built here with its Dockerfile's id as a label, its own id kept; one of that name the tick did not build

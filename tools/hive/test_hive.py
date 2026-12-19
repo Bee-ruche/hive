@@ -36267,6 +36267,31 @@ print(json.dumps({{"repository": hive.HIVE_REPOSITORY, "entry": listing.ENTRY_LI
             self.assertEqual((self.copy / ".github/workflows" / name).read_bytes(), (REGISTRY / ".github/workflows" / name).read_bytes(),
                              f"{name}: the same file serves the hive and its copies")
 
+    def test_the_copy_reads_the_pins_its_own_main_advises_and_no_other_hives(self):
+        """The copy's due and doctor, run by its own hive.py: a clone of the copy (its origin the copy's address) gives its
+        main, and the copy's own hive/pins.json there advises against a pin it lists among its holes; the same clone
+        taking its main from the hive the copy was copied from gives no main at all, so nothing that hive advises is
+        read."""
+        clone = self.tmp / "the-copys-clone"
+        sh("git", "init", "--quiet", "-b", "main", str(clone), cwd=self.tmp)
+        (clone / "notes.txt").write_text("an older commit\n")
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "an older commit of the copy", cwd=clone)
+        pin = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        (clone / "hive").mkdir()
+        (clone / "hive/pins.json").write_text(json.dumps({"advised": None, "holes": [pin]}))
+        sh("git", "add", "-A", cwd=clone)
+        sh("git", "commit", "--quiet", "-m", "the copy advises against it", cwd=clone)
+        main = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        sh("git", "remote", "add", "origin", f"https://github.com/{self.COPY}.git", cwd=clone)
+        reading = f"""
+main = hive.due_hive_main({str(clone)!r})
+print(json.dumps([main, (hive.pin_reading({str(clone)!r}, {pin!r}, main, hive.now()) or {{}}).get("why") if main else None]))
+"""
+        self.assertEqual(self.in_the_copy(reading), [main, "hole"])
+        sh("git", "remote", "set-url", "origin", f"https://github.com/{hive.HIVE_REPOSITORY}", cwd=clone)
+        self.assertEqual(self.in_the_copy(reading), [None, None], "another hive's main, never read")
+
     def test_the_pins_are_read_on_the_hives_own_main_alone(self):
         """due and the doctor read what the hive advises (hive/pins.json) on its main as its clone here holds it: a clone
         that takes its main from another hive's repository on GitHub gives no main (due_hive_main), and the doctor says
@@ -37694,6 +37719,34 @@ print("{}")
                 self.assertEqual((code, out.split(":")[0]), (2, "CANNOT advised"), (why, out, err))
                 self.assertEqual(self.docker_calls("run"), [])
         self.pins(self.advised, push=True)
+        self.assertEqual(self.tick()[0], 10)
+
+    def test_the_hive_runs_only_at_a_commit_that_names_the_hive_it_took(self):
+        """The advised commit names, in its tools/hive/address, the hive this tick took (the one beside its script, whose
+        address it fetched): one that names another hive, or none (a commit older than the address), is refused before
+        anything of it is checked out, and the clone stays where it was; nothing runs."""
+        self.assertEqual(self.tick()[0], 10)
+        clone = self.home / ".hive/controller/hive"
+        head = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+        for written, why in (("copy-owner/hive-copy\n", "another hive"), (None, "none")):
+            with self.subTest(why=why):
+                if written is None:
+                    (self.seed / "tools/hive/address").unlink()
+                else:
+                    (self.seed / "tools/hive/address").write_text(written)
+                sh("git", "add", "-A", cwd=self.seed)
+                sh("git", "commit", "--quiet", "-m", f"names {why}", cwd=self.seed)
+                self.pins(sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip(), push=True)
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                code, out, err = self.tick()
+                self.assertEqual((code, out), (2, f"CANNOT advised: the advised commit names another hive than {hive.HIVE_REPOSITORY} in its "
+                                                  "tools/hive/address, or none: the controller waits until the hive advises one that names it\n"), err)
+                self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip(), head, "nothing of it checked out")
+                self.assertEqual(self.docker_calls("run"), [])
+        shutil.copy(REGISTRY / "tools/hive/address", self.seed / "tools/hive/address")
+        sh("git", "add", "-A", cwd=self.seed)
+        sh("git", "commit", "--quiet", "-m", "names the hive again", cwd=self.seed)
+        self.pins(sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip(), push=True)
         self.assertEqual(self.tick()[0], 10)
 
     def test_what_the_tick_writes_is_written_by_a_rename_and_it_leaves_nothing_behind(self):

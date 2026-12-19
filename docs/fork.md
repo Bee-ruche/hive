@@ -25,7 +25,7 @@ not on your main runs nothing, and neither does a copy whose file still names th
    project copies, the tests), with GNU sed (Linux, WSL, Git Bash):
 
    ```bash
-   git grep -l -z -i 'bee-ruche/hive' | xargs -0 sed -i 's#bee-ruche/hive#you/hive#gI'
+   git grep -l -z -i 'bee-ruche/hive' -- ':!docs/fork.md' | xargs -0 sed -i 's#bee-ruche/hive#you/hive#gI'
    ```
 
    Read the diff, run the tests (`.github/workflows/tests.yml` runs them on your copy too), and commit. The tools
