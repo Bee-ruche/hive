@@ -164,7 +164,8 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
   (your router, the other machines and services on that network, and Docker's other containers). The launcher refuses
   a Dockerfile that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its
   digest, and builds it in a builder of its own (a container Docker keeps, with its cache, bounded to 2 processors and
-  4 GiB of memory where Docker's buildx allows it), which sees none of your machine's images, sign-ins or files.
+  4 GiB of memory where Docker's buildx allows it, its cache trimmed to 10 GiB after each build), which sees none of
+  your machine's images, sign-ins or files.
   Only the images are pinned: an `ADD` of an address or a git repository, and what a `RUN` step downloads, come from
   the network as they are, unpinned.
 - The push to your fork is made by your own git, with the credentials it already holds for GitHub, once the

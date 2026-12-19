@@ -934,6 +934,21 @@ BUILD_CPUS=2
 BUILD_MEMORY=4g
 BUILDER_BOUNDS=(--driver-opt "memory=$BUILD_MEMORY" --driver-opt "memory-swap=$BUILD_MEMORY" --driver-opt cpu-period=100000
   --driver-opt "cpu-quota=$((BUILD_CPUS * 100000))")
+# The builder's cache, every project's build's, is held to BUILDER_CACHE after each project's build (builder_trim): no
+# option of docker-container's driver bounds it, and buildx prune trims it to that much, the least recently used first.
+BUILDER_CACHE=10g
+builder_trim() {  # after a project's build: buildx prune --max-used-space (--keep-storage, for a buildx that has no such
+  # option), as best it can, within five minutes; what the prune says is not read
+  local said
+  said=$(GIT_MEMORY_KB="" within 300 /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx prune --builder "$PROJECT_BUILDER" --force \
+    --max-used-space "$BUILDER_CACHE" 2>&1) && return 0
+  case "$said" in
+    *"unknown flag"*)
+      GIT_MEMORY_KB="" within 300 /dev/null env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} "$DOCKER" buildx prune --builder "$PROJECT_BUILDER" --force \
+        --keep-storage "$BUILDER_CACHE" >/dev/null 2>&1 ;;
+  esac
+  return 0
+}
 builder_unbounded() {  # <what buildx inspect said>: true if its driver's options hold no bound at all (none of memory,
   # memory-swap, cpu-period, cpu-quota), as an older launcher made it; bounds of other values are another launcher's
   # choice (a newer one's), left as they are
@@ -2923,6 +2938,7 @@ case "$COMMAND" in
       BUILD_DISK=""
       disk_watcher_down
       prune_sandbox_images
+      builder_trim
     fi
     # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
     # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only

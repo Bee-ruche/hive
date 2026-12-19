@@ -224,6 +224,9 @@ case "${1:-}" in
               echo docker-container > "$DOCKER_CONFIG/buildx-$made"
               { [ ${#opts[@]} -eq 0 ] || printf '%s\n' "${opts[@]}" | sort | tr '\n' ' ' | sed 's/ $//'; } > "$DOCKER_CONFIG/buildx-$made.opts"; exit 0 ;;
       rm) rm -f "$DOCKER_CONFIG/buildx-$3" "$DOCKER_CONFIG/buildx-$3.opts"; exit 0 ;;
+      # (Its cache trimmed; STUB_BUILDX_OLD_PRUNE: a buildx that knows no --max-used-space, as an older one says.)
+      prune) case " $* " in *" --max-used-space "*) [ -z "${STUB_BUILDX_OLD_PRUNE:-}" ] || { echo "unknown flag: --max-used-space" >&2; exit 1; } ;; esac
+             exit 0 ;;
     esac
     exit 1 ;;
   context) echo "${STUB_CONTEXT_HOST:-unix:///var/run/docker.sock}"; exit 0 ;;
@@ -2983,6 +2986,16 @@ check "the project's build: this install's older images of its sandbox removed b
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_IMAGES="$IMG_B $IMG_A" launch "${SANDBOX[@]}"
 check "the project's build: no image removed when the one just built cannot be read" eval '[ "$CODE" -eq 0 ] && ! grep -q "^rmi \|^images " "$STUB_DIR/calls"'
+# After each project's build, the builder's cache trimmed to 10 GiB (buildx prune, in the launcher's own settings of
+# Docker), with --keep-storage where buildx knows no --max-used-space.
+check "the project's build: the builder's cache trimmed to 10 GiB after it" eval \
+  'grep -qx "buildx prune --builder hive-project-builder --force --max-used-space 10g" "$STUB_DIR/calls" && ! grep -q "^buildx prune .*--keep-storage" "$STUB_DIR/calls" \
+   && [ "$(cat "$STUB_DIR/buildx-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config" ] \
+   && [ "$(grep -n "^buildx prune " "$STUB_DIR/calls" | cut -d: -f1)" -gt "$(grep -n "^build " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_BUILDX_OLD_PRUNE=1 launch "${SANDBOX[@]}"
+check "the project's build: a buildx with no --max-used-space trims the cache with --keep-storage, and the run goes on" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx "buildx prune --builder hive-project-builder --force --keep-storage 10g" "$STUB_DIR/calls" && ran sandbox'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
