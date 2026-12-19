@@ -475,14 +475,40 @@ class TestThePage(Case):
         for _, line in home.ENTRY_LINES:
             self.assertIn(f'>{line.format(repository=REPO)}</code></pre><button type="button" data-copy=', text)
         self.assertIn("<strong>Before you paste this line:</strong> it asks your AI assistant to work one task of Bee-ruche/toy for", text)
+        card = text.split('<article class="card">', 1)[1].split("</article>", 1)[0]
+        self.assertLess(card.index("Before you paste this line:"), min(card.index(line.format(repository=REPO)) for _, line in home.ENTRY_LINES),
+                        "the warning before the lines, always")
+        self.assertNotIn("<details", card, "the warning is never folded away from the lines (the founder decides whether it is)")
+        self.assertIn(hive.progress_svg(2, 0, 4), card, "the tasks done beside those left to do, drawn (the list says them in words)")
         for _, path in home.LINKS:
             self.assertIn(f'href="https://github.com/Bee-ruche/hive/blob/main/{path}"', text)
         self.assertIn("1 of the 1 projects that asked to be listed pass the checks today.", text)
 
+    def test_two_doors_then_the_projects_then_how_to_start_one(self):
+        """What the hive is, then two doors: one for whoever has AI quota to give, to the projects; one for whoever has a
+        project, to « Start your own project ». The projects come first, how a project gets listed folded above their
+        cards; the title and the heading are as they were (the founder decides them)."""
+        text = self.build()[1]
+        self.assertIn("<title>La Ruche: the hive</title>", text)
+        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", text), ["La Ruche, the hive"])
+        self.assertIn(f'<p class="lead">{html.escape(home.WHAT[0])}</p>', text)
+        doors = re.findall(r'<section class="door"><p class="who">([^<]+)</p><h2>([^<]+)</h2><p>([^<]+)</p><p class="go"><a href="([^"]+)">([^<]+)</a></p></section>',
+                           text)
+        self.assertEqual(doors, [("I have AI quota to spare", "Work for a project", html.escape(home.COST), "#projects", "See the projects"),
+                                 ("I have a project", "Start a project", html.escape(home.START_WHAT[0]), "#start", "Start your own project")])
+        self.assertLess(text.index('<div class="doors">'), text.index('<p class="banner">'))
+        self.assertLess(text.index('<p class="banner">'), text.index('id="projects"'))
+        self.assertLess(text.index('id="projects"'), text.index('id="start"'))
+        listed = text.split('<section class="plain" id="projects">', 1)[1].split("</details>", 1)[0]
+        self.assertTrue(listed.endswith(f"<details><summary>{html.escape(home.LISTED)}</summary>\n<p>{html.escape(home.HOW_LISTED)}</p>\n"
+                                        f"<p>{html.escape(home.JOINING)}</p>\n<p>{html.escape(home.FIGURES)}</p>\n"), listed)
+        self.assertLess(text.index("</details>"), text.index('<article class="card">'), "folded above the cards")
+
     def test_start_your_own_project_says_the_path_in_plain_words_with_the_progress_pages_figures(self):
-        """For a person who is no developer: what the hive does for them, the five steps with their times and the share of
-        the way each ends at (the progress page's own steps, times and counts: the two pages say the same), what they need,
-        what their own hands do, and docs/architect.md's line to give their AI, with a Copy button; above the projects."""
+        """For a person who is no developer: what the hive does for them, the five steps with their times (the progress
+        page's own steps and times), the share of the way each ends at (the progress page's own counts: the two pages say
+        the same), folded, what they need, what their own hands do, and docs/architect.md's line to give their AI, with a
+        Copy button; below the projects."""
         text = self.build()[1]
         start = text.split('<section class="now" id="start">', 1)[1].split("</section>", 1)[0]
         self.assertIn("<h2>Start your own project</h2>", start)
@@ -490,17 +516,23 @@ class TestThePage(Case):
         self.assertEqual([hive.progress_counts(subs)[1] for _, subs in steps], [1, 3, 7, 2, 1])
         self.assertEqual([(title, hive.progress_percent(reached, total)) for title, reached, total in home.start_scale()],
                          [(title, percent) for (title, _), percent in zip(steps, (20, 40, 60, 80, 100))], "each step a fifth of the way")
+        before, folded = start.split("<details>", 1)
+        folded, after = folded.split("</details>", 1)
+        self.assertTrue(folded.startswith(f"<summary>{html.escape(home.START_SHARES)}</summary>"))
         for number, (title, reached, total) in enumerate(home.start_scale(), 1):
             name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
             percent = hive.progress_percent(reached, total)
             self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="soft">{html.escape(time_taken)}</span></div>'
-                          f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}<p class="soft">{percent} % of the way once this step and those before it are done</p>'
-                          f"<p>{html.escape(about, quote=True)}</p></li>", start)
+                          f"<p>{html.escape(about, quote=True)}</p></li>", before)
+            self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="pct">{percent} %</span></div>'
+                          f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}'
+                          f'<p class="soft">{percent} % of the way once this step and those before it are done</p></li>', folded)
+        self.assertNotRegex(before + after, r"[0-9] %|<progress|<svg", "the percentages and their bars are folded, all of them")
         for need in home.START_NEEDS:
-            self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", start)
-        self.assertIn(f'<pre><code id="start-line">{html.escape(home.START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>', start)
-        self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/architect.md">docs/architect.md</a>', start)
-        self.assertLess(text.index('id="start"'), text.index("<h2>Projects</h2>"))
+            self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", after)
+        self.assertIn(f'<pre><code id="start-line">{html.escape(home.START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>', after)
+        self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/architect.md">docs/architect.md</a>', after)
+        self.assertGreater(text.index('id="start"'), text.index("<h2>Projects</h2>"), "below the projects")
         self.assertIn("never types a yes for you", home.START_HANDS)
         self.assertNotRegex(start.lower(), r"\b(deal|deals|ruleset|rulesets|tick|digest|preset|bees?-line)\b", "none of the hive's own words")
         self.assertNotIn("founder", start)
@@ -573,8 +605,12 @@ class TestThePage(Case):
         found.feed(text)
         self.assertEqual(found.sources, [], "no source, no inline style attribute")
         self.assertEqual(found.scripts, 1)
-        self.assertTrue(all(link.startswith("https://") for link in found.links), found.links)
-        self.assertEqual({link.split("/")[2] for link in found.links}, {"github.com", "bee-ruche.github.io"})
+        anchors = [link for link in found.links if link.startswith("#")]  # (the page's own parts: an id of the page each)
+        self.assertEqual(sorted(set(anchors)), ["#projects", "#start"])
+        self.assertTrue(all(f' id="{anchor[1:]}"' in text for anchor in anchors), anchors)
+        others = [link for link in found.links if not link.startswith("#")]
+        self.assertTrue(all(link.startswith("https://") for link in others), others)
+        self.assertEqual({link.split("/")[2] for link in others}, {"github.com", "bee-ruche.github.io"})
         script = re.search(r"<script>(.*?)</script>", text, re.S).group(1)
         self.assertEqual(script, home.SCRIPT)
         import base64
