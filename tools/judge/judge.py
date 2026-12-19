@@ -912,6 +912,7 @@ def judged(args, parser, beginning):
         parser.error("--source-a and --source-b are required")
     sides = tuple(plugin.SIDES)
     container.LEFT.clear()  # (this judgement's own: none left from another in the same process)
+    container.new_judgement()  # (its host name, the same in every container of it)
     workdir = tempfile.mkdtemp(prefix="bee-judge-", dir=args.workdir)
     os.chmod(workdir, 0o755)
     try:
@@ -1124,7 +1125,7 @@ def judged(args, parser, beginning):
             "image": image,
             "image_id": docker.image,
             "suspicious_constructs_omitted": omitted, "suspicious_constructs_by_type": by_type,
-            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --hostname (drawn for each container) --pids-limit 2 and "
+            "isolation": " ".join(container.ISOLATION + container.Docker.BOUNDS) + " --hostname (drawn for each judgement, the same in all its containers) --pids-limit 2 and "
                          + " ".join(container.Docker.EXECUTION_BOUNDS) + " (execution), --pids-limit 64 (compilation); "
                          f"each execution on its own tmpfs ({container.TMPFS}), filled anew",
             "verification": verification,

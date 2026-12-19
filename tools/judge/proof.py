@@ -325,6 +325,7 @@ def verdict_of(said, what):
 
 def judge(args, work):
     """One judgement, step by step (the module's text). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    container.new_judgement()  # (its host name, the same in every container of it)
     STATE["step"] = "manifest"
     manifest = read_manifest(args.tip)
     name = statement_of(args.task_file, manifest)

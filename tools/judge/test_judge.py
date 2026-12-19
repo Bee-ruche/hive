@@ -1678,6 +1678,30 @@ for line in plan:
 """
 
 
+# A stand-in for docker that records each call (arguments) with what the container's /etc/hostname then is (its access and
+# modification times, read before its text, and its text), and answers as chrono would.
+DOCKER_HOSTNAME = r"""#!/usr/bin/env python3
+import json, os, sys
+if sys.argv[1] != "run":
+    print(json.dumps({"Status": "exited", "Error": "", "ExitCode": 0}) if sys.argv[1] == "inspect" else "")
+    sys.exit(0)
+entry = sys.stdin.read()
+seen = None
+for argument in sys.argv:
+    parts = argument.split(",")
+    if argument.startswith("type=bind,") and len(parts) > 2 and parts[2] == "target=/etc/hostname":
+        source = parts[1][len("source="):]
+        status = os.stat(source)
+        with open(source) as f:
+            seen = [status.st_atime, status.st_mtime, f.read()]
+with open(os.environ["FAKE_DOCKER_LOG"], "a") as f:
+    f.write(json.dumps([sys.argv[1:], seen]) + "\n")
+token, _, *plan = entry.splitlines()
+for line in plan:
+    print(json.dumps({"token": token, "label": line.split("\t")[0], "code": 0, "signal": 0, "instructions": 1}))
+"""
+
+
 # Docker's own mounts in a container of the judge (cgroup v1 and v2, /proc and /sys masked; /dev/shm also sorted with the judge's).
 DOCKER_MOUNTS = ["/proc", "/dev", "/dev/pts", "/sys", "/sys/fs/cgroup", "/sys/fs/cgroup/cpu", "/dev/mqueue", "/dev/shm",
                    "/proc/bus", "/proc/sys", "/proc/acpi", "/sys/firmware", "/sys/devices/virtual/powercap"]
@@ -1714,32 +1738,55 @@ class TestSameConditions(unittest.TestCase):
             with self.assertRaises(reading.JudgeError):
                 run.launch("B", "/e", os.path.join(self.workdir, "s"), [("x", wrong_one)])
 
-    def test_each_container_its_own_host_name_the_same_in_its_etc_hostname(self):
-        """Each execution's /etc/hostname holds a name drawn for it, and Docker.launch gives the container that very name
-        (named_host); a container given no such file, or another text there, gets one drawn for it."""
-        docker, seen = FakeDocker(), []
-        launch = docker.launch
+    def test_one_host_name_per_judgement(self):
+        """A judgement's host name (container.new_judgement) is drawn once: every execution's /etc/hostname holds it, written
+        with the other files of /etc and given their fixed times, and Docker.launch gives every container of the judgement
+        that same name as --hostname, a container started once more included; never the fixed « judge »; another judgement,
+        another name. The real Docker.launch, a stand-in docker first on PATH; the tmpfs mounts are played (no root needed)."""
+        stopwatch, build, given, outputs = (os.path.join(self.workdir, n) for n in ("chrono", "build", "given", "seen"))
+        for folder in (stopwatch, build, os.path.join(given, "f")):
+            os.makedirs(folder)
+        folder = os.path.join(self.workdir, "bin")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "docker"), "w", encoding="utf-8") as f:
+            f.write(DOCKER_HOSTNAME)
+        os.chmod(os.path.join(folder, "docker"), 0o755)
+        docker_log = os.path.join(self.workdir, "docker.log")
 
-        def reading(command, mounts, **named):
-            for host, target, _ in mounts:
-                if target == "/etc/hostname":
-                    with open(host) as f:
-                        seen.append((f.read(), container.named_host(mounts)))
-            return launch(command, mounts, **named)
+        def played(*command, timeout=None):
+            if command[0] == "umount":
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
 
-        docker.launch = reading
-        run = container.Execution(docker, "/c", {"B": "/b"}, self.workdir)
-        for _ in range(3):
-            run.launch("B", "/e", os.path.join(self.workdir, "s"), [("verify", [container.HARNESS, "verify", "/inputs", "/outputs"])])
-        self.assertEqual(len(seen), 3)
-        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{12}\n", text) and name == text.strip() for text, name in seen), seen)
-        self.assertEqual(len({text for text, _ in seen}), 3, "drawn for each container")
-        other = os.path.join(self.workdir, "hostname")
-        with open(other, "w") as f:
-            f.write("judge\n")
-        for mounts in ([], [(other, "/etc/hostname", True)]):
-            self.assertRegex(container.named_host(mounts), r"\A[0-9a-f]{12}\Z")
+        tried, real = [], container.Docker._launch
+
+        def once_never_started(docker, command, mounts, pids, entry, timeout_seconds, host_name=None):
+            tried.append(host_name)
+            if len(tried) == 1:
+                raise container.NeverStarted("the runtime failed")
+            return real(docker, command, mounts, pids, entry, timeout_seconds, host_name)
+
+        names = []
+        with mock.patch.dict(os.environ, {"PATH": folder + os.pathsep + os.environ["PATH"], "FAKE_DOCKER_LOG": docker_log}), \
+                mock.patch.object(container, "mount_point", side_effect=played), \
+                mock.patch.object(container.Docker, "_launch", once_never_started), contextlib.redirect_stderr(io.StringIO()):
+            for _ in range(2):
+                names.append(container.new_judgement())
+                run = container.Execution(container.Docker("sha256:" + "0" * 64), stopwatch, {"B": build}, self.workdir)
+                for mode in ("verify", "compression", "decompression"):
+                    run.launch("B", given, outputs, [(mode, [container.HARNESS, mode, "/inputs", "/outputs"])])
+        with open(docker_log, encoding="utf-8") as f:
+            calls = [json.loads(line_text) for line_text in f]
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{12}", name) for name in names) and names[0] != names[1], names)
+        self.assertEqual([command[command.index("--hostname") + 1] for command, _ in calls], [names[0]] * 3 + [names[1]] * 3,
+                         "one name per judgement, in every container of it")
+        self.assertEqual([seen[2] for _, seen in calls], [names[0] + "\n"] * 3 + [names[1] + "\n"] * 3, "its /etc/hostname")
+        self.assertEqual({(seen[0], seen[1]) for _, seen in calls}, {(container.TIME, container.TIME)},
+                         "the fixed access and modification times of /etc's files, read by nothing before the container")
+        self.assertEqual(tried[:2], [names[0], names[0]], "a container started once more gets the same name")
+        self.assertEqual(container.etc_texts()["hostname"], names[1] + "\n")
         self.assertNotIn("judge", container.ISOLATION)
+        self.assertNotIn("judge", container.ETC.values())
 
     def test_same_docker_request_in_every_mode(self):
         """The Docker command is the same in every mode (bounds, isolation, mounts, their options and their order, the
@@ -1769,7 +1816,7 @@ class TestSameConditions(unittest.TestCase):
             hosts.append(command[i + 1])
             commands.append(command[:i + 1] + command[i + 2:])
         self.assertEqual(commands, [commands[0]] * 3)
-        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{12}", host) for host in hosts) and len(set(hosts)) == 3, hosts)
+        self.assertEqual(hosts, [container.judgement_host()] * 3, "the judgement's host name, the same in every container")
         command = commands[0]
         self.assertEqual(command[command.index("--ulimit"):command.index("--ulimit") + 4], container.Docker.BOUNDS)
         for option in container.ISOLATION:
@@ -4291,7 +4338,6 @@ VARIABLE = [(re.compile(p), r) for p, r in (
     (r"(^|\\x0a)\d+ \d+ \d+:\d+ ", r"\1"), (r"[0-9a-f]{64}", "<container>"), (r"overlay2/l/[A-Z0-9]+", "<layer>"),
     (r"io\.containerd\.snapshotter\.v1\.overlayfs/snapshots/\d+", "<layer>"),
     (r"bee-judge-[A-Za-z0-9_]+", "bee-judge-*"), (r"(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])", "<neutral>"),
-    (r"(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])", "<host>"),  # (the host name, drawn for each container: container.hostname)
     (r"\\x0a(?:Tgid|Pid|NStgid|NSpid|Vm[A-Za-z]+|Rss[A-Za-z]+|(?:non)?voluntary_ctxt_switches):(?:\\x09|[^\\])*", ""))]
 # Counters (they depend on the inputs: compared only when the inputs are the same, test_same_counters).
 COUNTERS = ("/proc/self/io", "/proc/self/stat", "/proc/self/statm", "/proc/self/schedstat", "rusage")

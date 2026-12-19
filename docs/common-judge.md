@@ -211,7 +211,7 @@ the same outputs in both passes, and is caught only across runs.
 (its position, the variant pass, the repetition, the mode). Just before each container, the judge mounts a fresh tmpfs
 (`container.TMPFS`: 4 GiB, 262,144 files; as root or through `sudo -n`, an error otherwise) and creates there anew, in a fixed
 order with fixed access and modification times, all the container sees of it: `chrono`, the harness, the inputs,
-`/etc/hostname` (a host name drawn for each container, twelve hexadecimal digits as Docker's own default, which `Docker.launch` gives the container too: `container.hostname`, `named_host`), `/etc/hosts`, `/etc/resolv.conf` (which Docker would write on the host's disk) and the outputs folder; once
+`/etc/hostname` (the judgement's host name, drawn once when the judgement starts, twelve hexadecimal digits as Docker's own default, the same in every container of the judgement, which `Docker.launch` gives as `--hostname` too: `container.new_judgement`, `judgement_host`), `/etc/hosts`, `/etc/resolv.conf` (which Docker would write on the host's disk) and the outputs folder; once
 the container ends, the outputs are copied out and the tmpfs unmounted. Docker (up to 29.0) mounts folders of equal
 depth in an order drawn for each container: since ruche-0136, each folder the judge mounts, in every container (executions and
 builds), is given at a depth that no other mount of the container shares, from `container.DEPTH` (8) on, deeper than any
