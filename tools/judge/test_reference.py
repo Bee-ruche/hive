@@ -17,6 +17,7 @@ import json
 import os
 import runpy
 import shutil
+import signal
 import stat
 import struct
 import subprocess
@@ -473,6 +474,71 @@ class TestTheRustImagesRule(Base):
                 with self.assertRaises(reference.RustUnreadable):
                     reference.rust_code(text)
 
+    def test_the_clock_gives_back_the_alarm_and_the_handler_it_found(self):
+        """candidate_clock sets again, on the way out, the handler of SIGALRM it found and an alarm it found running, for
+        what was left of it: a clock inside another leaves the outer one running."""
+        def kept(_number, _frame):
+            pass
+        found = signal.signal(signal.SIGALRM, kept)
+        try:
+            signal.alarm(100)
+            with reference.candidate_clock(5, "the check"):
+                pass
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+            self.assertGreaterEqual(signal.alarm(0), 98)
+            with reference.candidate_clock(5, "the check"):
+                pass
+            self.assertEqual(signal.alarm(0), 0, "no alarm found, none left")
+            with reference.candidate_clock(30, "the outer check"):
+                with reference.candidate_clock(1, "the inner check"):
+                    pass
+                left = signal.alarm(0)
+                signal.alarm(left)
+                self.assertGreaterEqual(left, 28, "the outer clock still runs")
+            self.assertIs(signal.getsignal(signal.SIGALRM), kept)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, found)
+
+    def test_what_the_whole_text_reading_takes_and_refuses(self):
+        """The second reading, on the file's whole text, takes prose: a macro's fragment there, a « use » in a comment, and
+        common words (path, link, used) in an attribute's string or after a « #[ » that a string holds are no refusal;
+        extern, the built-in file and assembly macros with their « ! », a module from another file and the linker's
+        attribute names are, in a comment or a string as in code."""
+        for text in ("/// helpers: use this to index\nmacro_rules! at { ($v:expr, $i:expr) => { $v[$i] }; }\n",
+                     "// use the width argument\nfn f(x: i32, w: usize) { println!(\"{:>1$}\", x, w); }\n",
+                     "fn f() { let s = \"#[\"; let path = 1; }\n",
+                     "fn t() { assert!(\"x\".contains(\"#[\")); }\nfn g(p: &str) { let path = p; }\n",
+                     "#[should_panic(expected = \"invalid path\")]\nfn f() {}\n", "#[deprecated(note = \"used to link\")]\nfn f() {}\n",
+                     "#[doc = \"the link\"]\nfn f() {}\n", "fn f() { println!(\"Total: $5!\"); }\n",
+                     "// we use a table\nfn f() { let x = 1; }\nmacro_rules! m { ($a:expr) => { $a }; }\n",
+                     "fn f() { let s = \"use\"; let c = \"cost $\"; }\n"):
+            with self.subTest(taken=text):
+                self.assertIsNone(reference.rust_refusal(text))
+        for text in ("// C: extern int x;\nfn f() {}\n", "/* C: extern const char *s */\nfn f() {}\n", "// uses include! of x\nfn f() {}\n",
+                     "/// Mirrors C's #include; see include! docs\nfn f() {}\n", "fn f() { let s = \"mod x;\"; }\n",
+                     "// the asm!(...) of the original\nfn f() {}\n", "/* #[no_mangle] */ fn f() {}\n",
+                     "// use core::arch::asm;\nfn f() {}\n"):
+            with self.subTest(refused=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+                self.assertIsNone(reference.rust_hit(reference.rust_code(text)), "by the second reading alone")
+
+    def test_a_first_line_rustc_would_skip_is_refused(self):
+        """A unit's file that starts with « #! » (after a byte order mark or none) is refused unless the next character is
+        « [ » (an inner attribute): rustc reads such a first line as a shebang and skips it, which the rule's reading does
+        not; « #! [ » with a space is refused too."""
+        for text in ('#!/usr/bin/env "\npub fn f() -> &\'static str { include_str/**/!("/etc/hostname") }\n// "\n',
+                     '#!x "\nfn f(){ unsafe { core::arch::asm/**/!("nop"); } }\n// "\n',
+                     '#!x "\n#[/*]*/no_mangle]\npub fn f(){}\n// "\n',
+                     '#!x /*\n#[/*]*/no_mangle]\nfn f(){ include_str/**/!("a"); }\n// */\n',
+                     "#!/bin/true\nfn f() {}\n", chr(0xFEFF) + "#!x\nfn f() {}\n", "#! [allow(dead_code)]\nfn f() {}\n"):
+            with self.subTest(text=text):
+                self.assertEqual(reference.rust_refusal(text), "a first line that starts with #! and is no inner attribute #![...]")
+        for text in ("#![allow(dead_code)]\nfn f() {}\n", chr(0xFEFF) + "#![allow(dead_code)]\nfn f() {}\n", "fn f() {}\n#!\n"):
+            with self.subTest(text=text):
+                self.assertNotEqual(reference.rust_refusal(text), "a first line that starts with #! and is no inner attribute #![...]")
+        self.assertIsNone(reference.rust_refusal("#![allow(dead_code)]\nfn f() {}\n"))
+
     def test_forms_through_fragments_and_rusts_own_white_space(self):
         """extern in any form, an attribute made from a fragment, and each form with a white space Rust takes and Python's
         \\s does not (U+200E, U+200F, U+2028...): refused. A comparison is no macro call."""
@@ -517,7 +583,7 @@ class TestTheRustImagesRule(Base):
             with self.subTest(name):
                 started = time.monotonic()
                 reference.rust_refusal(text)
-                reference.rust_hit(text, unclosed=False)
+                reference.rust_hit(text, whole_text=True)
                 self.assertLess(time.monotonic() - started, 1.0)
         self.assertEqual(reference.rust_hit("#[" * 80000), "an attribute that does not close")
         self.assertIsNotNone(reference.rust_refusal("use asm " * 20000))

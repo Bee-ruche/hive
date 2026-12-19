@@ -26,6 +26,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -36,6 +37,7 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +90,12 @@ RUST_USE = re.compile(r"\buse\b")
 RUST_USE_NAMES = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b|\$")
 RUST_ATTRIBUTE = re.compile(r"#\s*(?:!\s*)?\[")
 RUST_ATTRIBUTE_WORDS = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section|link|used|path)\b|\$")
+# The same, read on a file's whole text (rust_hit's second reading), where comments and literals are words of prose: no
+# macro's fragment (it means something in code alone, which the first reading reads), and inside an attribute only the
+# names that name or place a symbol for the linker, never common words (path, link, used) a string may hold.
+RUST_FORMS_TEXT = re.compile(r"\b(?:" + "|".join(RUST_MACROS) + r")\s*!(?!=)|\bextern\b|\bmod\s+(?:r#)?\w+\s*;")
+RUST_USE_NAMES_TEXT = re.compile(r"(?:\buse|::|[{,])\s*(?:r#)?(?:" + "|".join(RUST_MACROS) + r")\b")
+RUST_ATTRIBUTE_WORDS_TEXT = re.compile(r"\b(?:no_mangle|export_name|link_name|link_section)\b")
 RUST_RAW_STRING = re.compile(r'r(#*)"')
 # Rust's Pattern_White_Space, which Python's \s does not wholly hold (U+200E, U+200F): each a plain space where the rule reads.
 RUST_SPACES = {code: " " for code in (*range(0x09, 0x0E), 0x20, 0x85, 0x200E, 0x200F, 0x2028, 0x2029)}
@@ -241,13 +249,16 @@ def raw_start(text, i):
     return RUST_RAW_STRING.match(text, i) is not None
 
 
-def rust_hit(code, unclosed=True):
+def rust_hit(code, whole_text=False):
     """The first of the rule's forms some text holds (RUST_FORMS; a use statement, read to its semicolon, that names a
     built-in macro of RUST_MACROS or holds a fragment; an attribute, its brackets matched in one pass, that holds a word of
-    RUST_ATTRIBUTE_WORDS), said in a few words, or None. Every scan goes once through the text. `unclosed`: an attribute
-    whose brackets do not close is a hit (on code, whose literals and comments are gone); otherwise it is read to the
-    text's end (on the whole text, where a bracket in a literal or a comment may never close)."""
-    found = RUST_FORMS.search(code)
+    RUST_ATTRIBUTE_WORDS), said in a few words, or None. Every scan goes once through the text. On code (whole_text
+    False: literals and comments gone), an attribute whose brackets do not close is a hit. On a file's whole text
+    (whole_text True), the forms of RUST_FORMS_TEXT, RUST_USE_NAMES_TEXT and RUST_ATTRIBUTE_WORDS_TEXT, and an attribute
+    whose brackets do not close (a bracket in a literal or a comment) is read to the text's end."""
+    forms, names, words = (RUST_FORMS_TEXT, RUST_USE_NAMES_TEXT, RUST_ATTRIBUTE_WORDS_TEXT) if whole_text else \
+        (RUST_FORMS, RUST_USE_NAMES, RUST_ATTRIBUTE_WORDS)
+    found = forms.search(code)
     if found:
         return " ".join(found.group(0).split())[:60]
     position = 0
@@ -257,7 +268,7 @@ def rust_hit(code, unclosed=True):
             break
         end = code.find(";", use.end())
         end = len(code) if end < 0 else end
-        name = RUST_USE_NAMES.search(code, use.start(), end)
+        name = names.search(code, use.start(), end)
         if name:
             return "use … " + " ".join(name.group(0).split())[:40]
         position = end + 1
@@ -273,9 +284,9 @@ def rust_hit(code, unclosed=True):
             elif code[i] == "]":
                 depth -= 1
             i += 1
-        if depth and unclosed:
+        if depth and not whole_text:
             return "an attribute that does not close"
-        word = RUST_ATTRIBUTE_WORDS.search(code, attribute.end(), i - 1 if not depth else n)
+        word = words.search(code, attribute.end(), i - 1 if not depth else n)
         if word:
             return f"#[… {word.group(0)} …]"
         position = i
@@ -284,27 +295,35 @@ def rust_hit(code, unclosed=True):
 def rust_refusal(text):
     """What a unit's file holds that the « rust » image's rule refuses (rust_hit), read on its code (rust_code) and then
     on its whole text (its white space made plain), the first found, or None: a mistake of the code's reading can only
-    refuse more. A file whose code cannot be read (RustUnreadable) is refused."""
+    refuse more. A file whose code cannot be read (RustUnreadable) is refused, and so is one whose first line rustc would
+    read as a shebang and skip: it starts with « #! » (after a byte order mark or none) and the next character is not
+    « [ ». A unit needs no shebang; « #! [ » with a space between is refused too."""
+    body = text[1:] if text.startswith(chr(0xFEFF)) else text
+    if body.startswith("#!") and not body.startswith("#!["):
+        return "a first line that starts with #! and is no inner attribute #![...]"
     try:
         code = rust_code(text)
     except RustUnreadable as error:
         return str(error)
-    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES), unclosed=False)
+    return rust_hit(code) or rust_hit(text.translate(RUST_SPACES), whole_text=True)
 
 
 @contextlib.contextmanager
 def candidate_clock(seconds, what):
     """A bound on a check the judge makes on its own host of a candidate's files: past `seconds`, the candidate is refused
-    (the time went to what it gave). SIGALRM, which nothing else of this kind sets; restored on the way out."""
+    (the time went to what it gave). SIGALRM; on the way out, the handler it found is set again, and an alarm it found
+    running is set again for what was left of it (at least a second: one due while the clock ran comes just after)."""
     def expired(_number, _frame):
         raise Refusal(f"{what} took more than {seconds} s on the judge's host")
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.alarm(seconds)
+    left, started = signal.alarm(seconds), time.monotonic()
     try:
         yield
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, previous)
+        if left:
+            signal.alarm(max(1, math.ceil(left - (time.monotonic() - started))))
 
 
 def units_own_rust(folder, files):

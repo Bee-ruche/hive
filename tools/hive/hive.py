@@ -13311,7 +13311,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     seen.commit = seen.branches[seen.published]
     out.say("OK", "published", f"{seen.published} at {seen.commit}")
     for check, step in (("settings", doctor_settings), ("hive-state", doctor_state), ("judges", doctor_judges), ("tasks", doctor_tasks),
-                        ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects), ("goals-instructions", doctor_instruction_goals),
+                        ("goals-require", doctor_goals), ("goals-suspects", doctor_suspects),
                         ("goals-cases", doctor_cases), ("caller", doctor_caller), ("workflows", doctor_workflows), ("plan-complete", doctor_plan_complete), ("controller", doctor_controller), ("judge-check", doctor_judge_check), ("branch", doctor_branch), ("judge", doctor_judge), ("goals-tip", doctor_tip_goals),
                         ("sandbox", doctor_sandbox), ("tool-files", doctor_tool_files), ("needs", doctor_needs), ("needs-fetch", doctor_needs_fetch), ("charter", doctor_charter),
                         ("floors", doctor_floors), ("members", doctor_members), ("guardians", doctor_guardians),
@@ -15140,6 +15140,7 @@ def doctor_judge(out, seen):
             seen.exact = declared if isinstance(declared, (set, frozenset)) else None
             doctor_exact(out, seen, data, judge_module(seen.registry, "stats").sign_threshold)
             doctor_sources(out, seen, data)
+        doctor_instruction_goals(out, seen, data)  # (the plugin's METRICS say which figures are the stopwatch's)
         # (the common judge's own time held as the other kinds' worst case is: settings that load give it the least already)
         if given_seconds - REFERENCE_MARGIN < JUDGE_SECONDS_LEAST:
             out.say("WRONG", "judge", f"judge.timeout_seconds is {given_seconds} s, and the judge is given it less the hive's {REFERENCE_MARGIN} s "
@@ -15584,20 +15585,47 @@ def doctor_suspects(out, seen):
                                        "\"The suspicious constructs\")")
 
 
-def doctor_instruction_goals(out, seen):
+STOPWATCH_UNITS = ("s", "ms", "us", "µs", "ns", "sec", "second", "seconds")  # a metric's unit that is the stopwatch's: a time
+
+
+def stopwatch_unit(unit):
+    """True for a metric's unit (the plugin's METRICS) that is a time or a rate per time: s, ms…, or …/s (MB/s)."""
+    unit = unit.strip().lower() if isinstance(unit, str) else ""
+    return unit in STOPWATCH_UNITS or any(unit.endswith("/" + each) for each in STOPWATCH_UNITS)
+
+
+def plugin_metrics(data):
+    """The plugin's METRICS, [(name, direction, unit)], read from its bytes and never run (plugin_class, class_literal):
+    a literal list or tuple of three strings each in class Project's own body; None for anything else."""
+    read = plugin_class(data) if data is not None else None
+    metrics = class_literal(*read, "METRICS") if read is not None else None
+    if metrics is None or not metrics[0] or not isinstance(metrics[1], (tuple, list)) \
+            or not all(isinstance(m, (tuple, list)) and len(m) == 3 and all(isinstance(x, str) for x in m) for m in metrics[1]):
+        return None
+    return [tuple(m) for m in metrics[1]]
+
+
+def doctor_instruction_goals(out, seen, data=None):
     """A common project's goals still to do that ask a gain in instructions (a gain_instructions… condition with a min
-    above 0) and, in the same goal, no gain of another figure with a min above 0 (a timed one: the stopwatch's): a NOTE
-    each (docs/common-judge.md, "The counted inputs' length is drawn": an instruction count is never a proof on its own,
-    and such a goal should also ask the stopwatch's gain). A NOTE, not WRONG: goals written before that advice (the
-    example project's among them) ask the stopwatch's proof alone beside the count. Nothing for another kind, or a project
-    whose goals ask no gain in instructions."""
+    above 0) and, in the same goal, no gain of the stopwatch's with a min above 0: a NOTE each (docs/common-judge.md, "The
+    counted inputs' length is drawn": an instruction count is never a proof on its own, and such a goal should also ask
+    the stopwatch's gain). The stopwatch's figures are gain_<metric> of the plugin's METRICS whose unit is a time or a rate
+    per time (stopwatch_unit: MB/s, s…), read from the plugin's bytes (`data`, plugin_metrics); where the doctor cannot
+    read METRICS so, any gain_ but an instruction count's stands for one. A NOTE, not WRONG: goals written before that
+    advice (the example project's among them) ask the stopwatch's proof alone beside the count. Nothing for another kind,
+    or a project whose goals ask no gain in instructions."""
     if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
         return
+    metrics = plugin_metrics(data)
+    timed = None if metrics is None else {"gain_" + figure_key(name) for name, _, unit in metrics if stopwatch_unit(unit)}
 
     def gain(condition, instructions):
         name = condition.get("name") if isinstance(condition, dict) else None
-        return isinstance(name, str) and name.startswith("gain_") and name.startswith("gain_instructions") == instructions \
-            and number(condition.get("min")) and condition["min"] > 0
+        if not (isinstance(name, str) and name.startswith("gain_") and number(condition.get("min")) and condition["min"] > 0):
+            return False
+        if instructions:
+            return name.startswith("gain_instructions")
+        return not name.startswith("gain_instructions") if timed is None else name in timed
 
     asked, alone = 0, []
     for where, goal in still_to_do(seen):
@@ -15610,8 +15638,8 @@ def doctor_instruction_goals(out, seen):
         out.say("NOTE", "goals-instructions", f"{len(alone)} goal(s) still to do ask a gain in instructions and no timed gain beside it "
                                               f"({', '.join(safe_text(where, 40) for where in alone[:4])}{', ...' if len(alone) > 4 else ''}): "
                                               "an instruction count is never a proof on its own; such a goal should also ask the "
-                                              "stopwatch's gain, a gain_<metric> with a min above 0 in its and (docs/common-judge.md, "
-                                              "\"The counted inputs' length is drawn\")")
+                                              "stopwatch's gain, a gain_<metric> of a timed metric (its unit a time or a rate per time) "
+                                              "with a min above 0 in its and (docs/common-judge.md, \"The counted inputs' length is drawn\")")
     elif asked:
         out.say("OK", "goals-instructions", "each goal still to do that asks a gain in instructions asks a timed gain beside it")
 

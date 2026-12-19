@@ -99,7 +99,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   `judge.require` puts no bound of 0 or less on `suspects` ([common-judge.md](common-judge.md), "What stops the count is
   refused where it is taken").
 - `goals-instructions`, for a common project: a NOTE for each goal still to do that asks a gain in instructions
-  (`gain_instructions…` with a `min` above 0) and no timed gain beside it ([common-judge.md](common-judge.md), "The
+  (`gain_instructions…` with a `min` above 0) and no gain of a timed metric beside it (its unit, in the plugin's
+  `METRICS`, a time or a rate per time) ([common-judge.md](common-judge.md), "The
   counted inputs' length is drawn").
 - `goals-cases`, for a project whose `judge.metrics` keeps a metric by case as well as its sum (`<metric>_<case>`,
   [practices.md](practices.md), P27): a NOTE for each goal still to do that names a sum and none of its cases (right
