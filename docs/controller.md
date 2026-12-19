@@ -750,7 +750,7 @@ and `publish` alone, word for word, and writes only in its work folder (an `Edit
 ```
 
 `pr`: the pull request's number when `opened`, null otherwise. `codes`, from the cutter's report and nothing else:
-`starving`, `no-charter`, `no-rule`, `at-the-floor`, `under-the-floor`, `signalled`, `not-shown-failing`,
+`starving`, `no-charter`, `no-rule`, `at-the-floor`, `under-the-floor`, `signalled`, `unjudged`, `not-shown-failing`,
 `shown-passing`, `files`, `gate`, `needs-closed`, `unit`, `alarms`, `one-account`, `judge-cannot-check`.
 
 **The pin reader** (`pin`). Input: the pin (the DUE line's `pin=`) and the hive's commit to read up to (its `to=`: the
