@@ -21788,6 +21788,20 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn('11) echo "That tick only WAITED (the WAIT line below says on what): nothing was done.', show)
         self.assertIn('echo "Waiting for you: $(grep -a -c \'^HELD \' "$base.out") item(s) already told to you;', show)
 
+    def test_the_line_to_share_is_given_alone(self):
+        """The same trial: the line to share came in the middle of a forty lines' message, and the person asked for it again,
+        alone, to copy it. Where the guide gives it at the end (section 8, after the opening; the session's report; what
+        the person gets at the end), it is given in a code block of its own, last, with nothing else to copy around it."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        eight = guide[guide.index("## 8. Inviting, or opening to any account"):guide.index("## 9. What stays the architect's work")]
+        self.assertIn("**The line, alone.** Give it in a code block of its own that holds the line and nothing else, last in your message, once "
+                      "the doctor's state, the warning and who it refuses are said before it: nothing else to copy around it", eight)
+        self.assertIn("The warning they post beside it, when they ask for it, is a block of its own too.", eight)
+        self.assertIn("4. Once the project is open, the line to share, last and alone in its code block (section 8, \"The line, alone\").",
+                      guide[guide.index("## Your report"):])
+        self.assertIn("In this conversation, it is given alone, in a code block of its own, last in its message (section 8, \"The line, alone\").",
+                      guide[guide.index("**What they get at the end: the line to share.**"):guide.index("**Then you work alone.**")])
+
 
 class TestTheCuttersGuide(unittest.TestCase):
     def test_the_guide_names_every_reason_the_cut_gives_for_a_task_it_leaves(self):

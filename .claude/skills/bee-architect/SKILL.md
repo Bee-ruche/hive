@@ -142,7 +142,8 @@ Work for the hive on alice/fastBee with me, one task now, on this machine with D
 
 Shared with the warning `docs/architect.md`, "8. Inviting", gives, and the address of `docs/join.md`: whoever pastes
 it should copy it from that page, which is the one they can check. (For the people the project trusts, the trusted
-line of the same page, with the project's name.) The progress page shows the line once step 3 is complete.
+line of the same page, with the project's name.) The progress page shows the line once step 3 is complete. In this
+conversation, it is given alone, in a code block of its own, last in its message (section 8, "The line, alone").
 
 **Then you work alone.** You ask only what targets the project's goal and how a machine can judge it (section 1, and
 the judge's figures you cannot read from the project). Every other choice gets your default, with one line of why,
@@ -1459,7 +1460,11 @@ account keeps `members.all_trusted` false unless the architect says, in so many 
 among friends alone (the doctor then says it at each check). Then run the doctor, and give the architect the line of
 `docs/join.md` to share, with the project's name in it, and tell them who it refuses: an account younger than the
 project's `members.min_account_age_days` (90 with the `open` preset) takes no task, by design; say it to whom they
-share it with.
+share it with. **The line, alone.** Give it in a code block of its own that holds the line and nothing else, last in
+your message, once the doctor's state, the warning and who it refuses are said before it: nothing else
+to copy around it, and never the line inside a long text where they must pick it out (a simulated trial of 19
+December 2026: it came in the middle of forty lines, and the person asked for it again, alone). The warning they post
+beside it, when they ask for it, is a block of its own too.
 **Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».** The repository's owner, a
 person's account working from the project's own branches (`hive-own/hive/...`), is held by no floor, wait or day's
 count while `members.only` lists the members and names it (the doctor's `OK members-owner`, with `--network`; a hive
@@ -1979,5 +1984,6 @@ At the end of each session, short, in the architect's language:
 1. Where the project stands: the steps done, the doctor's last exit code and its MISSING and WRONG lines.
 2. What waits for the architect: decisions with their numbers, settings to apply on GitHub, pull requests to merge.
 3. What you wrote and pushed (the commits), and what you did not, and why.
+4. Once the project is open, the line to share, last and alone in its code block (section 8, "The line, alone").
 
 No key, token, password, e-mail address or address that carries a credential in it.
