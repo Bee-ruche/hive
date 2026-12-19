@@ -13748,7 +13748,10 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         and past PROOF_SECONDS: each refused before the checkout writes anything."""
         work = self.alice.work
         listed = [line.split() for line in sh("git", "ls-tree", "-r", "-t", "-l", self.start, cwd=work).stdout.splitlines()]
-        weight = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        blobs = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        # (Its blobs, and what the project's own rules may add as the checkout writes them out: see the next test.)
+        weight = hive.tip_weight(hive.Clone(work.resolve(), {}), self.start)
+        self.assertGreaterEqual(weight, blobs)
         larger = "the project is larger than this tool reads ({found}). The task is not started: stop, and tell the user"
         before, head = self.work_tree(), (work / ".git/HEAD").read_text()
 
@@ -13774,6 +13777,39 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         unchanged()
         with mock.patch.object(hive, "TIP_BYTES", weight):
             self.assertEqual(self.started(NOW), self.start)
+
+    def test_what_the_tips_own_rules_write_is_weighed_as_written(self):
+        """The checkout follows the tip's own rules (its .gitattributes), which may write a file otherwise than its blob:
+        a commit's id in each « $Id$ » (ident), another encoding (working-tree-encoding), CRLF for LF (eol=crlf). So start
+        weighs what the checkout writes: a file that ident or an encoding rewrites is weighed as git writes it out, one
+        whose line ends become CRLF counts twice. A blob of 100 000 bytes that its rules write out as 3 840 000 is
+        weighed so, and refused past the bound with nothing of the clone changed, though its blobs weigh less; within
+        it, the files start writes are within the weight, which counts no more than the CRs it could not see."""
+        work = self.alice.work
+        tip = self.project_holds({".gitattributes": "big.txt ident working-tree-encoding=UTF-32LE\ncr.txt eol=crlf\n",
+                                  "big.txt": "$Id$\n" * 20000, "cr.txt": "a\nb\nc\n"})
+        listed = [line.split() for line in sh("git", "ls-tree", "-r", "-l", tip, cwd=work).stdout.splitlines()]
+        blobs = sum(int(fields[3]) for fields in listed if fields[1] == "blob" and fields[0] != "120000")
+        larger = "the project is larger than this tool reads ({found}). The task is not started: stop, and tell the user"
+        before, head = self.work_tree(), (work / ".git/HEAD").read_text()
+        with mock.patch.object(hive, "TIP_BYTES", blobs * 2):
+            self.one_line(self.begin("toy-0001", NOW), larger.format(found=f"its tip's files weigh more than {blobs * 2} bytes together"))
+        self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
+        real, weighed = hive.tip_weight, []
+
+        def weighs(clone, commit):
+            weighed.append(real(clone, commit))
+            return weighed[-1]
+        with mock.patch.object(hive, "tip_weight", side_effect=weighs):
+            self.assertEqual(self.started(NOW), tip)
+        written = 0
+        for folder, folders, names in os.walk(work):
+            folders[:] = [name for name in folders if not (Path(folder) == work and name == ".git")]
+            written += sum(os.lstat(os.path.join(folder, name)).st_size for name in names if os.path.isfile(os.path.join(folder, name))
+                           and not os.path.islink(os.path.join(folder, name)))
+        self.assertEqual(((work / "big.txt").stat().st_size, (work / "cr.txt").read_bytes()), (3_840_000, b"a\r\nb\r\nc\r\n"),
+                         "the tip's rules wrote both files otherwise than their blobs")
+        self.assertEqual(weighed, [written + 3], "within the weight: cr.txt counted twice (12 bytes), written as 9")
 
     def test_a_file_is_hashed_in_pieces_as_git_names_it_and_only_if_it_gives_as_many_bytes_as_its_size(self):
         """A file of the work tree is hashed as git names a file's bytes (their size first, then the bytes), piece by
