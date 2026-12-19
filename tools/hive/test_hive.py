@@ -885,7 +885,7 @@ class TestIntegration(Base):
 
         def slow(repo, tip, candidate, limits):
             if candidate == odd:
-                raise hive.HiveError("git merge-tree: timeout after 300 s")
+                raise hive.TimedOut("git merge-tree: timeout after 300 s")
             return real(repo, tip, candidate, limits)
 
         with mock.patch.object(hive, "merge_tree", side_effect=slow):
@@ -1006,6 +1006,31 @@ class TestIntegration(Base):
                 self.assertRaisesRegex(RuntimeError, "a check of the machine that breaks"):
             self.w.run()
         self.assertEqual(self.w.events(), [])
+
+    def test_a_git_that_did_not_answer_is_told_from_one_that_failed_by_what_it_is_never_by_its_words(self):
+        """git's words on a failure may quote a candidate's paths and refs. A failure whose words say « timeout » (a file of
+        that name) is a failure, which counts against its candidate as any other does; only a git of the hive's own that did
+        not answer within its time (TimedOut, which the git calls raise) is a slow machine's, at no cost."""
+        odd = self.alice.submit("toy-0001", content=LIB + "/* odd */\n")
+        real = hive.merge_tree
+        failure = [hive.HiveError("git merge-tree failed: CONFLICT (modify/delete): src/timeout after 300 s.c deleted in one side")]
+
+        def failing(repo, tip, candidate, limits):
+            if candidate == odd:
+                raise failure[0]
+            return real(repo, tip, candidate, limits)
+
+        with mock.patch.object(hive, "merge_tree", side_effect=failing):
+            outcome = self.one(self.w.run())
+            self.assertEqual((outcome["result"], outcome["kind"], outcome.get("unproven")), ("error", "hive", None), "a mark that counts")
+            failure[0] = hive.TimedOut("git merge-tree: timeout after 300 s")
+            outcome = self.one(self.w.run())
+            self.assertEqual((outcome["result"], outcome["kind"], outcome.get("unproven")), ("error", "hive", True), "at no cost")
+        with mock.patch.object(hive.subprocess, "run", side_effect=subprocess.TimeoutExpired(["git"], 1)):
+            for call in (lambda: hive.git(self.w.harvest, "ls-tree", "HEAD", timeout=1), lambda: hive.git_raw(self.w.harvest, "ls-tree", "HEAD", timeout=1),
+                         lambda: hive.blob_bytes(self.w.harvest, "1" * 40, 10)):
+                with self.assertRaisesRegex(hive.TimedOut, r"\Agit [a-z-]+: timeout after [0-9]+ s\Z"):
+                    call()
 
     def test_a_task_the_judge_keeps_refusing_gets_a_higher_hint(self):
         """The task's tier is the project's own; its hint, for people, rises by one for every three different members refused, among those the judge has accepted something from: one
@@ -1951,7 +1976,7 @@ class TestStructure(Base):
         self.assertEqual(refusal.exception.reason, "special_file")
         with self.assertRaisesRegex(hive.HiveError, "cannot list"):
             hive.folder_entries(repo, blob)
-        slow = mock.patch.object(hive, "git_capped", side_effect=hive.HiveError("git ls-tree: timeout after 120 s"))
+        slow = mock.patch.object(hive, "git_capped", side_effect=hive.TimedOut("git ls-tree: timeout after 120 s"))
         with slow, self.assertRaisesRegex(hive.HiveError, "cannot list"):  # a slow machine proves nothing about a candidate
             hive.folder_entries(repo, root, theirs=True)
         everything = hive.changed_entries(repo, None, root, 1000)  # the whole project, as if added: folders included

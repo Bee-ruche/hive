@@ -646,6 +646,11 @@ class HiveError(Exception):
     """An error of the hive's own side (configuration, environment): nothing is judged or recorded."""
 
 
+class TimedOut(HiveError):
+    """A git of the hive's own that did not answer within its time (git, git_raw, git_capped, blob_bytes): told from a
+    git that failed by what it is, never by its words, which a candidate's paths or refs may fill."""
+
+
 class Refusal(Exception):
     """A candidate is refused: .reason is a key of REASONS."""
 
@@ -829,7 +834,7 @@ def retry_time(seconds, pause=0):
 
 def unanswered(error):
     """True for a HiveError of git()'s whose git did not answer in time (not one that could not start)."""
-    return isinstance(error.__cause__, subprocess.TimeoutExpired)
+    return isinstance(error, TimedOut)
 
 
 def asked_again(args, run, own):
@@ -877,7 +882,7 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
             return subprocess.run(["git", *GIT_BASE, *source, "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
                                   timeout=seconds, env=environment, errors="replace", preexec_fn=bounded)
         except subprocess.TimeoutExpired as e:
-            raise HiveError(f"git {args[0]}: timeout after {seconds} s") from e
+            raise TimedOut(f"git {args[0]}: timeout after {seconds} s") from e
         except LAUNCH_FAILURES as e:
             raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
@@ -918,7 +923,7 @@ def git_capped(repo, *args, limit, timeout=300, env=None):
     finally:
         timer.cancel()
     if late:
-        raise HiveError(f"git {args[0]}: timeout after {timeout} s")
+        raise TimedOut(f"git {args[0]}: timeout after {timeout} s")
     if len(data) > limit:
         return None
     if code != 0:
@@ -933,7 +938,7 @@ def git_raw(repo, *args, stdin=b"", timeout=120):
         return subprocess.run(["git", *GIT_BASE, "-C", str(repo), *args], input=stdin, capture_output=True, timeout=timeout,
                               env=isolated_environment(), preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
-        raise HiveError(f"git {args[0]}: timeout after {timeout} s") from e
+        raise TimedOut(f"git {args[0]}: timeout after {timeout} s") from e
     except LAUNCH_FAILURES as e:
         raise HiveError(f"git {git_verb(args)}: {type(e).__name__}") from e
 
@@ -2793,7 +2798,7 @@ def blob_bytes(repo, sha, limit):
         read = subprocess.run(["git", *GIT_BASE, "-C", str(repo), "cat-file", "blob", sha], capture_output=True, timeout=120,
                               env=isolated_environment(), preexec_fn=bounded)
     except subprocess.TimeoutExpired as e:
-        raise HiveError("git cat-file: timeout after 120 s") from e
+        raise TimedOut("git cat-file: timeout after 120 s") from e
     if read.returncode != 0:
         raise Refusal("special_file")
     return read.stdout
@@ -2817,9 +2822,9 @@ def folder_entries(repo, tree, theirs=False):
                     raise Refusal("special_file")  # one name twice in a folder: git never writes that, it was crafted
                 entries[name] = (mode, sha)
     except (HiveError, ValueError) as error:
-        if theirs and "timeout" not in str(error):
+        if theirs and not isinstance(error, TimedOut):
             raise Refusal("special_file") from None
-        raise HiveError(f"a folder the hive cannot list: {safe_text(error, 100)}") from None
+        raise (TimedOut if isinstance(error, TimedOut) else HiveError)(f"a folder the hive cannot list: {safe_text(error, 100)}") from None
     return entries, listed
 
 
@@ -6073,7 +6078,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             log(f"{entry['sha'][:12]}: {error}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
-            if "timeout" in str(error):
+            if isinstance(error, TimedOut):
                 outcome.update(result="error", kind="hive", unproven=True)  # a slow machine proves nothing about a candidate
             elif derives(repo, tip, config):
                 outcome.update(result="error", kind="hive")
