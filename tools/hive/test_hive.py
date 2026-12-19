@@ -30013,6 +30013,9 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.word(lines, "members-owner"), self.word(lines, "tasks")), (0, "OK", "OK"), lines)
         self.assertIn("the hive the project pins reads its work from the project's own branches (hive-own/hive/...)", self.text(lines, "members-owner"))
+        self.assertIn("; that holds while members.only lists the members and names it: a project opened to any account (members.only null) reads "
+                      "none of its branches hive-own/..., and its owner then works as its bee no more", self.text(lines, "members-owner"),
+                      "said before an opening: the architect decides it knowing so (a simulated trial of 18 December 2026 learnt it after)")
         # Before the pin, with this doctor's own hive reading them: a note.
         self.published_file(self.CALLER, self.caller(ref="0" * 40))
         code, lines = self.run_doctor("--network")
@@ -30130,22 +30133,28 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertIn("202 (38 day(s) old)", self.text(lines, "members-age"))
 
-    def test_open_to_every_account_the_owner_is_said_free_of_the_floor(self):
-        """Open to every account (members.only null), the repository's owner, a person's account, is a member too, held by no
-        age floor whatever its age: the doctor says so with --network, so that nobody names it in members.trusted for fear
-        it would be refused. An organization's repository, or a pin of an older hive: nothing said."""
+    def test_open_to_every_account_the_owner_works_as_its_bee_no_more(self):
+        """Open to every account (members.only null), the run reads none of its owner's branches hive-own/... (discover,
+        OWN_UNREAD; docs/protocol.md, "The project's owner, as its own bee"): the repository's owner, a person's account,
+        which GitHub lets fork nothing of its own, works as its bee no more. The doctor says so, a NOTE, with --network where
+        the owner is a person's account the file does not ban, and wherever the clone holds such branches, counted, never
+        named. Simulated trial of 18 December 2026: the architect's AI promised the owner's bee for after the opening, and
+        found the rule only once the person could no longer choose."""
         self.healthy()
         self.members(None)
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
         self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
         code, lines = self.run_doctor("--network")
-        self.assertEqual(self.word(lines, "members-owner"), "OK", lines)
-        self.assertIn("the repository's owner (account 101) works from the project's own branches (hive-own/hive/...) with none of the guards "
-                      "meant for unknown accounts (no age floor,", self.text(lines, "members-owner"))
-        self.assertIn("whatever its age: members.trusted need not name it", self.text(lines, "members-owner"))
+        self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
+        said = self.text(lines, "members-owner")
+        self.assertIn("the project is open to any account (members.only null), and the hive reads its owner's branches hive-own/... only where "
+                      "members.only lists the members and names the owner (docs/protocol.md, \"The project's owner, as its own bee\"): the "
+                      "repository's owner (account 101), which GitHub lets fork nothing of its own, works as its bee no more while the project is so "
+                      "open. Listing the members again, the owner's account among them, brings its bee back", said)
+        self.assertNotIn("members.trusted need not name it", said, "nothing promised of a bee no run reads")
         self.assertNotIn("user/101", self.asked, "its age is not asked: it does not matter")
-        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing promised.
+        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing said of it.
         for banned in ([101], ["LEAD"], ["lead"]):
             with self.subTest(banned=banned):
                 self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": None, "banned": banned}})
@@ -30153,10 +30162,20 @@ class TestTheDoctorAndTheMembers(Base):
                 self.assertEqual(self.word(lines, "members"), "OK", lines)
                 self.assertIn("; 1 banned", self.text(lines, "members"), "the file loads, the ban read")
                 self.assertEqual(self.said(lines, "members-owner"), [], lines)
+        # The owner's branches of before, left in the repository: counted, without --network too; their names are not said.
         self.members(None)
-        self.published_file(self.CALLER, self.caller(ref=self.old_pin))
-        code, lines = self.run_doctor("--network")
-        self.assertEqual(self.said(lines, "members-owner"), [], "pinned to an older hive: nothing promised")
+        for branch in ("hive-own/hive/ready", "hive-own/hive/submit/toy-0001"):
+            leads_git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=self.w.published)
+        code, lines = self.run_doctor()
+        self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
+        said = self.text(lines, "members-owner")
+        self.assertIn("its owner works as its bee no more while it is so open; 2 branch(es) hive-own/... of the clone, its work of before, are read "
+                      "by no run now", said)
+        self.assertNotIn("toy-0001", said)
+        # Listed again, the owner among them: no such note.
+        self.members([101], floor=0)
+        code, lines = self.run_doctor()
+        self.assertEqual(self.said(lines, "members-owner"), [], lines)
 
     def test_the_trust_presets_map_the_invitation_onto_the_trusted_level(self):
         entry = next(e for e in json.loads((REGISTRY / "hive/settings.json").read_text())["settings"] if e.get("key") == "members.all_trusted")

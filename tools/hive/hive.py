@@ -14004,15 +14004,8 @@ def doctor_members(out, seen):
             out.say("NOTE", "members-open", "the project is open to every account with values laxer than the open preset's: " + ", ".join(laxer)
                     + ". The bootstrap's LATER lines for --opening open give every value an opening writes (docs/architect.md, \"8. Inviting\")")
     reach = members_reach(seen)
-    if only is None and reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
-            and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) \
-            and own_path_pinned(seen) == "pinned" and trust_pinned(seen) == "pinned":
-        # (Open to every account, the repository's owner, a person's account, is a member too: the age floor never holds it,
-        # whatever its age, so that no one names it in members.trusted for fear it would. Banned by its number or its
-        # login, as barred reads the file, it is no member: nothing said.)
-        out.say("OK", "members-owner", f"the repository's owner (account {reach['repo_owner']}) works from the project's own branches "
-                                       f"({OWN_PREFIX}hive/...) with none of the guards meant for unknown accounts (no age floor, wait, day's "
-                                       "count or place in the bound on active members), whatever its age: members.trusted need not name it")
+    if only is None:
+        doctor_open_owner(out, seen, reach)
     if reach["unasked"]:
         out.say("CANNOT", "members-age", reach["unasked"])
         return
@@ -14037,7 +14030,8 @@ def doctor_members(out, seen):
             out.say("OK", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own, "
                                            f"and the hive the project pins reads its work {where}"
                                            + ("; the owner works with none of the guards meant for unknown accounts (no age floor, wait, day's count "
-                                              "or place in the bound on active members)" if trust_pinned(seen) == "pinned" else ""))
+                                              "or place in the bound on active members)" if trust_pinned(seen) == "pinned" else "")
+                                           + f"; {OWN_WHILE_LISTED}")
         elif reach["own_path"] == "to-pin":
             out.say("NOTE", "members-owner", f"the account {reach['owner']}, listed, owns the repository: GitHub lets it fork nothing of its own; "
                                              f"once the pin names a hive that reads its work {where} (this doctor's own does), it works so")
@@ -14048,6 +14042,31 @@ def doctor_members(out, seen):
                     + ("nobody can take a task" if alone else "that account cannot take a task")
                     + f". Pin a hive that reads its work from {branches}; or move the repository to an organization, or invite another account "
                     "(.claude/skills/bee-architect/, section 4)")
+
+
+# What the run holds of the owner's own branches (discover, own_branches_listed, OWN_UNREAD; docs/protocol.md, "The project's
+# owner, as its own bee"), said by the doctor before an opening (on the listed owner's line) and after it (doctor_open_owner).
+OWN_WHILE_LISTED = (f"that holds while members.only lists the members and names it: a project opened to any account (members.only null) "
+                    f"reads none of its branches {OWN_PREFIX}..., and its owner then works as its bee no more")
+
+
+def doctor_open_owner(out, seen, reach):
+    """A project open to any account (members.only null) reads none of its owner's branches of its own repository
+    (OWN_PREFIX): its owner, which GitHub lets fork nothing of its own, works as its bee no more while it is so open. NOTE
+    members-owner, said where it matters: the repository's owner is a person's account (with --network; one the file bans
+    is no member, and nothing is said of it), or the clone holds branches under OWN_PREFIX, the owner's work of before,
+    which no run reads now (counted, never named: their names are whatever was pushed there)."""
+    owner = reach["repo_owner"] if reach["repo_owner"] is not None and reach.get("repo_owner_login") is not None \
+        and not barred({"id": reach["repo_owner"], "login": reach["repo_owner_login"]}, seen.config) else None
+    left = sum(1 for name in seen.branches if name.startswith(OWN_PREFIX))
+    if owner is None and not left:
+        return
+    out.say("NOTE", "members-owner", "the project is open to any account (members.only null), and the hive reads its owner's branches "
+            f"{OWN_PREFIX}... only where members.only lists the members and names the owner (docs/protocol.md, \"The project's owner, as its "
+            "own bee\"): " + (f"the repository's owner (account {owner}), which GitHub lets fork nothing of its own, works as its bee no more "
+                              "while the project is so open" if owner is not None else "its owner works as its bee no more while it is so open")
+            + (f"; {left} branch(es) {OWN_PREFIX}... of the clone, its work of before, are read by no run now" if left else "")
+            + ". Listing the members again, the owner's account among them, brings its bee back")
 
 
 MEMBERS_ASKED_MOST = 20  # the listed accounts the doctor asks GitHub about with --network (GitHub answers 60 questions an hour with no account)

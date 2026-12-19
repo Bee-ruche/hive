@@ -197,7 +197,12 @@ ledger name the owner's account number and, as the fork, the repository's own nu
 the owner's work, not the project's history; for every other fork they are the project's, as any branch of it. What
 another account pushes there is never held against the owner (no strike), though while more branches stand there than
 a fork's bound the repository holds nothing for the hive, as a fork would not. A project open to any account, or one
-whose owner is an organization, reads no such branch.
+whose owner is an organization, reads no such branch. **So the owner's account stops working as the project's bee once
+the project opens to any account** (`members.only` null): GitHub lets it fork nothing of its own, and its branches
+`hive-own/…` are read by no run from then on, a deal it holds there included, however old the account and whatever the
+file trusts. Its tool says so and asks for nothing (`CANNOT-ASK`), and `hive.py doctor` notes it (`members-owner`). A
+file that lists its members again, the owner's account among them, brings it back. An architect who means to open
+their project decides it knowing so ([architect.md](architect.md), step 5).
 
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
 new branches hold more bytes than one fetch may write (four times what the project takes from one candidate: 128 MiB
