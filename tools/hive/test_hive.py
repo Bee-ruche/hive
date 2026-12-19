@@ -32666,17 +32666,41 @@ class TestTheEstimate(unittest.TestCase):
         self.assertEqual(self.cadence(watchdog), {"next_minutes": None, "schedule": False}, "a schedule of a workflow that calls no run deals nothing")
         self.assertEqual(hive.run_cadence([], "main"), {"next_minutes": None, "schedule": False})
 
+    def test_a_hostile_repository_is_read_short_and_fast(self):
+        """Each line that calls the run or its next.yml is read with the lines of its job around it: past
+        CADENCE_LINES_MOST of them in all, or CADENCE_SECONDS, the reading stops, and how the runs come is not known
+        (None: « unknown » for the estimate). A workflow that does not name the hive's run is not read further."""
+        uses = "    uses: Bee-ruche/hive/.github/workflows/run.yml@" + "a" * 40
+        asks = "    uses: Bee-ruche/hive/.github/workflows/next.yml@" + "a" * 40
+        example = (".github/workflows/hive.yml", self.CALLER.read_text(encoding="utf-8").replace("0" * 40, "a" * 40).split("\n"))
+        noise = [(f".github/workflows/ci{n}.yml", ["on: push", "jobs:", "  x:", *[f"    # {'y' * 200}"] * 1000]) for n in range(99)]
+        for why, files, expected in (
+                ("2700 lines that call the run, in each of 100 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", *[uses] * 2700])
+                                                                        for n in range(100)], None),
+                ("a run's job and 5000 lines that call next.yml", [(".github/workflows/hive.yml", ["jobs:", "  hive:", uses, "  next:", *[asks] * 5000])], None),
+                ("one line that calls the run in each of 30 files", [(f".github/workflows/w{n}.yml", ["jobs:", "  hive:", uses]) for n in range(30)], None),
+                ("99 workflows that name no run, and the example caller", noise + [example], {"next_minutes": 20, "schedule": True})):
+            with self.subTest(why):
+                started = time.monotonic()
+                self.assertEqual(hive.run_cadence(files, "main"), expected)
+                self.assertLess(time.monotonic() - started, 3, "bounded")
+        with mock.patch.object(hive, "CADENCE_SECONDS", -1):
+            self.assertIsNone(hive.run_cadence([example], "main"), "past its time: not known")
+        self.assertEqual(hive.run_cadence([example] * (hive.CADENCE_LINES_MOST // 2), "main")["next_minutes"], 20, "two lines a file, up to the bound")
+
 
 class TestTheEstimateLine(Volunteer):
     """next --within, as a worker runs it: beside ASK, the ESTIMATE line, from the feed the hive's run wrote and the
     project's caller, read at the commit the project's own address announces, through this tool's own hashing
     (workflows_in); without --within, next says what it always said."""
 
-    def caller(self, text):
-        """A caller on the project's published branch, at a commit of its own (the settings unchanged)."""
-        place = self.w.published / ".github/workflows/hive.yml"
-        place.parent.mkdir(parents=True, exist_ok=True)
-        place.write_text(text, encoding="utf-8")
+    def caller(self, text, **more):
+        """A caller on the project's published branch, and the workflows `more` names (file name: its text), at a commit
+        of their own (the settings unchanged)."""
+        for name, content in {"hive.yml": text, **more}.items():
+            place = self.w.published / ".github/workflows" / name
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_text(content, encoding="utf-8")
         for command in (("add", "-A"), ("commit", "--quiet", "-m", "the caller"),
                         ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
             leads_git(*command, cwd=self.w.published)
@@ -32716,6 +32740,18 @@ class TestTheEstimateLine(Volunteer):
         self.assertIn("but no job of the project's caller asks for its next run", self.within()[1], self.err)
         self.caller(pinned)
         self.assertIn("\nESTIMATE likely within 35 minutes: ", self.within()[1], self.err)
+
+    def test_workflows_heavier_than_the_tool_reads_in_all_give_no_time(self):
+        """The workflows are read up to CADENCE_BYTES together: past it, how the runs come is not known here, and the
+        estimate gives no time (the command goes on)."""
+        self.w.run()
+        example = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        pinned = example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}")
+        bulky = f"# {'x' * 200}\n" * (hive.WORKFLOW_BYTES // 205)  # (each under WORKFLOW_BYTES, together past CADENCE_BYTES)
+        self.caller(pinned, **{f"big{n}.yml": bulky for n in range(hive.CADENCE_BYTES // len(bulky) + 1)})
+        code, said = self.within()
+        self.assertEqual((code, said.splitlines()[1].split(", but ")[1]), (0, "the project's workflows could not be read here: its next run cannot be "
+                                                                              "foreseen"), self.err)
 
 
 class TestTheProofCheck(unittest.TestCase):

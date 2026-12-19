@@ -20563,6 +20563,10 @@ def room_line(room, lag=None):
 
 NEXT_MINUTES_SAID = re.compile(r"[1-9][0-9]{1,2}")  # next_minutes as the example caller writes it: a whole number, unquoted
 WORKFLOW_ON = re.compile(r"""(?:on|"on"|'on')\s*:\s*""")  # a workflow's « on: », alone on its line, at the file's first depth
+RUN_NAMED = ".github/workflows/run.yml@"  # what a workflow that calls the hive's run holds, in whatever form (compared in lower case)
+CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
+CADENCE_SECONDS = 5  # the longest run_cadence spends on them
+CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
 
 
 def run_cadence(files, published):
@@ -20576,12 +20580,30 @@ def run_cadence(files, published):
     « if: ${{ !cancelled() && github.ref == 'refs/heads/<published>' }} », its « needs: » naming that job, given
     actions: write, and next_minutes a whole number from 10 to 180; of several, the shortest. The schedule counts where
     that workflow's « on: » holds « schedule: » with a cron, as the example caller writes it (GitHub starts few of the
-    runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does."""
-    branch, minutes, scheduled = f"refs/heads/{published}", None, False
+    runs it is asked for: docs/hosting.md, "GitHub starts it when it can"). Nothing here decides anything a run does.
+    A workflow that does not name the hive's run (RUN_NAMED) is not read further. None where the reading is cut short by
+    its bounds, which a workflow the example caller's way never reaches: more than CADENCE_LINES_MOST lines that call the
+    run or its next.yml in all, or more than CADENCE_SECONDS (each such line is read with the lines of its job, around
+    it): then how the runs come is not known."""
+    branch, minutes, scheduled, seen = f"refs/heads/{published}", None, False, 0
+    deadline = time.monotonic() + CADENCE_SECONDS
     for _, lines in files:
-        runs = {}  # the jobs that call the run on the published branch: name -> the commit they call it at
+        if time.monotonic() > deadline:
+            return None
+        if not any(RUN_NAMED in line.lower() for line in lines):
+            continue
+        called = []  # the lines that call the run or its next.yml: (index, the run's match, next.yml's match)
         for index, line in enumerate(lines):
-            used = CALLER_USES.fullmatch(line)
+            run, ask = CALLER_USES.fullmatch(line), CALLER_NEXT.fullmatch(line)
+            if run or ask:
+                seen += 1
+                if seen > CADENCE_LINES_MOST:
+                    return None
+                called.append((index, run, ask))
+        runs = {}  # the jobs that call the run on the published branch: name -> the commit they call it at
+        for index, used, _ in called:
+            if time.monotonic() > deadline:
+                return None
             if not used or not is_sha(used.group(1)) or used.group(1) == NO_COMMIT:
                 continue
             written, _ = job_keys(lines, index)
@@ -20591,8 +20613,9 @@ def run_cadence(files, published):
         if not runs:
             continue
         scheduled = scheduled or asks_schedule(lines)
-        for index, line in enumerate(lines):
-            used = CALLER_NEXT.fullmatch(line)
+        for index, _, used in called:
+            if time.monotonic() > deadline:
+                return None
             if not used or used.group(1) not in runs.values():
                 continue
             written, _ = job_keys(lines, index)
@@ -20615,7 +20638,7 @@ def asks_schedule(lines):
     """Whether a workflow's « on: », alone on its line at the file's first depth, asks GitHub's schedule for runs: a
     « schedule: » below it, and a « cron: » below that, in the block form the example caller writes."""
     for index, line in enumerate(lines):
-        if WORKFLOW_ON.fullmatch(without_comment(line)):
+        if line[:1] in ("o", '"', "'") and WORKFLOW_ON.fullmatch(without_comment(line)):
             below = children(lines, index)
             return any(re.match(r"schedule\s*:", item) for item in below) and any(re.search(r"\bcron\s*:", item) for item in below)
     return False
@@ -20626,7 +20649,8 @@ def workflows_in(objects, commit):
     them, read in a worker's clone as bytes this tool hashes (Objects), as settings_in reads the settings: the commit,
     its folders .github and .github/workflows, and the plain files there whose names end in .yml or .yaml, the first
     WORKFLOWS_MOST of them by name, each of WORKFLOW_BYTES at most (a larger one is left out). No such folder: none.
-    Read as text, never run."""
+    None where they hold more than CADENCE_BYTES together: the reading stops there (a file is read whole before it is
+    weighed, so one larger than that is read once, and no other after it). Read as text, never run."""
     folder = commit_header(objects.held("commit", commit))[0]
     for name in WORKFLOWS_FOLDER.encode().split(b"/"):
         entry = folder_listing(objects.held("tree", folder)).get(name)
@@ -20635,9 +20659,12 @@ def workflows_in(objects, commit):
         folder = entry[1]
     listed = [(name, sha) for name, (mode, sha) in sorted(folder_listing(objects.held("tree", folder)).items())
               if mode in (0o100644, 0o100755) and name.endswith((b".yml", b".yaml"))][:WORKFLOWS_MOST]
-    files = []
+    files, read = [], 0
     for name, sha in listed:
         data = objects.held("blob", sha)
+        read += len(data)
+        if read > CADENCE_BYTES:
+            return None
         if len(data) <= WORKFLOW_BYTES:
             files.append((f"{WORKFLOWS_FOLDER}/{name.decode('utf-8', errors='replace')}", data.decode("utf-8", errors="replace").split("\n")))
     return files
@@ -20646,11 +20673,13 @@ def workflows_in(objects, commit):
 def caller_cadence(clone, commit, published):
     """run_cadence of the project's published commit, read in the worker's clone as bytes this tool hashes
     (workflows_in), or None where it cannot be read there (an object the clone lacks, one larger than this tool reads, a
-    folder git would not write): the estimate then gives no time, and the command goes on. An object that is not what
-    its name says stops the command, as everywhere (NotPlain)."""
+    folder git would not write, workflows past the bounds of workflows_in or run_cadence): the estimate then gives no
+    time, and the command goes on. An object that is not what its name says stops the command, as everywhere
+    (NotPlain)."""
     try:
         with Objects(clone) as objects:
-            return run_cadence(workflows_in(objects, commit), published)
+            files = workflows_in(objects, commit)
+            return None if files is None else run_cadence(files, published)
     except NotPlain:
         raise
     except HiveError:
