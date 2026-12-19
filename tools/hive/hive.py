@@ -21530,9 +21530,29 @@ RUN_NAMED = f"{HIVE_REPOSITORY.lower()}/.github/workflows/run.yml@"  # what a wo
 # and value quoted or not, and the ref it calls it at: read on the line with its comment taken out (without_comment), so
 # that a comment or another key's value that names the run calls nothing.
 RUN_USED = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?""" + re.escape(HIVE_REPOSITORY) + r"""/\.github/workflows/run\.yml@([^\s"'#,{}\[\]]+)""", re.I)
+# The same key that calls the run of any hive, as owner/name (run_elsewhere): another hive's run is named, never followed.
+RUN_ANY = re.compile(r"""(?:^\s*(?:-\s*)?|[{,]\s*)["']?uses["']?\s*:\s*["']?([A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100})/\.github/workflows/run\.yml@"""
+                     r"""([^\s"'#,{}\[\]]+)""", re.I)
 CADENCE_LINES_MOST = 20  # the most lines that call the hive's run or its next.yml, in all a project's workflows, run_cadence reads
 CADENCE_SECONDS = 5  # the longest run_cadence spends on them
 CADENCE_BYTES = 4 * WORKFLOW_BYTES  # the most workflows_in reads of a worker's clone, all its files together
+
+
+def run_elsewhere(files):
+    """The other hives whose run a workflow calls (files: [(path, its lines)], as run_cadence takes them; read as text,
+    never run): the owner/name of each key « uses: » that calls a run.yml of a repository other than this hive's own
+    (HIVE_REPOSITORY), at a ref other than the forty zeros, as RUN_USED reads this hive's (RUN_ANY), sorted, a few at
+    most; [] for none. The listing names them: a project of another hive is listed on that hive's page."""
+    found = set()
+    for _, lines in files:
+        for line in lines:
+            if ".github/workflows/run.yml@" not in line.lower():
+                continue
+            found |= {used.group(1) for used in RUN_ANY.finditer(without_comment(line))
+                      if used.group(1).casefold() != HIVE_REPOSITORY.casefold() and used.group(2) != NO_COMMIT}
+            if len(found) >= CALLERS_SHOWN:
+                return sorted(found)
+    return sorted(found)
 
 
 def run_cadence(files, published):

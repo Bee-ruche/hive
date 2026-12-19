@@ -37,12 +37,12 @@ say: the project's architect writes that state, and the checks believe it as far
               run after each run (the hive's next.yml, as hive.run_cadence reads it: the doctor's line next-run, OK), or
               a run wrote its feed less than SCHEDULED_HOURS hours ago (whatever starts its runs: GitHub's schedule,
               which starts few of the runs it is asked for, docs/hosting.md, "GitHub starts it when it can", or
-              another). It fails where every workflow file was read and none calls the run of this hive
-              (hive.run_cadence's « calls », on this hive's own address, hive.HIVE_REPOSITORY: a project of another
-              hive is listed on that hive's page, not here), whatever its feed says. A project is never dropped for a
-              form this reader does not know: a workflow that calls the run in another form, or workflows past the
-              reader's bounds, pass with a note. Read from the published commit the state's read fetched, as text,
-              never run.
+              another). A project is never dropped for a form this reader does not know: past those, it fails only
+              where every workflow file was read and none calls the hive's run (hive.run_cadence's « calls », this
+              hive's run: hive.HIVE_REPOSITORY's); a workflow that calls it in another form, or workflows past the
+              reader's bounds, pass with a note. And it fails, whatever its feed says, where no workflow calls this
+              hive's run and one calls another hive's (hive.run_elsewhere): a project of another hive is listed on that
+              hive's own page, not here. Read from the published commit the state's read fetched, as text, never run.
   warning     its README (GitHub's API), once what no reader is shown is taken out (HTML comments, CDATA sections,
               processing instructions, declarations: HIDDEN, each to the end of the file when left open), holds the
               entry line (ENTRY_LINE, with the project's name) as a whole line of its own (between line ends LF, CR LF
@@ -196,6 +196,8 @@ def public_state(repository):
                 files, unread = hive.workflow_files(folder, read[3])
                 cadence = hive.run_cadence(files, read[0]["published"])
                 cadence = None if cadence is None else {**cadence, "whole": listed.returncode == 0 and not unread}  # (every file read, or not)
+                elsewhere = hive.run_elsewhere(files)  # (the other hives whose run a workflow calls: named only when there are some)
+                cadence = {**cadence, "elsewhere": elsewhere} if cadence is not None and elsewhere else cadence
             except hive.HiveError:
                 cadence = None
     finally:
@@ -437,11 +439,13 @@ class Listing:
         """The check « cadence », from how the project's runs come (hive.run_cadence on its published commit, with
         « whole »: every workflow file read; or None where it was not read, or the reader's bounds cut it short) and the
         instant its feed says a run wrote it (or None): (passed, what was found). A project is never dropped for a form
-        this reader does not know: it fails only where every workflow was read and none calls the hive's run (this
-        hive's, hive.HIVE_REPOSITORY: a project of another hive is listed on that hive's page, whatever its feed says),
-        or, the run called in a form this reader does not take apart, where no run wrote its feed within SCHEDULED_HOURS."""
-        if isinstance(cadence, dict) and cadence.get("whole", True) and "calls" in cadence and not cadence["calls"]:
-            return False, f"no workflow of its published branch calls the run of this hive, {hive.HIVE_REPOSITORY}"
+        this reader does not know: it fails only where every workflow was read, none calls the hive's run, and no run
+        wrote its feed within SCHEDULED_HOURS. And it fails, whatever its feed says, where no workflow calls this hive's
+        run and one calls another hive's, in a form this reader knows (« elsewhere », hive.run_elsewhere): a project of
+        another hive is listed on that hive's own page."""
+        if isinstance(cadence, dict) and cadence.get("elsewhere") and not cadence.get("calls"):
+            return False, (f"a workflow of its published branch calls the run of another hive ({', '.join(cadence['elsewhere'][:3])}), "
+                           f"none this hive's ({hive.HIVE_REPOSITORY}): a project is listed on the page of the hive it runs on")
         aged = written is not None and written <= self.instant + AHEAD
         hours = max((self.instant - written).total_seconds() / 3600, 0) if aged else None
         fresh = aged and self.instant - written <= dt.timedelta(hours=SCHEDULED_HOURS)

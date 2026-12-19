@@ -241,6 +241,15 @@ class TestTheChecks(Case):
                          ([], "a run wrote its feed 1.0 hours ago (2 at most); a schedule starts its run"))
         self.assertEqual(found(lambda p: setattr(p, "cadence", none)), ([], "a run wrote its feed 1.0 hours ago (2 at most)"),
                          "runs seen lately, whatever starts them")
+        # A project whose workflows call another hive's run, and none this hive's, is not listed here, whatever its feed or
+        # its chain of runs says: it is listed on the page of the hive it runs on. Beside a call of this hive's, it is named
+        # nowhere: the run this hive's tools read is this hive's.
+        elsewhere = f"a workflow of its published branch calls the run of another hive (copy-owner/hive-copy), none this hive's ({hive.HIVE_REPOSITORY})"
+        for cadence in ({**none, "elsewhere": ["copy-owner/hive-copy"]}, {**none, "next_minutes": 20, "elsewhere": ["copy-owner/hive-copy"]}):
+            failed, said = found(lambda p: setattr(p, "cadence", cadence))
+            self.assertEqual((failed, said.startswith(elsewhere)), (["cadence"], True), said)
+        self.assertEqual(found(lambda p: setattr(p, "cadence", {**none, "next_minutes": 20, "calls": True, "elsewhere": ["copy-owner/hive-copy"]})),
+                         ([], "each run asks for the next one, every 20 minutes (next.yml)"))
         self.assertEqual(found(stale(none, "2026-12-02T10:00:00Z"))[0], [], "two hours to the second")
         self.assertEqual(found(stale(none)), (["cadence"], "no workflow of its published branch calls the hive's run, and its feed is 2.0 hours "
                                                            "old (2 hours at most)"))
@@ -856,7 +865,7 @@ class TestTheHomeWorkflow(unittest.TestCase):
         self.assertIn("    if: needs.build.outputs.home == 'yes' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' "
                       "|| vars.HOME_PAGES == 'true')\n", deploy)
         self.assertNotIn("bee-ruche", body.lower())
-        self.assertIn("    outputs:\n      home: ${{ steps.address.outputs.home }}\n", build)
+        self.assertIn("    outputs:\n      home: ${{ steps.address.outputs.home }}\n    permissions:\n", build)
         steps = build.split("    steps:\n")[1].split("      - ")[1:]
         self.assertTrue(steps[0].startswith("uses: actions/checkout@"), steps[0])
         self.assertTrue(steps[1].startswith("name: This repository is the hive its tools/hive/address names (another makes no page)\n"
