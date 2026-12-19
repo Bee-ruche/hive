@@ -7225,9 +7225,10 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"may be judging candidates: the next starts once it ends, which nobody can foresee|the project's next run was due by {INSTANT} and no "
     rf"run has written its feed since {INSTANT}: a run may be judging, or its runs have stopped)",
     rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and the project's runs come about "
-    rf"every [1-9][0-9]* minutes: the next is due by {INSTANT}; other members may ask too, and the hive deals in its own order",
-    rf"ESTIMATE nothing before {INSTANT}: the project's runs come about every [1-9][0-9]* minutes, and its next is due by {INSTANT}: its deals "
-    rf"come past the bound; an ask made after {INSTANT} has them within it",
+    rf"every [1-9][0-9]* minutes: the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
+    r"its own order",
+    rf"ESTIMATE nothing before {INSTANT}: the project's runs come about every [1-9][0-9]* minutes, and the first an ask made now can reach is "
+    rf"due by {INSTANT}: its deals come past the bound; an ask made after {INSTANT} has them within it",
     r"ESTIMATE unknown: the feed lists more tasks than this tool weighs",
     r"ESTIMATE unknown: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an acceptance of its own on the project; "
     r"no other task of tier [123] or below does",
@@ -32548,16 +32549,27 @@ class TestTheEstimate(unittest.TestCase):
         return form, why
 
     def test_free_tasks_and_a_chain_of_runs_give_a_time_rounded_up_to_the_looks(self):
-        """The next run starts next_minutes after the last one began at the latest, and that one wrote the feed after it
-        began: its deals are in the state ESTIMATE_RUN_MINUTES later."""
+        """The next run is due by the feed's instant and next_minutes (the last one wrote the feed after it began): its
+        deals are in the state ESTIMATE_RUN_MINUTES later."""
         feed = self.feed(self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", tier=2, files=["b.c"]))
         self.assertEqual(self.said(feed), ("likely within 30 minutes", "2 task(s) of tier 3 or below look free, and the project's runs come about "
-                                           "every 20 minutes: the next is due by 2026-11-12T12:15:00Z; other members may ask too, and the hive "
-                                           "deals in its own order"))
-        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:25:00Z", 5)):
+                                           "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:15:00Z; other members "
+                                           "may ask too, and the hive deals in its own order"))
+        for written, minutes in (("2026-11-12T11:52:00Z", 30), ("2026-11-12T11:41:00Z", 20), ("2026-11-12T11:40:00Z", 15)):
             with self.subTest(written=written):
                 self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
         self.assertTrue(self.said(feed, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "a worker's own tier and below")
+
+    def test_an_ask_made_once_the_next_run_is_due_waits_for_the_one_after(self):
+        """The next run is due by the feed's instant and next_minutes: once that instant is past, the run may be under
+        way, its plan having read the asks already. An ask made then reaches the run after it (review M2: the feed of
+        11:35, twenty-minute runs, at 12:00, was « likely within 10 minutes »)."""
+        feed = self.feed(self.entry("toy-0001"), written="2026-11-12T11:35:00Z")
+        self.assertEqual(self.said(feed), ("likely within 30 minutes", "1 task(s) of tier 3 or below look free, and the project's runs come about "
+                                           "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:15:00Z; other members "
+                                           "may ask too, and the hive deals in its own order"))
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:25:00Z"})[0], "likely within 20 minutes", "due at 11:45: the one after")
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:24:59Z"})[0], "unknown", "past its allowance: late")
 
     def test_no_time_where_none_can_be_worked_out(self):
         feed = self.feed(self.entry("toy-0001"))
@@ -32583,8 +32595,9 @@ class TestTheEstimate(unittest.TestCase):
     def test_nothing_only_where_no_ask_made_now_can_be_dealt_within_the_bound(self):
         # The chain's next run comes past the bound: the instant after which an ask has its deals within it.
         self.assertEqual(self.said(self.feed(self.entry("toy-0001")), cadence={"next_minutes": 180, "schedule": False}),
-                         ("nothing before 2026-11-12T13:40:00Z", "the project's runs come about every 180 minutes, and its next is due by "
-                          "2026-11-12T14:55:00Z: its deals come past the bound; an ask made after 2026-11-12T13:40:00Z has them within it"))
+                         ("nothing before 2026-11-12T13:40:00Z", "the project's runs come about every 180 minutes, and the first an ask made "
+                          "now can reach is due by 2026-11-12T14:55:00Z: its deals come past the bound; an ask made after 2026-11-12T13:40:00Z "
+                          "has them within it"))
         # Every task left held, or sharing a file with one held: the first deal held ends with the project's grace.
         held = {"x": {"task": "toy-0001", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": False}}
         busy = self.feed(self.entry("toy-0001", "dealt", files=["a.c"]), self.entry("toy-0002", files=["a.c"]), deals=held)
@@ -32721,8 +32734,9 @@ class TestTheEstimateLine(Volunteer):
         self.caller(example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}"))
         code, said = self.within()
         self.assertEqual((code, self.spoken(said)[1]), (0, f"ESTIMATE likely within 35 minutes: {every} task(s) of tier 3 or below look free, and "
-                                                           "the project's runs come about every 20 minutes: the next is due by 2026-11-12T12:20:00Z; "
-                                                           "other members may ask too, and the hive deals in its own order"), self.err)
+                                                           "the project's runs come about every 20 minutes: the first an ask made now can reach is "
+                                                           "due by 2026-11-12T12:20:00Z; other members may ask too, and the hive deals in its own "
+                                                           "order"), self.err)
         self.assertTrue(self.within("--tier", "1")[1].splitlines()[1].startswith(f"ESTIMATE likely within 35 minutes: {first} task(s) of tier 1 "))
         self.assertEqual(self.next(), (0, ASK), "and without it, still the same")
         for wrong in (("--tier", "4"), ("--tier", "0")):

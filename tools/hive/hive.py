@@ -20695,8 +20695,9 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
     began, never sooner (or as soon as that one ends, where it ran longer), and the last run wrote its feed after it
     began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's instant and
-    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later; and a deal a member holds ends at its time, with
-    the project's grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
+    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due reaches the one
+    after it (its plan may have read the asks already); and a deal a member holds ends at its time, with the project's
+    grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
     already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
     « unknown ». « nothing » only where an ask made now cannot be dealt within the bound: no task left of a tier the
     worker takes (published since the feed included), none free before the first deal held ends, or the next run due
@@ -20751,18 +20752,22 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     if judging:
         return "unknown", f"{looks}, but a run may be judging candidates: the next starts once it ends, which nobody can foresee"
     due = written + dt.timedelta(minutes=minutes)
-    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
-    if ready < at:
+    if due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES) < at:
         return "unknown", (f"{looks}, but the project's next run was due by {iso(due)} and no run has written its feed since {iso(written)}: "
                            "a run may be judging, or its runs have stopped")
+    if at > due:
+        # The run due by then is due now, or under way: its plan may have read the asks already, so an ask made now
+        # reaches the one after it.
+        due += dt.timedelta(minutes=minutes)
+    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
     if ready <= bound:
         steps = max(1, math.ceil((ready - at).total_seconds() / 60 / ESTIMATE_LOOK_MINUTES))
         return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and the project's runs come about every {minutes} minutes: "
-                                                                       f"the next is due by {iso(due)}; other members may ask too, and the "
-                                                                       "hive deals in its own order")
+                                                                       f"the first an ask made now can reach is due by {iso(due)}; other members "
+                                                                       "may ask too, and the hive deals in its own order")
     back = ready - dt.timedelta(minutes=within)
-    return f"nothing before {iso(back)}", (f"the project's runs come about every {minutes} minutes, and its next is due by {iso(due)}: its "
-                                          f"deals come past the bound; an ask made after {iso(back)} has them within it")
+    return f"nothing before {iso(back)}", (f"the project's runs come about every {minutes} minutes, and the first an ask made now can reach is "
+                                          f"due by {iso(due)}: its deals come past the bound; an ask made after {iso(back)} has them within it")
 
 
 def feed_family(feed, task_id):
