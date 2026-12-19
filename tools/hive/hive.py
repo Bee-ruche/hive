@@ -903,6 +903,19 @@ def git_failed(args, result):
     return HiveError(f"git {args[0]} failed ({result.returncode}): {safe_text(result.stderr.strip(), 300)}")
 
 
+# The head of what a git call of the hive's raises, in the hive's own words: its command, then « failed » and its exit
+# code, or the time it did not answer within, or the kind of error that kept it from starting (git_failed, git, git_raw,
+# git_capped). What follows is git's, which may quote a candidate's paths and refs.
+GIT_CALL_SAID = re.compile(r"git [!-~]+(?: failed(?: \(-?[0-9]+\))?|: timeout after [0-9]+ s|: [A-Za-z]+)")
+
+
+def git_call_said(error):
+    """What the log says of an error of the hive's on a candidate: the head of a git call's in the hive's own words
+    (GIT_CALL_SAID), never git's words; and of any other, that its words are not repeated."""
+    said = GIT_CALL_SAID.match(str(error))
+    return said.group() if said else "the hive could not derive it (its words are not repeated)"
+
+
 def git_capped(repo, *args, limit, timeout=300, env=None):
     """The output (bytes) of a git command that lists one object of a candidate, or None if it is longer than `limit` bytes:
     the command is stopped there, so that what the hive reads does not grow with what a fork sends."""
@@ -6075,7 +6088,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
         except AssertionError:
             raise  # (an invariant of the hive's own that does not hold: never a candidate's doing, and never quiet)
         except HiveError as error:  # (git's failures on the candidate, a git that cannot start among them: LAUNCH_FAILURES)
-            log(f"{entry['sha'][:12]}: {error}")
+            log(f"{entry['sha'][:12]}: {git_call_said(error)}")
             # A failure to derive is the candidate's doing only if the hive's machine works: it is asked to derive the
             # project's own tip. If it cannot, nobody is marked for the breakdown and nothing more is tried.
             if isinstance(error, TimedOut):
