@@ -513,11 +513,12 @@ The hive's part is the same for every project:
   out whole, is `CANNOT unit-unchecked`, never a FAIL;
 - the log, bounded.
 
-The bootstrap fills the project's part, which is shown to the person whole, and they type their yes to it at their
+The bootstrap fills the project's part, which is shown to the person (up to 400 lines; the whole file, up to 800, where
+the rest is not the skeleton; past that, how many lines were not shown), and they type their yes to it at their
 terminal when they name it in the config (`controller.sh set … private_check=…` shows it): it runs on their machine.
 Reading its shell is for those who can; their AI first tells them in plain words what it does and what they can check
 of it without reading shell (the architect's guide, section 11, step 4). The SHA-256 of
-the bytes shown is kept beside the config (`<owner>__<name>.check-confirmed`, put back with the config when the tick's
+the whole file is kept beside the config (`<owner>__<name>.check-confirmed`, put back with the config when the tick's
 rules refuse a change); `controller.sh digest` and the tick refuse other bytes (`CANNOT check`) until the person runs
 the same `set` again, is shown the check as it now is, and says yes; a config that names a check with no record kept is
 refused the same way. This guards against error and against a check changed unseen, not against a program on the

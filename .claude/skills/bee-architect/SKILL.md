@@ -1839,11 +1839,12 @@ install it.
    pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
    `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
    expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
-   bee's and seeds from `seed`. That part runs on the person's machine: it is shown to them whole, and they type their
-   yes to it, at their terminal, when they name it in the config (`controller.sh install … --private-check <its whole
-   path>`, step 2, which shows it before that yes); a yes an AI relays is not one. **What they can check without
-   reading shell**, said to them in plain words before that yes (a simulated trial of 19 December 2026: a person asked to
-   read 105 lines of shell could not judge them):
+   bee's and seeds from `seed`. That part runs on the person's machine, as shell: `install` shows it to them before their
+   yes (the part written for the project, up to 400 lines, or the whole file, up to 800, where the rest is not the
+   skeleton; past that, it says how many lines it did not show), and they type their yes to it, at their terminal, when
+   they name it in the config (`controller.sh install … --private-check <its whole path>`, step 2); a yes an AI relays
+   is not one. **What they can check without reading shell**, said to them in plain words before that yes (a simulated
+   trial of 19 December 2026: a person asked to read 105 lines of shell could not judge them):
    - **what the hive's part does, the same for every project** (`docs/controller.md`, "The private check, run by the
      tick"; `install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and
      the whole file otherwise): on an accepted commit, before any publication, it fetches the project from GitHub with
@@ -1854,13 +1855,18 @@ install it.
      answers and the held-out file; it pushes nothing and writes nothing on GitHub, the tick runs it with none of the
      controller's credentials, and its word is one line, `PASS`, `FAIL` or `CANNOT`;
    - **what the part you wrote does**, in your words: its units, its cases and how many, the held-out file it reads,
-     and the plain values at its top they can recognize (`PROJECT`, `SANDBOX_DIR`, `HELD_OUT`, the bounds);
+     and the plain values at its top they can recognize (`PROJECT`, `SANDBOX_DIR`, `HELD_OUT`, the bounds); and,
+     read by you in the file itself before you say it, that `unit_of` and `check_unit`, which run as shell on their
+     machine, call only the skeleton's own functions (`sandbox` and `sandbox_trusted` for every container, `fresh`,
+     `seed`, `verdict`) and plain shell, and run no command of their own that reaches the network, git, gh or Docker.
+     Where they do run one, say which, and what for;
    - **what they see themselves**: the self-test below, which must say `PASS` on an accepted commit and `FAIL` on a copy
      one digit wrong, and « PROVEN » in `controller.sh show` after it.
 
    Reading the part itself, between its two FILLED lines, stays offered, for those who read shell; never a step they
-   must pretend to take. Their yes covers the very bytes shown, read or not (`install` keeps their SHA-256 and says
-   « as you read it »): a later change of the check asks it again. Only after that yes, `install` proves the
+   must pretend to take. Their yes covers the whole file, read or not, shown up to that bound (`install` keeps the
+   whole file's SHA-256 and says « as you read it »): where `install` cut it (« and … more lines »), say so and
+   offer them the rest; a later change of the check asks the yes again. Only after that yes, `install` proves the
    check, its self-test, never run before their yes: `--self-test <the last accepted commit> <the published
    branch's tip>`, which you give them with both commits written in, forty hexadecimal digits each, read by you, as
    they cannot know them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse

@@ -21809,7 +21809,9 @@ class TestTheArchitectsGuide(unittest.TestCase):
         who read shell. What it says of the hive's part is the skeleton's, install's and the tick's own."""
         guide = self.flat(".claude/skills/bee-architect/SKILL.md")
         four = guide[guide.index("4. **The private check.**"):guide.index("**Publishing: the second pull request, the one way.**")]
-        for said in ("it is shown to them whole, and they type their yes to it, at their terminal", "a yes an AI relays is not one",
+        for said in ("`install` shows it to them before their yes (the part written for the project, up to 400 lines, or the whole file, "
+                     "up to 800, where the rest is not the skeleton; past that, it says how many lines it did not show), and they type their "
+                     "yes to it, at their terminal", "a yes an AI relays is not one",
                      "**What they can check without reading shell**, said to them in plain words before that yes",
                      "**what the hive's part does, the same for every project**",
                      "runs the commit's code in a container with no network, no token and no capability, its tree read-only",
@@ -21843,13 +21845,29 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIsNone(re.search(r"(?m)^[^#\n]*\bgh\s", skeleton), "the skeleton runs no gh")
         # (what install shows and what its yes covers, as its own words say)
         for said in ("`install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and the whole file "
-                     "otherwise", "Their yes covers the very bytes shown, read or not (`install` keeps their SHA-256 and says « as you read it »): a "
-                     "later change of the check asks it again."):
+                     "otherwise", "Their yes covers the whole file, read or not, shown up to that bound (`install` keeps the whole file's SHA-256 and "
+                     "says « as you read it »): where `install` cut it (« and … more lines »), say so and offer them the rest",
+                     "read by you in the file itself before you say it, that `unit_of` and `check_unit`, which run as shell on their machine, "
+                     "call only the skeleton's own functions (`sandbox` and `sandbox_trusted` for every container, `fresh`, `seed`, `verdict`) "
+                     "and plain shell, and run no command of their own that reaches the network, git, gh or Docker. Where they do run one, say "
+                     "which, and what for"):
             self.assertIn(said, four)
+        self.assertNotIn("shown to them whole", four)
         tool = self.read("tools/hive/controller.sh")
         self.assertIn("""cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$1")""", tool)
         self.assertIn('echo "the whole of $2, which runs on this machine:"', tool)
         self.assertIn("the record of the check as you read it", tool)
+        # (install's bounds on what it shows, and the SHA-256 of the whole file it keeps)
+        for said in ("| head -n 400 |", "head -n 800 \"$1\"", "more lines of it, not shown here: read them in $2 before your yes",
+                     'sum="$(file_sha256 "$2")"', 'cp "$check" "$shown"'):
+            self.assertIn(said, tool)
+        # (the project's part, shell of the person's machine: unit_of and check_unit, between the two FILLED lines, with the
+        # skeleton's functions its comment names)
+        filled = skeleton[skeleton.index("FILLED by the bootstrap"):skeleton.index("FILLED (end)")]
+        for said in ("unit_of() {", "check_unit() {", "« sandbox »", "« sandbox_trusted »", "« verdict »", "« fresh »", "« seed »"):
+            self.assertIn(said, filled)
+        for name in ("sandbox", "sandbox_trusted", "verdict", "fresh", "seed"):
+            self.assertRegex(skeleton, rf"(?m)^{name}\(\) \{{", "a function of the skeleton's own")
 
 
 class TestTheCuttersGuide(unittest.TestCase):
