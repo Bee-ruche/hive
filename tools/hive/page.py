@@ -456,8 +456,8 @@ def attention(tallied, titles):
                           "released": released})
     often.sort(key=lambda item: -item["times"])  # (a stable sort: then by id)
     # What members reported of the tasks left to do (the tally's « signals »): each code with how many established
-    # members said it, and how many other accounts said any; the most reported first. And the alarms: tasks on which an
-    # established member saw the project ask for something other than the task.
+    # members said it, and how many other accounts said any; the most reported first. And the alarms: tasks on which two
+    # established members at least saw the project ask for something other than the task (the tally's, ALARM_MEMBERS).
     reported = []
     for task_id, row in sorted(rows.items()):
         heard = {code: counts["by_established"] for code, counts in row.get("signals", {}).items() if counts["by_established"]}

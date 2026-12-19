@@ -32417,7 +32417,12 @@ class TestTheTallyReadsSignals(unittest.TestCase):
                  # Account 9's first acceptance: it was not established when it said these, which count for nothing.
                  self.deal(9, "toy-0002", "15:00:00"),
                  self.signalled(self.judged(9, "toy-0002", "15:00:00", "15:30:00"), ("more_gain", None), ("felt", "harder"), ("confidence", "high"))]
-        counted = self.tally(*lines)
+        alone = self.tally(*lines)
+        self.assertEqual((alone["alarms"], alone["tasks"]["toy-0004"]["signals"]["off_task_request"]), ([], {"by": 1, "by_established": 1, "values": {}}),
+                         "one established account's word raises no alarm: it stays counted in the task's signals")
+        lines += [self.deal(1, "toy-0004", "16:00:00"), self.given_back(1, "toy-0004", "16:00:00", "16:30:00", ("off_task_request", None))]
+        self.assertEqual(hive.ALARM_MEMBERS, 2)
+        counted = self.tally(*lines)  # (two established members said it: an alarm)
         self.assertEqual((counted["headroom"], counted["disagreements"], counted["alarms"]), (["toy-0001"], {"toy-0004": 1}, ["toy-0004"]),
                          "from established members alone")
         self.assertEqual(counted["calibration"], {"felt": {"S": {"easier": 1}}, "effort": {},
@@ -32432,17 +32437,17 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         self.assertEqual((totals["alarms"], totals["headroom"], totals["disagreements"], totals["signals_by"]["local_check"]), (2, 2, 2, 6))
         # What the report prints: a project's column counts its task ids, as the totals do: an issue's table holds numbers.
         rows = dict(hive.report_rows("cutter", [summary, totals]))
-        for label in ("tasks with an alarm (an established member saw the project ask for something other than the task)",
+        for label in ("tasks with an alarm (established members saw the project ask for something other than the task)",
                       "tasks accepted with more gain in sight", "stuck tasks"):
             self.assertIs(type(rows[label](summary)), int, label)
-        cells = [hive.report_cell(rows[label](totals)) for label in ("tasks with an alarm (an established member saw the project ask for "
+        cells = [hive.report_cell(rows[label](totals)) for label in ("tasks with an alarm (established members saw the project ask for "
                                                                     "something other than the task)", "tasks accepted with more gain in sight",
                                                                     "tasks closed for the AI cutter by C1, not cut again yet")]
         self.assertEqual(cells, ["2", "2", "0"], "the totals count them")
-        self.assertEqual(hive.report_cell(rows["tasks with an alarm (an established member saw the project ask for something other than "
+        self.assertEqual(hive.report_cell(rows["tasks with an alarm (established members saw the project ask for something other than "
                                                "the task)"](summary)), "1")
         labels = [label for template in ("error", "cutter", "optimisation") for label, _ in hive.report_rows(template, [summary])]
-        for label in ("signal machine_failed, by accounts (any)", "tasks with an alarm (an established member saw the project ask for something "
+        for label in ("signal machine_failed, by accounts (any)", "tasks with an alarm (established members saw the project ask for something "
                       "other than the task)", "signal too_large, by established accounts", "effort lt1h, established members who said it, each once per size of task",
                       "confidence high: accepted, refused", "established members whose own check passed where the judge refused, each once per task"):
             self.assertIn(label, labels)

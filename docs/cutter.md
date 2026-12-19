@@ -90,8 +90,8 @@ The rules that keep the ledger's history true:
   the tree of cuts, each task under the one it was cut from, what each task waits for, and how each stands (open,
   dealt, done, closed); a branch whose tasks are all done or closed is one row, and on a large map the rows that lead to
   a task left to do come first. A task that needs a closed one is counted: it will wait for ever. Tasks with no links
-  are one flat list, those left to do first. Beside it, the tasks that need attention: the alarms (tasks on which a
-  member saw the project ask for something else), the stuck ones, the others refused or run out twice or more
+  are one flat list, those left to do first. Beside it, the tasks that need attention: the alarms (tasks on which two
+  established members saw the project ask for something else), the stuck ones, the others refused or run out twice or more
   (refusals by reason), the codes members reported ("Signals"), the runs spent without an answer by kind, and whether
   the project starves. Numbers, codes and task ids, from the tally and what `health` adds up of it.
 
@@ -276,7 +276,9 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   members alone: `headroom` (tasks accepted with `more_gain`), `disagreements` (per task, the members with a candidate
   the judge examined and refused, `judge_refused`, that their own check passed: read per judge kind, since a reference judge
   draws its cases when it judges and a relay worker cannot measure on the judge's data), `alarms` (tasks left to do on
-  which a member saw the project ask for something other than the task) and `calibration` (`felt` and `effort` by
+  which two distinct established members at least saw the project ask for something other than the task,
+  `off_task_request`: one account's word, which carries no text, raises none, and stays counted in the task's
+  `signals`) and `calibration` (`felt` and `effort` by
   size, and the verdicts by `confidence`); and `signalled`, the tasks C1 closed for the AI cutter from which no task
   has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
   distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every

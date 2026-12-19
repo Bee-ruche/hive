@@ -2694,7 +2694,12 @@ class TestAttention(Case):
                   {"type": "deal", "at": "2026-11-12T11:00:00Z", "until": given, "task": "toy-0002", "member": "login9", "member_id": 9,
                    "repo_id": 1009, "run": "t2"},
                   {"type": "expired", "at": "2026-11-12T11:30:00Z", "task": "toy-0002", "deal": "2026-11-12T11:00:00Z", "member_id": 9,
-                   "fault": False, "released": "out_of_reach", "release": "f" * 40, "signals": [{"code": "unclear"}]}]
+                   "fault": False, "released": "out_of_reach", "release": "f" * 40, "signals": [{"code": "unclear"}]},
+                  # (a second established member says it too: an alarm, which one account's word alone is not)
+                  {"type": "deal", "at": "2026-11-12T11:40:00Z", "until": given, "task": "toy-0002", "member": "login2", "member_id": 2,
+                   "repo_id": 1002, "run": "t3"},
+                  {"type": "expired", "at": "2026-11-12T11:50:00Z", "task": "toy-0002", "deal": "2026-11-12T11:40:00Z", "member_id": 2,
+                   "fault": False, "released": "out_of_reach", "release": "d" * 40, "signals": [{"code": "off_task_request"}]}]
         self.ledger(lines)
         self.put("feed.json", {"project": "toy", "tasks": [{"id": t["id"], "title": t["title"], "status": "open"} for t in self.TASKS]})
         files = self.make("--tasks", self.tasks(self.TASKS))
@@ -2703,7 +2708,7 @@ class TestAttention(Case):
         self.assertEqual(attention["alarms"], [{"task": "toy-0002", "title": "Work in src"}])
         self.assertEqual(attention["reported"], [
             {"task": "toy-0001", "title": "Make f0 faster", "signals": [{"code": "local_check", "count": 1}, {"code": "unclear", "count": 1}], "others": 0},
-            {"task": "toy-0002", "title": "Work in src", "signals": [{"code": "off_task_request", "count": 1}], "others": 1}])
+            {"task": "toy-0002", "title": "Work in src", "signals": [{"code": "off_task_request", "count": 2}], "others": 1}])
         self.assertIn("Asked for something other than the task", seen.said)
         self.assertIn("Reported by members", seen.said)
         self.assertNotIn("login", json.dumps(attention), "no member is named")

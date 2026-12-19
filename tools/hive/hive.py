@@ -7164,6 +7164,11 @@ STUCK_MEMBERS = 3  # a task is stuck once this many distinct members, each with 
 # failed on, and fewer than STUCK_MEMBERS. Small, free and local models take tier 1 alone, and such a task may not be one
 # for them: a flag for the cutter (the forecast's `retier`), which changes no deal and no task by itself.
 TIER_DOUBT_MEMBERS = 2
+# An ALARM (the tally's `alarms`): a task left to do on which this many distinct established members said, on a release
+# out of reach, that the project asked them for something other than the task (off_task_request). One account's word,
+# which carries no text, raises none, as one account never raises the judge's doubt (JUDGE_DOUBT); each word is still
+# counted in the task's `signals`, which the cutter and the project's page read.
+ALARM_MEMBERS = 2
 # C1 (docs/cutter.md, "The deterministic cutter"): the signals that say the task, not its goal, stood in the way. A stuck
 # task more than half of whose counted failures are releases out of reach carrying one of them is closed and left to
 # the AI cutter, never cut again with a lower goal by rule: halving a goal mends no task that is unclear, too large,
@@ -7347,7 +7352,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
     marked, said = {}, {}
-    gathered = {"headroom": set(), "disagreements": {}, "alarms": set(), "felt": {}, "effort": {}, "confidence": {}}
+    gathered = {"headroom": set(), "disagreements": {}, "alarms": {}, "felt": {}, "effort": {}, "confidence": {}}
 
     def established_at(member, at):
         return member in first and first[member] < at
@@ -7359,7 +7364,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             return
         signals = line.get("signals", {})
         if "off_task_request" in signals:
-            gathered["alarms"].add(line["task"])
+            gathered["alarms"].setdefault(line["task"], set()).add(line["member_id"])  # (distinct members: ALARM_MEMBERS)
         # (each a set of members, counted at the end: one account that says a code again and again counts once)
         for code in ("felt", "effort"):
             if code in signals:
@@ -7516,7 +7521,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             "headroom": sorted(gathered["headroom"]),
             "disagreements": {task_id: len(members) for task_id, members in sorted(gathered["disagreements"].items())},
             "disagreed_by": len(set().union(*gathered["disagreements"].values())),  # (distinct members, on every task)
-            "alarms": sorted(task_id for task_id in gathered["alarms"] if task_id in left),
+            "alarms": sorted(task_id for task_id, said_by in gathered["alarms"].items() if task_id in left and len(said_by) >= ALARM_MEMBERS),
             "calibration": {code: {key: {value: len(members) for value, members in counts.items()} for key, counts in gathered[code].items()}
                             for code in ("felt", "effort", "confidence")},
             # The tasks C1 left to the AI cutter and that wait for it: closed, stuck by the counts, most of their failures
@@ -10800,8 +10805,8 @@ def tally_sums(tallied):
                "deals": 0, "accepted": 0, "refused": {}, "expired": 0, "expired_free": 0, "released": 0, "released_for": {}, "errors": {},
                "errors_on": [],
                "by_kind": {}, "by_size": {}, "hours_to_accept": [],
-               # The members' signals (tally): the codes, summed over the tasks; the tasks that raise an alarm (an
-               # established member saw the project ask for something other than the task), those accepted with more gain
+               # The members' signals (tally): the codes, summed over the tasks; the tasks that raise an alarm (ALARM_MEMBERS
+               # established members saw the project ask for something other than the task), those accepted with more gain
                # in sight, and the established members whose own check passed where the judge refused (each once per task).
                "signals_by": {}, "signals_established": {}, "alarms": list(tallied.get("alarms", ())),
                "signalled": list(tallied.get("signalled", ())),
@@ -11172,7 +11177,7 @@ def report_rows(template, summaries):
             ("tasks done", lambda s: s["tasks"]["done"]), ("tasks closed", lambda s: s["tasks"]["closed"]),
             ("left to do", plain("left")), ("dealable now", plain("dealable")), ("separate areas", plain("areas")),
             ("starving", plain("starving")), ("stuck tasks", counted("stuck")), ("paused", plain("paused")), *by_size, *by_kind,
-            ("tasks with an alarm (an established member saw the project ask for something other than the task)", counted("alarms")),
+            ("tasks with an alarm (established members saw the project ask for something other than the task)", counted("alarms")),
             ("tasks accepted with more gain in sight", counted("headroom")),
             ("tasks closed for the AI cutter by C1, not cut again yet", counted("signalled")),
             *[(f"signal {code}, by established accounts", count("signals_established", code))
