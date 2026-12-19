@@ -115,7 +115,7 @@ die() { printf 'hive: %s\n' "$*" >&2; exit 2; }
 say() { printf '%s\n' "$*"; }
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 # (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
-# TestTheAddress holds each copy to the others)
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
   # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)

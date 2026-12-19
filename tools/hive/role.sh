@@ -136,7 +136,7 @@ mkdir "$work/read" "$work/session" || cannot "no room for the role's files"
 . "$(dirname "${BASH_SOURCE[0]}")/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null && declare -F kill_group > /dev/null \
   || cannot "the hive's clone holds no tools/hive/bounded.sh beside role.sh"
 # (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
-# TestTheAddress holds each copy to the others)
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
   # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)

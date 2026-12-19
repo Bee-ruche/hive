@@ -53,7 +53,7 @@ shown() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 300; }  # 
 shown_whole() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | head -c 4000; }  # (a ruleset as it reads: every field of it shown)
 said_gh() { shown "$(head -c 600 "$scratch/said")"; }
 # (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
-# TestTheAddress holds each copy to the others)
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
   # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)

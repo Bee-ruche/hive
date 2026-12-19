@@ -80,6 +80,22 @@ line() {  # line WORD "name=value…" "hint" CODE: the one line, then the exit c
   exit "$4"
 }
 refused() { line REFUSED "" "$1" 2; }
+# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
+# BEGIN address
+hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
+  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
+  local LC_ALL=C text_=""
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  IFS= read -r -d '' -n 257 text_ < "$1"
+  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
+  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
+    || return 1
+  printf '%s\n' "$text_"
+}
+# END address
+# (the hive the container takes, and whose calls the pins are read on: the one this clone names, beside this script)
+HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s' "${BASH_SOURCE[0]%/*}" ;; (*) printf . ;; esac)/address")" || line CANNOT "" "the hive's clone holds no tools/hive/address beside cutter.sh (one line owner/name): take the hive again" 2
 
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
@@ -415,22 +431,6 @@ now="$(date -u +%s)"
 # GH_SECONDS: a question that hangs blocks no tick)
 case "${BASH_SOURCE[0]}" in */*) beside="${BASH_SOURCE[0]%/*}" ;; *) beside=. ;; esac
 . "$beside/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT "" "the hive's clone holds no tools/hive/bounded.sh beside cutter.sh" 2
-# (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
-# TestTheAddress holds each copy to the others)
-# BEGIN address
-hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
-  # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
-  local LC_ALL=C text_=""
-  [ -f "$1" ] && [ -r "$1" ] || return 1
-  IFS= read -r -d '' -n 257 text_ < "$1"
-  text_="${text_%$'\n'}" && text_="${text_%$'\r'}"
-  [ "${#text_}" -le 256 ] && [[ $text_ =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && ! [[ ${text_#*/} =~ ^\.+$ ]] \
-    || return 1
-  printf '%s\n' "$text_"
-}
-# END address
-# (the hive the container takes, and whose calls the pins are read on: the one this clone names, beside this script)
-HIVE_REPOSITORY="$(hive_address "$beside/address")" || line CANNOT "" "the hive's clone holds no tools/hive/address beside cutter.sh (one line owner/name): take the hive again" 2
 GH_SECONDS=120
 github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
   # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code

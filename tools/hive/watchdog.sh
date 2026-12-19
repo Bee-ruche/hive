@@ -49,7 +49,7 @@ ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
 KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
 fail() { echo "::error::watchdog: $*"; exit 1; }
 # (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
-# TestTheAddress holds each copy to the others)
+# tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
 # BEGIN address
 hive_address() {  # hive_address FILE: the hive's own repository, owner/name, read from FILE (tools/hive/address): one
   # line, its end (LF, or CR LF) taken off; nothing printed and status 1 for anything else (bash alone: no program run)
