@@ -267,8 +267,10 @@ def judges_files_untouched(tooling, source_b, plugin):
     script, its TOOLING folders and the whole of the hive's folder (bee/), as `tooling` (the base the judge loads them from) holds them. The judge runs the
     base's and never judges B's, while the project integrates B's whole tree: an edit of them would reach the next
     judgement unjudged, the plugin outside any container. A project protects them (bee/**), and the reference and relay
-    kinds hold the same of their own files; this holds it whatever the project's list says. B holding nothing there
-    brings nothing to run (a tree of its sources alone, as the meta-tests give). The base's headers (BASE_HEADERS) are
+    kinds hold the same of their own files; this holds it whatever the project's list says. B may hold nothing there only
+    when it is a tree of its sources alone (sources_alone, as the meta-tests give it), which brings nothing to run; a
+    tree that holds anything else holds the base's own there, a folder or a file it would remove included. The base's
+    headers (BASE_HEADERS) are
     no part of it: a candidate may change a header of its own work, and the harness is compiled with the base's copy.
     Python's compiled files (a __pycache__ folder, a .pyc file) are left out of the base's side, which may hold its own;
     on the candidate's, any one there is its refusal: Python can load one in place of its source, or with no source."""
@@ -302,10 +304,19 @@ def judges_files_untouched(tooling, source_b, plugin):
 
     # The whole of the hive's folder (bee/) too: the plugin may import a module beside it, run a corpus generator or
     # read a corpus there, on the host, none of which it names to the judge (the review of 2 December 2026).
+    alone = sources_alone(source_b, plugin)
     for relative in [HIVE_FOLDER, PLUGIN_PATH, plugin.BUILD, *plugin.TOOLING]:
         theirs = listing(source_b, relative, candidate=True)
-        if theirs and theirs != listing(tooling, relative):
-            raise Refusal(f"the candidate changes a file the judge itself takes from the base ({clean(relative, 120)})")
+        if (theirs or not alone) and theirs != listing(tooling, relative):
+            raise Refusal(f"the candidate changes or removes a file the judge itself takes from the base ({clean(relative, 120)})")
+
+
+def sources_alone(source_b, plugin):
+    """True when the candidate's tree holds nothing but files its plugin's SOURCES names (judged_paths), no folder or file
+    of the judge's and nothing else: a tree of its sources alone, as a caller that judges sources gives it (the
+    meta-tests), never a project's whole tree. An empty tree is one."""
+    judged = judged_paths(source_b, plugin.SOURCES)
+    return all(relative in judged for relative in tree_entries(source_b, False))
 
 
 # The most entries (files, links, folders) of a tree the judge reads whole (outside_untouched): far above any project's.
@@ -358,7 +369,7 @@ def tree_entries(root, base):
 def outside_untouched(source_a, source_b, plugin):
     """Refusal unless the candidate's tree (B) is the base's (A) everywhere but at the files this judge judges: those
     its plugin's SOURCES name (in either tree) and those judges_files_untouched holds (bee/, the plugin, BUILD, TOOLING:
-    B holds nothing there or the base's own). The project integrates the whole tree a candidate gives, and the judge
+    the base's own, or nothing in a tree of its sources alone). The project integrates the whole tree a candidate gives, and the judge
     reads SOURCES alone: a file elsewhere (a build file, a configuration, a script) would land unjudged, as the
     reference, relay and proof kinds already refuse. Compared by kind, executable bit, a link's target and a file's
     bytes, no link followed; a file B removes is a change too. Folders are not compared (git keeps none of its own)."""

@@ -1399,7 +1399,7 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
     that holds nothing at those paths (its sources alone) brings nothing to run."""
 
     class Plugin:
-        TOOLING, BUILD, BASE_HEADERS = ["bee/judge/harness"], "bee/judge/build.sh", ["include/*.h"]
+        TOOLING, BUILD, BASE_HEADERS, SOURCES = ["bee/judge/harness"], "bee/judge/build.sh", ["include/*.h"], ["src/*.c", "include/*.h"]
 
     def tree(self, root):
         for relative, text in (("bee/judge/project.py", "class Project: pass\n"), ("bee/judge/build.sh", "cc\n"),
@@ -1447,6 +1447,46 @@ class TestTheJudgesOwnFiles(unittest.TestCase):
         os.symlink("/etc/hostname", os.path.join(d, "bee", "judge", "build.sh"))
         with self.assertRaises(reading.Refusal):
             judge.judges_files_untouched(a, d, self.Plugin)  # (a link in place of the base's file)
+
+    def test_a_whole_tree_holds_the_judges_own_files(self):
+        """A tree of its sources alone (sources_alone) may hold none of the judge's files; a tree that holds anything else
+        holds them as the base does: one that removes bee/, the plugin, BUILD, a TOOLING folder or anything else under bee/
+        is refused."""
+        a = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, a)
+        self.tree(a)
+        for removed in ("bee", "bee/judge/project.py", "bee/judge/build.sh", "bee/judge/harness", "bee/corpus"):
+            with self.subTest(removed=removed):
+                b = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, b)
+                self.tree(b)
+                with open(os.path.join(b, "README.md"), "w") as f:
+                    f.write("the project\n")  # (a whole tree: more than its sources)
+                path = os.path.join(b, removed)
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+                self.assertFalse(judge.sources_alone(b, self.Plugin))
+                with self.assertRaisesRegex(reading.Refusal, "changes or removes a file the judge itself takes from the base"):
+                    judge.judges_files_untouched(a, b, self.Plugin)
+        alone = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, alone)
+        for relative in ("src/a.c", "include/a.h"):
+            os.makedirs(os.path.dirname(os.path.join(alone, relative)), exist_ok=True)
+            with open(os.path.join(alone, relative), "w") as f:
+                f.write("int a = 3;\n")
+        empty = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, empty)
+        for tree in (alone, empty):
+            with self.subTest(sources_alone=tree):
+                self.assertTrue(judge.sources_alone(tree, self.Plugin))
+                judge.judges_files_untouched(a, tree, self.Plugin)
+        with open(os.path.join(alone, "README.md"), "w") as f:
+            f.write("more than its sources\n")
+        self.assertFalse(judge.sources_alone(alone, self.Plugin))
+        with self.assertRaisesRegex(reading.Refusal, "changes or removes a file the judge itself takes from the base"):
+            judge.judges_files_untouched(a, alone, self.Plugin)
 
     def test_the_candidate_brings_no_compiled_python_where_the_judge_takes_its_files(self):
         """Python's caches are left out of the base's side alone: in the candidate's tree, a __pycache__ folder (even

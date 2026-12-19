@@ -38,9 +38,10 @@ review of 27 October showed it: a flaw in the judge is fixed once, or it stays o
 A `Project` class with no state of its own (it receives the options `--option KEY=VALUE` when it is created), read by
 the common judge **from the PR's base** (never from the PR), at `bee/judge/project.py` and nowhere else: every component
 of that path is a real folder or file, never a link. A full, commented model, the meta-tests' toy project:
-`tools/judge/toy/bee/judge/project.py`. The PR's tree must hold, at every file the judge takes from the base and runs, nothing
-or the base's own: the plugin, its `BUILD` script and its `TOOLING` folders (`judges_files_untouched`; its headers are
-its own to change, the harness being compiled with the base's); a PR that changes one is refused, whatever the project protects, since the project integrates the PR's whole tree and the next
+`tools/judge/toy/bee/judge/project.py`. The PR's tree must hold, at every file the judge takes from the base and runs, the
+base's own: the plugin, its `BUILD` script and its `TOOLING` folders (`judges_files_untouched`; its headers are
+its own to change, the harness being compiled with the base's); a PR that changes or removes one is refused (only a tree of
+its sources alone, `judge.sources_alone`, as the meta-tests give, may hold none of them), whatever the project protects, since the project integrates the PR's whole tree and the next
 judgement would run them unjudged, the plugin in the judge's own process. The whole of `bee/` is compared, and there the
 PR's tree may hold no compiled Python (a `__pycache__` folder, a `.pyc` file: Python can load one in place of its source);
 the plugin itself runs compiled from the bytes of `project.py` the judge fingerprints, never from a compiled file beside it.
@@ -48,7 +49,7 @@ the plugin itself runs compiled from the bytes of `project.py` the judge fingerp
 **Nothing outside `SOURCES`.** The judge builds and measures the files `SOURCES` names, and nothing else of the
 PR's tree; the project integrates that whole tree. So the PR's tree must be the base's everywhere but at the files its
 plugin's `SOURCES` patterns name (in either tree, as the judge copies them: `glob`, where `*` stays within one folder)
-and at the judge's own files above (nothing, or the base's own): a file added, changed or removed anywhere else (a
+and at the judge's own files above (the base's own, or none in a tree of its sources alone): a file added, changed or removed anywhere else (a
 build file, a configuration, a script, a test) is the PR's refusal (`judge.outside_untouched`), as the reference, relay
 and proof kinds refuse it. Entries are compared by kind, executable bit, a link's target and a file's bytes, no link
 followed; folders are not compared; the base's own repository (`.git` at its root, which `judge.history` makes) and its
