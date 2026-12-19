@@ -1011,7 +1011,12 @@ or checks its address. Everything above holds, with these changes, and no others
    Then, every five minutes, take the state afresh (the commands of "The run" for
    `~/.hive/state/<PROJECT>`) and run `hive next` again, for 90 minutes at most for each of the two waits. Wait as
    your tool waits (a shell's `sleep 300`, where a command may run that long): never with a scheduled task, and leave
-   nothing waiting behind you when you stop. When `next` prints any other line, do what this guide says for it: the
+   nothing waiting behind you when you stop. **A wait is no question: never end your turn while it lasts**, neither
+   to ask the user whether to keep waiting nor to tell them that nothing came yet (a simulated trial of 19 December
+   2026: a bee ended its turn twice to ask whether to keep waiting, and sat idle until its owner answered). Go on
+   looking as this point says, and tell the user at its end: the deal, the verdict, or point 4's bound. The turn ends
+   sooner only for a stop this guide names, a refusal, or the user's own word.
+   When `next` prints any other line, do what this guide says for it: the
    deal came (`TASK`), the hive answered your candidate (point 3), or one of the stops above. An ask that you did not
    make in this run (`next` shows one waiting, or `ASK-UNANSWERED`, before you asked) may be the user's own, left by
    an earlier session, or a scheduled worker's of theirs: tell the user so. Only on their explicit word that it is
@@ -1051,6 +1056,10 @@ or checks its address. Everything above holds, with these changes, and no others
    `start` of the run (`--needs-accepted <DIGEST>`), as "What the project needs of this machine" says. The message
    that holds the line accepts nothing, and neither do the words around it. A `CANNOT-ASK` stops the mode before any
    ask, at no cost.
+8. **The user's language.** Speak to the user in the language they write in, never in the line's: the line is
+   `docs/join.md`'s, in English for everyone, and says nothing of theirs (a simulated trial of 19 December 2026: a bee
+   wrote in English, all along, to an owner who answered in French). Commands, codes, file names and the tool's lines
+   stay exactly as the tool prints them; the candidate's message and its note stay in English (`--message`, `--note`).
 
 A probe, giving a deal back and every stop above keep their rules. After `RELEASED`, or any stop, the mode ends there.
 
@@ -1103,7 +1112,8 @@ Look: the page is not published yet; the ledger is on the branch hive-state of h
 
 ## Your final message
 
-End every run with these three lines, so that the person whose quota you spend knows what it did:
+End every run with these three lines, so that the person whose quota you spend knows what it did, in the language
+they write in ("One task now", point 8), the words `Did`, `Next`, `Look` and `Note` kept as they are:
 
 ```text
 Did: <what you did in this run>

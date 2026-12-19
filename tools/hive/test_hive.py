@@ -18569,6 +18569,47 @@ class TestTheWorkersGuide(unittest.TestCase):
         self.assertEqual(sorted({args.command for args in given}), ["next", "ready", "release", "setup", "start", "submit"], "each of the six, at least once")
         self.assertGreaterEqual(len(given), 7)
 
+    def test_a_wait_is_no_question(self):
+        """A simulated trial of 19 December 2026: during a wait the launcher had announced, the bee ended its turn twice to
+        ask its owner whether to keep waiting, and sat idle until they answered. The guide's « One task now » and the
+        card's « Wait », which the trusted card sends to as well, say it plainly: no turn ends during such a wait, and the
+        owner is told at its end."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        guide = " ".join((registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8").split())
+        card = (registry / "docs/local.md").read_text(encoding="utf-8")
+        one = guide[guide.index("## One task now"):guide.index("## Your final message")]
+        self.assertIn("**A wait is no question: never end your turn while it lasts**, neither to ask the user whether to keep waiting nor to "
+                      "tell them that nothing came yet", one)
+        self.assertIn("tell the user at its end: the deal, the verdict, or point 4's bound", one)
+        wait = " ".join(card[card.index("**Wait:**"):card.index("## 5. The task")].split())
+        self.assertIn("**never end your turn to ask whether to keep waiting: a wait is no question**, except a stop this card names, a refusal, or "
+                      "your owner's own word.", wait)
+        self.assertIn("The turn ends sooner only for a stop this guide names, a refusal, or the user's own word.", one)
+        self.assertIn("At most 90 minutes for each wait; tell your owner at its end.", wait)
+        self.assertIn("its sections 3 to 8 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
+                      "the trusted card sends to section 4 whole")
+
+    def test_the_bee_speaks_its_owners_language_and_keeps_the_tools_words(self):
+        """The same trial: the bee wrote in English, all along, to an owner who answered in French; the line, its only
+        input at first, is join.md's English, the same for everyone. The guide and the card's rules, which the trusted card
+        sends to whole, say to speak in the language the person writes in, never the line's; commands, codes and the
+        tool's lines as the tool prints them; the public message in English as before."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        guide = " ".join((registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8").split())
+        card = " ".join((registry / "docs/local.md").read_text(encoding="utf-8").split())
+        one = guide[guide.index("## One task now"):guide.index("## Your final message")]
+        self.assertIn("8. **The user's language.** Speak to the user in the language they write in, never in the line's", one)
+        self.assertIn("Commands, codes, file names and the tool's lines stay exactly as the tool prints them; the candidate's message and its "
+                      "note stay in English (`--message`, `--note`)", one)
+        self.assertIn("in the language they write in (\"One task now\", point 8), the words `Did`, `Next`, `Look` and `Note` kept as they are",
+                      guide[guide.index("## Your final message"):])
+        rules = card[card.index("## 2. Rules, from start to end"):card.index("## 3. How a step runs")]
+        self.assertIn("10. **Speak to your owner in the language they write in**, not the line's; commands, codes and the tool's lines stay "
+                      "as printed.", rules)
+        self.assertIn("one line in English of what you changed", card, "the candidate's message, public, stays English")
+        self.assertIn("its section 2 whole", " ".join((registry / "docs/trusted.md").read_text(encoding="utf-8").split()),
+                      "the trusted card sends to the rules whole")
+
 
 class TestEveryRefusalIsTested(unittest.TestCase):
     def test_each_reason_has_a_test(self):
@@ -21723,6 +21764,117 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stderr)
         branches, published = ast.literal_eval(ran.stdout.strip())  # (a dict and a name, as remote_branches gives them)
         self.assertEqual((sorted(branches), published), (["hive", "main"], "main"))
+
+    def test_a_forecast_of_the_controller_counts_the_tick_its_own_update_may_take(self):
+        """A simulated trial of 19 December 2026: a tick of the controller went on its own update, and the publication
+        came a tick later than the AI had said. The guide says a tick may be spent so, and has the AI read controller.sh
+        show before it gives a time; the code does what it says: another script than the advised one acts on nothing,
+        WAIT tick, exit 11, which show tells in those words."""
+        guide, architect = self.flat(".claude/skills/bee-architect/SKILL.md"), self.flat("docs/architect.md")
+        waits = guide[guide.index("**How long each wait lasts: the code's own cadences.**"):guide.index("**Announced at step 1: the bee's session.**")]
+        for said in ("**A tick may be spent on the controller itself**: when the hive advises a new commit whose `controller-tick.sh` is not the one "
+                     "that ran, that tick takes the new commit into its clone and acts on nothing (`WAIT tick`), and the next tick acts",
+                     "A tick that finds another going (`WAIT busy`) or Docker as full as the config allows (`WAIT docker`) is spent the same way",
+                     "**Before you give a time, read `controller.sh show <PROJECT>`**", "« That tick only WAITED »",
+                     "« Waiting for you: … already told to you »", "say that one tick more is possible"):
+            self.assertIn(said, waits)
+        self.assertIn("for the controller's waits, `controller.sh show` read first, below", guide)
+        self.assertIn("(one more where a tick is spent on the controller's own update: read `controller.sh show` before you give a time)", guide)
+        self.assertIn("a tick may be spent updating the controller itself, when the hive has just advised a new one", architect)
+        tick, show = self.read("tools/hive/controller-tick.sh"), self.read("tools/hive/controller.sh")
+        self.assertIn('if [ "$self_blob" != "$tool_blob" ]; then', tick)
+        self.assertIn("this tick ran another script than the advised commit'\"'\"'s (the clone is now at it): the next tick runs the advised one", tick)
+        self.assertIn('commit="$advised"; beat 11 tick; return 11', tick)
+        self.assertIn("beat 11 busy", tick)
+        self.assertIn("beat 11 docker; return 11", tick)
+        self.assertIn('11) echo "That tick only WAITED (the WAIT line below says on what): nothing was done.', show)
+        self.assertIn('echo "Waiting for you: $(grep -a -c \'^HELD \' "$base.out") item(s) already told to you;', show)
+
+    def test_the_line_to_share_is_given_alone(self):
+        """The same trial: the line to share came in the middle of a forty lines' message, and the person asked for it again,
+        alone, to copy it. Where the guide gives it at the end (section 8, after the opening; the session's report; what
+        the person gets at the end), it is given in a code block of its own, last, with nothing else to copy around it."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        eight = guide[guide.index("## 8. Inviting, or opening to any account"):guide.index("## 9. What stays the architect's work")]
+        self.assertIn("**The line, alone.** Give it in a code block of its own that holds the line and nothing else, last in your message, once "
+                      "the doctor's state, the warning and who it refuses are said before it: nothing else to copy around it", eight)
+        self.assertIn("The warning they post beside it, when they ask for it, is a block of its own too.", eight)
+        self.assertIn("4. Once the project is open, the line to share, last and alone in its code block (section 8, \"The line, alone\").",
+                      guide[guide.index("## Your report"):])
+        self.assertIn("In this conversation, it is given alone, in a code block of its own, last in its message (section 8, \"The line, alone\").",
+                      guide[guide.index("**What they get at the end: the line to share.**"):guide.index("**Then you work alone.**")])
+
+    def test_the_private_check_is_said_in_plain_words_and_its_reading_offered(self):
+        """The same trial: the person was asked to read 105 lines of shell, which she could not judge. The guide keeps every
+        step of the check (shown whole before a yes typed at their terminal, the self-test after it, their confirmation in
+        their own words), says in plain words what they can check without reading shell, and offers the reading to those
+        who read shell. What it says of the hive's part is the skeleton's, install's and the tick's own."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        four = guide[guide.index("4. **The private check.**"):guide.index("**Publishing: the second pull request, the one way.**")]
+        for said in ("`install` shows it to them before their yes (the part written for the project, up to 400 lines, or the whole file, "
+                     "up to 800, where the rest is not the skeleton; past that, it says how many lines it did not show), and they type their "
+                     "yes to it, at their terminal", "a yes an AI relays is not one",
+                     "**What they can check without reading shell**, said to them in plain words before that yes",
+                     "**what the hive's part does, the same for every project**",
+                     "runs the commit's code in a container with no network, no token and no capability, its tree read-only",
+                     "it pushes nothing and writes nothing on GitHub, the tick runs it with none of the controller's credentials",
+                     "**what the part you wrote does**, in your words", "**what they see themselves**: the self-test below",
+                     "Reading the part itself, between its two FILLED lines, stays offered, for those who read shell",
+                     "Only after that yes, `install` proves the check, its self-test, never run before their yes",
+                     "ask them to confirm, in their own words, that they ran the self-test and saw it hold"):
+            self.assertIn(said, four)
+        self.assertNotIn("the person reads it whole and types their yes", guide)
+        self.assertIn("you first tell them in plain words what the check does and what they can check of it without reading shell", guide)
+        controller, skeleton = self.flat("docs/controller.md"), self.read("tools/hive/private-check.sh")
+        self.assertIn("it runs the unit's code only in a container with no network, no token and no capability, as an unprivileged user, that "
+                      "code's tree read-only, and never where the expected answers, the held-out file or the comparison are", controller)
+        self.assertIn("with none of the controller's credentials in its environment", controller)
+        self.assertIn("Reading its shell is for those who can", controller)
+        for value in ('PROJECT=""', 'SANDBOX_DIR=""', 'HELD_OUT=""', 'MEMORY="2g" CPUS="2"'):
+            self.assertIn(value, skeleton[skeleton.index("FILLED by the bootstrap"):skeleton.index("FILLED (end)")], "the plain values at its top")
+        # (the hive's part: each container of the check with no network and no capability, the commit's tree read-only;
+        # no push and no gh in it, only comments saying « never pushed »)
+        self.assertIn('--network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534', " ".join(skeleton.split()))
+        self.assertIn('target=/work,readonly', skeleton)
+        # (the sandbox's image, built from the published branch's own Dockerfile with network, the one step that has any:
+        # said in the plain words, as the skeleton does it)
+        self.assertIn('aside 0 docker build --quiet --tag "$image" "$(host_path "$PUBLISHED_TREE/$SANDBOX_DIR")"', skeleton)
+        self.assertIn("(the one step with network: the architect's own Dockerfile, never a volunteer's)", " ".join(skeleton.split()).replace("# ", ""))
+        for said in ("it fetches the project from GitHub with none of the controller's accounts or tokens (their own git settings still "
+                     "apply), and builds the project's sandbox image from the project's own Dockerfile as `<published>` holds it",
+                     "that build runs the Dockerfile's steps on their machine with network"):
+            self.assertIn(said, four)
+        self.assertNotIn("from GitHub with no account", four)
+        # (its fetch: git with no system settings, the person's own global ones and their credential helper left as they are)
+        self.assertIn('bare() { GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$clone" "$@"; }', skeleton)
+        self.assertIn('bare fetch --quiet --no-tags "https://github.com/$PROJECT"', skeleton)
+        self.assertIsNone(re.search(r"(?m)^[^#\n]*\bpush\b", skeleton), "the skeleton pushes nothing")
+        self.assertIsNone(re.search(r"(?m)^[^#\n]*\bgh\s", skeleton), "the skeleton runs no gh")
+        # (what install shows and what its yes covers, as its own words say)
+        for said in ("`install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and the whole file "
+                     "otherwise", "Their yes covers the whole file, read or not, shown up to that bound (`install` keeps the whole file's SHA-256 and "
+                     "says « as you read it »): where `install` cut it (« and … more lines »), say so and offer them the rest",
+                     "read by you in the file itself before you say it, that `unit_of` and `check_unit`, which run as shell on their machine, "
+                     "call only the skeleton's own functions (`sandbox` and `sandbox_trusted` for every container, `fresh`, `seed`, `verdict`) "
+                     "and plain shell, and run no command of their own that reaches the network, git, gh or Docker. Where they do run one, say "
+                     "which, and what for"):
+            self.assertIn(said, four)
+        self.assertNotIn("shown to them whole", four)
+        tool = self.read("tools/hive/controller.sh")
+        self.assertIn("""cmp -s <(sed '/^# -* FILLED by the bootstrap/,/^# -* FILLED (end)/d' "$1")""", tool)
+        self.assertIn('echo "the whole of $2, which runs on this machine:"', tool)
+        self.assertIn("the record of the check as you read it", tool)
+        # (install's bounds on what it shows, and the SHA-256 of the whole file it keeps)
+        for said in ("| head -n 400 |", "head -n 800 \"$1\"", "more lines of it, not shown here: read them in $2 before your yes",
+                     'sum="$(file_sha256 "$2")"', 'cp "$check" "$shown"'):
+            self.assertIn(said, tool)
+        # (the project's part, shell of the person's machine: unit_of and check_unit, between the two FILLED lines, with the
+        # skeleton's functions its comment names)
+        filled = skeleton[skeleton.index("FILLED by the bootstrap"):skeleton.index("FILLED (end)")]
+        for said in ("unit_of() {", "check_unit() {", "« sandbox »", "« sandbox_trusted »", "« verdict »", "« fresh »", "« seed »"):
+            self.assertIn(said, filled)
+        for name in ("sandbox", "sandbox_trusted", "verdict", "fresh", "seed"):
+            self.assertRegex(skeleton, rf"(?m)^{name}\(\) \{{", "a function of the skeleton's own")
 
 
 class TestTheCuttersGuide(unittest.TestCase):
@@ -39292,6 +39444,87 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, told = self.role(said % (pin, big), "pin-reader", "--project", self.P, "--from", pin, "--to", big, "--why", "advised",
                                "--pin", "ask", script=script)
         self.assertEqual((code, told), (2, "CANNOT role pin-reader: the hive's diff between the two is larger than the pin reader reads (4194304 bytes)"))
+
+    def test_the_pin_reader_reads_the_workflows_a_caller_calls_and_never_the_hives_own(self):
+        """A simulated trial of 19 December 2026: the pin reader said concern, workflow-changed, for a change of the hive's
+        own tests.yml, which no project calls. Its diff holds, of the hive's workflows, those a caller calls alone (the
+        four a caller may call, and any other the project's uses: lines name), and its input names those the project
+        calls; a change of the hive's own workflows alone is no change of the paths it reads."""
+        hive_dir = self.tmp / "hive-at-workflows"
+        for folder in ("tools/hive", "docs/roles", ".github/workflows"):
+            (hive_dir / folder).mkdir(parents=True)
+        shutil.copy(REGISTRY / "tools/hive/role.sh", hive_dir / "tools/hive/role.sh")
+        shutil.copy(REGISTRY / "tools/hive/bounded.sh", hive_dir / "tools/hive/bounded.sh")
+        (hive_dir / "docs/roles/pin-reader.md").write_text("the pin reader's guide\n")
+        workflows = hive_dir / ".github/workflows"
+        for name in ("run.yml", "next.yml", "hive.yml", "tests.yml", "home.yml"):
+            (workflows / name).write_text(f"# {name} at the pin\n")
+        sh("git", "init", "--quiet", "-b", "main", str(hive_dir), cwd=self.tmp)
+        sh("git", "add", "-A", cwd=hive_dir)
+        sh("git", "commit", "--quiet", "-m", "the pin", cwd=hive_dir)
+        pin = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        for name in ("tests.yml", "home.yml"):
+            (workflows / name).write_text(f"# {name}, the hive's own, changed\n")
+        sh("git", "commit", "--quiet", "-am", "the hive's own workflows", cwd=hive_dir)
+        own = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        for name in ("run.yml", "hive.yml", "tests.yml"):
+            (workflows / name).write_text(f"# {name}, changed again\n")
+        sh("git", "commit", "--quiet", "-am", "the workflows a caller calls", cwd=hive_dir)
+        called = sh("git", "rev-parse", "HEAD", cwd=hive_dir).stdout.strip()
+        (hive_dir / ".git/FETCH_HEAD").write_text(f"{called}\t\tbranch 'main' of https://github.com/Bee-ruche/hive\n")
+        work = self.tmp / "toy"
+        sh("git", "checkout", "--quiet", "stable", cwd=work)
+        (work / ".github/workflows/hive.yml").write_text(f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/hive.yml@{pin}\n")
+        sh("git", "commit", "--quiet", "-am", "the pin", cwd=work)
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+        # (an answer not of its schema: a CANNOT, which keeps what the role was given, .roles/last-pin-reader/)
+        kept = self.home / ".hive/controller/bee-ruche__toy.roles/last-pin-reader"
+        script = hive_dir / "tools/hive/role.sh"
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", called, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual(code, 2, told)
+        diff = (kept / "diff.txt").read_text()
+        self.assertIn("# run.yml, changed again", diff, "a workflow a caller calls")
+        self.assertIn("# hive.yml, changed again", diff, "a workflow the project's uses: lines name")
+        self.assertNotIn("tests.yml", diff, "the hive's own tests, which no project runs")
+        self.assertNotIn("home.yml", diff)
+        self.assertIn("the hive's workflows the project calls (the uses: lines of its published branch name them): hive.yml",
+                      " ".join((self.tmp / "asked").read_text().split()))
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", own, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual(code, 2, told)
+        self.assertEqual((kept / "diff.txt").read_text(), "(no change of these paths between the two commits)\n", "the hive's own workflows alone")
+        self.assertIn("a workflow of the hive's that the project does not call is no reason",
+                      " ".join((REGISTRY / "docs/roles/pin-reader.md").read_text().split()).lower())
+        # (past twenty workflow names a CANNOT, never names dropped: a workflow left out of the diff would go unread)
+        many = "".join(f"  w{n}:\n    uses: Bee-ruche/hive/.github/workflows/w{n}.yml@{pin}\n" for n in range(21))
+        (work / ".github/workflows/hive.yml").write_text("jobs:\n" + many)
+        sh("git", "commit", "--quiet", "-am", "twenty-one workflows", cwd=work)
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+        code, told = self.role("no answer", "pin-reader", "--project", self.P, "--from", pin, "--to", called, "--why", "advised", "--pin", "ask",
+                               script=script)
+        self.assertEqual((code, told), (2, "CANNOT role pin-reader: the uses: lines of the project's published branch name more than twenty of "
+                                           "the hive's workflows: the pin reader reads twenty at most"))
+
+    def test_the_workflows_a_caller_calls_call_nothing_else_of_the_hives(self):
+        """The pin reader's diff (role.sh) holds, of the hive's .github/, the four workflows a caller may call and those the
+        project's uses: lines name. A change the four reach some other way would go unread: another reusable workflow of
+        the hive's, a local action (.github/actions/), a fifth workflow a caller may call. Each fails here first, so that
+        role.sh's list is changed with it."""
+        role = (REGISTRY / "tools/hive/role.sh").read_text(encoding="utf-8")
+        four = ("run.yml", "next.yml", "signal.yml", "page.yml")
+        self.assertIn("called=(" + " ".join(f".github/workflows/{name}" for name in four) + ")", role)
+        callable_ = sorted(path.name for path in (REGISTRY / ".github/workflows").glob("*.y*ml")
+                           if re.search(r"(?m)^\s*workflow_call\s*:", path.read_text(encoding="utf-8")))
+        self.assertEqual(callable_, sorted(four), "a workflow a caller may call that role.sh's list lacks")
+        self.assertFalse((REGISTRY / ".github/actions").exists(), "a local action, which the pin reader's diff does not hold")
+        for name in four:
+            text = (REGISTRY / ".github/workflows" / name).read_text(encoding="utf-8")
+            for used in re.findall(r"(?m)^\s*(?:-\s*)?uses\s*:\s*['\"]?([^'\"\s#]+)", text):
+                with self.subTest(workflow=name, uses=used):
+                    self.assertFalse(used.startswith("./"), "a local workflow or action, which the pin reader's diff does not hold")
+                    self.assertNotIn("bee-ruche/hive/", used.lower(), "another workflow of the hive's, which the pin reader's diff does not hold")
+                    self.assertRegex(used, r"\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_./-]+)?@[0-9a-f]{40}\Z", "an action pinned to a commit")
 
 
 class TestTheControllerTable(unittest.TestCase):

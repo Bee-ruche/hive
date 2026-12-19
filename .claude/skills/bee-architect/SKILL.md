@@ -114,8 +114,9 @@ reads no work of its owner's own bee (invited people keep it). In substance:
    better. About an hour.
 4. **The controller** (an hour or two). You write its configuration and the private check; its orders and its
    watchdog went with the launch's push already. Their hands, each in a terminal of theirs: `controller.sh set` with
-   its own typed yes (it shows the check written for their project, which they read before that yes, and prints the
-   scheduler's entry), then the check's self-test (one command: right on an accepted commit, wrong on a copy one digit
+   its own typed yes (it shows the check written for their project before that yes, and prints the scheduler's entry;
+   you first tell them in plain words what the check does and what they can check of it without reading shell), then
+   the check's self-test (one command: right on an accepted commit, wrong on a copy one digit
    wrong), and the entry for their machine's scheduler (one line that installs it). Then, once
    the self-test held, their merge of the pull request you prepare that lets the controller publish alone (`publish`
    yes): until then nothing is published.
@@ -142,7 +143,8 @@ Work for the hive on alice/fastBee with me, one task now, on this machine with D
 
 Shared with the warning `docs/architect.md`, "8. Inviting", gives, and the address of `docs/join.md`: whoever pastes
 it should copy it from that page, which is the one they can check. (For the people the project trusts, the trusted
-line of the same page, with the project's name.) The progress page shows the line once step 3 is complete.
+line of the same page, with the project's name.) The progress page shows the line once step 3 is complete. In this
+conversation, it is given alone, in a code block of its own, last in its message (section 8, "The line, alone").
 
 **Then you work alone.** You ask only what targets the project's goal and how a machine can judge it (section 1, and
 the judge's figures you cannot read from the project). Every other choice gets your default, with one line of why,
@@ -241,7 +243,8 @@ to tell them it ended (two simulated trials of 18 December 2026: waits of twenty
 and « regarde à nouveau » typed again and again). At each one, say in two or three lines: what runs now, and where they
 see it (their terminal, the bee's session, the run's page `https://github.com/<PROJECT>/actions`, `controller.sh
 show`); about how long, from a figure you read, never guessed (the launch's 30 minutes a wait, `next_minutes` in
-`hive.yml`, `pace_minutes` in the controller's config, the judgements' time `measure` printed); and when to come back,
+`hive.yml`, `pace_minutes` in the controller's config, the judgements' time `measure` printed; for the controller's
+waits, `controller.sh show` read first, below); and when to come back,
 as a time on their own clock (`date +%H:%M` on this machine, never UTC unless theirs is), with the words to write you
 then (« regarde si le contrôleur a publié »). Say once that you cannot tell them first. Where the wait is an hour or
 less and they stay near, offer instead to keep watching in this turn: a look every five minutes, read-only, each a
@@ -271,7 +274,15 @@ demandent rien »):
   a later one once its check is green and no run writes, then `<published>` is brought into `<branch>` at the next
   ones: two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20), one or two more
   for that last step. A cut is opened at one tick and merged at a later one; a change of the orders
-  the person merged is read at the next tick. A session the tick wakes lasts 45 minutes at most.
+  the person merged is read at the next tick. A session the tick wakes lasts 45 minutes at most. **A tick may be spent
+  on the controller itself**: when the hive advises a new commit whose `controller-tick.sh` is not the one that ran,
+  that tick takes the new commit into its clone and acts on nothing (`WAIT tick`), and the next tick acts; so the next
+  action may come one tick later than you count (a simulated trial of 19 December 2026: a publication a tick later
+  than the time said). A tick that finds another going (`WAIT busy`) or Docker as full as the config allows
+  (`WAIT docker`) is spent the same way. **Before you give a time, read `controller.sh show <PROJECT>`** (it reads and
+  changes nothing): when it last ticked and its pace, what that tick did (« That tick only WAITED », with its `WAIT`
+  line), its last ticks, and what waits for the person rather than for it (« Waiting for you: … already told to
+  you »); count from its last tick, and say that one tick more is possible.
 - **The opening**: its merge counts from the next run, about `next_minutes` later.
 
 **Announced at step 1: the bee's session.** Step 3 ends with the architect's own work accepted by the judge, made by
@@ -1450,7 +1461,11 @@ account keeps `members.all_trusted` false unless the architect says, in so many 
 among friends alone (the doctor then says it at each check). Then run the doctor, and give the architect the line of
 `docs/join.md` to share, with the project's name in it, and tell them who it refuses: an account younger than the
 project's `members.min_account_age_days` (90 with the `open` preset) takes no task, by design; say it to whom they
-share it with.
+share it with. **The line, alone.** Give it in a code block of its own that holds the line and nothing else, last in
+your message, once the doctor's state, the warning and who it refuses are said before it: nothing else
+to copy around it, and never the line inside a long text where they must pick it out (a simulated trial of 19
+December 2026: it came in the middle of forty lines, and the person asked for it again, alone). The warning they post
+beside it, when they ask for it, is a block of its own too.
 **Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».** The repository's owner, a
 person's account working from the project's own branches (`hive-own/hive/...`), is held by no floor, wait or day's
 count while `members.only` lists the members and names it (the doctor's `OK members-owner`, with `--network`; a hive
@@ -1824,10 +1839,36 @@ install it.
    pattern that would hide `hive/project.json` or `hive/controller.json`), `unit_of` from the charter's units,
    `check_unit` around the project's own sandbox and its bee check (the unit's code in `sandbox`, the cases, the
    expected answers and the comparison in `sandbox_trusted`, which alone sees the held-out file), more cases than the
-   bee's and seeds from `seed`. That part runs on the person's machine: the person reads it whole and types their yes to
-   it, at their terminal, when they name it in the config (`controller.sh install … --private-check <its whole path>`,
-   step 2, which shows it before that yes); a yes an AI relays is not one. Only after that yes, `install` proves the
-   check, its self-test, never run before they read it: `--self-test <the last accepted commit> <the published
+   bee's and seeds from `seed`. That part runs on the person's machine, as shell: `install` shows it to them before their
+   yes (the part written for the project, up to 400 lines, or the whole file, up to 800, where the rest is not the
+   skeleton; past that, it says how many lines it did not show), and they type their yes to it, at their terminal, when
+   they name it in the config (`controller.sh install … --private-check <its whole path>`, step 2); a yes an AI relays
+   is not one. **What they can check without reading shell**, said to them in plain words before that yes (a simulated
+   trial of 19 December 2026: a person asked to read 105 lines of shell could not judge them):
+   - **what the hive's part does, the same for every project** (`docs/controller.md`, "The private check, run by the
+     tick"; `install` shows only the part written for them where the rest is the hive's skeleton byte for byte, and
+     the whole file otherwise): on an accepted commit, before any publication, it fetches the project from GitHub with
+     none of the controller's accounts or tokens (their own git settings still apply), and builds the project's
+     sandbox image from the project's own Dockerfile as `<published>` holds it,
+     once per version of it: that build runs the Dockerfile's steps on their machine with network, the one step of the
+     project's own that has any; then it runs the commit's code in a container with no network, no token and no
+     capability, its tree read-only, and compares its answers in a container apart, which alone sees the expected
+     answers and the held-out file; it pushes nothing and writes nothing on GitHub, the tick runs it with none of the
+     controller's credentials, and its word is one line, `PASS`, `FAIL` or `CANNOT`;
+   - **what the part you wrote does**, in your words: its units, its cases and how many, the held-out file it reads,
+     and the plain values at its top they can recognize (`PROJECT`, `SANDBOX_DIR`, `HELD_OUT`, the bounds); and,
+     read by you in the file itself before you say it, that `unit_of` and `check_unit`, which run as shell on their
+     machine, call only the skeleton's own functions (`sandbox` and `sandbox_trusted` for every container, `fresh`,
+     `seed`, `verdict`) and plain shell, and run no command of their own that reaches the network, git, gh or Docker.
+     Where they do run one, say which, and what for;
+   - **what they see themselves**: the self-test below, which must say `PASS` on an accepted commit and `FAIL` on a copy
+     one digit wrong, and « PROVEN » in `controller.sh show` after it.
+
+   Reading the part itself, between its two FILLED lines, stays offered, for those who read shell; never a step they
+   must pretend to take. Their yes covers the whole file, read or not, shown up to that bound (`install` keeps the
+   whole file's SHA-256 and says « as you read it »): where `install` cut it (« and … more lines »), say so and
+   offer them the rest; a later change of the check asks the yes again. Only after that yes, `install` proves the
+   check, its self-test, never run before their yes: `--self-test <the last accepted commit> <the published
    branch's tip>`, which you give them with both commits written in, forty hexadecimal digits each, read by you, as
    they cannot know them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse
    origin/<published>` after a fetch (by hand, at a hive older than `install`: `bash
@@ -1866,7 +1907,9 @@ install it.
    orders held by itself (no `controller.sh retry`; at an advised hive older than this, and at the first tick of a hive
    that holds it, which has no record yet of the orders before it, the person runs
    `controller.sh retry <owner/name> accept:<the key due gave>` once), checks the newest and, its check and its reviewer
-   passing, publishes it. Without a check, `publish` stays `no` and every acceptance is told to the person.
+   passing, publishes it, in the ticks "How long each wait lasts" counts (one more where a tick is spent on the
+   controller's own update: read `controller.sh show` before you give a time). Without a check, `publish` stays `no`
+   and every acceptance is told to the person.
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the
@@ -1968,5 +2011,6 @@ At the end of each session, short, in the architect's language:
 1. Where the project stands: the steps done, the doctor's last exit code and its MISSING and WRONG lines.
 2. What waits for the architect: decisions with their numbers, settings to apply on GitHub, pull requests to merge.
 3. What you wrote and pushed (the commits), and what you did not, and why.
+4. Once the project is open, the line to share, last and alone in its code block (section 8, "The line, alone").
 
 No key, token, password, e-mail address or address that carries a credential in it.

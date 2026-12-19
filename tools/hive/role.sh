@@ -276,6 +276,7 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
     fi
     input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, of the candidates that diff holds, $work/read/notes.txt, read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check)" ;;
   pin-reader)  # the hive's own diff between the pin and the commit to read up to, of what the project calls
+    calls=""
     if [ "$why" = advised ] || [ "$why" = judge ] || [ "$why" = old ]; then
       # (the pin and a later commit of the hive: the DUE line's pin= and to=. One commit read against itself says nothing of
       # a move: the first real runs read a clone's own hive/pins.json, which lags behind main's, and got that)
@@ -302,15 +303,30 @@ git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive < /dev/null && git
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
       plain -C "$hive_dir" merge-base --is-ancestor "$to" FETCH_HEAD 2> /dev/null \
         || cannot "--to is not a commit of the hive's main as the tick last fetched it (the DUE line's to=)"
+      # (of the hive's workflows, those a caller calls alone: the four a project's caller may call (run.yml, next.yml,
+      # signal.yml, page.yml) and any other the « uses: » lines of its published branch name, each a file's name, twenty at
+      # most; never the hive's own (its tests, its home page), which no project runs: a simulated trial of 19 December 2026
+      # read a change of the hive's tests.yml as workflow-changed)
+      named="$(plain --git-dir="$clone" grep -h -o -i -E 'bee-ruche/hive/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}' refs/heads/published \
+        -- .github/workflows 2> /dev/null | sed 's|^.*/workflows/||; s|@.*$||' | grep -E '^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\.ya?ml$' | sort -u | head -n 21)"
+      # (past twenty, said, never dropped: a workflow left out of the diff would go unread)
+      [ "$(printf '%s' "$named" | grep -c .)" -le 20 ] \
+        || cannot "the uses: lines of the project's published branch name more than twenty of the hive's workflows: the pin reader reads twenty at most"
+      called=(.github/workflows/run.yml .github/workflows/next.yml .github/workflows/signal.yml .github/workflows/page.yml)
+      while IFS= read -r name; do
+        [ -z "$name" ] || [[ " ${called[*]} " == *" .github/workflows/$name "* ]] || called+=(".github/workflows/$name")
+      done <<< "$named"
+      calls="$(printf '%s' "$named" | tr '\n' ' ')"
+      [ -z "$calls" ] || calls="; the hive's workflows the project calls (the uses: lines of its published branch name them): $calls"
       # (read whole or not at all, as the reviewer's: a diff larger than DIFF_BYTES, or one git could not make, is a CANNOT)
-      plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge .github/workflows tools/hive/watchdog.sh \
+      plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge "${called[@]}" tools/hive/watchdog.sh \
         examples/project 2> /dev/null | head -c $((DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
       [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -le "$DIFF_BYTES" ] \
         || cannot "the hive's diff between the two is larger than the pin reader reads ($DIFF_BYTES bytes)"
       [ "$diffed" = 0 ] || cannot "the hive's clone does not hold both commits"
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"
     fi
-    input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt" ;;
+    input="the project $project; the pin $from; the hive's commit to read up to $to; why=$why; the order pin=$pin; the hive's diff between the two, $work/read/diff.txt, of tools/judge/, the workflows a caller calls, tools/hive/watchdog.sh and examples/project/$calls" ;;
   cutter)  # (what the cutter reads, made here before its session, as the other roles' inputs are: cutter.sh read writes
     # ~/.hive/cutter/<owner>__<name>/read/; the session runs check and publish alone. A controller in WSL works there on
     # purpose only where the person's own scheduler entry says so (HIVE_IN_WSL=yes before its command): passed on as it

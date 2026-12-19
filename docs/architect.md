@@ -207,7 +207,8 @@ own files, and when to come back, on your own clock:
   looking every five minutes by itself;
 - **the controller**: a tick every 20 minutes or so (its pace), at the minutes of the line you installed; a publication
   takes two or three ticks after the judge's acceptance (40 to 60 minutes), then one or two more to copy it onto the
-  hive's branch, all with nothing from you;
+  hive's branch, all with nothing from you; a tick may be spent updating the controller itself, when the hive has just
+  advised a new one, and then what comes next comes one tick later;
 - **the opening**: it counts from the next run, about 20 minutes after your merge.
 
 ## 1. Can a machine judge your progress?
