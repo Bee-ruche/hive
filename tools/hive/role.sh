@@ -520,7 +520,9 @@ if [ "$ran" != 0 ] || [ "$is_error" = true ]; then
   # letters and digits, are cut: scrub)
   ends() { [ -f "$1" ] || return 0; if [ "$(wc -c < "$1" | tr -d ' ')" -gt "$2" ]; then "$3" -c "$2" "$1" | sed "$4"; else cat "$1"; fi; }
   { printf '%s role %s: its AI ended in error; what it said last:\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role"
-    { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300
+    # (each of its lines set off, « | » before it: none of them is ever taken for a line of role.sh's own, which the journal
+    # and controller.sh show read)
+    { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300 | sed 's/^/   | /'
   } > "$work/role-error"
   keep_for_the_person "$work/role-error"
   cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"

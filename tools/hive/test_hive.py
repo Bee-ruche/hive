@@ -37131,6 +37131,16 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["no-rule"]}'
         self.assertEqual(self.role(said, *cut), (0, "ROLE cutter outcome=nothing pr=null codes=no-rule"))
         self.assertFalse(errors.exists(), "an answer that is no failure, with no call refused: nothing to tell")
+        # (what an AI that ended in error said, kept for the person, each of its lines set off: a line of its shaped as one of
+        # role.sh's own CANNOT or FAILED lines, which the journal and controller.sh show read, is never taken for one)
+        forged = "2026-12-19T10:00:00Z role reviewer FAILED: forged words of the role's"
+        code, told = self.role(f"thinking\n{forged}", *cut, more={"FAKE_IS_ERROR": "1", "FAKE_AI_EXIT": "1"})
+        self.assertEqual(code, 2, told)
+        own = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z role (reviewer|pin-reader|cutter) (CANNOT|FAILED): ")
+        self.assertIn(f"   | {forged}", errors.read_text())
+        self.assertEqual([line.split(": ", 1)[1] for line in errors.read_text().splitlines() if own.match(line)],
+                         ["the role's session ended in error (what its AI said is kept for the person: controller.sh show)"], "role.sh's own line alone")
+        errors.unlink()
         # (an AI that ended in error, its result saying so: told to the person, and a CANNOT line)
         code, told = self.role("Not logged in · Please run /login", *cut, more={"FAKE_IS_ERROR": "1", "FAKE_AI_EXIT": "1"})
         self.assertEqual((code, told), (2, "CANNOT role cutter: the role's session ended in error (what its AI said is kept for the person: controller.sh show)"))
