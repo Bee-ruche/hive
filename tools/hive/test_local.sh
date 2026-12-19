@@ -1642,6 +1642,18 @@ check "sandbox: those shown had their placeholders while the command ran; every 
 check "sandbox: an older launcher's aside in the clone moved out of it first, then shown by a mount" eval \
   '[ ! -e "$CLONE/old/CLAUDE.md.set-aside.3" ] && [ ! -e "$CLONE/old/CLAUDE.md" ] && [ "$(cat "$(aside_file old/CLAUDE.md)")" = older ] \
    && grep -qx "type=bind,\"source=$(aside_file old/CLAUDE.md)\",\"target=/work/old/CLAUDE.md\",readonly" "$STUB_DIR/mounts.sandbox"'
+# The copies staged for one command, held together to their bound as git gives their blobs' sizes, before any is written
+# (a copy whose bound is 5 bytes): the links whose copy would pass it not shown, nothing of them staged, and said.
+sed 's|^STAGED_BYTES=67108864 |STAGED_BYTES=5        |' "$LAUNCHER" > "$T/local-staged.sh"
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-staged.sh"
+chmod a-w "$CLONE/ro"
+STUB_SANDBOX_LIST=1 STUB_SANDBOX_STAGED="$HOME/.hive/staged/Bee-ruche/toy" launch sandbox --project Bee-ruche/toy --login alice -- make
+chmod u+w "$CLONE/ro"
+LAUNCHER="$saved_launcher"
+check "sandbox: links whose copies pass what this run's copies may weigh together: not shown, nothing of them staged, said" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(not_shown_count)" = 8 ] && ! grep -qF "target=/work/AGENTS.md" "$STUB_DIR/mounts.sandbox" \
+   && ! grep -qF "target=/work/sub/.cursor" "$STUB_DIR/mounts.sandbox" && [ ! -e "$STUB_DIR/staged.seen/AGENTS.md" ] \
+   && [ ! -e "$STUB_DIR/staged.seen/sub/.cursor" ] && [ "$(aside_entries)" -eq 10 ] && no_leftovers'
 # The next start puts every one of them back (the tip's work tree), the line's end at a folder's end included, and sets
 # them aside after it.
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $ODD_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
@@ -2948,6 +2960,31 @@ for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cu
       'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
   fi
 done
+# The project's bee/sandbox held to its count of files and its weight, as git lists its blobs' sizes, before tar writes
+# any of it (a copy whose bounds are 3 files and 300 bytes; the Dockerfile weighs 102): past either, nothing written.
+sed -e 's|^CONTEXT_FILES=1000 |CONTEXT_FILES=3    |' -e 's|^CONTEXT_BYTES=67108864 |CONTEXT_BYTES=300      |' "$LAUNCHER" > "$T/local-context.sh"
+context_at() {  # <name:bytes…>: a commit of the project's whose bee/sandbox holds its Dockerfile and those files of zeros, STARTED on it
+  local f at
+  git -C "$MAKER" checkout -q --detach "$BASE"
+  for f in "$@"; do head -c "${f#*:}" /dev/zero > "$MAKER/bee/sandbox/${f%%:*}"; done
+  git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a sandbox's files"
+  at=$(git -C "$MAKER" rev-parse HEAD)
+  git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/context"
+  echo "STARTED hive/work/toy-0001 at $at" > "$HOME/.hive/started/Bee-ruche/toy"
+  git -C "$MAKER" checkout -q --detach "$BASE"
+}
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-context.sh"
+for files in "zeros:199" "a:1 b:1 c:1"; do
+  context_at $files
+  rm -f "$STUB_DIR/built.Dockerfile"
+  launch "${SANDBOX[@]}"
+  check "refused: a project's bee/sandbox past its bound ($files), before tar writes any of it" eval \
+    'refused 2 "the project'"'"'s bee/sandbox holds more than 3 files, or more than 300 bytes" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
+done
+context_at "zeros:198" "b:0"
+launch "${SANDBOX[@]}"
+check "a project's bee/sandbox within its bound (3 files, 300 bytes): built" eval '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
+LAUNCHER="$saved_launcher"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
