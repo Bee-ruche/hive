@@ -41161,7 +41161,9 @@ sys.exit(0)
              "WRONG check-name: no job of a workflow of main is named judge, the check the launch waits for (jobs that check out Bee-ruche/hive: "
              ".github/workflows/judge-check.yml, job check, named Judge the tip)"),
             ("yaml", self.edit(check, "      - name: The judge is the one the project's run names", "      - name: The judge: the one the run names"), {}, {},
-             "WRONG workflow-yaml: .github/workflows/judge-check.yml line 53: « : » followed by a space in a plain value"),
+             "WRONG workflow-yaml: .github/workflows/judge-check.yml line %d: « : » followed by a space in a plain value"
+             % (1 + (Path(__file__).resolve().parents[2] / "examples/project" / check).read_text(encoding="utf-8")
+                .splitlines().index("      - name: The judge is the one the project's run names"))),
             ("a tab", self.edit(check, "    runs-on: ubuntu-24.04", "\truns-on: ubuntu-24.04"), {}, {},
              "a tab in the indentation (YAML indents with spaces alone)"),
             ("writes", self.edit(check, "permissions:\n  contents: read", "permissions:\n  contents: write"), {}, {},
