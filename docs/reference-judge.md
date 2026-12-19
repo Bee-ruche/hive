@@ -160,11 +160,13 @@ with `use`, or calls a macro through a macro's fragment (`$name!`;
 `!=` is no call); holds the keyword `extern`, in any form; declares a module read from another file (`mod name;`, in any
 spelling); holds an attribute made from a macro's fragment (`#$name`, `#!$name`); or holds, inside an attribute (`#[…]`
 or `#![…]`, `cfg_attr` included), `no_mangle`, `export_name`, `link_name`, `link_section`, `link`, `used`, `path` or a
-macro's fragment. A second reading then goes through the file's whole text, its white space made plain, comments and
+macro's fragment; or defines a macro (`macro_rules!`, a `macro` item): a declarative macro can put any call together
+from separate tokens (its name, its `!` and its arguments, each a fragment), which no reading of the text can see, so a
+unit defines none; it may call the language's macros (`println!`, `vec!`, `assert_eq!`…) and the skeleton's. A second reading then goes through the file's whole text, its white space made plain, comments and
 strings included, and refuses there too. **What a port's author must not write, even in a comment or a string:** the
 word `extern`; `include!`, `include_str!`, `include_bytes!`, `asm!`, `global_asm!`, `naked_asm!`, `env!` or
 `option_env!` (with their `!`); the words `include_str`, `include_bytes`, `option_env`, `global_asm` and `naked_asm`,
-even without it; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros; and
+even without it; the word `macro_rules`; a fragment called as a macro (`$name!`); `mod name;`; a `use` naming one of those macros; and
 `no_mangle`, `export_name`, `link_name` or `link_section` inside `#[…]`. So a port that quotes the original's comments
 rewords them where they hold one of those (« external » for `extern`, say). The words `include` and `asm` alone, a
 fragment in a `use` or an attribute, and the words `path`, `link` and `used` count in code alone, and an identifier
