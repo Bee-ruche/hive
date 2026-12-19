@@ -1531,16 +1531,35 @@ take_state() {
 }
 state_free() { free_kb "$STATE"; }  # (the room free on the disk that holds the state)
 clone_free() { free_kb "$HIVE/work"; }  # (the room free on the disk that holds the clones)
-fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its history packed, in kibibytes), asked with no token,
-  # as found_login asks (https only, no redirect, none of the caller's proxies), or through gh, signed in, where git's
-  # credential was not GitHub's; the largest « size » the answer names (a fork's names its parent's too); a stop if
-  # GitHub does not say
-  local curl gh code size=""
+git_token() {  # the token this machine's git holds for github.com, read as found_login reads it (asking nothing: no
+  # terminal, no askpass, no window), on the standard output, never in an argument nor a file; nothing if none
+  local askdir said
+  { builtin set +x +v +a; } 2>/dev/null
+  askdir=$(mktemp -d "${TMPDIR:-/tmp}/hive-ask.XXXXXX") || return 0
+  printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$askdir" GIT_TERMINAL_PROMPT=0 \
+    GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
+  rm -rf "$askdir"
+  printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1
+}
+fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its history packed, in kibibytes), the largest « size »
+  # the answer names (a fork's names its parent's too). A first look, which GitHub updates within the hour (a fresh push
+  # reads small): the clone's own bounds are its time and the disk (within). Asked as found_login asks (https only, no
+  # redirect, none of the caller's proxies), with the token git holds for github.com where found_login took git's
+  # (in curl's settings on its standard input), or through gh, signed in. A fork the API does not know: a stop. No
+  # answer (a limit of the API's reached, a fork renamed, GitHub down): FORK_KB empty, and one line says the clone goes on.
+  local curl gh code size="" token=""
+  FORK_KB=""
   if curl=$(command -v curl 2>/dev/null) && [ "${curl#/}" != "$curl" ]; then
+    [ "$LOGIN_VIA" != git ] || token=$(git_token)
+    [[ $token =~ ^[A-Za-z0-9_]{20,255}$ ]] || token=""
     WEIGHT_ANSWER=$(mktemp "$HIVE/.weight.XXXXXX") || die "no room under $HIVE"
-    code=$(printf 'header = "User-Agent: bee-hive-local"\nheader = "Accept: application/vnd.github+json"\nurl = "https://api.github.com/repos/%s/%s"\n' "$LOGIN" "$FORK" \
+    code=$({ printf 'header = "User-Agent: bee-hive-local"\nheader = "Accept: application/vnd.github+json"\n'
+             [ -z "$token" ] || printf 'header = "Authorization: token %s"\n' "$token"
+             printf 'url = "https://api.github.com/repos/%s/%s"\n' "$LOGIN" "$FORK"; } \
       | "${NET_OWN[@]}" "$curl" -q -sS --noproxy '*' --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 1048576 \
         -o "$(host_path "$WEIGHT_ANSWER")" -w '%{http_code}' --config - 2>/dev/null)
+    token=""
     case "$code" in
       200) size=$(head -c 1048576 "$WEIGHT_ANSWER" | tr -d '\r\n' | grep -o '"size" *: *[0-9]\{1,12\}' | sed 's/[^0-9]//g' | sort -n | tail -n 1) ;;
       404) die "the fork $LOGIN/$FORK is not on GitHub (api.github.com does not know it): check that the fork exists under your account, then run the command again" ;;
@@ -1550,9 +1569,8 @@ fork_weight() {  # FORK_KB: the fork's size as GitHub's API gives it (its histor
   if [ -z "$size" ] && [ "$LOGIN_VIA" = gh ] && gh=$(command -v gh 2>/dev/null) && [ "${gh#/}" != "$gh" ]; then
     size=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com "repos/$LOGIN/$FORK" --jq .size 2>/dev/null | tr -d '\r')
   fi
-  [[ $size =~ ^[0-9]{1,12}$ ]] \
-    || die "GitHub's API did not say how large the fork $LOGIN/$FORK is (api.github.com/repos/$LOGIN/$FORK), which the clone is held to: run the command again later; if it fails again, tell the user"
-  FORK_KB=$((10#$size))
+  if [[ $size =~ ^[0-9]{1,12}$ ]]; then FORK_KB=$((10#$size)); return 0; fi
+  say "LOCAL clone-size-unread: GitHub's API did not say how large the fork $LOGIN/$FORK is (a limit of its answers reached, the fork renamed, or GitHub not answering): the clone goes on, held by its own bounds, $((CLONE_SECONDS / 60)) minutes and the disk that holds ~/.hive"
 }
 
 TOOL_ENV=(-e HOME=/tmp/home -e LANG=C.UTF-8 -e TZ=UTC -e "https_proxy=http://$EGRESS:$EGRESS_PORT")
@@ -2735,11 +2753,11 @@ case "$COMMAND" in
       { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
         || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
     fi
-    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned. Then the clone, bounded in time
-    # (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the clone's (within, clone_free):
-    # past either, the container's client is stopped, which stops its git.
+    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned (a first look: fork_weight). Then
+    # the clone, bounded in time (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the
+    # clone's (within, clone_free): past either, the container's client is stopped, which stops its git.
     fork_weight
-    [ "$FORK_KB" -le "$CLONE_KB" ] \
+    [ -z "$FORK_KB" ] || [ "$FORK_KB" -le "$CLONE_KB" ] \
       || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
     mkdir -p "$cloning" || die "no room under $HIVE"
     CLONING="$cloning"

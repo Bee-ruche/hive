@@ -189,9 +189,10 @@ nothing installed on your machine:
 - **resources:** the project's sandbox gets 2 processors and 2 GiB of memory. Its command may take up to 8 GiB of
   the disk that holds the clone, and must leave 1 GiB free there: the launcher looks every 5 seconds, and stops it past
   either. A project that needs more cannot be worked this way today.
-- **the clone:** your fork is cloned only if GitHub's API weighs it at 2 GiB at most (its history, packed), within
-  30 minutes. The clone, the project's state and the launcher's own fetches are held to the sandbox's bound on the
-  disk that holds `~/.hive` (8 GiB taken, 1 GiB left free).
+- **the clone:** a fork GitHub's API weighs at more than 2 GiB (its history, packed) is not cloned. That size is a
+  first look (GitHub updates it within the hour, and with no answer the clone goes on): the bounds are the clone's
+  30 minutes and the disk. The clone, the project's state and the launcher's own fetches are held to the sandbox's
+  bound on the disk that holds `~/.hive` (8 GiB taken, 1 GiB left free).
 
 One limit today:
 - **One task now only.** The scheduled worker ("Set it up once") is not written for this way yet. After your first

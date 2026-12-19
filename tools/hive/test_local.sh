@@ -47,11 +47,11 @@ config=$(cat)
 [ -z "${STUB_API_SLOW:-}" ] || { echo $$ > "$STUB_DIR/in-curl"; exec sleep 30; }
 out=""
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
-# (A repository's size, asked of api.github.com/repos/<owner>/<name> with no token: STUB_REPO_KB, its parent's
-# STUB_PARENT_KB; STUB_REPO_CODE: another answer, with no size.)
+# (A repository's size, asked of api.github.com/repos/<owner>/<name>, the token sent kept in repo-token: STUB_REPO_KB,
+# its parent's STUB_PARENT_KB; STUB_REPO_CODE: another answer, with no size.)
 if printf '%s\n' "$config" | grep -q '^url = "https://api.github.com/repos/'; then
   printf '%s\n' "$config" | sed -n 's/^url = "\(.*\)"$/\1/p' >> "$STUB_DIR/curl-repos"
-  ! printf '%s\n' "$config" | grep -qi '^header = "Authorization' || echo "$0" >> "$STUB_DIR/repo-token"
+  printf '%s\n' "$config" | sed -n 's/^header = "Authorization: token \(.*\)"$/\1/p' > "$STUB_DIR/repo-token"
   if [ -n "${STUB_REPO_CODE:-}" ]; then printf '{"message": "Not Found"}' > "$out"; printf '%s' "$STUB_REPO_CODE"; exit 0; fi
   printf '{\n  "id": 2002,\n  "full_name": "alice/toy",\n  "size": %s,\n  "parent": {\n    "full_name": "Bee-ruche/toy",\n    "size": %s\n  }\n}\n' \
     "${STUB_REPO_KB:-1234}" "${STUB_PARENT_KB:-1200}" > "$out"
@@ -2270,9 +2270,10 @@ mv "$CLONE" "$T/clone-aside"
 rm -f "$STUB_DIR/curl-repos" "$STUB_DIR/repo-token"
 launch clone --project Bee-ruche/toy --login alice
 check "clone: made by the tool's container, from the fork's address" eval '[ "$CODE" -eq 0 ] && grep -qx "git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= file://$T/github/alice/toy /work" "$STUB_DIR/args.clone"'
-check "clone: the fork's size asked of GitHub's API first, with no token" eval \
-  '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ ! -e "$STUB_DIR/repo-token" ] \
-   && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ]'
+check "clone: the fork's size asked of GitHub's API first, with the token git holds, in curl's settings alone" eval \
+  '[ "$(cat "$STUB_DIR/curl-repos")" = "https://api.github.com/repos/alice/toy" ] && [ "$(cat "$STUB_DIR/repo-token")" = "$TOKEN" ] \
+   && ! grep -q "$TOKEN" "$STUB_DIR/curl-args" "$STUB_DIR/calls" && [ -z "$(ls -A "$HOME/.hive" | grep "^\.weight\.")" ] \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL clone-size-unread"'
 check "clone: made in a folder of its own beside the clone's place, by a container of its own name, then renamed into place" eval \
   'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
    && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls" \
@@ -2312,12 +2313,11 @@ wait "$clone_pid"
 check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
   '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
-# does not know, or an API that does not say, nothing cloned either; through gh, signed in, where git's credential is not
-# GitHub's.
+# does not know, nothing cloned either; an API that gives no size (a limit reached, a fork renamed, GitHub down): said in
+# one line, and the clone goes on, held by its own bounds; through gh, signed in, where git's credential is not GitHub's.
 for case in "STUB_REPO_KB=2097153|the fork alice/toy weighs 2048 MiB as GitHub's API gives its size, more than the 2 GiB this launcher clones" \
             "STUB_PARENT_KB=3000000|the fork alice/toy weighs 2929 MiB as GitHub's API gives its size" \
-            "STUB_REPO_CODE=404|the fork alice/toy is not on GitHub (api.github.com does not know it)" \
-            "STUB_REPO_CODE=403|GitHub's API did not say how large the fork alice/toy is"; do
+            "STUB_REPO_CODE=404|the fork alice/toy is not on GitHub (api.github.com does not know it)"; do
   rm -rf "$CLONE"
   name="${case%%=*}" rest="${case#*=}"
   export "$name=${rest%%|*}"
@@ -2325,11 +2325,19 @@ for case in "STUB_REPO_KB=2097153|the fork alice/toy weighs 2048 MiB as GitHub's
   unset "$name"
   check "refused: the fork's size ($name=${rest%%|*}), nothing cloned" eval 'refused 2 "${rest#*|}" && ! ran clone && [ ! -e "$CLONE" ]'
 done
+for answer in 403 429 301 502 000; do
+  rm -rf "$CLONE"
+  STUB_REPO_CODE=$answer launch clone --project Bee-ruche/toy --login alice
+  check "clone: GitHub's API answering $answer, no size: said in one line, and the clone made, held by its own bounds" eval \
+    '[ "$CODE" -eq 0 ] && [ -z "$ERR" ] && ran clone && [ -f "$CLONE/.git/index" ] \
+     && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL clone-size-unread: GitHub.s API did not say how large the fork alice/toy is (a limit of its answers reached, the fork renamed, or GitHub not answering): the clone goes on, held by its own bounds, 30 minutes and the disk that holds ~/.hive$")" -eq 1 ]'
+done
 rm -rf "$CLONE"
 : > "$STUB_DIR/gh-args"
 STUB_NO_CREDENTIAL=1 STUB_GH_LOGIN=alice STUB_REPO_CODE=403 launch clone --project Bee-ruche/toy --login alice
 check "clone: the fork's size asked through gh, signed in, where git's credential is not GitHub's" eval \
-  '[ "$CODE" -eq 0 ] && grep -qx "api --hostname github.com repos/alice/toy --jq .size" "$STUB_DIR/gh-args" && ran clone'
+  '[ "$CODE" -eq 0 ] && grep -qx "api --hostname github.com repos/alice/toy --jq .size" "$STUB_DIR/gh-args" && ran clone \
+   && [ ! -s "$STUB_DIR/repo-token" ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL clone-size-unread"'
 # The clone bounded on the disk that holds ~/.hive (8 GiB taken, 1 GiB left free, looked at every 5 seconds) and in time
 # (a copy whose bound is 3 s): past either, its client stopped, and one line says so.
 rm -rf "$CLONE" "$STUB_DIR"/df-calls.*; started=$(date +%s)
