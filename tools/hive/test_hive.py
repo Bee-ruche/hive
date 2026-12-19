@@ -22062,7 +22062,7 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         self.assertEqual(self.standing(cleared, "11:00:01"), (0, None, 1), "an acceptance clears it")
 
     def test_past_three_releases_and_deals_run_out_within_seven_days_a_releases_wait_doubles(self):
-        """The releases (cannot_run left out) and the deals left to run out, since the last acceptance and within the
+        """The releases (cannot_run among them) and the deals left to run out, since the last acceptance and within the
         ESCALATION_DAYS up to a release, are counted together at that release: past FLAT_ENDINGS of them the wait after
         it doubles, seven days at most. A judged refusal is ordinary iteration: the first wait alone, never counted, never
         doubled. An acceptance starts the count again; an ending at no cost and a candidate short of its proof alone
@@ -22092,9 +22092,12 @@ class TestWhatAReleaseCosts(unittest.TestCase):
         self.assertEqual(self.standing(self.ledger(*judged), "05:30:01")[1], self.at("07:30:00"), "a judged refusal after three releases: two hours")
         self.assertEqual(self.standing(self.ledger(*judged, *ended(6)), "06:30:01")[1], self.at("10:30:00"),
                          "judged refusals add nothing to the count: the release after them is the fourth")
-        machine = [*three, *ended(4, "cannot_run"), *ended(5)]
-        self.assertEqual(self.standing(self.ledger(*machine), "05:30:01")[1], self.at("09:30:00"),
-                         "a release for want of a machine is not counted: the release after it is the fourth")
+        machine = [*three, *ended(4, "cannot_run")]
+        self.assertEqual(self.standing(self.ledger(*machine), "04:30:01")[1], self.at("08:30:00"),
+                         "a release for want of a machine is counted as any: the fourth, four hours")
+        self.assertEqual(self.standing(self.ledger(*machine, *ended(5)), "05:30:01")[1], self.at("13:30:00"), "and the release after it is the fifth")
+        again = [line for hour in range(1, 6) for line in ended(hour, "cannot_run")]
+        self.assertEqual(self.standing(self.ledger(*again), "05:30:01")[1], self.at("13:30:00"), "five of them alone: the fifth, eight hours")
         cleared = [*four, *ended(5, None), *ended(6)]
         self.assertEqual(self.standing(self.ledger(*cleared), "06:30:01")[1], self.at("08:30:00"), "an acceptance starts the count again")
         between = [*three, *ended(4, "not_proven"), *ended(5, "not_answered"), *ended(6)]

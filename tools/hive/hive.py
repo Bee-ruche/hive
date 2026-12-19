@@ -264,7 +264,7 @@ UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
 BACKOFF_MAX_HOURS = 7 * 24
-FLAT_ENDINGS = 3  # releases (cannot_run left out) and deals run out, since the last acceptance and within ESCALATION_DAYS, that leave a release's wait the first one; each later one doubles it
+FLAT_ENDINGS = 3  # releases (cannot_run among them) and deals run out, since the last acceptance and within ESCALATION_DAYS, that leave a release's wait the first one; each later one doubles it
 ESCALATION_DAYS = 7  # how far back from a release those endings are counted (Ledger.standing)
 ACTIVE_DAYS_MAX = 3650  # the longest a project may count a member active after a deal (members.active_days)
 CUTTER_BOUNDS = {"changes": (1, 500), "open": (1, 1000), "open_more": (0, 1000), "context_chars": (100, 20000)}  # the cutter's settings (cutter.*)
@@ -1889,8 +1889,8 @@ class Ledger:
           - a deal its member gave back (a release, RELEASES): the first wait, as a judged refusal. A member that finds
             a task out of its reach and says so at once costs the hive no judgement, and frees the task for others, and
             itself, hours earlier than a deal left to run out would;
-          - but the releases (cannot_run left out: it leads to CANNOT-ASK, and the member asks no more by itself) and
-            the deals that ran out with no candidate are counted together, those since the member's last acceptance
+          - but the releases (cannot_run among them, after which the worker's tool asks no more by itself: CANNOT-ASK)
+            and the deals that ran out with no candidate are counted together, those since the member's last acceptance
             that ended within the ESCALATION_DAYS up to a release (counted at the release, so that its wait never
             changes afterwards): past FLAT_ENDINGS of them, the wait after that release doubles (4 hours from the
             fourth, then 8, ...), BACKOFF_MAX_HOURS at most: an account that takes tasks and gives them back is dealt
@@ -1921,8 +1921,7 @@ class Ledger:
             elif e.get("type") == "verdict" and e.get("result") == "accepted":
                 accepted.add((e.get("task"), e.get("deal")))
             if e.get("type") == "expired":
-                ends.append((e["at"], "fault" if e.get("fault") else "flat" if e.get("released") == "cannot_run"
-                             else "released" if e.get("released") in RELEASES else "ran_out"))
+                ends.append((e["at"], "fault" if e.get("fault") else "released" if e.get("released") in RELEASES else "ran_out"))
             elif e.get("type") == "verdict" and e.get("deal"):
                 ends.append((e["at"], "answer" if probe_answer(e) is not None
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
@@ -1934,7 +1933,7 @@ class Ledger:
                 streak, judged, released, piled, escalating = 0, None, None, [], 0
             elif kind in ("penalty", "ran_out"):
                 streak, last = streak + 1, at
-            elif kind in ("judged", "flat"):  # (a judged refusal, and a release for want of a machine: the first wait, never doubled)
+            elif kind == "judged":  # (a judged refusal: the first wait, never doubled)
                 judged = at
             if kind in ("released", "ran_out"):
                 piled.append(at)
