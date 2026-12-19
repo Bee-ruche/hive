@@ -518,7 +518,7 @@ DEFAULTS = {
     "cutter": {"floors": {}, "changes": 10, "open": 10, "open_more": 0, "context_chars": 2000, "plan_complete": False},
     "deal_hours": 3,  # how long a member has, from the moment its deal is published, to push its candidate
     "grace_hours": 1,  # how long after that the hive still waits before the deal expires
-    "backoff_hours": 2,  # the wait after a deal that ended badly; doubled at each one in a row, until an acceptance
+    "backoff_hours": 2,  # the wait after a deal that ended badly; doubled past the member's grace (members.grace), until an acceptance
     "duty_hours": 2,  # how long a trusted account has, from the moment its duty is published, to do it
     # needs: what a worker's machine needs for the project (needs_of): programs of the system, files and documents held to
     # their fingerprints, resources. None named: a worker's machine is not checked before an ask
@@ -6145,10 +6145,11 @@ def graced_line(line):
 def grace_spans(lines, config):
     """THE TIGHTENING OF THE GRACE, from a ledger's lines as the tally reads them (tally_line), in any order: the spans
     [(from, until)], instants as the ledger writes them, over which every account with no acceptance on the project has
-    a grace of 0 (Ledger.standing). It holds from an instant at which a graced ending was made (graced_line) when, of
-    the graced endings dated within the TIGHTEN_HOURS up to it, TIGHTEN_ACCOUNTS distinct accounts at least made
-    TIGHTEN_ENDINGS each, every one of them with no acceptance dated at or before that instant and none the project's
-    file trusts (members.trusted, members.all_trusted), until TIGHTEN_DAYS after it. Spans that meet are one: from the
+    a grace of 0 (Ledger.standing). A NEWCOMER at an instant is an account with no acceptance dated at or before it,
+    and none the project's file trusts (members.trusted, members.all_trusted). It holds from an instant at which a
+    newcomer made a graced ending (graced_line) when, of the graced endings newcomers made within the TIGHTEN_HOURS up
+    to it, TIGHTEN_ACCOUNTS distinct accounts, newcomers at that instant still, made TIGHTEN_ENDINGS each at least;
+    until TIGHTEN_DAYS after it. Spans that meet are one: from the
     first such instant to TIGHTEN_DAYS after the last. Whether it holds at an instant reads only the lines dated at or
     before it: the same on any ledger that holds them, an older one included, at every step that reads the ledger, and
     kept in no file. No span at all for a project that turns it off (members.grace_tightening false), or that trusts
@@ -6156,20 +6157,23 @@ def grace_spans(lines, config):
     on, everyone, trusted = tightening_settings(config)
     if not on or everyone:
         return []
-    first, endings = {}, {}
+    first, graced = {}, []
     for line in lines:
         kind, member, at = graced_line(line), line["member_id"], line["at"]
         if kind == "accepted":
             first[member] = min(first.get(member, at), at)
         elif kind == "graced" and member not in trusted:
-            endings.setdefault(at, []).append(member)
+            graced.append((at, member))
     newcomer = lambda member, at: member not in first or first[member] > at  # noqa: E731 (no acceptance dated at or before)
+    endings = {}  # (the graced endings of accounts with no acceptance then, by instant: the only instants it may hold from)
+    for at, member in graced:
+        if newcomer(member, at):
+            endings.setdefault(at, []).append(member)
     spans, window, head, counts = [], [], 0, {}
     for at in sorted(endings):
         for member in endings[at]:
-            if newcomer(member, at):
-                window.append((at, member))
-                counts[member] = counts.get(member, 0) + 1
+            window.append((at, member))
+            counts[member] = counts.get(member, 0) + 1
         since = iso(parse_iso(at) - dt.timedelta(hours=TIGHTEN_HOURS))
         while head < len(window) and window[head][0] <= since:  # (out of the TIGHTEN_HOURS up to this instant)
             counts[window[head][1]] -= 1

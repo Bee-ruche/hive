@@ -109,11 +109,11 @@ such an offer.
   - every task dealt, but an accepted one, counts among the account's tasks of the day (five by default);
   - a candidate the judge examined and refused costs a wait before the next task, the same each time (two hours by
     default); one that is correct and lacks only the proof of its gain costs none, and neither does a probe's answer;
-  - a task dealt and left, or a candidate refused before the judge (a file outside the task, a branch that does not
-    merge), costs a wait that doubles each time: two hours, then four, then eight;
-  - a task given back with a code (after an honest try, or when this machine cannot run the project's sandbox) costs
-    the first wait; past three such releases and tasks left in seven days, it doubles too (a release because this
-    machine cannot run the sandbox never counts);
+  - a task dealt and left, a task given back with a code (after an honest try, or when this machine cannot run the
+    project's sandbox), or a candidate refused before the judge (a file outside the task, a branch that does not
+    merge) costs the first wait; past three of them in seven days since the last accepted task, the wait doubles: four
+    hours, then eight (a project's file may set another count than three, and the count is one for new accounts while
+    several of them leave tasks on the same day);
   - an accepted task clears every wait. A project's file may set its own first wait and its own number of tasks a
     day: you tell them in step 2 if it does. There is no reward but the credit.
 - **Their AI provider's terms are theirs to check:** whether this counts as ordinary individual use is not settled

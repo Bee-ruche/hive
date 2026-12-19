@@ -17439,7 +17439,7 @@ class TestTheSettingsList(unittest.TestCase):
         self.assertEqual({key: entry["most"] for key, entry in self.settings.items() if "most" in entry and entry["section"] != "limits"},
                          {"deal_hours": hive.BACKOFF_MAX_HOURS, "grace_hours": hive.BACKOFF_MAX_HOURS, "backoff_hours": hive.BACKOFF_MAX_HOURS,
                           "duty_hours": hive.DUTY_HOURS_MOST, "trusted.cut_hours": hive.CUT_HOURS_MOST, "trusted.window_days": hive.WINDOW_DAYS_MOST,
-                          "members.active_days": hive.ACTIVE_DAYS_MAX, "members.min_account_age_days": hive.ACCOUNT_AGE_MOST,
+                          "members.active_days": hive.ACTIVE_DAYS_MAX, "members.min_account_age_days": hive.ACCOUNT_AGE_MOST, "members.grace": hive.GRACE_MOST,
                           "judge.repetitions": hive.REPETITIONS_MOST, "judge.timeout_seconds": hive.JUDGEMENT_SECONDS_MOST,
                           **{f"cutter.{key}": most for key, (_, most) in hive.CUTTER_BOUNDS.items()}})
         self.assertEqual({key: (entry.get("least"), entry.get("most")) for key, entry in self.settings.items() if entry["section"] == "limits"},

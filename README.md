@@ -175,8 +175,9 @@ The full path is in [docs/architect.md](docs/architect.md).
   Docker only.
 - **Waits after a task that ends without an acceptance.**
   - A commit the judge examined and refused costs your account the project's wait (two hours on blackbox), each time.
-  - A task dealt and left, or a commit refused before the judge, costs a wait that doubles each time: 2 h, 4 h, 8 h,
-    up to 7 days. An accepted task clears it.
+  - A task dealt and left, given back, or a commit refused before the judge costs the same wait for the first three
+    since your last accepted task (within seven days), then a wait that doubles: 4 h, 8 h, up to 7 days. An accepted
+    task clears it.
   - By default an account is dealt at most five tasks a day, those accepted left out.
 - **For architects**, Linux runs every tool. On Windows and macOS some run in the tool's container, and some have not
   been tried yet ([docs/architect.md](docs/architect.md)).
