@@ -41770,7 +41770,7 @@ state = json.load(open(place))
 args = sys.argv[1:]
 with open(os.path.join(fake, "gh.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
-CONTROLS = ("reads", "moves_at_read", "moves_at_merge", "refuse", "lags")
+CONTROLS = ("reads", "moves_at_read", "edits_at_read", "moves_at_merge", "refuse", "lags")
 
 def save():
     with open(place, "w") as f:
@@ -41804,6 +41804,9 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         moves = pull.get("moves_at_read")
         if moves and pull["reads"] >= moves[0]:
             pull["head"]["sha"] = moves[1]
+        edits = pull.get("edits_at_read")  # (a pull request edited meanwhile, its head the same: gh pr edit --base, for one)
+        if edits and pull["reads"] >= edits[0]:
+            pull.update(edits[1])
         if pull.get("lags") and pull["merged"]:  # (a merge GitHub shows a moment later)
             pull["lags"] -= 1
             answer({**{key: value for key, value in pull.items() if key not in CONTROLS}, "merged": False, "state": "open"}, jq)
@@ -41905,7 +41908,7 @@ sys.exit(4)
         self.change(13, moves_at_read=[2, self.C])
         code, out, err = self.merge(self.P, "12", "13")
         self.assertEqual(code, 2, (out, err))
-        self.assertIn(f"the head of pull request 13 moved since it was shown (now {self.C}): nothing was merged", err)
+        self.assertIn(f"pull request 13: its head moved since it was shown (now {self.C}): nothing was merged", err)
         self.assertEqual(self.merges(), [], "the heads are read again before any merge")
         # (moved at the very merge of the second: GitHub refuses it at its expected head, and the first stays merged)
         self.setUp()
@@ -41924,6 +41927,37 @@ sys.exit(4)
         self.assertEqual(code, 2, (out, err))
         self.assertIn("pull request 12 was not merged (gh ended with 1; GitHub's words: X Pull request #12 is not mergeable", err)
         self.assertEqual([call[2] for call in self.merges()], ["12"], "nothing after it")
+
+    def test_a_base_or_a_head_branch_changed_since_it_was_shown_merges_nothing_after_it(self):
+        """gh pr merge --match-head-commit holds the head alone: a pull request whose base is edited after it was shown
+        (gh pr edit --base) keeps its head, and would take it into a branch the person never saw. Its base, the branch
+        it comes from and that branch's repository are read again with its head, after the yes and before its merge."""
+        # (its base edited after it was shown, before the yes: nothing merged at all)
+        self.change(13, edits_at_read=[2, {"base": {"ref": "main"}}])
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("     from hive-pr/sync into hive: ", out, "what was shown")
+        self.assertIn("pull request 13: the branch it goes into is main now, not hive as it was shown: nothing was merged", err)
+        self.assertEqual(self.merges(), [])
+        # (edited between the first merge and the second's: the first stays merged, the second is not tried)
+        self.setUp()
+        self.change(13, edits_at_read=[3, {"base": {"ref": "main"}}])
+        code, out, err = self.merge(self.P, "12", "13")
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("pull request 13: the branch it goes into is main now, not hive as it was shown: it is not merged, nor any after it", err)
+        self.assertIn("merged before this stop: 12", err)
+        self.assertEqual([call[2] for call in self.merges()], ["12"])
+        # (the branch it comes from, or that branch's repository, changed: the same)
+        for edit, said in (({"head": {"sha": self.B, "ref": "hive-pr/other", "repo": {"full_name": self.P}}},
+                            "the branch it comes from is hive-pr/other of Owner/toyBee now, not hive-pr/sync of Owner/toyBee as it was shown"),
+                           ({"head": {"sha": self.B, "ref": "hive-pr/sync", "repo": {"full_name": "owner/toybee"}}},
+                            "the branch it comes from is hive-pr/sync of owner/toybee now, not hive-pr/sync of Owner/toyBee as it was shown")):
+            with self.subTest(edit=edit):
+                self.setUp()
+                self.change(13, edits_at_read=[2, edit])
+                code, out, err = self.merge(self.P, "12", "13")
+                self.assertEqual((code, self.merges()), (2, []), (out, err))
+                self.assertIn(f"pull request 13: {said}: nothing was merged", err)
 
     def test_what_cannot_be_merged_as_it_is_stops_it_before_the_question(self):
         for case, change, said in (
