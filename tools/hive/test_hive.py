@@ -20771,6 +20771,27 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("a task is of tier 1 unless it says otherwise", self.flat("docs/cutter.md"))
         self.assertIn("   ```markdown\n   # The charter of alice/strRustBee\n", self.read(".claude/skills/bee-architect/SKILL.md"))
 
+    def test_what_a_trial_whose_goal_had_no_judge_met_is_said(self):
+        """A simulated trial of 19 December 2026, an architect who wanted volunteers to write tests: a proposal of a new
+        judge kind left in a file the person could not open, posted with its draft's mark still in it; seeded mutants put
+        forward as new where the hive's pages hold them; no word of who decides, or of a delay; and first a way the
+        person's goal excluded. Each is said in the guide, and what it sends to read is there."""
+        guide = self.flat(".claude/skills/bee-architect/SKILL.md")
+        for said in ("**A text they approve is shown here, whole.**", "never only in a file they would have to open",
+                     "take out every sentence that will be false once it is posted (a draft's mark, such as « Rien n'est posté »), show the exact text "
+                     "that goes out, and only then ask their yes",
+                     "**No way their goal excludes.**", "never one their own words rule out",
+                     "**Before you write it, read what the hive already says**",
+                     "a new kind is the founder's decision, asked by that issue; no delay is promised, and you know of none; GitHub notifies the "
+                     "issue's author of a reply", "never one to offer a person whose goal is the tests themselves"):
+            self.assertIn(said, guide)
+        self.assertIn("The judge's author already uses seeded mutants to test a judge", self.flat("docs/practices.md"))
+        self.assertIn("**P25 Decoys made by the hive.**", self.flat("docs/practices.md"))
+        self.assertIn("later, tasks for volunteers judged by seeded mutants", self.flat("docs/cutter.md"))
+        for page in ("docs/common-judge.md", "docs/reference-judge.md", "docs/relay-judge.md", "docs/proof-judge.md"):
+            self.assertIn(f"`{page}`", guide)
+            self.assertTrue((self.REGISTRY / page).is_file(), page)
+
     def test_the_workflows_read_before_the_launch_line_name_each_files_jobs_or_say_it_does_not_read(self):
         """The guide's loop over `<published>`'s workflows, run on a clone: each file's jobs, by their `name:` or their key,
         and « DOES NOT READ » for one the parser refuses. Here the parser is a stand-in that reads JSON (YAML's subset), as

@@ -70,6 +70,15 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
 - **Explain on demand.** « Pourquoi ? », « c'est quoi ? » or « je ne comprends pas » gets two lines in plain words,
   not a document; then the question you were at, again. The full detail (`docs/settings-guide.md`) only when they ask
   for it (« options avancées »).
+- **A text they approve is shown here, whole.** Whatever the person must approve (the charter, a proposal, a task's
+  words, an issue's or a pull request's text) is shown whole in this conversation, never only in a file they would have
+  to open (a simulated trial of 19 December 2026: the person could not open a file of `~/hive-desk`). Before you post
+  anything public for them (an issue, a pull request's text, a comment), take out every sentence that will be false
+  once it is posted (a draft's mark, such as « Rien n'est posté »), show the exact text that goes out, and only then ask
+  their yes (the same trial: a text posted as it stood still said that nothing was posted).
+- **No way their goal excludes.** Offer only the ways that reach what the person said they want: never one their own
+  words rule out, however near the hive's usual path (the same trial: to a person who wanted volunteers to write tests,
+  the AI offered first to have them mend the library instead).
 - **Their hands, said exactly.** For each thing only they do (a login, the launch's typed yes, the bee's line,
   `controller.sh set`'s yes, the check's self-test, the scheduler's line, a merge), say exactly what to type
   or paste, and where: « dans un terminal à vous, pas ici », « dans une nouvelle session de votre IA, dans un dossier
@@ -550,7 +559,8 @@ files, a measure, the repository's settings, the reading of what it accepts).
   they kill), a score within a tolerance, a matter of taste, the network or particular hardware: no judge kind of the
   hive holds it yet (section 2, "When none fits"). Say it at once, before any file, in plain words: a simulated trial
   of December 2026 learnt it only once the files were written. The tests the architect writes are another matter: they
-  can be the specification the volunteers' code is held to (the bullet above).
+  can be the specification the volunteers' code is held to (the bullet above), a way for a goal of mending or porting
+  code, never one to offer a person whose goal is the tests themselves ("No way their goal excludes", above).
 - **Several parts that need different judges, or different repositories**: propose one project per such part, each
   its own repository with its own `hive/project.json` and its own judge; take them one at a time from section 1. A
   project has one judge. Independent files under one judge stay one project: the cutter spreads tasks over files.
@@ -670,7 +680,13 @@ holds), say so: the project needs a new kind of judge. A kind is the hive's own 
 hardened by a judge's author, and the hive builds one only on its founder's decision. What you can do is write down
 with the architect what that judge would check, what it would measure, which paths a candidate would change, and
 why a stranger could not fool it: a proposal for the hive, as an issue of `Bee-ruche/hive` that the architect posts,
-or not. For work whose answers fit a closed form (identifiers, choices, exact quotes) but that no machine can
+or not. **Before you write it, read what the hive already says**: the four judges' own pages, the closest first
+(`docs/common-judge.md`, `docs/reference-judge.md`, `docs/relay-judge.md`, `docs/proof-judge.md`), `docs/practices.md`
+(the kinds K3 to K5 and their practices) and `docs/cutter.md` ("The pieces"), and cite in the proposal what they hold
+(seeded mutants, for one, are there already, P25 and the judge's author: a simulated trial of 19 December 2026 put them
+forward as new). Say plainly, in the person's words: a new kind is the founder's decision, asked by that issue; no
+delay is promised, and you know of none; GitHub notifies the issue's author of a reply (by e-mail or on github.com, as
+their account's notification settings say). For work whose answers fit a closed form (identifiers, choices, exact quotes) but that no machine can
 judge alone, `docs/agreement-judge.md` only proposes (not built) a judge by agreement between members: name it to the
 architect as a proposal, never as something the hive does. The hive does not hold it: write no `judge.kind`, no task of
 that kind and no setting for it; the project waits for the founder's decision, or takes a part a machine can check
