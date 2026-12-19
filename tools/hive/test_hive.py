@@ -40961,7 +40961,8 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
                       "4. then the check's self-test: on the accepted commit cccccccccccc"):
             self.assertIn(shown, before, "shown before the yes")
         for said in ("the config:    DONE", f"the digest:    {digest}", "the entry:     DONE, in your crontab, in place of 1 earlier line(s)",
-                     "cron:          cron runs on this machine.", "the self-test: DONE: held"):
+                     *(["cron:          cron runs on this machine."] if sys.platform.startswith("linux") else []),  # (said on Linux alone: elsewhere launchd starts cron)
+                     "the self-test: DONE: held"):
             self.assertIn(said, out)
         self.assertEqual((self.tmp / "self-tests").read_text(), f"--self-test {accepted} {published}\n")
         code, out, err = self.run_tick(self.P, "--digest", line.split("--digest ")[1].split()[0])
