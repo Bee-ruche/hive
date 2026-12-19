@@ -204,6 +204,8 @@ case "${1:-}" in
       exit 1
     fi
     [ "${*: -1}" = - ] || cat "${*: -1}/Dockerfile" > "$S/built.Dockerfile"
+    # (The context's files as the build was given them, and those of them that may be run.)
+    [ "${*: -1}" = - ] || { (cd "${*: -1}" && find . -type f | LC_ALL=C sort) > "$S/built.context"; (cd "${*: -1}" && find . -type f -perm -u=x | LC_ALL=C sort) > "$S/built.exec"; }
     [ "${STUB_SWAP_ON:-}" != build ] || swap
     touch "$S/built"; exit 0 ;;
   buildx)
@@ -1579,7 +1581,7 @@ ODD_DIR='with space, and: colon'
 LF_DIR=$'l\nf' LF_END=$'e\n' CR_DIR=$'c\rr'
 odd_files() {  # <folder>
   mkdir -p "$1/$ODD_DIR" "$1/docs" "$1/rules" "$1/sub" "$1/q\"d" && echo odd > "$1/$ODD_DIR/CLAUDE.md" && echo "the guide" > "$1/docs/guide.md" \
-    && echo "a rule" > "$1/rules/one.mdc" && ln -s docs/guide.md "$1/AGENTS.md" && ln -s ../rules "$1/sub/.cursor" && echo quoted > "$1/q\"d/CLAUDE.md" \
+    && echo "a rule" > "$1/rules/one.mdc" && echo "one.mdc export-ignore" > "$1/rules/.gitattributes" && ln -s docs/guide.md "$1/AGENTS.md" && ln -s ../rules "$1/sub/.cursor" && echo quoted > "$1/q\"d/CLAUDE.md" \
     && mkdir -p "$1/rules2" "$1/sub2" "$1/ro" "$1/$LF_DIR" "$1/$LF_END" "$1/$CR_DIR" && echo "a rule" > "$1/rules2/one.mdc" && ln -s one.mdc "$1/rules2/two.mdc" \
     && ln -s ../rules2 "$1/sub2/.cursor" && echo ro > "$1/ro/CLAUDE.md" && echo lf > "$1/$LF_DIR/CLAUDE.md" && echo end > "$1/$LF_END/CLAUDE.md" \
     && echo cr > "$1/$CR_DIR/CLAUDE.md"
@@ -1614,12 +1616,12 @@ check "sandbox: a path with a space, a comma and a colon shown by a mount whose 
 source=$(aside_file "$ODD_DIR/CLAUDE.md")
 target=/work/$ODD_DIR/CLAUDE.md
 readonly" ] && [ ! -e "$CLONE/$ODD_DIR/CLAUDE.md" ]'
-check "sandbox: links shown from copies of what they lead to in the tip, staged for the run and removed after it" eval \
+check "sandbox: links shown from copies of what they lead to in the tip, as git holds it (a .gitattributes there changes nothing), staged for the run and removed after it" eval \
   '[ "$(csv_fields "$(grep -F "target=/work/AGENTS.md\"" "$STUB_DIR/mounts.sandbox")")" = "type=bind
 source=$HOME/.hive/staged/Bee-ruche/toy/AGENTS.md
 target=/work/AGENTS.md
 readonly" ] && grep -qx "type=bind,\"source=$HOME/.hive/staged/Bee-ruche/toy/sub/.cursor\",\"target=/work/sub/.cursor\",readonly" "$STUB_DIR/mounts.sandbox" \
-   && [ "$(cat "$STUB_DIR/staged.seen/AGENTS.md")" = "the guide" ] && [ "$(cat "$STUB_DIR/staged.seen/sub/.cursor/one.mdc")" = "a rule" ] \
+   && [ "$(cat "$STUB_DIR/staged.seen/AGENTS.md")" = "the guide" ] && [ "$(cat "$STUB_DIR/staged.seen/sub/.cursor/one.mdc")" = "a rule" ] && [ -f "$STUB_DIR/staged.seen/sub/.cursor/.gitattributes" ] \
    && [ ! -L "$STUB_DIR/staged.seen/AGENTS.md" ] && [ ! -L "$STUB_DIR/staged.seen/sub/.cursor" ] && [ "$(grep -c . "$STUB_DIR/sandbox-saw")" -eq 2 ] \
    && ! grep -q "source=$CLONE/AGENTS.md" "$STUB_DIR/mounts.sandbox" && [ ! -e "$CLONE/AGENTS.md" ] && [ ! -L "$CLONE/AGENTS.md" ] \
    && [ ! -e "$CLONE/sub/.cursor" ] && [ -L "$(aside_file AGENTS.md)" ] && no_leftovers'
@@ -3013,6 +3015,23 @@ context_at "zeros:198" "b:0"
 launch "${SANDBOX[@]}"
 check "a project's bee/sandbox within its bound (3 files, 300 bytes): built" eval '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
 LAUNCHER="$saved_launcher"
+# Each file of bee/sandbox written into the context from its blob, as git holds it and as it was weighed: a .gitattributes
+# of its own changes nothing of what is written (no export-subst, no export-ignore), and a file git keeps executable stays
+# so.
+git -C "$MAKER" checkout -q --detach "$BASE"
+printf 'Dockerfile export-subst\nextra export-ignore\n' > "$MAKER/bee/sandbox/.gitattributes"
+printf 'FROM %s\nRUN echo $Format:%%H$\n' "$PINNED" > "$MAKER/bee/sandbox/Dockerfile"
+echo x > "$MAKER/bee/sandbox/extra" && printf '#!/bin/sh\n' > "$MAKER/bee/sandbox/run.sh" && chmod +x "$MAKER/bee/sandbox/run.sh"
+git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "the sandbox's files, with rules of their own"
+SUBST_TIP=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "HEAD:refs/heads/subst"
+git -C "$MAKER" checkout -q --detach "$BASE"
+echo "STARTED hive/work/toy-0001 at $SUBST_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/built.Dockerfile" "$STUB_DIR/built.context" "$STUB_DIR/built.exec"
+launch "${SANDBOX[@]}"
+check "the project's bee/sandbox written blob by blob: its own .gitattributes changes nothing (export-subst, export-ignore), an executable stays so" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(sed -n 2p "$STUB_DIR/built.Dockerfile")" = "RUN echo \$Format:%H\$" ] \
+   && [ "$(tr "\n" " " < "$STUB_DIR/built.context")" = "./.gitattributes ./Dockerfile ./extra ./run.sh " ] && [ "$(cat "$STUB_DIR/built.exec")" = "./run.sh" ]'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 started=$(date +%s)
 STUB_BUILD_SLEEP=30 launch "${SANDBOX[@]}"
