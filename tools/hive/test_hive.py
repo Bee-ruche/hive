@@ -32221,8 +32221,8 @@ class TestTheTallyReadsSignals(unittest.TestCase):
     def test_the_judges_doubt_counts_each_member_once_whether_it_disagreed_or_the_judge_failed_on_its_candidate(self):
         """The forecast's judge_doubt counts distinct established members, on every task, either way (the tally's
         doubted_by): those whose own check passed where the judge refused, and those on whose candidate the judge failed
-        (an « error » line of kind judge). One account counts once, however many tasks and lines; an account with no
-        acceptance before the judge failed on its candidate counts for nothing."""
+        (an « error » line of kind judge). One account counts once, however many tasks and lines; once a member has an
+        acceptance, an account with none before the judge failed on its candidate counts for nothing."""
         def failed(member, task, dealt, clock):  # (a run the judge failed on a candidate of that deal, as the ledger's error line says it)
             return {"type": "error", "kind": "judge", "at": self.at(clock), "run": 1, "task": task, "deal": self.at(dealt), "member_id": member,
                     "repo_id": member + 1000, "sha": "e" * 40}
@@ -32243,6 +32243,31 @@ class TestTheTallyReadsSignals(unittest.TestCase):
         counted = self.tally(*lines)
         self.assertEqual((counted["disagreed_by"], counted["doubted_by"]), (1, 2))
         self.assertIn({"code": "judge_doubt", "count": 2}, foresee(counted), "a second established member")
+
+    def test_a_judge_that_fails_from_the_first_day_raises_the_doubt_on_two_members(self):
+        """Before any acceptance on the project no member is established: a judge that fails from the first day counts the
+        members on whose candidates it failed, each once, where that is on two tasks or more. One account alone, however
+        many tasks, never raises it; two on one task alone do not either. Once a member has an acceptance, the judge's
+        failures on accounts with none count for nothing again."""
+        def failed(member, task, dealt, clock):  # (a run the judge failed on a candidate of that deal, as the ledger's error line says it)
+            return {"type": "error", "kind": "judge", "at": self.at(clock), "run": 1, "task": task, "deal": self.at(dealt), "member_id": member,
+                    "repo_id": member + 1000, "sha": "e" * 40}
+
+        def tried(*attempts):  # (each: member, task, hour: a deal, and the judge failing on its candidate twice)
+            return [line for member, task, hour in attempts for line in (self.deal(member, task, f"{hour}:00:00"),
+                                                                       failed(member, task, f"{hour}:00:00", f"{hour}:20:00"),
+                                                                       failed(member, task, f"{hour}:00:00", f"{hour}:40:00"))]
+        config = hive.config_of({**CONFIG, "cutter": {"open": 4}}, "hive/project.json")
+        for case, lines, doubted in (("one account, three tasks", tried((7, "toy-0001", "10"), (7, "toy-0004", "11"), (7, "toy-0002", "12")), 1),
+                                     ("two accounts, one task each", tried((7, "toy-0001", "10"), (8, "toy-0004", "11")), 2),
+                                     ("two accounts, the same task", tried((7, "toy-0001", "10"), (8, "toy-0001", "11")), 0),
+                                     ("two accounts, two tasks, after an acceptance", [*self.proven(1), *tried((7, "toy-0001", "10"), (8, "toy-0004", "11"))], 0)):
+            with self.subTest(case):
+                counted = self.tally(*lines)
+                self.assertEqual(counted["doubted_by"], doubted)
+                suggestions = hive.forecast(config, {**counted, "active_members": 2}, [line for line in map(hive.tally_line, lines) if line], {},
+                                            hive.parse_iso(self.at("23:00:00")))["suggestions"]
+                self.assertEqual([s for s in suggestions if s["code"] == "judge_doubt"], [{"code": "judge_doubt", "count": 2}] if doubted >= 2 else [])
 
     def test_a_probe_answer_says_its_outlook_and_effort(self):
         t, proven = "toy-0006", self.proven(1)

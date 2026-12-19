@@ -276,7 +276,8 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   has been cut yet. In `signals`, each account counts once per task and code; `disagreements` counts, per task, the
   distinct established members whose check passed where the judge refused (`disagreed_by`, the distinct members on every
   task; `doubted_by`, the same members and those on whose candidate the judge failed, each once, which the forecast's
-  `judge_doubt` counts), and `calibration`, the distinct established members who said each value (by size, and by verdict for
+  `judge_doubt` counts; before any acceptance on the project, the members on whose candidates the judge failed, where
+  that is on two tasks or more), and `calibration`, the distinct established members who said each value (by size, and by verdict for
   `confidence`): one member who says the same again and again counts once. An account with no acceptance before it said a code counts in `by` and in nothing else, so throwaway
   accounts steer nothing. `health` adds them up.
 - **What the deterministic cutter does with them**: C1 alone ("The deterministic cutter", below). It closes only what
@@ -528,7 +529,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   - `stuck_tasks`: stuck tasks, or tasks C1 closed, have no rule left to cut them again;
   - `judge_doubt`: two or more, counting the established members whose own check passed where the judge refused, or on
     whose candidate the judge failed (its errors of kind `judge`): each member once, either way and on however many
-    tasks, so that one account alone never raises it (the tally's `doubted_by`).
+    tasks, so that one account alone never raises it (the tally's `doubted_by`). Before any acceptance on the project no
+    member is established, and a judge that fails from the first day counts the members on whose candidates it failed,
+    where that is on two tasks or more: one account alone still never raises it.
   - `assistant_refusals`: assistants of members with an acceptance would not do some tasks left (`assistant_refused`): the architect
     sees which, and whether each says plainly what is asked and why. A task is never worded to get round an
     assistant's own rules; some assistants may simply never take it.
