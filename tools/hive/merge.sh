@@ -10,8 +10,10 @@
 # goes into, its commits and files, whether GitHub finds it mergeable, and its head, the commit's forty hexadecimal
 # digits. It stops there, before anything is asked, on a number given twice and on a pull request that is closed without
 # a merge, a draft, in conflict, or whose head is a branch of another repository than the project (a fork's: this
-# command merges the project's own). Then it asks one yes, typed at the terminal (/dev/tty: no schedule and no plain shell
-# of an AI has one, and a yes an AI relays is not the person's), reads every pull request again, and merges nothing
+# command merges the project's own). Then it asks one yes, typed at the terminal (/dev/tty: a guard against a run by
+# mistake, as a schedule or an AI's plain shell has none; a harness can give an AI a terminal all the same, so what keeps
+# the merge the person's is the guide's rule that their AI never runs this, nor types, relays or pipes its yes: a yes an
+# AI relays is not the person's), reads every pull request again, and merges nothing
 # where its head, the branch it goes into or the branch it comes from changed since it was shown. Then it merges them
 # one after the other, in the order given, each plainly (a merge commit; never --admin, never --auto) with gh pr merge
 # --match-head-commit at the head shown, so that GitHub itself refuses a head that moved, each read again just before
