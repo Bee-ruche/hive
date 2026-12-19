@@ -171,12 +171,28 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **What changing it risks:** Longer, a member who has left holds a place under `members.most_active` for that long; shorter, a member who pauses may find no place on coming back.
 - **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" and "A project's files".
 
+### `members.grace`
+- **What it does:** How many of a member's endings that may well be honest mistakes cost the first wait (`backoff_hours`) alone: a deal given back, a deal left to run out, a candidate refused before the judge could examine it (a structural rule, no merge, no change, `judge_failed`, `push_refused`). They are counted together, since the member's last acceptance: an ending costs the first wait while those of the seven days up to it are the grace at most and none went past before; from the first past it on, until an acceptance, each doubles the wait, counted over all of them since that acceptance with no window, up to seven days. So rare mistakes more than seven days apart stay at the first wait, and an account that keeps leaving its deals climbs to seven days and stays there; thirty days with no such ending start both counts again. With the default wait and the default grace, endings within a few days: two hours for the first three, then four, eight, sixteen. At `0` or `1` (the two values cost the same): two hours, unless another such ending came within the seven days before or one went past before, and then four, eight, sixteen. A copy of refused work on the same task (`copied`) and three failures of the judge on a deal's candidates (`judge_failed`) are counted with them and have a grace of one, whatever this setting; a candidate the judge examined and refused costs two hours each time, whatever the grace. Not to be confused with `grace_hours`, the time after a deal before it runs out.
+- **Default:** `3`, from 0 to 10. No preset sets it.
+- **How the bootstrap chooses it:** no rule: the architect's choice.
+- **When to change it:** Lower it, to `0`, when accounts with no acceptance keep leaving tasks or sending what is refused before the judge, and the project's capacity goes to them; raise it for a project whose honest newcomers often stumble on its first deals (a sandbox that is hard to set up, tasks whose files are easy to step outside of).
+- **What changing it risks:** Lower, a newcomer who makes the same honest mistake twice waits four hours, then eight; higher, an account that leaves tasks holds more of them in a week at the first wait. Neither changes what the judge, the forbidden forms and the sandbox refuse, from the first try. An older pin's run stops on the key: pin a hive that reads it first (the doctor's `members-grace` says WRONG otherwise).
+- **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" (what ends a deal, and what it costs its member).
+
+### `members.grace_tightening`
+- **What it does:** `true`: once, within 24 hours, three accounts with no acceptance on the project (none the file trusts) each ended two deals in one of the ways `members.grace` counts, the grace of every account with no acceptance is `0` for seven days from the last instant that held; accounts with an acceptance keep the project's grace. It is read from the ledger alone, at each ending's own instant: `hive.py due` says it once (`grace`), the doctor gives a NOTE (`members-grace`) and the project's page a sentence while it holds. A project whose `members.grace` is 0 or 1 has nothing to tighten.
+- **Default:** `true`. No preset sets it.
+- **How the bootstrap chooses it:** no rule: the architect's choice.
+- **When to change it:** Set it to `false` for a project whose newcomers arrive in groups that stumble together (a class, a workshop), where the architect watches them; keep `true` on a project open to any account.
+- **What changing it risks:** At `false`, every newcomer keeps the full grace however many of them end deals so at once. An older pin's run stops on the key: pin a hive that reads it first.
+- **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" (what ends a deal, and what it costs its member).
+
 ## Limits
 
 What a project takes from one candidate, and what a run spends. Each is a whole number from 1 to a most the hive
 sets (`LIMITS_MOST` in `tools/hive/hive.py`). The first six bound one candidate: a candidate refused on one of them
-is refused before the judge could examine it, which costs its member a wait that doubles ([protocol.md](protocol.md),
-"How tasks are dealt"). The last five bound what a run spends.
+is refused before the judge could examine it, which costs its member the first wait within its grace and a wait that
+doubles past it (`members.grace`; [protocol.md](protocol.md), "How tasks are dealt"). The last five bound what a run spends.
 
 ### `limits.changed_lines`
 - **What it does:** The most lines a candidate may change. A candidate past it is refused (`too_large`).
@@ -285,7 +301,7 @@ is refused before the judge could examine it, which costs its member a wait that
 - **Where it is explained:** [protocol.md](protocol.md), "How tasks are dealt" and "Trusted accounts and their duties".
 
 ### `backoff_hours`
-- **What it does:** The wait after a deal that ended without an accepted candidate. It doubles at each deal in a row held for nothing, up to seven days; an acceptance clears it.
+- **What it does:** The wait after a deal that ended without an accepted candidate. After a deal given back, left to run out or refused before the judge, it doubles at each one past the grace (`members.grace`), up to seven days; an acceptance clears it.
 - **Default:** `2`, from 1 to 168, or `0` while the file names one account alone. Trial: `0`. Invitation: `2`. Open: `2`.
 - **How the bootstrap chooses it:** The trial preset, `0`; `LATER` lines give `2` for invitation and open.
 - **When to change it:** Set it back to an hour or more before a second account is named in `members.only`.
@@ -345,7 +361,7 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **Default:** `3600`, from 180 to 3600 (the judge's 60 s at least, beside the hive's 120), and 60 s under `limits.judging_seconds` at most. No preset sets it.
 - **How the bootstrap chooses it:** `hive.py measure` proposes twice (`--factor`) the longest judgement on the architect's machine, with the hive's 120 s added, for every kind; for a reference, relay or proof judge, no less than the manifest's worst case with that margin. A value well above what it proposes is no fault; one below is.
 - **When to change it:** After `hive.py measure`, and again when the tip has moved far or refusals show a judgement near its time.
-- **What changing it risks:** A judgement that runs out of time fails; three such failures on a deal's candidates refuse it (`judge_failed`), with a wait that doubles. When the judge runs out of time on the tip against itself too, the run says « the judge fails on the project's own tip » and judges nothing until the time is raised.
+- **What changing it risks:** A judgement that runs out of time fails; three such failures on a deal's candidates refuse it (`judge_failed`), a refusal before the judge with a grace of one, whatever `members.grace`: two hours, then doubled from the second within seven days. When the judge runs out of time on the tip against itself too, the run says « the judge fails on the project's own tip » and judges nothing until the time is raised.
 - **Where it is explained:** [hosting.md](hosting.md), "Measuring a project"; `.claude/skills/bee-architect/`, "5. Measuring: the step and the bounds"; [reference-judge.md](reference-judge.md), "One judgement".
 
 ### `judge.retire`

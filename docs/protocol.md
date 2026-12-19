@@ -472,13 +472,14 @@ What ends a deal, and what it costs its member:
 | The deal ends when | Cost to the member |
 | --- | --- |
 | its candidate is accepted | none; it clears any wait |
-| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary iteration, on tasks that ask for a measured gain, and it adds nothing to the count that makes a release's wait double (below) |
+| the judge examined its candidate and refused it (`judge_refused`, `goal_not_met`, `requirement_not_met`) | a wait of two hours, each time, never doubled: a refusal there is ordinary iteration, on tasks that ask for a measured gain, and it adds nothing to the count of the grace (below) |
 | its task is a probe, and the judge found its candidate correct, within every figure the project requires, and short of the probe's goal (`goal_not_met`): the probe's answer ("How a candidate is judged and integrated") | **no wait**, and no credit either: the class is left as it was, and the deal counts in the day's limit |
 | the judge examined its candidate, found it correct, nothing degraded and the figure the task asks for reached, and only the proof of it is missing or did not come out beyond the measure's noise (`not_proven`) | **no wait**: the hive does not charge a member for what its own stopwatch could not tell. It cost the hive a judgement all the same, and it is a deal that did not end in an acceptance: it counts in the day's limit and in the member's class |
-| its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | a wait that doubles |
+| its candidate is refused before the judge could examine it: on a structural rule, because it does not merge or changes nothing, after three failures that are its own (`judge_failed`) or three pushes the project's repository declined (`push_refused`) | two hours within the member's grace, doubled past it (below, "The grace"), seven days at most; `judge_failed`, which spent the judge's time, has a grace of one whatever the project's |
+| its candidate makes its task's files what another member's refused candidate made them on the same task (`copied`, "What the hive checks before judging") | counted with the endings of the grace, and no grace of its own: two hours, doubled at each such ending counted before it, seven days at most |
 | its candidate makes its task's files what another member's refused candidate made them on another task of its family (`copied_family`, "What the hive checks before judging") | **no wait**: a member dealt another task of the same family may well make, unaided, the change a refused try made there; the deal still counts in the day's limit, and the task is one the member held in vain |
-| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | two hours, as when the judge refused a candidate, while the account's releases (`cannot_run` among them) and deals left to run out, counted together since its last accepted candidate and over the seven days up to the release, are three at most; from the fourth such ending on, the wait after a release doubles (four hours, then eight...), seven days at most. After a release `cannot_run` the worker asks for no task by itself (`CANNOT-ASK`); a member that asks all the same is counted as any. The deal ends hours before one left to run out, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
-| its time is up and the fork holds no candidate | the same wait that doubles |
+| its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | two hours within the member's grace, as when the judge refused a candidate, doubled past it (below, "The grace"), seven days at most. After a release `cannot_run` the worker asks for no task by itself (`CANNOT-ASK`); a member that asks all the same is counted as any. The deal ends hours before one left to run out, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
+| its time is up and the fork holds no candidate | two hours within the member's grace, doubled past it (below, "The grace"), seven days at most |
 | the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
 These are a project's defaults (two hours as the first wait); a project whose file names one account alone may
@@ -488,23 +489,55 @@ set the wait to nothing while it is tried, and then only the day's count is left
 wait, or, for a candidate that lacks a proof alone, its place in the day's limit. When the judge examined the
 candidate, the wait is two hours; there is none when the candidate is correct, reaches the task's own figure and
 lacks only a proof (`not_proven`): the hive cannot tell a gain the noise hid from no gain, so it neither accepts
-nor charges. **A deal given back costs two hours**, as a judged refusal, whatever signals the
-release carries. A worker that finds its task out of reach (or too large for one deal, another task's work, or that
+nor charges. **A deal given back costs two hours** within the member's grace, as a judged refusal, whatever signals
+the release carries. A worker that finds its task out of reach (or too large for one deal, another task's work, or that
 something in the project asked it for anything other than the task: the signals `too_large`, `duplicate` and
 `off_task_request`, whose releases count toward « stuck » as any `out_of_reach` from an established member does) and
 says so at once frees it for others hours earlier, spends no judgement, and is free itself
-as much sooner than after a deal it lets run out. Those two hours hold while the member's releases (`cannot_run`
-among them) and deals left to run out, counted together, those since its last accepted candidate that ended within the seven days up to the
-release, are three at most; from the fourth such ending on, the wait after a release doubles (four hours, then eight,
-...), seven days at most: an account that takes tasks and gives them back waits longer and longer, as one that lets
-them run out does. A judged refusal is ordinary iteration on a task that asks for a measured gain: it costs the two
-hours alone, each time, and is never counted. Endings more than seven days before the release are not counted either, nor anything
-before the member's last accepted candidate; and a release's wait, once counted, never changes. When the task was held for nothing (no candidate, or one
-refused before the judge), it is two hours doubled at each such deal since the member's last accepted candidate,
-seven days at most; an acceptance clears both, and nothing else does. A project also limits the deals an account
-is given in a day (5 by default), **not counting those whose candidate was accepted**: the limit bounds what an
+as much sooner than after a deal it lets run out. A judged refusal is ordinary iteration on a task that asks for a
+measured gain: it costs the two hours alone, each time, and is never counted. A project also limits the deals an
+account is given in a day (5 by default), **not counting those whose candidate was accepted**: the limit bounds what an
 account can take and waste, never what it can contribute. (A deal whose candidate still waits for its answer
 counts until it is accepted.)
+
+**The grace** (a count of endings, not the deal's hour of grace, `grace_hours`). A deal given back, a deal left to run
+out and a candidate refused before the judge could examine it (`judge_failed` and `push_refused` among them) are
+endings a member may well make by an honest mistake: a machine that cannot run the sandbox, a path outside the task's
+files, a deal that took longer than it seemed. They are counted together, since the member's last accepted
+candidate, each at its own instant as the ledger dates it. An ending is **within the grace** while those that ended
+within the seven days up to it are `members.grace` at most (3 by default, from 0 to 10), and none before it since the
+last accepted candidate went past: it costs two hours, as a judged refusal does. From the first ending past the grace
+on, until an accepted candidate, each such ending doubles the wait, counted over every one of them since that
+acceptance, with no window: with the default grace, the fourth costs four hours, the fifth eight, ..., seven days at
+most. At 0, as at 1, an ending costs two hours unless another ended within the seven days before it, or one went past
+before: then it doubles. So a member whose rare mistakes are more than seven days apart stays at two hours, however
+many they are, and an account that keeps taking tasks and leaving them, or sending what is refused before the judge,
+climbs to seven days and stays there until an accepted candidate. Thirty days or more with no such ending let it go: the next
+one counts from one again, within the grace, as after an acceptance (the waits already earned stand); an account at
+the longest wait ends its next deal within hours of the wait's end, and never lapses so. Two refusals before the judge have a
+grace of one, whatever the project's: a copy of refused work on the same task (`copied`), and three failures of the
+judge on a deal's candidates (`judge_failed`), which spent up to three judgements of the project's time; each is
+counted with the others, costs two hours, and doubles from the second such ending within the seven days (or once one
+went past). Nothing before the member's last accepted candidate is counted; a wait, once counted, never changes; and
+an acceptance clears every wait and both counts, whatever its line (one that names no deal too), and nothing else
+does. A member's wait reads its endings in the ledger's order: an acceptance a guardian's ruling brought counts where
+it was written. The rule reads the ledger as it is: from the pin that brings it, the endings already in a project's
+ledger count as new ones do (thirty quiet days let them go, as above). The grace rations no rule but
+the wait: the judge, the copy rule, the forbidden forms and the sandbox hold every candidate from its first try.
+
+**The grace tightened.** When, within 24 hours, three accounts or more with no acceptance on the project, none of them
+one the file trusts nor the project's owner working as its own bee, each ended two such deals (a release, a deal left
+to run out, a refusal before the judge), the grace of every account with no acceptance is 0, from that instant until
+seven days after the last instant this held. It covers accounts with no acceptance, and them alone: an account with
+an acceptance on the project, however old, keeps the project's grace, as the protocol's trust in an account starts
+at work the judge accepted; the day's limit still bounds each account, and its own endings past its grace still double its
+wait. It is read from the ledger alone, at each ending's own instant and from the lines dated at or before it,
+in any order of the lines: every step that reads the ledger agrees, an older ledger reads the same, and no file keeps
+it. The tally gives it (`grace_tightened`: since when, until when), `hive.py due` says it once
+(`grace`, keyed on the instant it began), the doctor gives a NOTE while it holds (`members-grace`), and the project's
+page a sentence that names no account. A project turns it off with `members.grace_tightening: false`, and one whose
+grace is 0 or 1 has nothing to tighten; both keys need a pin that reads them (the doctor's `members-grace` says WRONG
+otherwise).
 
 So an account holds at most one task at a time, chosen by the hive, and one that takes tasks and leaves them is
 dealt fewer and fewer.
@@ -518,7 +551,7 @@ it**: exactly what would land.
 | --- | --- |
 | `unrelated`, `too_many_commits`, `history_too_big`, `conflict`, `empty` | the branch does not come from the project, is too long, holds commits that together weigh more than the project allows (32 MiB, unless the project says otherwise, as git packs them on the project's tip, which is how the hive carries them: whatever a commit added on the way counts, even removed since), does not merge on the tip, or changes nothing |
 | `path_outside_task` | a changed path is not one of the task's files (a hard rule, not a warning) |
-| `copied`, `copied_family` | the candidate makes the task's files exactly what a candidate of another member's, which the judge examined and refused (`judge_refused`, `goal_not_met`, `requirement_not_met`, `not_proven`), made them (the files it changed since it left the project's history, and the mode and content it left in each: a commit of its own changes nothing of it), on the same task (`copied`) or on another task of its **family**, the whole tree the task file's `parent` links make: the first task of the chain, every task cut from it at any depth, siblings and cousins included (`copied_family`). A task taken out of the task file by hand (the cutter's gate never takes a published one out) is still the root of the tasks that name it as their `parent`: they stay one family with each other, the work refused on the task taken out included, and only the part of the chain above it, whose link its line held, is cut off. The refused work is public in its author's fork; it is not another member's to send, and its author, the member whose candidate the judge examined first with it, may send it again. On a task outside the family it holds nothing: members may well make the same obvious change on tasks that only share files. A probe's answer is held on the family's other tasks alone: on the probe itself, the same answer from another member is no copy, and counts once ("How a candidate is judged and integrated"). A candidate refused before the judge (a path outside the task, a tip that moved...) or on the hive's side (`judge_retired`, `judge_changed`) was never examined: the same work from another member is judged as any. The same holds, as `copied`, for every member, its author included, and on any task, of an acceptance the branch the hive writes has reverted since (a later commit there whose tree is the accepted commit's parent's, as the controller's revert makes it): what the project took back is not sent again. Refused before the judge: `copied` at its cost, `copied_family` at no wait (a member dealt another task of the same family may well make, unaided, the change a refused try made there) |
+| `copied`, `copied_family` | the candidate makes the task's files exactly what a candidate of another member's, which the judge examined and refused (`judge_refused`, `goal_not_met`, `requirement_not_met`, `not_proven`), made them (the files it changed since it left the project's history, and the mode and content it left in each: a commit of its own changes nothing of it), on the same task (`copied`) or on another task of its **family**, the whole tree the task file's `parent` links make: the first task of the chain, every task cut from it at any depth, siblings and cousins included (`copied_family`). A task taken out of the task file by hand (the cutter's gate never takes a published one out) is still the root of the tasks that name it as their `parent`: they stay one family with each other, the work refused on the task taken out included, and only the part of the chain above it, whose link its line held, is cut off. The refused work is public in its author's fork; it is not another member's to send, and its author, the member whose candidate the judge examined first with it, may send it again. On a task outside the family it holds nothing: members may well make the same obvious change on tasks that only share files. A probe's answer is held on the family's other tasks alone: on the probe itself, the same answer from another member is no copy, and counts once ("How a candidate is judged and integrated"). A candidate refused before the judge (a path outside the task, a tip that moved...) or on the hive's side (`judge_retired`, `judge_changed`) was never examined: the same work from another member is judged as any. The same holds, as `copied`, for every member, its author included, and on any task, of an acceptance the branch the hive writes has reverted since (a later commit there whose tree is the accepted commit's parent's, as the controller's revert makes it): what the project took back is not sent again. Refused before the judge: `copied` at its cost, with no grace ("The grace"), `copied_family` at no wait (a member dealt another task of the same family may well make, unaided, the change a refused try made there) |
 | `protected_path` | a changed path is protected, **at any depth of the tree**: CI and editor automation (`.github/`, `.vscode/`, `.devcontainer/`…), what steers git (`.gitattributes`, `.gitmodules`), **agent instruction files and folders** (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/`, `.cursor/`…), the hive's files (`hive/` at the root), and what the project adds (its tests, its judge) |
 | `special_file`, `mode_change` | a symbolic link or submodule, an empty folder or a folder that is not, byte for byte, the one git writes for its entries (written by hand: an entry twice, entries out of order), a changed file mode |
 | `bad_path` | a path that is not plain printable ASCII, or a **new** name that is not an identifier: letters, digits, `. _ + -`, 64 characters at most per part, not starting with a dot or a dash, not ending with a dot |
@@ -1467,7 +1500,9 @@ cannot measure on the judge's data.
   `per_guardian` and `active_days`: the most active members the project takes, and how many one guardian covers,
   each a whole number of 1 or more, and for how many days after an accepted candidate a member stays active, 30
   unless the file says otherwise; a file with neither `most_active` nor `per_guardian` sets no bound, one with both
-  takes the smaller, and one that sets `per_guardian` without naming a guardian does not load), how long a deal lasts
+  takes the smaller, and one that sets `per_guardian` without naming a guardian does not load; `grace`, how many
+  deals given back, run out or refused before the judge cost the first wait alone, 3 unless the file says otherwise,
+  and `grace_tightening`, true unless the file says false: "How tasks are dealt"), how long a deal lasts
   (`deal_hours`, `grace_hours`) and the first wait (`backoff_hours`: an hour at least, or none at all, `0`, for a
   project whose file names one account alone: a file that names a second one with that setting does not load),
   the models it keeps statistics for, the

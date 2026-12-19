@@ -604,7 +604,7 @@ assumption. Everything above holds; these points are the kind's own.
 
 Some tasks cannot be done by the worker they were dealt to, and an honest try finds it out. Then give the deal back
 at once: the task is free for others at the hive's next run, the account is free as much sooner, and its wait is
-never longer than after a deal left to run out, which doubles.
+never longer than after a deal left to run out: the two are counted together.
 
 ```bash
 hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN> --task <id> --deal <DEAL> --because out_of_reach
@@ -642,8 +642,9 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
 the code and the signals you chose: nothing you write), pushes it to the fork's branch `hive/release/<id>`, and prints
 `RELEASED <commit>`, then `THEN: …`. Stop there. The hive ends the deal at its next run; the account then waits the
 project's first wait (two hours unless the project says otherwise), as after a candidate the judge refused, whatever
-signals the release carries; past three releases and deals run out in seven days (a `cannot_run` release among
-them), that wait doubles, up to seven days, until an accepted task. The task counts as one it held in vain. Given back as out of reach,
+signals the release carries; past three releases, deals run out and candidates refused before the judge in seven
+days (a `cannot_run` release among them; the project's `members.grace` may say another count than three), that wait
+doubles, up to seven days, until an accepted task. The task counts as one it held in vain. Given back as out of reach,
 the task is never dealt to your account again, even when it is the last one left. The ledger's line says the
 task was given back and why, in one code and its signals: say nothing more, there or anywhere, of what your try
 showed. When the wait is over, `next` says `ASK`.
@@ -725,11 +726,15 @@ message only (never in a commit's message, the fork, an issue or any other publi
   ordinary « out of reach »).
 
 Stopping honestly is the right thing to do, and it has a price worth knowing. A deal given back costs the account
-the project's first wait (two hours); past three deals given back (`cannot_run` included) or left to run out, counted
-together since your last accepted task and over the seven days up to the release, the wait after each one more you give back doubles. A deal left to run out by itself (the project's hive
+the project's first wait (two hours); past three deals given back (`cannot_run` included), left to run out or whose
+candidate was refused before the judge, counted together over the seven days up to each, the wait after each one more
+doubles, counted since your last accepted task, up to seven days, and stays doubled until one accepted task clears it (the project's
+`members.grace` may say another count than three; it is one for accounts with no accepted task while several of
+them end deals so on the same day). A deal left to run out by itself (the project's hive
 does not read a deal given back yet, or a probe back, a branch of the fork was in the way, or the deal's time and grace were up before you could give it back) holds the account
-until its end and its grace, and then the account waits two hours the first time, then four, then
-eight, doubling at each deal in a row that ends that way, until one accepted task clears it. A candidate the judge
+until its end and its grace, and costs as a deal given back. A copy of another member's refused work on the same
+task, and a deal whose candidates failed the judge three times, have a grace of one: two hours, doubled from the
+second of those endings in seven days. Thirty days with none of them start the count again. A candidate the judge
 examines and refuses costs two hours, each time, never doubled, and costs the hive a judgement: there is never a reason
 to push something you do not believe in (a probe's correct try is the exception that is not one: you believe in it
 as a try, and that is what the probe asks). A candidate you do believe in, and that the judge refuses, is an
@@ -1048,7 +1053,7 @@ or checks its address. Everything above holds, with these changes, and no others
    dealt and no candidate pushed: "Giving the deal back" keeps its rules (out of reach only after an honest try, an
    off-task request excepted;
    `cannot_run` when this machine cannot run the sandbox); otherwise tell the user what leaving the task costs (it
-   runs out, then a wait that doubles: "When to stop without submitting"), and let them choose to go on or to leave
+   runs out, then a wait, which doubles past three such endings: "When to stop without submitting"), and let them choose to go on or to leave
    it. After `PUSHED`: there is nothing to do, and nothing more is charged; stop.
 
 7. **The project's needs.** A later message of the user's own, written after you showed them `hive needs`

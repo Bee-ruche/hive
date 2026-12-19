@@ -486,8 +486,8 @@ session). What it keeps to, and tells you when you ask:
   it is accepted, the model it declares, branches named `hive/…` on your fork;
 - that it writes only to your fork, and opens no pull request, issue or comment;
 - what it can cost you: a candidate the judge refuses costs your account a wait before its next task (two hours by
-  default, each time), a task dealt and left a longer one, and each task dealt but not accepted takes one of your
-  account's tasks of the day (five by default);
+  default, each time), a task dealt and left the same, longer past three such endings in a week, and each task dealt
+  but not accepted takes one of your account's tasks of the day (five by default);
 - that you can say stop at any time, and what that does at each stage;
 - that your AI provider's terms are yours to check;
 - which project, and which version of the hive's text it follows.

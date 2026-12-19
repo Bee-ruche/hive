@@ -586,7 +586,10 @@ starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub star
    project's branch since; `null` before the first acceptance. A task's context quotes the tip from there, and
    says when it was read: a figure with the commit or the date it was read at (« 41,230 bytes at the tip of 30
    November »), never as the project's figure now. A published line never changes, and the tip moves past it; what
-   the figures are now is the deal's and the feed's to say, not a task's context.
+   the figures are now is the deal's and the feed's to say, not a task's context. Its `grace_tightened`, where the
+   caller read the project's settings, says since when and until when the grace of accounts with no acceptance is
+   tightened ([protocol.md](protocol.md), "How tasks are dealt"), two instants and no account; `null` while it is not.
+   The cutter cuts nothing for it.
 2. **The deterministic cutter** applies its rules ("The deterministic cutter", above). A planned task « correct » is
    published at the first cycle after two quiet runs of the project's hive (no candidate, no task held), six hours
    apart, judged the tip as a candidate for it and saw it fail ("The proof at the tip"): the cutter runs nothing of the
