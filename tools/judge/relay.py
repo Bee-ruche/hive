@@ -628,7 +628,7 @@ class Judgement:
             self.launcher_in(os.path.join(root, "chrono"))
             keep_file(os.path.join(root, "program"), "run", program, executable=True)
             keep_file(os.path.join(root, "in"), name, given)
-            for file, text in container.ETC.items():
+            for file, text in container.etc_texts(container.hostname()).items():  # (its own host name: Docker.launch reads it there)
                 keep_file(os.path.join(root, "etc"), file, text.encode("ascii"))
             container.open_folder(os.path.join(root, "out"))
             container.fixed_times(root)  # (access and modification times; the others are the kernel's, and the gate lets no call read any)

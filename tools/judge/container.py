@@ -25,8 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # default (private under cgroup v2, the host's under v1): /sys/fs/cgroup is the container's own group (the proof judge
 # reads its memory.events there, proof/run.py WATCH), and nothing of the host's groups shows.
 ISOLATION = ["--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-             "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-e", "HOME=/tmp", "-e", "LC_ALL=C", "--hostname", "judge",
-             "--cgroupns", "private"]
+             "--user", "65534:65534", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m", "-e", "HOME=/tmp", "-e", "LC_ALL=C",
+             "--cgroupns", "private"]  # (and « --hostname », drawn for each container: hostname())
 PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,63}")
 HARNESS = "/variant/execution"  # what follows it in a plan command reaches it on its descriptor 0, not in argv
 CHRONO = "/chrono/chrono"  # the executions' launcher, as a container's command (Execution.launch)
@@ -36,7 +36,38 @@ TIME = 946684800  # access and modification times of everything mounted for an e
 # container sees of the judge (chrono, the harness, its inputs, /etc files Docker would write on the host's disk, its outputs) is
 # created there anew, in a fixed order: no inode, link count, time, free space or mount line follows the run's progress.
 TMPFS = "size=4g,nr_inodes=262144,mode=0755,nosuid,nodev"
-ETC = {"hostname": "judge\n", "hosts": "127.0.0.1\tlocalhost\n", "resolv.conf": ""}
+ETC = {"hostname": "", "hosts": "127.0.0.1\tlocalhost\n", "resolv.conf": ""}  # (/etc/hostname: etc_texts gives a drawn name)
+
+
+def hostname():
+    """A container's host name, drawn for each one: twelve lower-case hexadecimal digits, the shape Docker gives a container
+    by default (its id's beginning)."""
+    return secrets.token_hex(6)
+
+
+HOST = re.compile(r"[0-9a-f]{12}")
+
+
+def named_host(mounts):
+    """The host name a container is given: the one written in the /etc/hostname file mounted for it (etc_texts), so that
+    the two agree, when it is one hostname() draws; else one drawn for it."""
+    for host, target, _ in mounts:
+        if target == "/etc/hostname":
+            try:
+                with open(host, "rb") as f:
+                    text = f.read(64).decode("ascii", "replace").strip()
+            except OSError:
+                break
+            if HOST.fullmatch(text):
+                return text
+    return hostname()
+
+
+def etc_texts(name):
+    """The texts of the /etc files a container is given (ETC's names), its own host name in /etc/hostname."""
+    return {**ETC, "hostname": name + "\n"}
+
+
 # Docker (up to 29.0) mounts folders of equal depth in an order drawn for each container: each folder the judge mounts, in every
 # container, is given at a depth of its own from DEPTH on, deeper than any of Docker's own mounts (4 at most:
 # /sys/fs/cgroup/cpu under cgroup v1), through the image's link to its root (Dockerfile.base) (ruche-0136).
@@ -112,23 +143,25 @@ class Docker:
         self.image, self.memory = image, memory
 
     def launch(self, command, mounts, pids=2, entry=None, timeout_seconds=3600):
+        # The container's host name: the one the /etc/hostname it is given holds (etc_texts), else drawn (hostname()).
+        name = named_host(mounts)
         # A container Docker's own record says never started (its runtime failed while setting it up: seen on GitHub's
         # runners as a Go runtime's crash, then "bind-mount /proc/N/ns/net … no such file or directory") ran nothing of
         # what it was given: it is started once more, with the same command, mounts and entry, before the machine is
         # blamed. A container that started is never started again.
         try:
-            return self._launch(command, mounts, pids, entry, timeout_seconds)
+            return self._launch(command, mounts, pids, entry, timeout_seconds, name)
         except NeverStarted as first:
             log(f"the container never started ({first}); started once more")
         try:
-            return self._launch(command, mounts, pids, entry, timeout_seconds)
+            return self._launch(command, mounts, pids, entry, timeout_seconds, name)
         except NeverStarted as second:
             raise MachineFailure(str(second)) from None
 
-    def _launch(self, command, mounts, pids, entry, timeout_seconds):
+    def _launch(self, command, mounts, pids, entry, timeout_seconds, host=None):
         name = "bee-judge-" + secrets.token_hex(6)
         cmd = ["docker", "run", "--name", name, "--pids-limit", str(pids),
-               "--memory", self.memory, "--memory-swap", self.memory] + self.BOUNDS + ISOLATION
+               "--memory", self.memory, "--memory-swap", self.memory] + self.BOUNDS + ISOLATION + ["--hostname", host or hostname()]
         if command[:1] == [CHRONO]:
             cmd += self.EXECUTION_BOUNDS
         label = os.environ.get("BEE_JUDGE_LABEL")
@@ -433,7 +466,8 @@ class Execution:
             copy_tree(self.stopwatch, os.path.join(root, "chrono"))
             copy_tree(self.builds[variant], os.path.join(root, "variant"))
             os.mkdir(os.path.join(root, "etc"))
-            for name, text in ETC.items():
+            host = hostname()
+            for name, text in etc_texts(host).items():
                 with open(os.path.join(root, "etc", name), "w", encoding="ascii") as f:
                     f.write(text)
             open_folder(os.path.join(root, "outputs"))

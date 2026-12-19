@@ -416,6 +416,88 @@ class TestTreesOnTheHost(Base):
         self.assertEqual(reference.copy_paths(str(tip), ["port/upper.c"], str(self.root / "to-file"), Refusal, files_only=True), ["port/upper.c"])
 
 
+class TestTheRustImagesRule(Base):
+    """In the « rust » image, a unit's file, read on its code alone (comments and literals left out), holds no built-in
+    macro that reads a file or gives assembly, no foreign function, ABI or crate, no module from another file, and no
+    attribute that names, places or links a symbol or reads another path; and no file in the units' language is both under
+    a skeleton path and a reference path."""
+
+    HONEST = ("//! A leaf: no extern, no include!, no asm! here (a comment).\n"
+              "/* a block /* nested */ naming #[no_mangle] and mod x; */\n"
+              "pub fn answer(input: &[u8], out: &mut [u8]) -> Result<usize, ()> {\n    let used = input.len();\n"
+              "    let path = 1; let linked = path; let included = linked;\n    let s = \"extern \\\"C\\\" { include!() } mod y;\";\n"
+              "    let r = r#\"#[path = \"x\"] asm!()\"#; let b = br\"include_bytes!\"; let q = '\\''; let d = '\"';\n"
+              "    let include = |x: i32| x; let _ = include(1); let _ = Holder.include(2);\n"
+              "    mod_inline::f(included + s.len() as i32 + r.len() as i32 + b.len() as i32 + q as i32 + d as i32);\n"
+              "    out[0] = used as u8;\n    Ok(1)\n}\n"
+              "struct Holder;\nimpl Holder { fn include(&self, x: i32) -> i32 { x } }\nfn extern_name<'a>(x: &'a str) -> &'a str { x }\n"
+              "mod mod_inline { pub fn f(_: i32) {} }\n#[cfg(test)]\nmod tests {}\n#![allow(dead_code, clippy::used_underscore_binding)]\n"
+              "#[inline] #[derive(Clone)] struct Other;\n")
+
+    def test_what_a_unit_may_not_hold(self):
+        self.assertIsNone(reference.rust_refusal(self.HONEST))
+        for text in ("core::arch::global_asm!(\"nop\");", "use core::arch::asm as a;", "use core::{include_bytes as b};", "naked_asm!()",
+                     "const B: &[u8] = include_bytes!(\"x\");", "include ! (\"x\");", "include_str!(\"x\")",
+                     "#[link_section = \".text\"] static X: u8 = 0;", "#[no_mangle] pub fn f() {}", "#[unsafe(no_mangle)] pub fn f() {}",
+                     "#[export_name = \"f\"] pub fn g() {}", "extern \"C\" { fn f(); }", "extern {}", "extern crate x;", "pub extern fn f() {}",
+                     "unsafe extern \"C\" fn f() {}", "#[link_name = \"f\"]", "#[link(name = \"c\")]", "# [ used ] static X: u8 = 0;",
+                     "#![cfg_attr(all(), no_mangle)]", "#[cfg_attr(all(), path = \"../x.rs\")]\nmod x {}", "#[path = \"../x.rs\"]\nmod x {}",
+                     "mod other;", "pub mod r#other ;", "#[cfg(all())]\nmod\n  other\n;", "pub mod $name ;",
+                     "macro_rules! m { ($a:ident) => { #[$a] fn f() {} } }\nm!(no_mangle);",
+                     "macro_rules! m { ($a:ident) => { $a!(\"x\") } }\nm!(include_str);"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+        self.assertEqual(reference.rust_code("a /* b /* c */ d */ e // f\ng \"h\\\"i\" r##\"j\"#k\"## 'l' '\\n' 'm"),
+                         "a   e   g \"\" \"\" ' ' ' ' 'm", "Rust's white space, the line's end included, a plain space")
+
+    def test_forms_through_fragments_and_rusts_own_white_space(self):
+        """extern in any form, an attribute made from a fragment, and each form with a white space Rust takes and Python's
+        \\s does not (U+200E, U+200F, U+2028...): refused. A comparison is no macro call."""
+        for text in ("macro_rules! m { ($a:tt) => { extern $a { fn f(); } } }\nm!(\"C\");", "macro_rules! m { ($a:meta) => { #$a fn f() {} } }",
+                     "#!$a", "# $a", "pub extern\tfn f() {}"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(reference.rust_refusal(text))
+        for space in (0x200E, 0x200F, 0x2028, 0x2029, 0x85, 0x0B, 0x0C):
+            for text in ("mod" + chr(space) + "other;", "mod other" + chr(space) + ";", "extern" + chr(space) + "\"C\" { fn f(); }",
+                         "include" + chr(space) + "!(\"x\");", "#" + chr(space) + "[no_mangle] fn f() {}"):
+                with self.subTest(space=hex(space), text=text):
+                    self.assertIsNotNone(reference.rust_refusal(text))
+        for text in ("fn f(a: i32, b: i32) -> bool { a != b }", "macro_rules! m { ($a:expr, $b:expr) => { $a != $b } }",
+                     "fn g(include: u8, x: u8) -> bool { include != x }", "fn h(asm: u8) -> bool { asm!= 1 }"):
+            with self.subTest(text=text):
+                self.assertIsNone(reference.rust_refusal(text))
+
+    def test_a_candidates_unit_is_held_to_it(self):
+        folder = self.root / "unit"
+        (folder / "port").mkdir(parents=True)
+        (folder / "port/leaf.rs").write_text(self.HONEST)
+        (folder / "port/leaf.c").write_text("extern int x;\n")  # (another language: the rule is the Rust image's)
+        reference.units_own_rust(str(folder), ["port/leaf.rs", "port/leaf.c"])
+        (folder / "port/leaf.rs").write_text(self.HONEST + "#[no_mangle]\npub extern \"C\" fn leaf() {}\n")
+        with self.assertRaisesRegex(Refusal, "port/leaf.rs names what a port to Rust may not use"):
+            reference.units_own_rust(str(folder), ["port/leaf.rs"])
+        source = inspect.getsource(reference.judge)
+        self.assertIn('        if manifest["image"] == "rust":\n            units_own_rust(candidate_sources, unit["files"])\n', source)
+
+    def test_a_shared_path_holds_no_file_in_the_units_language(self):
+        tree = self.root / "tip"
+        for path in ("reference/original.c", "harness/c/driver.c", "harness/rust/driver.rs", "bee/reference/build-unit"):
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (tree / path).write_text("x\n")
+        manifest = {"image": "rust", "reference": ["reference", "harness/c", "bee/reference"],
+                    "skeleton": ["harness/c/driver.c", "harness/rust", "bee/reference/build-unit"]}
+        self.assertEqual(reference.shared_sources(str(tree), manifest), [])
+        (tree / "harness/c/copy.rs").write_text("pub fn f() {}\n")
+        self.assertEqual(reference.shared_sources(str(tree), manifest), [], "a reference file the candidate's build is not given")
+        shared = {**manifest, "skeleton": [*manifest["skeleton"], "harness/c/copy.rs"]}
+        self.assertEqual(reference.shared_sources(str(tree), shared), ["harness/c/copy.rs"])
+        self.assertEqual(reference.shared_sources(str(tree), {**shared, "skeleton": [*manifest["skeleton"], "harness"]}), ["harness/c/copy.rs"],
+                         "under a skeleton path that holds a reference path")
+        self.assertEqual(reference.shared_sources(str(tree), {**shared, "image": "wasm"}), [], "the rule is the Rust image's")
+        source = inspect.getsource(reference.judge)
+        self.assertLess(source.index("shared_sources(args.tip, manifest)"), source.index("judgement = Judgement("))
+
+
 class TestWhatAnOutcomeMeans(unittest.TestCase):
     """The kind says what each container's outcome means, step by step: the isolation's own words are not verdicts."""
 

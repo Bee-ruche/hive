@@ -1106,6 +1106,43 @@ class TestIntegration(Base):
         self.assertEqual(self.one(self.w.run(judge))["sha"], other)
         self.assertNotEqual(self.w.events()[-1].get("reason"), "copied", "other work is judged as any")
 
+    def test_work_the_branch_reverted_is_refused_for_every_member_its_author_included(self):
+        """An acceptance the branch the hive writes reverted since (a later commit whose tree is the accepted commit's
+        parent's, as the controller's revert makes it) is not to be sent again: the same work, for the task cut again under
+        another id, is refused as « copied », before the judge, for its author as for anyone. Other work is judged as any."""
+        work = LIB + "/* FAST alice's idea */\n"
+        self.alice.submit("toy-0004", content=work)
+        seen = self.one(self.w.run(judge_by_content))
+        self.assertEqual(seen["result"], "accepted")
+        line, = self.w.events()
+        self.assertRegex(line["changes"], r"\A[0-9a-f]{64}\Z")
+        config, tasks, ledger = self.w.load()
+        self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), set(), "not reverted yet")
+        sh("git", "pull", "--quiet", "origin", "main", cwd=self.w.seed)
+        sh("git", "revert", "--no-edit", "HEAD", cwd=self.w.seed)
+        sh("git", "push", "--quiet", "origin", "main", cwd=self.w.seed)
+        self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), {line["changes"]})
+        self.w.upstream_commit("src/moved.c", "int moved;\n")  # (the project moves on meanwhile)
+        with mock.patch.object(hive, "git_raw", side_effect=hive.HiveError("git log: timeout")), mock.patch.object(hive, "log") as said:
+            self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), set(), "git out of its time: none, the run goes on")
+        self.assertIn("could not be read", said.call_args[0][0])
+        self.assertEqual(hive.reverted_changes(self.w.upstream, self.w.tip(), ledger), {line["changes"]})
+        again = {**tasks["toy-0004"], "id": "toy-0009"}
+        with self.w.tasks_file.open("a") as f:
+            f.write(json.dumps(again) + "\n")
+        judge_by_content.seen.clear()
+        mine = self.alice.fresh("again").submit("toy-0009", content=work)
+        seen = self.one(self.w.run(judge_by_content))
+        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (mine, "refused", "copied", False))
+        self.assertEqual(judge_by_content.seen, [], "no judgement spent on it")
+        bob = self.w.fork("bob", 102)
+        copy = bob.fresh("hive/submit/toy-0009").submit("toy-0009", content=work)
+        seen = self.one(self.w.run(judge_by_content))
+        self.assertEqual((seen["sha"], seen["reason"]), (copy, "copied"))
+        other = self.w.fork("carol", 103).submit("toy-0009", content=work + "/* carol's own */\n")
+        seen = self.one(self.w.run(judge_by_content))
+        self.assertEqual((seen["sha"], seen["result"]), (other, "accepted"), "other work is judged as any")
+
     def test_the_same_work_as_a_candidate_refused_before_the_judge_is_no_copy(self):
         """A candidate refused before the judge examined it (here a stray path beside the task's file) was never judged:
         another member's candidate that makes the task's files the same is judged as any, never « copied »."""
@@ -24168,13 +24205,69 @@ class TestTheDoctor(Base):
         self.healthy()
         if (self.w.seed / self.PLUGIN).read_text() != plugin:
             self.w.upstream_commit(self.PLUGIN, plugin)
-        judge = {**JUDGE, "metrics": [*JUDGE["metrics"], *metrics], "confirm": [*JUDGE["confirm"], *confirm], "require": list(require)}
+        # (suspects bounded at 0, as the doctor asks of a project whose goals ask measured gains: goals-suspects)
+        judge = {**JUDGE, "metrics": [*JUDGE["metrics"], "suspects", *metrics], "confirm": [*JUDGE["confirm"], *confirm],
+                 "require": [{"name": "suspects", "max": 0}, *require]}
         if repetitions is not None:
             judge["repetitions"] = repetitions
         self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": judge})
         tasks = [*TASKS[:4], {**TASKS[4], "goal": goal} if goal else TASKS[4]]
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in tasks))
         return self.doctor()
+
+    def test_each_open_task_names_files_the_plugins_sources_cover(self):
+        """The common judge refuses a candidate that changes a file outside its plugin's SOURCES: a task file no pattern
+        matches (as the judge's glob does: « * » within one folder), or a folder that holds none, is WRONG; read as text,
+        never run. A SOURCES the doctor cannot read is a NOTE, and a plugin with none says nothing (the judge refuses it)."""
+        self.assertEqual([hive.pattern_matches(p, path) for p, path in (("src/*.c", "src/a.c"), ("src/*.c", "src/sub/a.c"), ("miniz*.h", "miniz.h"),
+                                                                        ("*.c", ".a.c"), ("lib.c", "lib.c"), ("lib.?", "lib.cc"))],
+                         [True, False, True, False, True, False])
+        self.assertEqual([hive.pattern_beneath(p, folder) for p, folder in (("src/*.c", "src/"), ("s*/*.c", "src/"), ("*.c", "src/"),
+                                                                            ("src/*.c", "src/sub/"))], [True, True, False, False])
+        tasks = [{**task, "files": ["lib.c"]} for task in TASKS[:5]]
+        tasks[2] = {**tasks[2], "files": ["nowhere.txt"]}  # (a closed task: not still to do, never said)
+        for sources, files, words in ((["lib.c", "src/*.c"], ["lib.c"], {"OK"}), (["*.c"], ["src/"], {"WRONG"}),
+                                      (["lib.c", "src/*.c"], ["src/"], {"OK"}), (["lib.h"], ["lib.c"], {"WRONG"}),
+                                      (["src/*.c"], ["src/sub/x.c"], {"WRONG"}), (["s*/*.c", "lib.c"], ["src/"], {"OK"}),
+                                      (["src/b*.c", "lib.c"], ["src/"], {"NOTE", "OK"})):
+            with self.subTest(sources=sources, files=files):
+                self.healthy()
+                self.w.upstream_commit(self.PLUGIN, f"class Project:\n    SOURCES = {sources!r}\n")
+                self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*tasks[:4], {**tasks[4], "files": files}]))
+                code, lines = self.doctor()
+                said = self.said(lines, "judge-sources")
+                self.assertEqual((code == 1, {word for word, _ in said}), ("WRONG" in words, words), lines)
+                self.assertNotIn("nowhere.txt", self.text(lines, "judge-sources"))
+                if words == {"NOTE", "OK"}:
+                    self.assertIn("task toy-0005: src/ holds 1 file(s) SOURCES does not cover (src/a.c)", self.text(lines, "judge-sources"))
+                if words == {"WRONG"}:
+                    self.assertIn(f"task toy-0005 names {files[0]}, which no pattern of the plugin's SOURCES", self.text(lines, "judge-sources"))
+        for plugin, said in (("class Project:\n    def __init__(self, o):\n        self.SOURCES = [o['code']]\n", ["NOTE"]),
+                             ("class Project:\n    pass\n", [])):
+            with self.subTest(plugin=plugin):
+                self.healthy()
+                self.w.upstream_commit(self.PLUGIN, plugin)
+                _, lines = self.doctor()
+                self.assertEqual([word for word, _ in self.said(lines, "judge-sources")], said, lines)
+
+    def test_a_measured_gain_asks_suspects_bounded_at_zero(self):
+        """A common project whose goals still to do ask a measured gain (gain_<metric>) and whose judge.require puts no bound
+        of 0 or less on suspects is WRONG (goals-suspects); bounded, OK; goals on no gain_ figure say nothing."""
+        gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        plugin = "class Project:\n    pass\n"
+        code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
+        self.assertEqual((code, self.word(lines, "goals-suspects")), (0, "OK"), lines)
+        for require in ([{"name": "suspects", "max": 2}], [], [{"name": "outputs_compared", "min": 1}]):
+            with self.subTest(require=require):
+                judge = {**JUDGE, "metrics": [*JUDGE["metrics"], "suspects", "sure_frames", "gain_frames"], "confirm": [*JUDGE["confirm"], "sure_frames"],
+                         "require": require}
+                self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": judge})
+                self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [*TASKS[:4], {**TASKS[4], "goal": gain}]))
+                code, lines = self.doctor()
+                self.assertEqual((code, self.word(lines, "goals-suspects")), (1, "WRONG"), lines)
+                self.assertIn("goals still to do ask measured gains (gain_frames) and judge.require puts no bound of 0 on suspects", self.text(lines, "goals-suspects"))
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
+        self.assertEqual(self.said(self.doctor()[1], "goals-suspects"), [], "no goal on a measured gain")
 
     def test_an_exact_figure_the_settings_use_is_declared_by_the_plugin_where_the_judge_reads_it(self):
         """The judge reads its plugin at the tip of the branch the hive writes, and the settings and tasks on the branch the
