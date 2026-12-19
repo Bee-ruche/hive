@@ -558,7 +558,7 @@ for words in "doctor --project Bee-ruche/toy" "hive doctor --project Bee-ruche/t
   launch $words
   check "refused: local.sh $words" eval 'refused 2 "local.sh" && nothing_ran'
 done
-for option in --state --hand-over --upstream-url --needs-home --needs-shown --no-push --hand --st --proj; do
+for option in --state --hand-over --upstream-url --needs-home --needs-shown --no-push --within --hand --st --proj; do
   launch hive next --project Bee-ruche/toy --login alice "$option" /tmp
   check "refused: the caller's $option" eval 'refused 2 "$option is not an option of local.sh hive next" && nothing_ran'
 done
@@ -713,7 +713,7 @@ reset_world
 DIGEST=$(printf "d%.0s" $(seq 64))  # (a digest of the needs the user accepted, as local.sh needs prints one)
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
 check "next: its lines passed through, its exit code kept" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "WAIT until later" ]'
-check "next: the tool's command line" grep -qx "python3 -I /hive/protocol/tools/hive/hive.py next --project Bee-ruche/toy --login alice --needs-accepted $DIGEST --state /hive/state --needs-home /hive/home --needs-shown $HOME/.hive/needs/bee-ruche/toy --account 1001" "$STUB_DIR/args.tool"
+check "next: the tool's command line, with the wait of « One task now » the launcher gives it (--within: ESTIMATE)" grep -qx "python3 -I /hive/protocol/tools/hive/hive.py next --project Bee-ruche/toy --login alice --needs-accepted $DIGEST --state /hive/state --needs-home /hive/home --needs-shown $HOME/.hive/needs/bee-ruche/toy --account 1001 --within 90" "$STUB_DIR/args.tool"
 check "next: the clone, the protocol read-only, the state read-only, the needs' folder below the launcher's home" eval \
   'grep -qx "type=bind,source=$CLONE,target=/work" "$STUB_DIR/mounts.tool" && grep -qx "type=bind,source=$PROTOCOL/tools/hive,target=/hive/protocol/tools/hive,readonly" "$STUB_DIR/mounts.tool" \
    && grep -qx "type=bind,source=$HOME/.hive/state/Bee-ruche/toy,target=/hive/state,readonly" "$STUB_DIR/mounts.tool" \
@@ -744,6 +744,12 @@ check "a fetch that fails: its lines said as the launcher's own, and the tool ru
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "LOCAL needs NEEDS-MISSING file corpus.bin: github.com answered 404\nTASK toy-0001\nNEEDS-MISSING file corpus.bin: x")" ] && ran tool'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice
 check "next given no digest: no fetch" eval '[ "$CODE" -eq 0 ] && ! ran needs-fetch && ran tool'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --tier 1
+check "next: the tier, given, goes to the tool as given (its estimate's)" grep -qx "python3 -I /hive/protocol/tools/hive/hive.py next --project Bee-ruche/toy --login alice --tier 1 --state /hive/state --needs-home /hive/home --needs-shown $HOME/.hive/needs/bee-ruche/toy --account 1001 --within 90" "$STUB_DIR/args.tool"
+reset_world
+STUB_TOOL_OUT="$(said "THEN: x")" launch hive ready --project Bee-ruche/toy --login alice --tier 1
+check "ready: the tier as given, and no --within (next's alone)" eval \
+  '[ "$CODE" -eq 0 ] && grep -A1 -x -- --tier "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx 1 && ! grep -q -- "--within" "$STUB_DIR/args.tool"'
 STUB_TOOL_OUT="$(said "TASK toy-0001" "DEAL 2026-12-15T19:04:22Z" "UNTIL 2026-12-15T22:04:22Z")" launch hive next --project Bee-ruche/toy --login alice
 check "a task dealt: its deadline said as such, from UNTIL, never DEAL" eval \
   '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | tail -n 1)" = "LOCAL deadline 2026-12-15T22:04:22Z: the task is yours alone until then (UTC), its deadline; DEAL, or since, is when it was dealt, not when it ends" ]'
@@ -1663,7 +1669,15 @@ STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
   '[ "$CODE" -eq 3 ] && [ "$(grep -c "hive.role=tool" "$STUB_DIR/calls")" -eq 1 ] && grep -qx setup "$STUB_DIR/argv.tool"'
 launch go --project Bee-ruche/toy --login alice --task toy-0001
-check "refused: go takes the project, the login, the fork and the needs' digest alone" eval 'refused 2 "--task is not an option of local.sh go" && nothing_ran'
+check "refused: go takes the project, the login, the fork, the needs' digest, the tier and --wait alone" eval 'refused 2 "--task is not an option of local.sh go" && nothing_ran'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice --tier 2
+check "go: the tier given to next alone, beside the wait the launcher gives it (--within)" eval \
+  '[ "$CODE" -eq 0 ] && grep -qx next "$STUB_DIR/argv.tool" && grep -A1 -x -- --tier "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx 2 \
+   && grep -A1 -x -- --within "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx 90 && ! grep -q -- "--tier" "$STUB_DIR/args.names"'
+for tier in 4 0 x 12; do
+  launch go --project Bee-ruche/toy --login alice --tier "$tier"
+  check "refused: go with a tier of another shape ($tier), before anything" eval 'refused 2 "--tier: the hardest tier of task the bee takes" && nothing_ran'
+done
 STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: your tool may already have run something from it. Stop, and tell the user")" \
   launch go --project Bee-ruche/toy --login alice
 check "go: setup's NOTE is a stop: next does not follow it" eval \

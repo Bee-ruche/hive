@@ -7,8 +7,8 @@
 # (hive.py --hand-over) once it is checked twice: by hive.py hand-over-check in a fresh container that never sees the
 # clone, then here with git. The hive cannot tell the commits apart from pushed ones.
 #
-#   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--wait]   (check, clone if none, refresh, setup, next;
-#                                                                  --wait: five minutes first)
+#   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--tier <1-3>] [--wait]   (check, clone if none, refresh,
+#                                                                  setup, next, which alone takes the tier; --wait: five minutes first)
 #   local.sh do      (the words of one of these commands, after local.sh, read from hive-do.txt in the session's folder)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
@@ -90,6 +90,7 @@ CLOCK_SKEW=60               # seconds between this machine's clock and Docker's,
 ASK_BYTES=4096              # an ask's, a release's, a duty's bundle, at most
 CANDIDATE_BYTES=268435456   # a candidate's bundle, at most (hive.py CHANGED_BYTES_MOST)
 PROJECT_COMMITS=500         # how far back from the project's tip a candidate's base may lie (hive.py PROJECT_COMMITS)
+WAIT_MINUTES=90             # the longest wait of « One task now » (the guide's bound): next says what an ask may bring within it (--within)
 EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Read-only in the sandbox: what is run or obeyed on the host (the sandbox's own folder, the CI's, coding tools' and
 # agents' settings and instructions, an editor's tasks, direnv's file) and the hive's files.
@@ -195,7 +196,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
 
 # ---------------------------------------------------------------------------------------------------------------
 # The command line: every word known, each option of the tool's own given as two words, and the launcher's own
-# options (--state, --hand-over, --needs-home, --needs-shown, --upstream-url, --no-push) never the caller's.
+# options (--state, --hand-over, --needs-home, --needs-shown, --upstream-url, --no-push, --within) never the caller's.
 
 HIVE="$HOME/.hive"
 COMMAND="${1:-}"
@@ -251,12 +252,12 @@ esac
 # The options each command takes: « name » takes a value, « name! » is a flag.
 case "$COMMAND:$SUB" in
   check:|clone:) KNOWN="project login fork" ;;
-  go:) KNOWN="project login fork needs-accepted wait!" ;;
+  go:) KNOWN="project login fork needs-accepted tier wait!" ;;
   refresh:|needs:) KNOWN="project" ;;
   status:) KNOWN="project login" ;;
   sandbox:) KNOWN="project login fork command-file check!" ;;
   hive:setup) KNOWN="project login fork" ;;
-  hive:next) KNOWN="project login fork needs-accepted despite-needs!" ;;
+  hive:next) KNOWN="project login fork needs-accepted despite-needs! tier" ;;
   hive:start) KNOWN="project login fork task deal needs-accepted despite-needs! trusted" ;;
   hive:ready) KNOWN="project login fork tier prefer withdraw! needs-accepted despite-needs!" ;;
   hive:submit) KNOWN="project login fork task deal message message-file model signal note note-file source sources-file" ;;
@@ -264,7 +265,7 @@ case "$COMMAND:$SUB" in
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-TRUSTED_GIVEN="" ACCOUNT="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN=""
+TRUSTED_GIVEN="" ACCOUNT="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN="" TIER=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -318,6 +319,7 @@ while [ $# -gt 0 ]; do
       [ "$name" = task ] && TASK="$value"
       [ "$name" = release ] && DUTY_RELEASE="$value"
       [ "$name" = needs-accepted ] && NEEDS_ACCEPTED="$value"
+      [ "$name" = tier ] && TIER="$value"
       [ "$name" = message ] && MESSAGE_GIVEN=1
       [ "$name" = note ] && NOTE_GIVEN=1
       [ "$name" = source ] && SOURCES_GIVEN=1
@@ -340,10 +342,12 @@ fi
 # "On a machine, through Docker"): check, then the clone made if there is none, refresh, setup and next, each run as
 # this launcher runs it alone, its lines passed through, the login check's own LOCAL login line gives. It stops at
 # the first that does not end well, with that command's code. It pushes nothing: ready, start, submit, release and
-# duty stay commands of their own. --needs-accepted, given, goes to next alone.
+# duty stay commands of their own. --needs-accepted and --tier, given, go to next alone.
 if [ "$COMMAND" = go ]; then
-  # The digest is held to its shape before anything runs (next would refuse it, but only after the clone and setup).
+  # The digest and the tier are held to their shapes before anything runs (next would refuse them, but only after the
+  # clone and setup).
   if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
+  if [ -n "$TIER" ] && ! [[ $TIER =~ ^[123]$ ]]; then die "--tier: the hardest tier of task the bee takes, 1, 2 or 3, as it gives it to ready"; fi
   # --wait: the five minutes between two looks of « One task now », waited here, so that a look is one command (the
   # assistant needs no sleep of its own, which its owner would be asked to allow too).
   if [ -n "$GO_WAIT" ]; then sleep 300; fi
@@ -378,6 +382,7 @@ if [ "$COMMAND" = go ]; then
     exit 3
   fi
   [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
+  [ -z "$TIER" ] || who+=(--tier "$TIER")
   exec "${self[@]}" hive next "${who[@]}"
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
@@ -2595,6 +2600,8 @@ case "$COMMAND" in
     fi
     out=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
     case "$SUB" in next|start|release) [ -z "$ACCOUNT" ] || PASS+=(--account "$ACCOUNT") ;; esac  # (whether the project trusts it: TRUST)
+    # (The local bee is « One task now » alone: next says, beside ASK, what an ask may bring within its wait: ESTIMATE.)
+    [ "$SUB" != next ] || PASS+=(--within "$WAIT_MINUTES")
     run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
     code=$?
     handed=$(grep -c '^HANDED-OVER ' "$out")
