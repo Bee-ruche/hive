@@ -6,23 +6,27 @@
 #   merge.sh <owner/name> <pull request> [<pull request>...]      (ten at most, in the order they are to be merged)
 #
 # Run by the person, in their own terminal, with their own gh signed in; their AI gives them the line and never runs it.
-# It reads each pull request on GitHub and shows it: its number and its title, the branch it comes from and the one it
-# goes into, its commits and files, whether GitHub finds it mergeable, and its head, the commit's forty hexadecimal
-# digits. It stops there, before anything is asked, on a number given twice and on a pull request that is closed without
-# a merge, a draft, in conflict, or whose head is a branch of another repository than the project (a fork's: this
-# command merges the project's own). Then it asks one yes, typed at the terminal (/dev/tty: no schedule and no plain shell
-# of an AI has one, and a yes an AI relays is not the person's), reads every head again, and merges nothing where one
-# moved since it was shown. Then it merges them one after the other, in the order given, each plainly (a merge commit;
-# never --admin, never --auto) with gh pr merge --match-head-commit at the head shown, so that GitHub itself refuses a
-# head that moved; each only once the one before it reads back as merged at its head, and it stops at the first that
-# does not, merging nothing after it. A head on a branch hive-pr/... of the project (the branches the architect's AI
-# pushes for its pull requests) is deleted once merged; any other head (the published branch, which heads publish.sh's
-# own pull request) is left as it is. A pull request merged already is passed over: the same line, run again after a
-# stop, does the rest.
+# It says first which account merges (its login, and whether a token of the terminal, GH_TOKEN or GITHUB_TOKEN, signs gh
+# in rather than gh's own sign-in), then reads each pull request on GitHub and shows it: its number and its title, the
+# branch it comes from and the one it goes into, its commits and files, whether GitHub finds it mergeable, and its head,
+# the commit's forty hexadecimal digits. It stops there, before anything is asked, on a number given twice and on a pull
+# request that is closed without a merge, a draft, in conflict, or whose head is a branch of another repository than the
+# project (a fork's: this command merges the project's own).
+# Then it asks one yes, typed at the terminal (/dev/tty: a guard against a run by mistake, as a schedule or an AI's plain
+# shell has none; a harness can give an AI a terminal all the same, so what keeps the merge the person's is the guide's
+# rule that their AI never runs this, nor types, relays or pipes its yes: a yes an AI relays is not the person's).
+# It reads every pull request again, and merges nothing where its head, the branch it goes into or the branch it comes
+# from changed since it was shown. Then it merges them one after the other, in the order given, each plainly (a merge
+# commit; never --admin, never --auto) with gh pr merge --match-head-commit at the head shown, so that GitHub itself
+# refuses a head that moved, each read again just before (the same three); each only once the one before it reads back
+# as merged at its head, into the branch shown, and it stops at the first that does not, merging nothing after it. A head
+# on a branch hive-pr/... of the project (the branches the architect's AI pushes for its pull requests) is deleted once
+# merged; any other head (the published branch, which heads publish.sh's own pull request) is left as it is. A pull
+# request merged already is passed over: the same line, run again after a stop, does the rest.
 # Exit 0 when each is merged; 2 when it stopped before any merge (nothing merged, whether or not it asked); 1 when it
 # stopped after one (what was merged is said).
-# A title is a text of whoever opened the pull request: shown as data, without control or reordering characters, its
-# first 120 characters. tools/hive/test_hive.py (TestTheMergeScript) runs it with a stand-in for gh.
+# A title is a text of whoever opened the pull request: shown as data, in printable ASCII alone, its first 120
+# characters. tools/hive/test_hive.py (TestTheMergeScript) runs it with a stand-in for gh.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_PAGER GH_PATH GH_FORCE_TTY PAGER GIT_PAGER
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
@@ -42,12 +46,11 @@ bounded() { if command -v timeout > /dev/null 2>&1; then timeout "$@"; else shif
 # A branch's name, as GitHub gives it, to be shown: a git ref's characters alone (no space, no control).
 branchy() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$ && ! "$1" =~ \.\. ]]; }
 
-# One line for a pull request, as GitHub gives it: its fields, each without a space, then its title, each control,
-# reordering or line-separating character made « ? », its first 120 characters.
+# One line for a pull request, as GitHub gives it: its fields, each without a space, then its title in printable ASCII
+# alone (any other character, a control, a reordering or an invisible one among them, made « ? »), its first 120.
 PULL_JQ='[.state, (.draft | tostring), (.merged | tostring), (.head.repo.full_name // "-"), .head.sha, .head.ref, .base.ref,
   (.commits | tostring), (.changed_files | tostring), (.mergeable_state // "unknown"), (.merge_commit_sha // "-"),
-  ((.title // "") | explode | map(if . < 32 or (. >= 127 and . < 160) or . == 1564 or (. >= 8203 and . <= 8207)
-    or (. >= 8232 and . <= 8238) or (. >= 8294 and . <= 8297) or . == 65279 then 63 else . end) | implode | .[0:120])]
+  ((.title // "") | explode | map(if . < 32 or . > 126 then 63 else . end) | implode | .[0:120])]
   | map(tostring) | join(" ")'
 PAUSE="${HIVE_MERGE_PAUSE:-3}"  # (seconds before a merge gh said it made is read back again, three times at most)
 [[ "$PAUSE" =~ ^[0-9]{1,3}$ ]] || { echo "merge.sh: HIVE_MERGE_PAUSE: a number of seconds" >&2; exit 2; }
@@ -94,17 +97,33 @@ mergeable_words() {
     *) echo "whether it is mergeable is not computed by GitHub yet (GitHub decides at the merge)" ;;
   esac
 }
+# What of the pull request at place I of the list changed since it was shown, in words, or nothing: its head, the
+# branch it goes into, or the branch it comes from (its name, its repository). GitHub's --match-head-commit holds the
+# head alone: a base edited meanwhile (gh pr edit --base) would take the same head into a branch the person never saw.
+moved() {
+  if [ "$p_head" != "${heads[$1]}" ]; then printf 'its head moved since it was shown (now %s)' "$p_head"
+  elif [ "$p_base" != "${bases[$1]}" ]; then printf 'the branch it goes into is %s now, not %s as it was shown' "$p_base" "${bases[$1]}"
+  elif [ "$p_ref" != "${refs[$1]}" ] || [ "$p_from" != "${froms[$1]}" ]; then
+    printf 'the branch it comes from is %s of %s now, not %s of %s as it was shown' "$p_ref" "$(shown "$p_from")" "${refs[$1]}" "$(shown "${froms[$1]}")"
+  fi
+}
 
 login="$(api user --jq .login)" && [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] \
   || stop "gh answers as no account here (gh auth status says why): $(said_gh)"
 
 # ---- the list, as GitHub holds it now, before any question ------------------------------------------------------------
-echo "On $project, with the gh of this terminal (signed in as $login), in this order:"
+# (the account that merges, said by its login and by what signs gh in here: gh takes GH_TOKEN, then GITHUB_TOKEN, before its
+# own sign-in, for github.com; a token the terminal holds is the person's own choice, read here by its name alone)
+by="gh's own sign-in, in this terminal"
+if [ -n "${GH_TOKEN:-}" ]; then by="the token in this terminal's GH_TOKEN"
+elif [ -n "${GITHUB_TOKEN:-}" ]; then by="the token in this terminal's GITHUB_TOKEN"; fi
+echo "On $project, merged by the account $login ($by), in this order:"
 count=0 open=0 problems=0
 for number in $numbers; do
   count=$((count + 1))
   pull "$number" || stop "pull request $number could not be read on GitHub: $(said_gh)"
-  nums[$count]="$number" heads[$count]="$p_head" before[$count]=0 deletes[$count]=0
+  nums[$count]="$number" heads[$count]="$p_head" bases[$count]="$p_base" refs[$count]="$p_ref" froms[$count]="$p_from"
+  before[$count]=0 deletes[$count]=0
   echo "  $count. pull request $number: « $p_title »"
   if [ "$p_merged" = true ]; then
     before[$count]=1
@@ -147,8 +166,9 @@ for ((i = 1; i <= count; i++)); do
   [ "${before[$i]}" = 0 ] || continue
   number="${nums[$i]}"
   pull "$number" || stop "pull request $number could not be read again: $(said_gh); nothing was merged"
-  [ "$p_merged" = true ] || [ "$p_head" = "${heads[$i]}" ] \
-    || stop "the head of pull request $number moved since it was shown (now $p_head): nothing was merged; run the same line again to see it as it is"
+  [ "$p_merged" != true ] || continue
+  what="$(moved "$i")"
+  [ -z "$what" ] || stop "pull request $number: $what: nothing was merged; run the same line again to see it as it is"
 done
 done_list=""
 for ((i = 1; i <= count; i++)); do
@@ -160,11 +180,12 @@ for ((i = 1; i <= count; i++)); do
     continue
   fi
   [ "$p_state" = open ] || halt "pull request $number is closed now: it is not merged, nor any after it"
-  [ "$p_head" = "$head" ] || halt "the head of pull request $number moved since it was shown (now $p_head): it is not merged, nor any after it"
+  what="$(moved "$i")"
+  [ -z "$what" ] || halt "pull request $number: $what: it is not merged, nor any after it"
   if [ "${deletes[$i]}" = 1 ]; then
-    bounded 180 "$gh" pr merge "$number" --repo "$project" --merge --match-head-commit "$head" --delete-branch > "$scratch/merged" 2> "$scratch/said"
+    bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --match-head-commit "$head" --delete-branch > "$scratch/merged" 2> "$scratch/said"
   else
-    bounded 180 "$gh" pr merge "$number" --repo "$project" --merge --match-head-commit "$head" > "$scratch/merged" 2> "$scratch/said"
+    bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --match-head-commit "$head" > "$scratch/merged" 2> "$scratch/said"
   fi
   code=$?
   cp "$scratch/said" "$scratch/merge-said" 2> /dev/null
@@ -182,6 +203,7 @@ for ((i = 1; i <= count; i++)); do
   merged=$((merged + 1))
   done_list="${done_list:+$done_list, }$number"
   echo "MERGED pull request $number at $head$( [ "$p_merge" = - ] || [ "$p_merge" = null ] || printf ', its merge commit %s' "${p_merge:0:12}")"
+  [ "$p_base" = "${bases[$i]}" ] || halt "pull request $number was merged into $p_base, not into ${bases[$i]} as it was shown (its base changed during its merge): look at it on GitHub; nothing after it is merged"
   if [ "$code" != 0 ]; then
     cp "$scratch/merge-said" "$scratch/said" 2> /dev/null
     echo "NOTE pull request $number is merged, and gh ended with $code all the same (its words: $(said_gh))$( [ "${deletes[$i]}" = 0 ] || printf ': its branch %s may be left, to delete on its page' "${p_ref}")"
