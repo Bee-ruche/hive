@@ -273,13 +273,19 @@ JUDGED_REASONS = ("judge_refused", "goal_not_met", "requirement_not_met")  # the
 NEAR_REASONS = ("not_proven",)  # examined, correct, the task's own figure reached: only a proof is missing or short
 MEASURED_REASONS = ("goal_not_met", "requirement_not_met", "not_proven")  # the judge ran, the candidate is correct, a figure is short: the line keeps the figures
 HIVE_SIDE_REASONS = ("not_answered", "task_closed", "judge_retired", "judge_changed")  # the hive's or the project's doing: no cost at all
+# A copy of work the judge refused on another task of the candidate's family (copied_family: the task it was cut from, or
+# one cut from it) is refused at no wait: a member dealt such a task may well make, unaided, the change another member's
+# refused try made there. The same work on the same task (copied) costs what a refusal before the judge costs.
+NO_WAIT_REASONS = ("copied_family",)
 # A probe (a task of the kind « probe ») asks one named thing to be tried, without knowing whether it helps: its answer
 # is what the judge measured. A member's candidate for a probe that the judge found correct, within every requirement
 # of the project, and short of the task's goal (ANSWER_REASONS) is refused, as any such candidate is, and its line
 # keeps the judge's figures and says « probe »: how many answers, from distinct members, the probe asks. That line is
 # an ANSWER (probe_answer): it costs its member no wait and earns nothing (it is no acceptance). The probe is done once
 # it has as many answers as it asks from distinct ESTABLISHED members (each with an acceptance of its own on the
-# project before its answer: Ledger.done); an answer from another member is recorded, and completes nothing. A
+# project before its answer: Ledger.done); an answer from another member is recorded, and completes nothing, and so is
+# one that makes the probe's files exactly what an answer counted before made them (its « changes »): the same try twice
+# counts once, whoever sent it, and is refused by nobody. A
 # candidate short of its proof alone (not_proven) reached the goal: a working idea, not an answer, and on a probe it is
 # what it is on any task. A hive at an older commit reads the same line as the ordinary refusal it also is.
 ANSWER_REASONS = ("goal_not_met",)
@@ -594,9 +600,12 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
     "path_outside_task": "a changed path is outside the task's files",
-    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused made them, "
-              "on whatever task (a probe's answer aside), or what an acceptance the project has reverted since made them (for any "
+    "copied": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused on this task "
+              "made them (a probe's answer aside), or what an acceptance the project has reverted since made them, on any task (for any "
               "member, its author included)",
+    "copied_family": "the candidate makes the task's files exactly what another member's candidate the judge examined and refused, a "
+                     "probe's answer included, made them on another task of its family (one it was cut from, or one cut from it): "
+                     "refused at no wait",
     "binary": "a binary file changed",
     "too_many_files": "too many files changed",
     "too_large": "too many changed lines",
@@ -1796,17 +1805,22 @@ class Ledger:
         members as they ask (probe_answer; the count the latest answer's line gives). A member is established for an
         answer when a candidate of its own was accepted on the project before it (an acceptance dated earlier, as the
         tally and the hint count): an answer that tries nothing costs its author nothing, so an account with no
-        acceptance completes no probe, and closes no question for everyone. Its answer is recorded all the same."""
+        acceptance completes no probe, and closes no question for everyone. Its answer is recorded all the same. Nor
+        does an answer that makes the probe's files what an answer counted before made them (its « changes »,
+        changes_of): the same try twice is one answer, whoever sent it. A line without « changes » counts as before."""
         accepted = {e["task"] for e in self.events if e.get("type") == "verdict" and e.get("result") == "accepted"}
         first = established_since(self.events)
-        answered = {}
+        answered, counted = {}, {}  # (the probes' counted answers: their members, and the changes they made)
         for e in self.events:
             asked = probe_answer(e)
             if asked is not None:
                 members = answered.get(e.get("task"), (set(), asked))[0]
                 at = instant_text(e.get("at"))  # (the tally's reading of an instant; an answer without one counts nothing)
-                if at is not None and e.get("member_id") in first and first[e.get("member_id")] < at:
+                same = answer_changes(e) is not None and answer_changes(e) in counted.get(e.get("task"), set())
+                if at is not None and e.get("member_id") in first and first[e.get("member_id")] < at and not same:
                     members = members | {e.get("member_id")}
+                    if answer_changes(e) is not None:
+                        counted.setdefault(e.get("task"), set()).add(answer_changes(e))
                 answered[e.get("task")] = (members, asked)
         return accepted | {task for task, (members, asked) in answered.items() if len(members) >= asked}
 
@@ -1898,7 +1912,8 @@ class Ledger:
             ordinary iteration, and costs the first wait alone. Endings older than ESCALATION_DAYS before the release
             are not counted, so that the rule never weighs an old ledger's history;
           - a deal held for nothing (no candidate in time, or a candidate refused before the judge could examine
-            it): the same wait, doubled at each such deal in a row, until an acceptance.
+            it): the same wait, doubled at each such deal in a row, until an acceptance; but a copy of work refused on
+            another task of its family (NO_WAIT_REASONS) costs no wait, as a candidate short of its proof alone does.
           What the hive's own side caused (a task closed meanwhile, a candidate it could not answer, a fork it could
           not read) costs nothing. Neither does a probe's answer (probe_answer), which earns nothing either: it is
           left out of the class as those are, and it stays a deal of the day.
@@ -1925,7 +1940,7 @@ class Ledger:
             elif e.get("type") == "verdict" and e.get("deal"):
                 ends.append((e["at"], "answer" if probe_answer(e) is not None
                              else "accepted" if e.get("result") == "accepted" else "judged" if e.get("reason") in JUDGED_REASONS
-                             else "near" if e.get("reason") in NEAR_REASONS
+                             else "near" if e.get("reason") in NEAR_REASONS + NO_WAIT_REASONS
                              else "fault" if e.get("reason") in HIVE_SIDE_REASONS else "penalty"))
         streak, last, judged, released, piled, escalating = 0, None, None, None, [], 0
         for at, kind in ends:
@@ -5681,7 +5696,7 @@ def reverted_changes(repo, tip, ledger):
     since: an accepted commit C of the ledger, in the tip's history, followed there by a commit whose tree is C's first
     parent's (the controller's revert.sh makes exactly that, and a revert merged by a merge commit, a squash or a rebase
     still holds it). Read by shape, never by a commit's message. Such work is refused as « copied » for every member,
-    its author included, on any task (known_work, is_copy): what the project took back is not to be sent again. A ledger that names no
+    its author included, on any task (known_work, copy_refusal): what the project took back is not to be sent again. A ledger that names no
     acceptance with its changes, or a history git cannot list, gives none; a git that does not answer in time gives none
     too, said in the log (NOTE), and the run goes on."""
     try:
@@ -5724,31 +5739,73 @@ def reverted_of(repo, tip, ledger):
 
 
 def known_work(repo, tip, ledger):
-    """The work the hive holds against a candidate that brings it again (process refuses it as « copied »: is_copy),
+    """The work the hive holds against a candidate that brings it again (process refuses it as a copy: copy_refusal),
     read once for a run, on the tip it starts from, by what the work made of its task's files (changes_of, as the
-    lines keep it), whatever the task: (refused, reverted).
-    `refused`: {changes: the members whose candidate it was} of the candidates the judge itself examined and refused
-    (judged, for a reason of JUDGED_REASONS or NEAR_REASONS). A candidate refused before the judge (a stray path, a
-    tip that moved) or on the hive's side (judge_retired, judge_changed) was never examined, and is not here. Nor is a
-    probe's answer (probe_answer): members who each try what a probe names in the fewest changes may well make the
-    same bytes, and an answer earns nothing. A line written before this rule keeps no changes, and matches nothing.
+    lines keep it): (refused, reverted).
+    `refused`: {changes: [(task, member, answer)]} of the candidates the judge itself examined and refused (judged, for
+    a reason of JUDGED_REASONS or NEAR_REASONS), each with its task, its member and whether it was a probe's answer
+    (probe_answer), in the ledger's order: the first is its author's. A candidate refused before the judge (a stray
+    path, a tip that moved) or on the hive's side (judge_retired, judge_changed) was never examined, and is not here.
+    A line written before this rule keeps no changes, and matches nothing.
     `reverted`: the changes of the acceptances the branch the hive writes has reverted since (reverted_changes)."""
     refused = {}
     for e in ledger.events:
         if e.get("type") == "verdict" and e.get("result") == "refused" and e.get("ruling") is None and isinstance(e.get("changes"), str) \
-                and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and probe_answer(e) is None:
-            refused.setdefault(e["changes"], set()).add(e.get("member_id"))
+                and e.get("judged") is True and e.get("reason") in JUDGED_REASONS + NEAR_REASONS and isinstance(e.get("task"), str):
+            refused.setdefault(e["changes"], []).append((e["task"], e.get("member_id"), probe_answer(e) is not None))
     return refused, reverted_changes(repo, tip, ledger)
 
 
-def is_copy(known, changes, member_id):
-    """True when a member's candidate that makes its task's files `changes` (changes_of; None: nothing to compare) is
-    refused as « copied » (known_work), on whatever task it is for: another member's candidate the judge examined and
-    refused made the same of them (that work is public in its author's fork, and stays its author's, who may send it
-    again); or an acceptance the project has reverted since did, for every member, its author included (what the
-    project took back is not sent again)."""
+def task_family(tasks, task_id, children=None):
+    """The ids of a task's family, as the project's task file links them (`parent`): the task itself, the tasks it was
+    cut from (its parent, that one's, and so on) and the tasks cut from it, at any depth; not its siblings, nor a task
+    that only shares its files. `children`: {task id: the ids of the tasks that name it as their parent}, made once by
+    a caller that asks for many."""
+    if children is None:
+        children = {}
+        for other, task in tasks.items():
+            if isinstance(task.get("parent"), str):
+                children.setdefault(task["parent"], []).append(other)
+    family, up = {task_id}, task_id
+    while isinstance((tasks.get(up) or {}).get("parent"), str) and tasks[up]["parent"] not in family:
+        up = tasks[up]["parent"]
+        family.add(up)
+    down = [task_id]
+    while down:
+        for other in children.get(down.pop(), ()):
+            if other not in family:
+                family.add(other)
+                down.append(other)
+    return family
+
+
+def copy_refusal(known, changes, member_id, task_id, family):
+    """Why a member's candidate for task `task_id` that makes its task's files `changes` (changes_of; None: nothing to
+    compare) is refused as a copy (known_work), or None. Its author, the member whose candidate the judge examined first
+    with that work, is never held to copy it, whoever sent the same bytes since.
+      « copied »: an acceptance the project has reverted since made them so, on any task, for every member, its author
+        included (what the project took back is not sent again); or another member's candidate the judge examined and
+        refused on this very task did (that work is public in its author's fork, and not another's to send), a probe's
+        answer aside: the same answer twice is one try, counted once (Ledger.done), and refused by nobody.
+      « copied_family »: another member's candidate the judge examined and refused, a probe's answer included, made
+        them so on another task of `family` (task_family: the task it was cut from, or one cut from it), at no wait
+        (NO_WAIT_REASONS).
+    Work refused on a task outside the family holds nothing against a candidate: two members may well make the same
+    obvious change on tasks that merely share files."""
     refused, reverted = known
-    return changes is not None and (changes in reverted or any(other != member_id for other in refused.get(changes, ())))
+    if changes is None:
+        return None
+    if changes in reverted:
+        return "copied"
+    held = refused.get(changes, ())
+    if not held or held[0][1] == member_id:
+        return None  # (nothing held, or its author's)
+    others = [(task, answer) for task, member, answer in held if member != member_id]
+    if any(task == task_id and not answer for task, answer in others):
+        return "copied"
+    if any(task != task_id and task in family for task, _ in others):
+        return "copied_family"
+    return None
 
 
 def derive(repo, tip, entry, task, config, instant):
@@ -5829,6 +5886,13 @@ def probe_answer(event):
     return None
 
 
+def answer_changes(event):
+    """What a ledger line says its candidate made of its task's files (« changes », the hive's SHA-256 of them:
+    changes_of), or None for a line without it: by it, the same answer to a probe twice counts once (Ledger.done, tally)."""
+    changes = event.get("changes")
+    return changes if isinstance(changes, str) and DIGEST.match(changes) else None
+
+
 def short_of_a_proof_alone(task, report, config):
     """True if the judge's figures reach everything the task's goal asks but its proofs: the goal's own figure is
     within its bounds, and so is every further condition that is not one of the proofs the project takes
@@ -5899,10 +5963,14 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     budget = config["limits"]["judgements_per_sweep"]
     outcomes, done, judged, halt, broken = [], set(ledger.done()), 0, False, False
     answered = ledger.ruled()
-    # The work a candidate may not bring again, on whatever task (known_work, is_copy): what candidates the judge
-    # examined and refused made of their task's files, and what the branch the hive writes took back since it was
-    # accepted. Read once, on the tip the run starts from, as both steps read it.
+    # The work a candidate may not bring again (known_work, copy_refusal): what candidates the judge examined and refused
+    # made of their task's files, held on their task's family, and what the branch the hive writes took back since it
+    # was accepted, held on any task. Read once, on the tip the run starts from, as both steps read it.
     known = known_work(repo, tip, ledger) if queue else ({}, set())
+    children = {}  # (the tasks cut from each task: task_family)
+    for listed, line in tasks.items():
+        if isinstance(line.get("parent"), str):
+            children.setdefault(line["parent"], []).append(listed)
     for entry in queue:
         member_id, admit = entry["member_id"], entry.get("admit")
         outcome = {"sha": entry["sha"], "login": entry["login"], "member_id": member_id, "repo_id": entry["repo_id"],
@@ -5944,11 +6012,12 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
                 continue  # not tried in this run; oldest deal first: it is first at the next
             if not admit:
                 # What it makes of the task's files (changes_of), kept on its line; and refused when that is work the
-                # hive holds against it, on whatever task (is_copy): another member's that the judge examined and
-                # refused, public and its author's, or an acceptance the project took back.
+                # hive holds against it (copy_refusal): another member's that the judge examined and refused on this
+                # task or another of its family, public and its author's, or an acceptance the project took back.
                 outcome["changes"] = changes_of(repo, tip, entry["sha"], task, config["limits"])
-                if is_copy(known, outcome["changes"], member_id):
-                    raise Refusal("copied")
+                copied_as = copy_refusal(known, outcome["changes"], member_id, entry["task"], task_family(tasks, entry["task"], children))
+                if copied_as:
+                    raise Refusal(copied_as)
             tree, figures, commit = derive(repo, tip, entry, task, config, instant)
             outcome.update(merged_tree=tree, commit=commit, figures=figures)
             verdict = verdict_of(entry, task, tip, tree, commit)
@@ -7198,8 +7267,10 @@ def instant_text(value):
 def tally_line(entry):
     """What the tally reads of one ledger line, every field checked again, or None for a line it does not count. It
     keeps the line's type, a task id, an account number, instants, a result, a reason code, yes-or-no fields and the
-    judge's numbers: never a login, a commit id or any text, so that nothing a volunteer wrote reaches the cutter by
-    it. The project's page reads its ledger through the same function (tools/hive/page.py)."""
+    judge's numbers, and for a probe's answer the hive's own SHA-256 of what it made of the probe's files (« changes »:
+    the same answer twice counts once, as Ledger.done counts it): never a login, a commit id or any text, so that
+    nothing a volunteer wrote reaches the cutter by it. The project's page reads its ledger through the same function
+    (tools/hive/page.py)."""
     if not isinstance(entry, dict) or entry.get("type") not in ("deal", "expired", "verdict", "error"):
         return None
     task, member_id, at = entry.get("task"), entry.get("member_id"), instant_text(entry.get("at"))
@@ -7227,6 +7298,8 @@ def tally_line(entry):
                     reason=entry.get("reason") if isinstance(entry.get("reason"), str) and entry["reason"] in REASONS else None,
                     report={name: value for name, value in report.items() if isinstance(name, str) and FIGURE_NAME.match(name) and number(value)},
                     answer=probe_answer(entry))  # a probe's answer: how many answers the probe asks; else None
+        if line["answer"] is not None and answer_changes(entry) is not None:
+            line["changes"] = answer_changes(entry)  # (what it made of the probe's files: the same answer twice counts once)
         heard = {} if is_sha(entry.get("ruling")) else signals_of(entry.get("signals"), "submit")
         line.update({"signals": heard} if heard else {})
     return line
@@ -7291,7 +7364,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
     it still needs from established members (`answers_needed`), and how many established members have not answered it
     and may still be dealt it (`answerers_left`: not those it is kept from, keeps_off). A probe's answer (probe_answer)
     is no refusal and no failure; the probe is done once as many distinct established members answered as it asks
-    (Ledger.done). A probe left to do that fewer established members
+    (Ledger.done), an answer that made the probe's files what an answer counted before made them counting once
+    (`answers_needed` counts so too). A probe left to do that fewer established members
     can still answer than it needs is SHORT OF MEMBERS (`short_of_members`): the members the project has can no longer
     complete it, and it would stay open for ever; on a project's first day, before any acceptance, every probe is.
 
@@ -7348,6 +7422,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         if line["type"] == "verdict" and line["result"] == "accepted":
             tip = {"task": line["task"], "at": line["at"], "ruling": line["ruling"], "report": dict(line["report"])}
     rows, failed, holders, latest, answered, asked, gave_up, kept_off, refused_at = {}, {}, {}, {}, {}, {}, {}, {}, {}
+    counted = {}  # (each probe's counted answers, as Ledger.done counts them: (their members, the changes they made))
     # The members' signals (signals_of): each account's latest value of each code on each task (`said`), whether each
     # member's latest failure on a task carried a code of SIGNALLED_FAILURES (`marked`), and what the project-wide lists
     # gather, from established members alone (`gathered`).
@@ -7446,6 +7521,14 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
                                            **{code: line["signals"][code] for code in ("outlook", "effort") if code in line.get("signals", {})}})
                 answered.setdefault(line["task"], {})[member] = established or answered.get(line["task"], {}).get(member, False)
                 asked[line["task"]] = line["answer"]
+                # (As Ledger.done counts: an established member's answer, unless it made the probe's files what an
+                # answer counted before made them: the same try twice counts once.)
+                same = line.get("changes") is not None and line["changes"] in counted.get(line["task"], (set(), set()))[1]
+                if established and not same:
+                    members, made = counted.setdefault(line["task"], (set(), set()))
+                    members.add(member)
+                    if line.get("changes") is not None:
+                        made.add(line["changes"])
             else:
                 reason = line["reason"] or "unknown"
                 row["refused"][reason] = row["refused"].get(reason, 0) + 1
@@ -7462,8 +7545,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
         live = latest.get(task_id, {}).get("live", False)
         if "answers" in row:  # distinct members who answered, and of them those established when they did
             row["answered_by"], row["answered_by_established"] = len(answered.get(task_id, {})), sum(answered.get(task_id, {}).values())
-        # As Ledger.done counts: distinct established members, against what the latest answer's line asks.
-        answered_enough = task_id in asked and sum(answered.get(task_id, {}).values()) >= asked[task_id]
+        # As Ledger.done counts: distinct established members, the same answer once, against what the latest answer's line asks.
+        answered_enough = task_id in asked and len(counted.get(task_id, (set(), set()))[0]) >= asked[task_id]
         row["status"] = "done" if row["accepted"] or answered_enough else "closed" if tasks[task_id].get("closed") else "dealt" if live else "open"
         row["members"], row["established_failures"] = len(holders[task_id]), sum(member in first and first[member] < at for member, at in failed[task_id].items())
         # Of them, the members the judge examined and refused a candidate of on the task, after their first acceptance:
@@ -7487,7 +7570,7 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None):
             # by the members the project has: « short_of_members », for the cutter to close.
             row["answerers_left"] = len((set(first) if taken is None else set(first) & set(taken)) - set(answered.get(task_id, {}))
                                         - kept_off.get(task_id, set()))
-            row["answers_needed"] = max(0, asked.get(task_id, row["answers_asked"]) - sum(answered.get(task_id, {}).values()))
+            row["answers_needed"] = max(0, asked.get(task_id, row["answers_asked"]) - len(counted.get(task_id, (set(), set()))[0]))
     left = {task_id for task_id, row in rows.items() if row["status"] in ("open", "dealt")}
     short = sorted(task_id for task_id in left if "answers" in rows[task_id] and rows[task_id]["answerers_left"] < rows[task_id]["answers_needed"])
     rivals = rivals_of(tasks)

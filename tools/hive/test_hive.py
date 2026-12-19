@@ -1143,11 +1143,11 @@ class TestIntegration(Base):
         seen = self.one(self.w.run(judge_by_content))
         self.assertEqual((seen["sha"], seen["result"]), (other, "accepted"), "other work is judged as any")
 
-    def test_refused_work_is_held_on_the_task_cut_again_from_its_own_and_stays_its_authors(self):
-        """What a candidate the judge examined and refused made of its task's files is held on whatever task: on the task
-        cut again from its own with a lower goal (closed, and a child naming it as its parent), another member's
-        candidate that makes the files the same is refused (« copied »), before the judge and at its cost; its author's
-        own is judged, and accepted where it meets the lower goal."""
+    def test_refused_work_is_held_on_the_task_cut_again_from_its_own_at_no_wait_and_stays_its_authors(self):
+        """What a candidate the judge examined and refused made of its task's files is held on its task's family: on the
+        task cut again from its own with a lower goal (closed, and a child naming it as its parent), another member's
+        candidate that makes the files the same is refused (« copied_family »), before the judge and at no wait, as one
+        the member may have made unaided; its author's own is judged, and accepted where it meets the lower goal."""
         def judge(*a):  # (between the two goals: 1.2 %, proved)
             return {**judge_by_content(*a), "report": {"gain": 0.012, "sure_gain": 1, "outputs_compared": 12}}
 
@@ -1161,15 +1161,41 @@ class TestIntegration(Base):
         bob = self.w.fork("bob", 102)
         copy = bob.fresh("hive/submit/toy-0009").submit("toy-0009", content=work)
         seen = self.one(self.w.run(judge))
-        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (copy, "refused", "copied", False))
+        self.assertEqual((seen["sha"], seen["result"], seen["reason"], seen["judged"]), (copy, "refused", "copied_family", False))
         self.assertEqual((judge_by_content.seen, self.w.events()[-1]["changes"]), ([], line["changes"]), "no judgement spent on it: the same work")
         config, _, ledger = self.w.load()
-        self.assertEqual((ledger.standing(102, hive.now(), config)[1], ledger.held_in_vain(102)), ("2026-11-12T14:00:00Z", {"toy-0009"}),
-                         "the copy costs its sender")
+        self.assertEqual((ledger.standing(102, hive.now(), config), ledger.held_in_vain(102)), ((2, None, 1), {"toy-0009"}),
+                         "no wait; still a deal of the day, held in vain")
+        self.assertIn("copied_family", hive.NO_WAIT_REASONS)
         mine = self.alice.fresh("again").submit("toy-0009", content=work)
         seen = self.one(self.w.run(judge))
         self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (mine, "accepted", True), "its author's own work, on the lower goal")
         self.assertEqual((self.w.events()[-1]["member"], self.w.events()[-1]["changes"]), ("alice", line["changes"]), "credited to its author")
+
+    def test_the_same_work_on_a_task_of_another_family_is_judged_as_any(self):
+        """Work the judge refused on one task holds nothing against the same bytes sent for a task outside its family, one
+        that only shares its files: two members may well make the same obvious change. Judged, and accepted here."""
+        def judge(*a):
+            return {**judge_by_content(*a), "report": {"gain": 0.012, "sure_gain": 1, "outputs_compared": 12}}
+
+        work = LIB + "/* the obvious change */\n"
+        self.alice.submit("toy-0004", content=work)
+        self.assertEqual(self.one(self.w.run(judge))["reason"], "goal_not_met")
+        same = self.w.fork("bob", 102).submit("toy-0001", content=work)  # (lib.c too, and no parent of either)
+        seen = self.one(self.w.run(judge))
+        self.assertEqual((seen["sha"], seen["result"], seen["judged"]), (same, "accepted", True))
+        self.assertEqual(self.w.events()[-1]["changes"], self.w.events()[0]["changes"], "the same work")
+
+    def test_a_tasks_family_is_what_it_was_cut_from_and_what_was_cut_from_it(self):
+        tasks = {"a": {}, "b": {"parent": "a"}, "c": {"parent": "b"}, "d": {"parent": "a"}, "e": {"parent": "c"}, "f": {}}
+        self.assertEqual([hive.task_family(tasks, t) for t in ("c", "a", "f", "d")],
+                         [{"a", "b", "c", "e"}, {"a", "b", "c", "d", "e"}, {"f"}, {"a", "d"}], "ancestors and descendants, never a sibling")
+        known = ({"x": [("a", 7, False)], "y": [("b", 7, True), ("b", 9, True)]}, {"z"})
+        self.assertEqual([hive.copy_refusal(known, changes, member, task, hive.task_family(tasks, task)) for changes, member, task in
+                          (("x", 8, "a"), ("x", 7, "a"), ("x", 8, "c"), ("x", 8, "f"), ("y", 8, "b"), ("y", 8, "c"), ("y", 9, "c"),
+                           ("y", 7, "c"), ("z", 7, "f"), (None, 8, "a"))],
+                         ["copied", None, "copied_family", None, None, "copied_family", "copied_family", None, "copied", None],
+                         "the same task, its family, nothing else; the same answer twice is no copy on the probe; its author, the first to send it, never")
 
     def test_the_same_work_as_a_candidate_refused_before_the_judge_is_no_copy(self):
         """A candidate refused before the judge examined it (here a stray path beside the task's file) was never judged:
@@ -6908,8 +6934,10 @@ class TestLedger(unittest.TestCase):
             self.assertEqual(self.standing(held, "10:00:01")[1], self.at("13:30:00"), "and the longer wait of the two holds")
             cleared = self.ledger(*bad("06:00:00", "07:00:00", reason), self.deal(1, t, "08:00:00"), self.end(1, t, "08:00:00", "08:30:00"))
             self.assertEqual(self.standing(cleared, "08:30:01")[:2], (0, None), "an acceptance clears it")
-        self.assertEqual(hive.NEAR_REASONS, ("not_proven",))
-        for reason in hive.NEAR_REASONS:  # correct, the task's own figure reached, a proof alone in the noise: no wait at all
+        self.assertEqual((hive.NEAR_REASONS, hive.NO_WAIT_REASONS), (("not_proven",), ("copied_family",)))
+        # Correct, the task's own figure reached, a proof alone in the noise; or a copy of work refused on another task of
+        # its family: no wait at all.
+        for reason in hive.NEAR_REASONS + hive.NO_WAIT_REASONS:
             once = self.ledger(*bad("09:00:00", "10:00:00", reason))
             self.assertEqual([self.standing(once, clock) for clock in ("10:00:00", "10:00:01")], [(2, None, 1)] * 2,
                              f"{reason}: no wait; not an acceptance all the same (the class), and a deal of the day (its limit)")
@@ -6919,7 +6947,8 @@ class TestLedger(unittest.TestCase):
             self.assertEqual(self.standing(judged, "09:30:01")[1], self.at("11:00:00"), "nor does it clear the wait of a judged refusal")
             cleared = self.ledger(*bad("06:00:00", "07:00:00", reason), self.deal(1, t, "08:00:00"), self.end(1, t, "08:00:00", "08:30:00"))
             self.assertEqual(self.standing(cleared, "08:30:01")[:2], (0, None), "an acceptance after it: the first class again")
-        for reason in sorted(set(hive.REASONS) - set(hive.HIVE_SIDE_REASONS) - set(hive.JUDGED_REASONS) - set(hive.NEAR_REASONS)):  # held for nothing: doubled
+        for reason in sorted(set(hive.REASONS) - set(hive.HIVE_SIDE_REASONS) - set(hive.JUDGED_REASONS) - set(hive.NEAR_REASONS)
+                             - set(hive.NO_WAIT_REASONS)):  # held for nothing: doubled
             one = self.ledger(*bad("09:00:00", "10:00:00", reason))
             self.assertEqual([self.standing(one, clock)[:2] for clock in ("10:00:00", "11:59:59", "12:00:00")],
                              [(2, self.at("12:00:00")), (2, self.at("12:00:00")), (2, None)], f"{reason}: two hours")
@@ -20284,7 +20313,7 @@ class TestProbes(Base):
         bob.submit("toy-0007", content=LIB + "/* REFUSE */\n")
         self.assertEqual((self.one(self.w.run())["reason"], "probe" in self.answer_line("toy-0007")), ("judge_refused", False))
         self.w.set_config({"judge": {**JUDGE, "require": [{"name": "outputs_compared", "min": 13}]}})
-        self.w.fork("carol", 103).submit("toy-0008", content=LIB + "/* carol's try */\n")  # (her own: dave's refused work would be a copy)
+        self.w.fork("carol", 103).submit("toy-0008")
         self.assertEqual((self.one(self.w.run())["reason"], "probe" in self.answer_line("toy-0008")), ("requirement_not_met", False))
         config, _, ledger = self.w.load()
         self.assertEqual([ledger.standing(member, hive.now(), config)[1] is not None for member in (102, 103)], [True, True],
@@ -20328,26 +20357,50 @@ class TestProbes(Base):
         self.assertEqual((row["status"], row["answered_by"], row["answered_by_established"], len(row["answers"])), ("done", 2, 2, 2))
         self.assertEqual(cut_says()["added"], [{"id": "toy-0009", "from": "backlog"}], "a probe answered satisfies what needs it")
 
-    def test_two_answers_alike_to_the_byte_are_two_answers(self):
-        """Members who each try what a probe names in the fewest changes may make the same bytes: a probe's answer is
-        held against no other member's candidate (never « copied »), on the probe or on another task."""
-        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [{**PROBE, "answers": 2}, TASKS[1], TASKS[3], ELSEWHERE, TASKS[2]]))
+    def test_the_same_answer_twice_counts_once_and_is_held_on_the_probes_family_alone(self):
+        """Members who each try what a probe names in the fewest changes may make the same bytes: on the probe, the same
+        answer from another member is refused by nobody and costs nothing, and counts once, whoever sent it; a distinct
+        answer from a third member completes it. On another task of the probe's family (one cut from it), a member
+        other than its author who sends that answer is refused « copied_family », at no wait; its author's own is judged.
+        On a task outside the family, it is judged as any."""
+        after = {"id": "toy-0009", "title": "After the probe", "files": ["lib.c"], "goal": PROVED_GAIN, "parent": "toy-0006"}
+        notes = {"id": "toy-0011", "title": "More in docs", "files": ["docs/"]}  # (a third member's own acceptance: established)
+        self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in [{**PROBE, "answers": 2}, TASKS[1], TASKS[3], ELSEWHERE, TASKS[2], after, notes]))
         self.w.publish()
-        bob = self.w.fork("bob", 102)
+        bob, carol = self.w.fork("bob", 102), self.w.fork("carol", 103)
         self.established(self.alice)
         self.established(bob, "toy-0008")
+        self.established(carol, "toy-0011")
         tried = LIB + "/* order 4 */\n"
         self.alice.fresh("hive/submit/toy-0006").submit("toy-0006", content=tried)
         self.assertEqual(self.one([o for o in self.w.run() if o["task"] == "toy-0006"])["probe"], 2)
         bob.fresh("hive/submit/toy-0006").submit("toy-0006", content=tried)
         seen = self.one([o for o in self.w.run() if o["task"] == "toy-0006"])
-        self.assertEqual((seen["result"], seen["reason"], seen["judged"], seen["probe"]), ("refused", "goal_not_met", True, 2))
+        self.assertEqual((seen["result"], seen["reason"], seen["judged"], seen["probe"]), ("refused", "goal_not_met", True, 2), "no copy: an answer")
         first, second = [e for e in self.w.events() if e["task"] == "toy-0006"]
         self.assertEqual(first["changes"], second["changes"], "the same bytes")
-        self.assertIn("toy-0006", self.w.load()[2].done(), "two answers from two established members")
-        self.w.fork("carol", 103).submit("toy-0004", content=tried)
+        config, _, ledger = self.w.load()
+        self.assertEqual((ledger.done() & {"toy-0006"}, ledger.answered(102), ledger.standing(102, hive.now(), config)[1]), (set(), {"toy-0006"}, None),
+                         "two members, one answer: not done; it costs nothing, and bob is not dealt it again")
+        row = self.tallied()["tasks"]["toy-0006"]
+        self.assertEqual((row["status"], row["answered_by"], row["answered_by_established"], row["answers_needed"]), ("open", 2, 2, 1),
+                         "the tally counts as Ledger.done does")
+        carol.fresh("hive/submit/toy-0006").submit("toy-0006", content=LIB + "/* order 4, another way */\n")
+        self.assertEqual(self.one([o for o in self.w.run() if o["task"] == "toy-0006"])["probe"], 2)
+        self.assertIn("toy-0006", self.w.load()[2].done(), "a distinct answer from a third established member")
+        self.assertEqual(self.tallied()["tasks"]["toy-0006"]["status"], "done")
+        dave = self.w.fork("dave", 104)
+        dave.submit("toy-0009", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0009"])
+        self.assertEqual((seen["reason"], seen["judged"]), ("copied_family", False), "an answer, on a task cut from the probe")
+        config, _, ledger = self.w.load()
+        self.assertIsNone(ledger.standing(104, hive.now(), config)[1], "at no wait")
+        self.alice.fresh("hive/submit/toy-0009").submit("toy-0009", content=tried)
+        seen = self.one([o for o in self.w.run() if o["task"] == "toy-0009"])
+        self.assertEqual((seen["reason"], seen["judged"]), ("goal_not_met", True), "its author's own: judged")
+        self.w.fork("erin", 105).submit("toy-0004", content=tried)
         seen = self.one([o for o in self.w.run() if o["task"] == "toy-0004"])
-        self.assertEqual((seen["reason"], seen["judged"]), ("goal_not_met", True), "judged as any")
+        self.assertEqual((seen["reason"], seen["judged"]), ("goal_not_met", True), "outside the family: judged as any")
 
     def test_a_probe_the_members_the_project_has_cannot_complete_is_short_of_members(self):
         """It asks two answers and the project has one established member: it can never be done, would stay open for
