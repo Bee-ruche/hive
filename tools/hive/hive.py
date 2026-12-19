@@ -20699,9 +20699,10 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     after it (its plan may have read the asks already); and a deal a member holds ends at its time, with the project's
     grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
     already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
-    « unknown ». « nothing » only where an ask made now cannot be dealt within the bound: no task left of a tier the
-    worker takes (published since the feed included), none free before the first deal held ends, or the next run due
-    too late; « nothing before » names the instant after which an ask may be. Free tasks are those the feed says look
+    « unknown ». So too a next run due past the bound: due by then at the latest, it may start sooner, by how long the
+    last run took, which the feed does not say. « nothing » only where an ask made now cannot be dealt within the
+    bound: no task left of a tier the worker takes (published since the feed included), or none free before the first
+    deal held ends; « nothing before » names that instant. Free tasks are those the feed says look
     free of a tier the worker takes, and those published since the feed, which the next run deals; a probe goes only to
     a member with an acceptance of its own, which this tool cannot tell: a probe that looks free, or a task of the feed
     this tool does not read, makes « unknown » what would be « nothing ». It sees neither the other members' asks, nor
@@ -20765,9 +20766,10 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
         return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and the project's runs come about every {minutes} minutes: "
                                                                        f"the first an ask made now can reach is due by {iso(due)}; other members "
                                                                        "may ask too, and the hive deals in its own order")
-    back = ready - dt.timedelta(minutes=within)
-    return f"nothing before {iso(back)}", (f"the project's runs come about every {minutes} minutes, and the first an ask made now can reach is "
-                                          f"due by {iso(due)}: its deals come past the bound; an ask made after {iso(back)} has them within it")
+    # Due by then at the latest, not due then: the last run wrote its feed again as it ended, and the next one may start
+    # sooner than that, by how long the last one took, which cannot be told here. So never « nothing » on it.
+    return "unknown", (f"{looks}, but the first run an ask made now can reach is due by {iso(due)} (the project's runs come about every "
+                       f"{minutes} minutes), past the bound; it may start sooner, by how long the last run took, which cannot be told here")
 
 
 def feed_family(feed, task_id):

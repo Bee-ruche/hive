@@ -7227,8 +7227,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and the project's runs come about "
     rf"every [1-9][0-9]* minutes: the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
     r"its own order",
-    rf"ESTIMATE nothing before {INSTANT}: the project's runs come about every [1-9][0-9]* minutes, and the first an ask made now can reach is "
-    rf"due by {INSTANT}: its deals come past the bound; an ask made after {INSTANT} has them within it",
+    rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but the first run an ask made now can reach is due by {INSTANT} "
+    r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, which "
+    r"cannot be told here",
     r"ESTIMATE unknown: the feed lists more tasks than this tool weighs",
     r"ESTIMATE unknown: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an acceptance of its own on the project; "
     r"no other task of tier [123] or below does",
@@ -32592,12 +32593,22 @@ class TestTheEstimate(unittest.TestCase):
         many = self.feed(*[self.entry(f"toy-{n:04d}", files=[f"f{n}.c"]) for n in range(1, hive.FEED_TASKS_READ + 2)])
         self.assertEqual(self.said(many), ("unknown", "the feed lists more tasks than this tool weighs"))
 
-    def test_nothing_only_where_no_ask_made_now_can_be_dealt_within_the_bound(self):
-        # The chain's next run comes past the bound: the instant after which an ask has its deals within it.
+    def test_a_next_run_due_past_the_bound_is_unknown_never_nothing(self):
+        """The next run is due by the feed's instant and next_minutes at the latest: the last run wrote its feed again as
+        it ended, and the next may start sooner, by how long the last one took, which the feed does not say (review M3).
+        Due past the bound, it is « unknown », never « nothing » nor « nothing before »."""
         self.assertEqual(self.said(self.feed(self.entry("toy-0001")), cadence={"next_minutes": 180, "schedule": False}),
-                         ("nothing before 2026-11-12T13:40:00Z", "the project's runs come about every 180 minutes, and the first an ask made "
-                          "now can reach is due by 2026-11-12T14:55:00Z: its deals come past the bound; an ask made after 2026-11-12T13:40:00Z "
-                          "has them within it"))
+                         ("unknown", "1 task(s) of tier 3 or below look free, but the first run an ask made now can reach is due by "
+                          "2026-11-12T14:55:00Z (the project's runs come about every 180 minutes), past the bound; it may start sooner, by how "
+                          "long the last run took, which cannot be told here"))
+        for minutes in range(10, 181, 10):
+            for age in range(0, minutes + hive.ESTIMATE_RUN_MINUTES + 1, 5):
+                written = hive.iso(hive.now() - hive.dt.timedelta(minutes=age))
+                with self.subTest(minutes=minutes, age=age):
+                    form = self.said(self.feed(self.entry("toy-0001"), written=written), cadence={"next_minutes": minutes, "schedule": False})[0]
+                    self.assertFalse(form.startswith("nothing"), form)
+
+    def test_nothing_only_where_no_ask_made_now_can_be_dealt_within_the_bound(self):
         # Every task left held, or sharing a file with one held: the first deal held ends with the project's grace.
         held = {"x": {"task": "toy-0001", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": False}}
         busy = self.feed(self.entry("toy-0001", "dealt", files=["a.c"]), self.entry("toy-0002", files=["a.c"]), deals=held)

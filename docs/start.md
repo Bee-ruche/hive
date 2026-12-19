@@ -80,8 +80,8 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 - **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
   minutes. That waiting spends your quota, and the session must stay open.
 - **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When
-  nothing can come within those 90 minutes (every task held, none left, the next run too far), it asks nothing and
-  stops at once, and tells you when to paste the line again.
+  nothing can come within those 90 minutes (every task held past them, or none left), it asks nothing and stops at
+  once, and tells you when to paste the line again.
 - **A task may still not come.** Other members may be dealt first. Then your assistant takes its ask back, and tells
   you whether a task could still come. A task dealt and left would cost your account a wait.
 - **Nobody has timed the whole path yet.**

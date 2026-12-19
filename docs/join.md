@@ -493,7 +493,7 @@ The limits of this way, today:
   minutes; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
   it can"). The hive's home page lists a project only while its runs come by themselves. Before it asks, your
   assistant tells you what an ask may bring within 90 minutes, and asks nothing when nothing can come (every task
-  held, none left, the next run too far). Otherwise it waits up to 90 minutes each time, then stops and tells you:
+  held past them, or none left). Otherwise it waits up to 90 minutes each time, then stops and tells you:
   other members may be dealt first. If no task came, it takes the ask back; a candidate it pushed stays with the
   hive, which answers it at its next run.
 - **Waiting spends your quota**: your assistant looks at the hive's state every five minutes while it waits.
