@@ -1285,7 +1285,8 @@ def commit_link(repo_url, commit):
 # Colours: the four parts of the bar are four hues in a fixed order, checked for both surfaces (light #fcfcfb, dark
 # #1a1a19) for colour-blind and normal vision; two of them are faint on the light surface, which is why each part's
 # number is written beside its swatch. Text never wears a data colour: it is --ink or --ink2, which stand at 19:1 and
-# 7.4:1 on the light page and surface, 16:1 and 9.6:1 on the dark ones (the tests compute them).
+# 7.4:1 on the light page and surface, 16:1 and 9.6:1 on the dark ones (TestColours, in test_page.py, computes them, and
+# those on --tint, from this style).
 # Narrow screens (40rem and less): a « stack » table shows each row as a block, see table(); the two boxes of the first
 # screen stand one above the other.
 # What a stranger reads first is unfolded; what the architect reads most is folded (« details »), with its heading in

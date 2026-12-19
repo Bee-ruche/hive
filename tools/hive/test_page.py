@@ -1910,6 +1910,31 @@ class TestWhatTheBrowserIsTold(Case):
         self.assertEqual([link.get("rel") for link in index.links if link["href"].startswith("http")].count(None), 1, "the join page is the project's own")
 
 
+class TestColours(unittest.TestCase):
+    """What the style's comment says of its colours, computed from the style itself: the text's two colours, --ink and
+    --ink2, read at 7:1 or more (WCAG's AAA) on each ground they stand on (the page, the surface, and --tint behind the
+    latest contribution), in the light scheme and in the dark one."""
+
+    @staticmethod
+    def ratio(one, other):
+        def luminance(colour):
+            channels = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            red, green, blue = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        low, high = sorted((luminance(one), luminance(other)))
+        return (high + 0.05) / (low + 0.05)
+
+    def test_the_text_reads_at_seven_to_one_on_every_ground_light_and_dark(self):
+        light, dark = str(page.CSS).split("@media (prefers-color-scheme:dark)", 1)
+        for scheme, block in (("light", light), ("dark", dark)):
+            found = dict(re.findall(r"--([a-z0-9]+):(#[0-9a-f]{6})", block))
+            for text in ("ink", "ink2"):
+                for ground in ("page", "surface", "tint"):
+                    with self.subTest(scheme=scheme, text=text, ground=ground):
+                        self.assertGreaterEqual(self.ratio(found[text], found[ground]), 7, (found[text], found[ground]))
+        self.assertEqual(round(self.ratio("#000000", "#ffffff"), 6), 21, "the formula: black on white is 21:1")
+
+
 class TestLogins(Case):
     """Wherever a login credits someone, it is set in a fixed-width face, where letters that look alike elsewhere
     differ; and the page of a contribution gives the account's number beside the login."""
