@@ -101,6 +101,15 @@ class TestTheManifest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(JudgeError):
                 tests.check_manifest({**MANIFEST, **change})
 
+    def test_no_mount_point_hides_a_folder_of_the_image(self):
+        """Each folder the kind gives a container is at a point of its own, never over the image's /bin, /usr, /tmp..."""
+        import re
+        targets = set(re.findall(r', "/([a-z]+)", (?:True|False)\)', (HERE / "tests.py").read_text(encoding="utf-8")))
+        self.assertEqual(targets, {"src", "plan", "kind", "out", "built", "cases", "work", "results"})
+        system = {"bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "media", "mnt", "opt", "proc", "root",
+                  "run", "sbin", "srv", "sys", "tmp", "usr", "var"}
+        self.assertEqual(targets & system, set())
+
     def test_the_budget_counts_three_containers(self):
         self.assertEqual(tests.budget(MANIFEST), 300 + 2 * 600 + 3 * tests.OVERHEAD)
 

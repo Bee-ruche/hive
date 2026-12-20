@@ -643,10 +643,10 @@ def play(steps, sources, plan, built, kind, manifest, numbers, given, played, bl
         shutil.copyfile(os.path.join(plan, name), os.path.join(lists, name))
         os.chmod(os.path.join(lists, name), 0o644)
     with steps.bounded("work", manifest["output_mb"]) as work, steps.bounded("results", RESULTS_MB) as results:
-        steps.run(["sh", "/kind/tests_play.sh", "play", "/src", "/plan", "/bin", "/cases", "/work", "/results", manifest["std"],
+        steps.run(["sh", "/kind/tests_play.sh", "play", "/src", "/plan", "/built", "/cases", "/work", "/results", manifest["std"],
                    str(manifest["run_seconds"]), str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1)),
                    str(manifest["jobs"])],
-                  [(sources, "/src", True), (lists, "/plan", True), (built, "/bin", True), (cases, "/cases", True), (kind, "/kind", True),
+                  [(sources, "/src", True), (lists, "/plan", True), (built, "/built", True), (cases, "/cases", True), (kind, "/kind", True),
                    (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}")
         return read_play(results, numbers, played, manifest["library"], manifest, blame)
 
