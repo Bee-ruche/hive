@@ -284,7 +284,8 @@ show_check() {
 # config they refuse is put back, with its record, and nothing is changed. Sets FOUND, the digest. The caller holds the
 # set lock and removes NEW, SHOWN and the record's spare copies when it ends.
 put_config() {
-  local had_record=0 sum
+  local had_record=0 had_conf=0 sum
+  [ ! -f "$conf" ] || had_conf=1  # (install writes a first config where none is: then nothing to keep, and none to put back)
   [ ! -f "$base.check-confirmed" ] || { cp -p "$base.check-confirmed" "$base.check-confirmed.previous" && had_record=1; } \
     || stop "the private check's record could not be kept"
   if [ -n "$2" ]; then
@@ -292,12 +293,12 @@ put_config() {
     printf '%s\n' "$sum" > "$base.check-confirmed.new" && mv -f "$base.check-confirmed.new" "$base.check-confirmed" \
       || stop "the private check's SHA-256 could not be kept"
   fi
-  if ! { cp -p "$conf" "$conf.previous" && mv -f "$1" "$conf"; }; then
+  if ! { { [ "$had_conf" = 0 ] || cp -p "$conf" "$conf.previous"; } && mv -f "$1" "$conf"; }; then
     if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
     stop "the new config could not be put in place"
   fi
   if ! FOUND="$(digest)"; then
-    mv -f "$conf.previous" "$conf"
+    if [ "$had_conf" = 1 ]; then mv -f "$conf.previous" "$conf"; else rm -f "$conf"; fi
     if [ "$had_record" = 1 ]; then mv -f "$base.check-confirmed.previous" "$base.check-confirmed"; else rm -f "$base.check-confirmed"; fi
     stop "the tick's rules refuse it (its line above): the config is as it was"
   fi
@@ -307,6 +308,42 @@ put_config() {
   if { [ -e "$base.checked" ] || [ -L "$base.checked" ]; } && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" != "$FOUND" ]; then
     rm -rf "$base.checked"
   fi
+}
+
+# first_config FILE: a first config, where install finds none, of the values the architect's guide advises (section 11,
+# step 1): the project, gh by its whole path here, Docker's bounds 2, 2g and 3, the pace of the example's runs (20), the
+# os-scheduler mode, a tick's time of 900 seconds (the image's first build), and a machine id drawn now; the account that
+# publishes is the person's to name (account=<login>, among install's changes: never guessed), and each change given
+# after it replaces its value. What the tick's rules refuse, they say, after the yes, and nothing is kept.
+first_config() {
+  local change found_gh id named=""
+  for change in ${changes[@]+"${changes[@]}"}; do [ "${change%%=*}" != account ] || named=1; done
+  [ -n "$named" ] || stop "no config at $conf yet: install writes a first one, and the account that publishes is yours to name: account=<your GitHub login> in this same command"
+  found_gh="$(command -v gh 2> /dev/null)"
+  [[ "$found_gh" =~ ^(/|[A-Za-z]:/) ]] || stop "no gh on this PATH, by a whole path: install GitHub's gh, or name it (gh=<its whole path>)"
+  id="$(od -An -N16 -tx1 /dev/urandom 2> /dev/null | tr -d ' \n')"
+  [[ "$id" =~ ^[0-9a-f]{32}$ ]] || stop "a machine id could not be drawn (/dev/urandom)"
+  printf '%s\n' "project=$project" "account=" "gh=$found_gh" "docker_cpus=2" "docker_memory=2g" "docker_max_containers=3" \
+    "pace_minutes=20" "mode=os-scheduler" "tick_timeout=900" "machine_id=$id" > "$1" || stop "the new config could not be written"
+}
+
+# ai_signed_in LINE: whether the AI the config names (or claude) is signed in as cron runs the entry LINE: with cron's
+# environment alone (HOME, the user's names, a short PATH with the entry's --path folders; no token variable, which cron
+# does not give), asked « <ai> auth status » (Claude Code's: no model called), 20 seconds at most. Its answer holds the
+# account's address: only whether it says "loggedIn": true is kept. Status 0 signed in; 1 not, or not known.
+ai_signed_in() {
+  local ai_ path_="/usr/bin:/bin" word said_ code_ said_code next=""
+  ai_="$(grep -a -m 1 '^ai=' "$conf" 2> /dev/null | cut -d= -f2- | tr -d '\r')"
+  [ -n "$ai_" ] || ai_=claude
+  for word in $1; do
+    if [ -n "$next" ]; then path_="$word:$path_" next=""; elif [ "$word" = --path ]; then next=1; fi
+  done
+  said_="$(mktemp "$base.auth.XXXXXX" 2> /dev/null)" || return 1
+  bounded_group 20 env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" SHELL=/bin/sh PATH="$path_" "$ai_" auth status \
+    < /dev/null > "$said_" 2> /dev/null; code_=$?
+  grep -a -q -E '"loggedIn"[[:space:]]*:[[:space:]]*true' "$said_"; said_code=$?
+  rm -f "$said_"
+  [ "$code_" = 0 ] && [ "$said_code" = 0 ]
 }
 
 # crontab_read FILE: this account's crontab, as crontab -l prints it, into FILE: none at all (« no crontab for … ») is an
@@ -397,7 +434,7 @@ case "$command" in
     # What the guide had the person paste in pieces (set, the self-test, the cron line with the digest set printed), one
     # command with one yes: everything shown first, nothing written before the yes; then the config, the entry with the
     # digest of the files just written (never typed: the entry and the config cannot disagree), the self-test, a summary.
-    [ -f "$conf" ] && [ ! -L "$conf" ] || stop "no config at $conf (a plain file): the bootstrap writes it"
+    [ ! -L "$conf" ] && { [ -f "$conf" ] || [ ! -e "$conf" ]; } || stop "$conf is not a plain file of this machine"
     checkfile="" st_commit="" st_published="" changes=()
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -418,8 +455,12 @@ case "$command" in
     mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
     new="" shown="" cron_now="" cron_new="" kept_=""
     trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "${kept_:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
-    # (the config as it will be: the bootstrap's file, the changes given, the check named by its whole path)
-    new="$(mktemp "$conf.new.XXXXXX")" && tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
+    # (the config as it will be: the file there, or, where none is yet, a first one of the values the hive advises, written
+    # here rather than by hand (the founder's decision of 20 December 2026: one command); then the changes given, and the
+    # check named by its whole path)
+    new="$(mktemp "$conf.new.XXXXXX")" || stop "the new config could not be written"
+    if [ -f "$conf" ]; then tr -d '\r' < "$conf" > "$new" || stop "the new config could not be written"
+    else first_config "$new"; fi
     for change in ${changes[@]+"${changes[@]}"}; do
       key="${change%%=*}" value="${change#*=}"
       if [ "$key" = ai ] && [ -n "$value" ] && [[ ! "$value" =~ ^(/|[A-Za-z]:/) ]]; then  # (by its whole path, found here once)
@@ -459,7 +500,7 @@ case "$command" in
     # Everything it does, shown before the one yes.
     echo "controller.sh install $project does this, on your one yes:"
     echo "1. the config $conf, as it will be (a line changed marked - before, + after):"
-    tr -d '\r' < "$conf" > "$new.was" || stop "the config could not be read"
+    if [ -f "$conf" ]; then tr -d '\r' < "$conf" > "$new.was" || stop "the config could not be read"; else : > "$new.was"; echo "   (none yet: a first one, written whole)"; fi
     grep -a -v -x -F -f "$new" "$new.was" | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
     while IFS= read -r line; do
       if grep -a -q -x -F -e "$line" "$new.was"; then printf '     %s\n' "$line"; else printf '   + %s\n' "$line"; fi
@@ -477,6 +518,8 @@ case "$command" in
     elif [ -n "$check" ]; then
       echo "4. no self-test asked (--self-test <accepted commit> <published tip>): its record is read, and said below"
     fi
+    [ -z "$st_commit" ] || echo "   (run in a folder of its own, emptied before and removed after: nothing of an earlier run in its way)"
+    echo "5. and whether your AI is signed in as cron runs it: ${new_ai:-claude} auth status, with cron's environment alone (no model called; its answer, which holds your address, is not shown)"
     ai_probed "$new_ai" "$new_mode"
     confirm "This writes the controller's config, the record of the check as you read it, and the cron entry above, then runs what step 4 says."
     said="$(ai_runs "$new_ai" "$new_mode")" || stop "$said (nothing was written)"
@@ -501,6 +544,8 @@ case "$command" in
     written="$(crontab -l 2> /dev/null | grep -a -i -F "controller-run.sh $project ")"
     entry_done=1; [ "$written" = "$line" ] || entry_done=0
     cron_said="$(cron_runs)"; cron_up=$?
+    # (the AI signed in as cron runs the entry: a session not signed in there fails at every tick, where it is never watched)
+    signed_in=1; ai_signed_in "$line" || signed_in=0
     # The self-test, once the entry is in: it holds the tick's busy mark, so that a tick of the entry only waits meanwhile.
     proved="" proven_done=1
     if [ -n "$check" ]; then
@@ -512,8 +557,14 @@ case "$command" in
       elif [ -n "$st_commit" ]; then
         echo
         echo "the self-test (it takes minutes the first time):"
-        env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$check" --self-test "$st_commit" "$st_published" < /dev/null
-        if [ $? = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"
+        # (in a folder of its own, under the controller's: what an earlier self-test left there, a container's files
+        # included, taken away first, as the check takes its own work folders; removed again after)
+        for old_ in "$dir"/self-test.*; do [ ! -d "$old_" ] || [ -L "$old_" ] || { chmod -R u+rwX "$old_" 2> /dev/null; rm -rf "$old_" 2> /dev/null; }; done
+        fresh_="$(mktemp -d "$dir/self-test.XXXXXX")" || stop "the config and the entry are written, but no folder for the self-test could be made in $dir"
+        ( cd "$fresh_" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$check" --self-test "$st_commit" "$st_published" < /dev/null )
+        held_=$?
+        chmod -R u+rwX "$fresh_" 2> /dev/null; rm -rf "$fresh_" 2> /dev/null
+        if [ "$held_" = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"
         else proved="NOT DONE: it did not hold (its lines above): once the check is mended, run this command again" proven_done=0; fi
       else
         proved="NOT DONE: not proven for these bytes: run this command again with --self-test <the accepted commit> <the published tip>" proven_done=0
@@ -532,10 +583,12 @@ case "$command" in
       echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"
     fi
     [ -z "$cron_said" ] || { if [ "$cron_up" = 0 ]; then echo "cron:          $cron_said"; else echo "cron:          NOT DONE: $cron_said"; fi; }
+    if [ "$signed_in" = 1 ]; then echo "your AI:       DONE, signed in as cron runs it"
+    else echo "your AI:       NOT DONE: not signed in as cron runs it (with cron's environment alone, no token variable): sign it in once, in a terminal of yours, as this account (for Claude: claude auth login), then run this command again"; fi
     [ -z "$CRON_WSL" ] || echo "WSL:           cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again)"
     [ -z "$check" ] || echo "the self-test: $proved"
     echo "(to go back: crontab $base.crontab.previous, then mv $conf.previous $conf)"
-    [ "$entry_done" = 1 ] && [ "$cron_up" = 0 ] && [ "$proven_done" = 1 ] || exit 1
+    [ "$entry_done" = 1 ] && [ "$cron_up" = 0 ] && [ "$proven_done" = 1 ] && [ "$signed_in" = 1 ] || exit 1
     exit 0 ;;
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"

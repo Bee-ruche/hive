@@ -18,8 +18,10 @@
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
-# A pull request whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
-# merges it. Nor is one a person closed: no other is opened for the same commit. Nor is anything while another pull request
+# A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
+# merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
+# the commit merged, so it brings nothing the published branch does not hold (the person's own changes there included).
+# Nor is one a person closed: no other is opened for the same commit. Nor is anything while another pull request
 # from publish/<sha> is open: a person looks at it (PERSON state=foreign, its number alone). Its checks are the runs the
 # account gh answers as started for it. The routine's own pull requests are those that account opened: another account's
 # from the published branch into the hive's, or from hive-pr/sync, is a person's too (PERSON sync state=foreign). A merge
@@ -185,19 +187,30 @@ EOF
 }
 
 state_of() {  # state_of PR HEAD CHECKED: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
-  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old files count protected got listed mine full page wf_id run_no run_status run_end latest going failed
+  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old base_ref files count protected got listed mine full page wf_id run_no run_status run_end latest going failed
   ask detail pull "repos/$project/pulls/$pr" \
-    "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end)] | @tsv"
-  IFS=$'\t' read -r open draft mergeable merge at changed old <<EOF
+    "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end), .base.ref] | @tsv"
+  IFS=$'\t' read -r open draft mergeable merge at changed old base_ref <<EOF
 $detail
 EOF
   if [ "${open:-}" != open ] || [ "${at:-}" != "$head" ]; then state=moved; return; fi
+  # (the branch it goes into, read again: a publication into the published branch, the published branch brought into the
+  # hive's; a base edited since it was found is moved, never merged)
+  if [ "$checked" != 0 ] && [ "${base_ref:-}" != "$published" ]; then state=moved; return; fi
+  if [ "$checked" = 0 ] && [ "${base_ref:-}" != "$hive" ]; then state=moved; return; fi
   if [ "$draft" = true ]; then state=draft; return; fi
-  if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
-  ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
-  count="$(printf '%s\n' "$files" | grep -c . || true)"
-  protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/(project|controller)\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
-  if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
+  # A publication that changes .github/, hive/project.json or hive/controller.json is the person's. The published branch
+  # brought into the hive's (CHECKED 0) is not: its head is the published branch itself, at the very commit merged
+  # (sha=, below), so it carries nothing the published branch does not hold already, each commit of it there by the
+  # person's own merge or by a publication; that the person's change also lands on the hive's branch is the very point of
+  # it (the founder's decision of 20 December 2026: the controller merges the syncs, the person keeps three acts).
+  if [ "$checked" != 0 ]; then
+    if ! [[ "$changed" =~ ^[0-9]{1,6}$ ]]; then state=person; return; fi
+    ask files files "repos/$project/pulls/$pr/files?per_page=100" '.[] | "\(.filename)\t\(.previous_filename // "")"'
+    count="$(printf '%s\n' "$files" | grep -c . || true)"
+    protected="$(printf '%s\n' "$files" | grep -c -E '(^|'$'\t'')(\.github/|hive/(project|controller)\.json('$'\t''|$))' || true)"  # (a file's name, or its name before a rename)
+    if [ "$count" != "$changed" ] || [ "$protected" != 0 ]; then state=person; return; fi  # (a list cut short, or a person's files)
+  fi
   # Its checks: the workflow runs this pull request started on its head commit (from the project's own repository and the
   # branch publish/<sha>, naming this pull request, started by the account gh answers as, whose pull request it is: its
   # own events'), the latest of each workflow: never the hive's own runs, which name the published tip too, nor a run
@@ -471,7 +484,7 @@ if [ -z "$pull" ]; then
   done <<EOF
 $guided
 EOF
-  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
+  body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at the published branch's very commit once it is mergeable and no run of the hive goes: it carries nothing the published branch does not hold."
   open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
   line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0
 fi
