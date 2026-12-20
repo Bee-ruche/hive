@@ -6040,7 +6040,18 @@ class TestDealing(Base):
             self.w.run()
         dealt = {e["member"]: e for e in self.lines("deal")}
         self.assertEqual({member: line.get("asked") for member, line in dealt.items()}, {"alice": "2026-11-12T10:30:00Z", "bob": None})
-        self.assertEqual(hive.delays(self.w.load()[2].events, hive.now()), {"count": 1, "typical": 90, "worst": 90}, "from 10:30 to the deal at noon")
+        self.assertEqual(hive.delays(self.w.load()[2].events, hive.now()), {"count": 1, "typical": 90, "worst": 90, "newest": hive.parse_iso(NOW)},
+                         "from 10:30 to the deal at noon")
+        # Never on a conditional deal (it follows a candidate, not a wait), and never one past the instant the line is written.
+        conditional = {k: v for k, v in made["deals"][0].items() if k != "asked"}
+        hive.read_plan({**made, "conditional": [{**conditional, "after": ["a" * 40], "asks": ["b" * 40]}]}, self.w.load()[0])  # (read, without it)
+        with self.assertRaises(hive.HiveError):
+            hive.read_plan({**made, "conditional": [{**made["deals"][0], "after": ["a" * 40], "asks": ["b" * 40], "asked": "2026-11-12T10:30:00Z"}]},
+                           self.w.load()[0])
+        config, tasks, _ = self.w.load()
+        late = {**made["deals"][0], "asked": "2026-11-12T12:00:01Z"}
+        self.assertNotIn("asked", hive.deal_lines([late], "1" * 32, config, tasks)[0])
+        self.assertEqual(hive.deal_lines([{**late, "asked": NOW}], "1" * 32, config, tasks)[0]["asked"], NOW)
 
     def test_an_ask_is_dealt_one_task_once(self):
         ask = self.alice.ready()
@@ -7950,7 +7961,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"no other task of tier [123] or below does",
     r"ESTIMATE unknown: no task of tier [123] or below looks free, but the feed lists task\(s\) this tool does not read",
     # Weighed against the waits the ledger measured (measured_estimate), and what the estimate rests on (next --within).
-    r"ESTIMATE unlikely: the asks of the last 30 days waited [0-9]+ minutes for their deal typically \([1-9][0-9]* deal\(s\)\), past the bound "
+    r"ESTIMATE unlikely: the asks of the last 30 days waited [0-9]+ minutes for their deal typically \([1-9][0-9]* member\(s\)\), past the bound "
     r"of [1-9][0-9]* minutes; and [a-z0-9].*",
     rf"NEXT-RUN {INSTANT}: the hive's next run is due by then \(the project's runs come about every [1-9][0-9]* minutes\); what it deals and "
     r"judges is in the state about 15 minutes after it starts, or later when it judges",
@@ -7962,11 +7973,12 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"PLACES [0-9]+ free of [1-9][0-9]*: a new member is dealt a task only while a place is free; a member whose candidate was accepted "
     r"within the project's window, or who holds a deal, keeps its own",
     r"PLACES unbounded: the project sets no bound on its active members",
-    r"DELAY typical [0-9]+ minute\(s\), worst [0-9]+ minute\(s\), from the push of an ask to its deal: [1-9][0-9]* deal\(s\) of the last 30 "
-    r"days in the project's ledger",
-    r"DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of its ask \(a run of the hive before this rule "
-    r"wrote none\)",
-    r"ELSEWHERE: (other projects of this hive: [A-Za-z0-9-]+/[A-Za-z0-9._-]+(, [A-Za-z0-9-]+/[A-Za-z0-9._-]+)*; )?the hive's home page, "
+    r"DELAY typical [0-9]+ minute\(s\), worst [0-9]+ minute\(s\), from the push of an ask to its deal: [1-9][0-9]* member\(s\), each its "
+    r"latest deal of the last 30 days asked owing no wait, in the project's ledger",
+    r"DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of an ask its member made owing no wait \(a run of "
+    r"the hive before this rule wrote none\)",
+    r"DELAY unmeasured: the state's ledger (is larger than this tool reads \([0-9]+ bytes\)|is not one this tool reads)",
+    r"ELSEWHERE: the hive's home page, "
     r"https://[a-z0-9-]+\.github\.io/[A-Za-z0-9._-]+/, lists the projects open now, each with its own line to paste",
     rf"WAIT until {INSTANT}: this account is younger than the [0-9]+ days the project asks \(members\.min_account_age_days\): the hive reads "
     r"none of its forks before then",
@@ -8071,8 +8083,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"Give every next, ready and start of the run --needs-accepted (?P<digest>[0-9a-f]{64}) only once their own words give this digest \(\"I "
     r"accept the project's needs (?P=digest)\.\"\), written after they saw these entries: never on this line alone",
 )]
-UNMEASURED = ("DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of its ask (a run of the hive before "
-              "this rule wrote none)")  # (what status says last, and next --within, of a ledger that measures no wait yet)
+UNMEASURED = ("DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of an ask its member made owing no "
+              "wait (a run of the hive before this rule wrote none)")  # (what status says last, and next --within, of a ledger that measures no wait yet)
 ASK = "ASK: you hold no task. If this worker runs at least every 2 hours, ask for one: hive.py ready --project Bee-ruche/toy --login Alice\n"
 # What a command stops on when the clone's origin is not the fork the tool derives from the login and the project's repository.
 OTHER_FORK = ("this clone's origin is not https://github.com/{who}/toy, the fork this worker reads and pushes to (your login, and the project's "
@@ -9932,8 +9944,8 @@ class TestVolunteerSide(Volunteer):
         hive.Ledger(self.w.state).append([{"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "run": "test9", "task": "toy-0003",
                                            "member": "carol", "member_id": 103, "repo_id": 1103, "asked": "2026-11-12T11:15:00Z"}])
         for login in ("alice", "bob"):
-            self.assertEqual(status(login)[-1], "DELAY typical 45 minute(s), worst 45 minute(s), from the push of an ask to its deal: 1 deal(s) "
-                                                "of the last 30 days in the project's ledger")
+            self.assertEqual(status(login)[-1], "DELAY typical 45 minute(s), worst 45 minute(s), from the push of an ask to its deal: 1 member(s), "
+                                                "each its latest deal of the last 30 days asked owing no wait, in the project's ledger")
         self.one_line(self.run_cli("status", "--project", "Bee-ruche/toy", "--login", "not a login", "--state", self.state_root),
                       "--login: the GitHub account whose standing is read")
 
@@ -34693,8 +34705,7 @@ class TestTheEstimateLine(Volunteer):
         self.assertEqual(self.spoken(said)[2:], ["NEXT-RUN unknown: no job of the project's caller asks for its next run after each run: its runs come "
                                                  "when GitHub's schedule or a person starts one, which nobody can foresee",
                                                  f"FREE: {hive.room_line(room)}", "PLACES unbounded: the project sets no bound on its active members",
-                                                 "DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of its ask (a run "
-                                                 "of the hive before this rule wrote none)"])
+                                                 UNMEASURED])
         self.assertEqual((code, self.spoken(said)[:2]), (0, [ASK.rstrip("\n"), f"ESTIMATE unknown: {every} task(s) of tier 3 or below look free, but no "
                                                         "job of the project's caller asks for its next run after each run: its runs come when "
                                                         "GitHub's schedule or a person starts one, which nobody can foresee"]), self.err)
@@ -34748,36 +34759,68 @@ class TestTheWaitForetold(Volunteer):
         return {"type": "deal", "at": at, "until": "2026-11-12T23:00:00Z", "run": run, "task": "toy-0001", "member": member[0],
                 "member_id": member[1], "repo_id": member[1] + 1000, **({"asked": asked} if asked is not None else {}), **more}
 
-    def test_the_waits_measured_are_those_of_the_last_thirty_days_from_the_push_to_the_deal(self):
-        lines = [self.deal("2026-11-12T11:00:00Z", "2026-11-12T09:00:00Z"),  # 120
-                 self.deal("2026-11-11T12:00:00Z", "2026-11-11T07:59:30Z"),  # 240.5, rounded up: 241
-                 self.deal("2026-11-10T12:00:00Z", "2026-11-10T07:00:00Z"),  # 300
-                 self.deal("2026-10-12T11:59:59Z", "2026-10-12T00:00:00Z"),  # past the thirty days
-                 self.deal("2026-11-12T12:30:00Z", "2026-11-12T12:00:00Z"),  # after the instant asked about
-                 self.deal("2026-11-12T10:00:00Z", "2026-11-12T10:30:00Z"),  # an ask after its deal: no measure
-                 self.deal("2026-11-12T10:00:00Z", None), self.deal("2026-11-12T10:00:00Z", "yesterday"), self.deal("2026-11-12T10:00:00Z", 7),
-                 self.deal("2026-02-30T10:00:00Z", "2026-02-29T10:00:00Z"),
-                 {"type": "verdict", "at": "2026-11-12T11:00:00Z", "asked": "2026-11-12T01:00:00Z"}, "a line", None]
+    @staticmethod
+    def ending(at, member=("bob", 102), result="accepted"):
+        return {"type": "verdict", "at": at, "task": "toy-0001", "deal": "2026-11-01T00:00:00Z", "member_id": member[1], "result": result}
+
+    def test_the_waits_measured_are_those_of_the_last_thirty_days_one_for_each_member_asked_owing_nothing(self):
+        bob, carol, dave, erin = ("bob", 102), ("carol", 103), ("dave", 104), ("erin", 105)
+        lines = [self.deal("2026-11-12T11:00:00Z", "2026-11-12T09:00:00Z", bob),  # 120: bob's first deal
+                 self.deal("2026-11-11T12:00:00Z", "2026-11-11T07:59:30Z", carol),  # 240.5, rounded up: 241
+                 self.deal("2026-11-10T12:00:00Z", "2026-11-10T07:00:00Z", dave),  # 300
+                 self.deal("2026-10-12T11:59:59Z", "2026-10-12T00:00:00Z", erin),  # past the thirty days
+                 "a line", None, {"type": "verdict", "at": "2026-11-12T11:00:00Z", "member_id": 106, "asked": "2026-11-12T01:00:00Z"}]
         at = hive.parse_iso(NOW)
-        self.assertEqual(hive.delays(lines, at), {"count": 3, "typical": 241, "worst": 300})
-        self.assertEqual(hive.delays(lines[:2], at), {"count": 2, "typical": 120, "worst": 241}, "the lower of the two middle ones")
+        newest = hive.parse_iso("2026-11-12T11:00:00Z")
+        self.assertEqual(hive.delays(lines, at), {"count": 3, "typical": 241, "worst": 300, "newest": newest})
+        self.assertEqual(hive.delays(lines[:2], at), {"count": 2, "typical": 120, "worst": 241, "newest": newest}, "the lower of the two middle ones")
         self.assertIsNone(hive.delays(lines[3:], at))
+        for odd in (self.deal("2026-11-12T12:30:00Z", "2026-11-12T12:00:00Z", erin),  # after the instant asked about
+                    self.deal("2026-11-12T10:00:00Z", "2026-11-12T10:30:00Z", erin),  # an ask after its deal
+                    self.deal("2026-11-12T10:00:00Z", None, erin), self.deal("2026-11-12T10:00:00Z", "yesterday", erin),
+                    self.deal("2026-11-12T10:00:00Z", 7, erin), self.deal("2026-02-30T10:00:00Z", "2026-02-29T10:00:00Z", erin),
+                    {**self.deal("2026-11-12T10:00:00Z", "2026-11-12T01:00:00Z", erin), "member_id": True}):
+            self.assertIsNone(hive.delays([odd], at), odd)
+        # One measure for each member, its latest: a member's many slow asks weigh as one.
+        slow = [self.deal(f"2026-11-0{day}T12:00:00Z", f"2026-11-0{day}T00:00:00Z", erin) for day in range(1, 8)]
+        ended = [line for deal in slow for line in (deal, self.ending(deal["at"].replace("T12", "T13"), erin))]
+        self.assertEqual(hive.delays(lines[:3] + ended, at)["count"], 4)
+        self.assertEqual(hive.delays(lines[:3] + ended, at)["worst"], 720, "erin's latest alone")
+        # Asked while it held a deal, or after a deal that did not end in an acceptance: the member's wait, not measured.
+        held = [self.deal("2026-11-12T08:00:00Z", None, erin), self.deal("2026-11-12T11:00:00Z", "2026-11-12T07:00:00Z", erin)]
+        refused = [self.deal("2026-11-12T06:00:00Z", None, erin), self.ending("2026-11-12T07:00:00Z", erin, "refused"),
+                   self.deal("2026-11-12T11:00:00Z", "2026-11-12T07:30:00Z", erin)]
+        lapsed = [self.deal("2026-11-12T06:00:00Z", None, erin), {"type": "expired", "at": "2026-11-12T07:00:00Z", "member_id": 105, "fault": False},
+                  self.deal("2026-11-12T11:00:00Z", "2026-11-12T07:30:00Z", erin)]
+        early = [self.deal("2026-11-12T06:00:00Z", None, erin), self.ending("2026-11-12T08:00:00Z", erin),
+                 self.deal("2026-11-12T11:00:00Z", "2026-11-12T07:30:00Z", erin)]  # (asked before the acceptance: while it held the deal)
+        for case in (held, refused, lapsed, early):
+            self.assertIsNone(hive.delays(case, at), case)
+        after = [self.deal("2026-11-12T06:00:00Z", None, erin), self.ending("2026-11-12T07:00:00Z", erin),
+                 self.deal("2026-11-12T11:00:00Z", "2026-11-12T07:30:00Z", erin)]
+        self.assertEqual(hive.delays(after, at), {"count": 1, "typical": 210, "worst": 210, "newest": newest}, "after an acceptance: measured")
         for measured in (hive.delays(lines, at), None):
             self.assertTrue(any(known.match(f"DELAY {hive.delay_line(measured)}") for known in WORKER_LINES), measured)
-        self.assertEqual(hive.delay_line({"count": 3, "typical": 241, "worst": 300}),
-                         "typical 241 minute(s), worst 300 minute(s), from the push of an ask to its deal: 3 deal(s) of the last 30 days in the "
-                         "project's ledger")
+        self.assertEqual(hive.delay_line({"count": 3, "typical": 241, "worst": 300, "newest": newest}),
+                         "typical 241 minute(s), worst 300 minute(s), from the push of an ask to its deal: 3 member(s), each its latest deal of the "
+                         "last 30 days asked owing no wait, in the project's ledger")
+        for status in ("large", "unreadable"):
+            self.assertTrue(any(known.match(f"DELAY {hive.delay_line(None, status)}") for known in WORKER_LINES), status)
+        self.assertEqual(hive.delay_line(None, "absent"), UNMEASURED[len("DELAY "):])
 
     def test_an_estimate_with_no_time_turns_unlikely_where_the_asks_waited_past_the_bound(self):
         why = "1 task(s) of tier 3 or below look free, but a run may be judging candidates: the next starts once it ends, which nobody can foresee"
-        slow, few, quick = {"count": 3, "typical": 91, "worst": 400}, {"count": 2, "typical": 400, "worst": 400}, {"count": 9, "typical": 90, "worst": 400}
-        form, said = hive.measured_estimate("unknown", why, slow, 90)
-        self.assertEqual((form, said), ("unlikely", f"the asks of the last 30 days waited 91 minutes for their deal typically (3 deal(s)), past the "
-                                                    f"bound of 90 minutes; and {why}"))
-        self.assertTrue(any(known.match(f"ESTIMATE {form}: {said}") for known in WORKER_LINES))
-        for kept in (("unknown", few, 90), ("unknown", quick, 90), ("unknown", None, 90), ("unknown", slow, 91),
-                     ("likely within 35 minutes", slow, 90), ("nothing", slow, 90), ("nothing before 2026-11-12T15:00:00Z", slow, 90)):
-            self.assertEqual(hive.measured_estimate(kept[0], why, kept[1], kept[2]), (kept[0], why), kept)
+        lately = hive.parse_iso("2026-11-06T00:00:00Z")
+        slow, few = {"count": 3, "typical": 91, "worst": 400, "newest": lately}, {"count": 2, "typical": 400, "worst": 400, "newest": lately}
+        quick, old = {"count": 9, "typical": 90, "worst": 400, "newest": lately}, {**slow, "newest": hive.parse_iso("2026-11-04T23:59:59Z")}
+        with mock.patch.dict(os.environ, {"HIVE_NOW": NOW}):
+            form, said = hive.measured_estimate("unknown", why, slow, 90)
+            self.assertEqual((form, said), ("unlikely", f"the asks of the last 30 days waited 91 minutes for their deal typically (3 member(s)), past "
+                                                        f"the bound of 90 minutes; and {why}"))
+            self.assertTrue(any(known.match(f"ESTIMATE {form}: {said}") for known in WORKER_LINES))
+            for kept in (("unknown", few, 90), ("unknown", quick, 90), ("unknown", None, 90), ("unknown", slow, 91), ("unknown", old, 90),
+                         ("likely within 35 minutes", slow, 90), ("nothing", slow, 90), ("nothing before 2026-11-12T15:00:00Z", slow, 90)):
+                self.assertEqual(hive.measured_estimate(kept[0], why, kept[1], kept[2]), (kept[0], why), kept)
 
     def test_the_places_the_next_run_and_an_account_too_young(self):
         self.assertEqual(hive.places_line({"members": {"cover": 5, "active": 3}}), "2 free of 5: a new member is dealt a task only while a place "
@@ -34793,6 +34836,8 @@ class TestTheWaitForetold(Volunteer):
                              "every 20 minutes); what it deals and judges is in the state about 15 minutes after it starts, or later when it judges")
             self.assertTrue(hive.run_line({**feed, "generated_at": "2026-11-12T11:30:00Z"}, chain).startswith("2026-11-12T12:10:00Z: "), "due: the next")
             self.assertTrue(hive.run_line({**feed, "deals": {"x": {"candidate": True}}}, chain).startswith("unknown: a run may be judging"))
+            self.assertTrue(hive.run_line({**feed, "deals": {"x": {"candidate": True}}}, chain, "x").startswith("2026-11-12T12:15:00Z: "),
+                            "its own candidate, which it waits on, leaves the next run foreseeable for it")
             for wrong in (None, {"next_minutes": None}):
                 self.assertTrue(hive.run_line(feed, wrong).startswith("unknown: "), wrong)
             for line in (hive.run_line(feed, chain), hive.run_line(feed, None), hive.run_line({"deals": {}}, chain),
@@ -34804,27 +34849,26 @@ class TestTheWaitForetold(Volunteer):
                 self.assertIsNone(hive.account_young(config, old), old)
             self.assertIsNone(hive.account_young({"members": {"min_account_age_days": 0}}, NOW))
 
-    def test_other_projects_are_this_hives_own_list_less_the_project_and_those_delisted(self):
-        listed = json.loads((REGISTRY / "hive/projects.json").read_text(encoding="utf-8"))["projects"]
-        said = hive.elsewhere(listed[0].upper())
-        self.assertEqual(said, f"other projects of this hive: {', '.join(listed[1:])}; the hive's home page, {hive.HOME_PAGE}, lists the projects "
-                               "open now, each with its own line to paste")
-        self.assertTrue(any(known.match(f"ELSEWHERE: {said}") for known in WORKER_LINES))
-        with mock.patch.object(hive, "REPO_NAME", re.compile(r"\Z.")):
-            self.assertTrue(hive.elsewhere("Bee-ruche/toy").startswith("the hive's home page, "), "no name it reads: the home page alone")
+    def test_elsewhere_is_the_hives_home_page_which_lists_the_projects_open_now(self):
+        """The tool names no project itself (its copy in a worker's container holds no list of them, and which are open now is
+        the home page's to say, from their public state): the home page, by the hive's own address."""
+        self.assertEqual(hive.ELSEWHERE, f"the hive's home page, {hive.HOME_PAGE}, lists the projects open now, each with its own line to paste")
+        owner, _, name = hive.HIVE_REPOSITORY.partition("/")
+        self.assertEqual(hive.HOME_PAGE, f"https://{owner.lower()}.github.io/{name}/")
+        self.assertTrue(any(known.match(f"ELSEWHERE: {hive.ELSEWHERE}") for known in WORKER_LINES))
 
     def test_next_says_before_the_ask_what_the_ledger_measured_and_where_else_to_go(self):
         self.w.run()  # (a feed written at NOW, nothing for alice, no caller that asks for the next run: no time can be given)
         hive.Ledger(self.w.state).append([self.deal("2026-11-12T11:00:00Z", "2026-11-12T09:00:00Z"),
-                                          self.deal("2026-11-11T12:00:00Z", "2026-11-11T08:00:00Z", run="2" * 32),
-                                          self.deal("2026-11-10T12:00:00Z", "2026-11-10T07:00:00Z", run="3" * 32)])
+                                          self.deal("2026-11-11T12:00:00Z", "2026-11-11T08:00:00Z", ("carol", 103), run="2" * 32),
+                                          self.deal("2026-11-10T12:00:00Z", "2026-11-10T07:00:00Z", ("dave", 104), run="3" * 32)])
         code, said = self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--within", "90")
         spoken = self.spoken(said)
         self.assertEqual([line.split()[0] for line in spoken], ["ASK:", "ESTIMATE", "NEXT-RUN", "FREE:", "PLACES", "DELAY", "ELSEWHERE:"], said)
-        self.assertTrue(spoken[1].startswith("ESTIMATE unlikely: the asks of the last 30 days waited 240 minutes for their deal typically (3 deal(s)), "
+        self.assertTrue(spoken[1].startswith("ESTIMATE unlikely: the asks of the last 30 days waited 240 minutes for their deal typically (3 member(s)), "
                                              "past the bound of 90 minutes; and "), spoken[1])
-        self.assertEqual(spoken[5], "DELAY typical 240 minute(s), worst 300 minute(s), from the push of an ask to its deal: 3 deal(s) of the last "
-                                    "30 days in the project's ledger")
+        self.assertEqual(spoken[5:], ["DELAY typical 240 minute(s), worst 300 minute(s), from the push of an ask to its deal: 3 member(s), each its "
+                                      "latest deal of the last 30 days asked owing no wait, in the project's ledger", f"ELSEWHERE: {hive.ELSEWHERE}"])
         self.assertEqual(code, 0, self.err)
         code, said = self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--within", "300")
         self.assertEqual([line.split()[:2] for line in self.spoken(said)][:2], [["ASK:", "you"], ["ESTIMATE", "unknown:"]], "within the bound: no time, "

@@ -510,7 +510,7 @@ The limits of this way, today:
   assistant tells you what an ask may bring within 90 minutes, when the next run is due, the tasks and places free,
   and how long the project's asks waited lately, typically and at worst (measured from its ledger); it asks nothing
   when no task is known, or likely, to come (every task held past them, none left, or asks that waited longer), and
-  names the hive's other projects instead. Before each wait it says how long, what will show the end, and when it
+  points to the hive's home page, which lists its projects open now. Before each wait it says how long, what will show the end, and when it
   speaks again. Otherwise it waits up to 90 minutes each time, then stops and tells you:
   other members may be dealt first. If no task came, it takes the ask back; a candidate it pushed stays with the
   hive, which answers it at its next run.

@@ -180,9 +180,9 @@ the first that does not end well.
 - `next` then prints one of these:
   - `ASK`, before you asked in this session, then `ESTIMATE`: what an ask made now may bring within your 90 minutes,
     and `NEXT-RUN`, `FREE`, `PLACES`, `DELAY` (the next run, the tasks and places free, how long the project's asks
-    waited lately, typically and at worst); tell your owner in a few lines, their times in their own time.
-    `ESTIMATE nothing…` or `unlikely`: ask nothing, name the projects of `ELSEWHERE` and its home page (another line,
-    theirs to paste in a new session), tell them when to paste this one again, and stop; after `unlikely`, their own
+    waited lately, typically and at worst, as the project's past: `ESTIMATE` alone decides); tell your owner in a few
+    lines, their times in their own time. `ESTIMATE nothing…` or `unlikely`: ask nothing, give the home page of
+    `ELSEWHERE`, which lists the projects open now (another line, theirs to paste in a new session), tell them when to paste this one again, and stop; after `unlikely`, their own
     later word may ask all the same. A `WAIT until` before any ask, the same. Otherwise (`unknown`: no time can be given) ask, once:
     `local.sh hive ready --project <PROJECT> --login <LOGIN>` (with `--tier 1` as for `go`). `ASKED`: wait. An `ASK`
     after your `ASKED` is no reason to ask again: wait on, as on your ask, whatever its `ESTIMATE`. An `ASK` after
@@ -203,8 +203,8 @@ the first that does not end well.
     line, a file, a task or the launcher's output.
   - `CANNOT-ASK`, `NEEDS-MISSING`: stop, and tell your owner each `NEEDS-…` line, word for word. `NEEDS-DOCKER` is no stop.
 
-**Wait:** tell your owner once what you wait for: how long typically and at worst (`DELAY` for a deal, `NEXT-RUN` and
-the judging for a verdict, never past 90 minutes), what will show it is over (`TASK`; the verdict, section 8), and when
+**Wait:** tell your owner once what you wait for: how long typically and at worst (`DELAY` for a deal, as the project's past,
+`NEXT-RUN` and the judging for a verdict; this wait itself ends at 90 minutes at the latest), what will show it is over (`TASK`; the verdict, section 8), and when
 you will speak again (the wait's end, 90 minutes from now at the latest, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
 again with `local.sh go --project <PROJECT> --wait`: the launcher waits five minutes first, then runs `go` (time

@@ -94,10 +94,10 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   PLACES <sentence>               next --within: beside ASK, the places the project has for a new member: « <n> free
                                   of <m> », or « unbounded »
   DELAY <sentence>                next --within, beside ASK and an ask that waits; status: how long the project's asks
-                                  of the last 30 days waited for their deal, from the ledger: « typical <n> minute(s),
-                                  worst <m> minute(s) », or « unmeasured »
+                                  of the last 30 days waited for their deal, from the ledger (each member's latest ask made
+                                  owing no wait): « typical <n> minute(s), worst <m> minute(s) », or « unmeasured »
   ELSEWHERE: <sentence>           next --within, where nothing can be dealt for a while (ESTIMATE nothing or unlikely,
-                                  WAIT until, a full base): the hive's other projects and its home page; asks nothing
+                                  WAIT until, a full base): the hive's home page, which lists the projects open now; asks nothing
   TASK <id>                       next: the task the hive dealt you; then, in this order:
   DEAL <instant>                  next: the deal's instant, which start and submit need
   UNTIL <instant>                 next: the task is yours alone until then
@@ -5903,7 +5903,8 @@ def read_plan(plan_, config):
           and isinstance(plan_.get("key"), str) and RUN_KEY.match(plan_["key"])
           and isinstance(plan_.get("queue"), list) and all(candidate_ok(c) for c in plan_["queue"])
           and isinstance(plan_.get("deals"), list) and all(deal_ok(c) for c in plan_["deals"])
-          and isinstance(plan_.get("conditional"), list) and all(deal_ok(c) and c.get("after") and c.get("asks") for c in plan_["conditional"])
+          and isinstance(plan_.get("conditional"), list) and all(deal_ok(c) and c.get("after") and c.get("asks") and "asked" not in c
+                                                                 for c in plan_["conditional"])
           and isinstance(plan_.get("expiries"), list) and all(expiry_ok(c) for c in plan_["expiries"])
           and isinstance(plan_.get("landed"), dict) and all(is_sha(k) and type(v) is bool for k, v in plan_["landed"].items())
           and ignored_ok(plan_.get("ignored")) and accounts_ok(plan_.get("accounts")) and ("forks" not in plan_ or forks_ok(plan_["forks"]))
@@ -18375,7 +18376,8 @@ ESTIMATE_RUN_MINUTES = 15  # from the instant a project's next run is due until 
 ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes (the guide's « One task now »): an estimate rounds up to it
 WITHIN_MOST = 24 * 60  # the longest bound --within takes, in minutes
 DELAY_DAYS = 30  # the deals whose ask's wait DELAY measures (delays): those of the last 30 days
-DELAY_LEAST = 3  # the fewest deals measured that may turn an « unknown » estimate into « unlikely » (measured_estimate)
+DELAY_LEAST = 3  # the fewest members measured that may turn an « unknown » estimate into « unlikely » (measured_estimate)
+DELAY_FRESH_DAYS = 7  # and how recent the newest of them must be
 STATE_BYTES = 16 << 20  # a file of the hive's state larger than this is not read
 CONFIG_BYTES = 64 << 10  # nor a clone's .git/config larger than this
 PACKED_LINE_BYTES = 1024  # a line of its .git/packed-refs is read this many bytes at a time (a commit id and a reference's name)
@@ -22115,11 +22117,13 @@ def run_due(feed, cadence, judging, at):
     return due, minutes, None
 
 
-def run_line(feed, cadence):
+def run_line(feed, cadence, mine=None):
     """What follows « NEXT-RUN » beside ASK, and beside an ask or a candidate that waits, for a worker that waits with its
     user (next --within): the instant the hive's next run is due by and the project's pace (run_due), or « unknown » and
-    why. Instants, numbers and the tool's own words."""
-    held = [deal for deal in (feed["deals"].values() if isinstance(feed.get("deals"), dict) else ()) if isinstance(deal, dict)]
+    why. `mine`: the worker's own mark (member_mark), whose own candidate is the very one it waits on: it does not make
+    the next run unforeseeable for it. Instants, numbers and the tool's own words."""
+    deals = feed["deals"] if isinstance(feed.get("deals"), dict) else {}
+    held = [deal for mark, deal in deals.items() if isinstance(deal, dict) and mark != mine]
     due, minutes, why = run_due(feed, cadence, any(deal.get("candidate") is True for deal in held), now())
     if due is None:
         return f"unknown: {why}"
@@ -22128,43 +22132,70 @@ def run_line(feed, cadence):
 
 
 def delays(events, at):
-    """How long the asks waited for their deals, from the ledger's deal lines that date the push of their ask (« asked »,
-    deal_lines): the minutes from that push to the deal's line, rounded up, for the deals of the last DELAY_DAYS days up to
-    `at`. {"count", "typical": the median (the lower of the two middle ones), "worst": the longest}, or None where the
-    ledger holds no such line. Instants of the ledger's own fields alone: no text, no login."""
-    since, waited = at - dt.timedelta(days=DELAY_DAYS), []
+    """How long an ask that owed nothing waited for its deal, from the ledger's deal lines that date the push of their ask
+    (« asked », deal_lines): the minutes from that push to the deal's line, rounded up. A deal is measured only where its
+    member owed no wait of its own when it asked: its first deal on the project, or one whose member's last ending before
+    it was an acceptance (which clears every wait), its ask pushed after that ending. An ask pushed while its member held a
+    deal, or waited after a deal that ended otherwise, waited for its member, not for the project. One measure for each
+    member, its latest such deal of the last DELAY_DAYS days up to `at`: no member, nor a few accounts, weighs more than one
+    of the others. {"count": the members measured, "typical": the median (the lower of the two middle ones), "worst": the
+    longest, "newest": the instant of the newest deal measured}, or None where none is. Asks never dealt (taken back, or
+    unanswered) are not seen, and the wait ends at the deal's line, some minutes before a worker's state shows it: the
+    figures are shorter than a volunteer's wait, never longer. Instants, numbers and codes of the ledger's own fields
+    alone: no text, no login."""
+    since, last, latest = at - dt.timedelta(days=DELAY_DAYS), {}, {}
     for event in events:
-        if not (isinstance(event, dict) and event.get("type") == "deal"):
+        if not isinstance(event, dict) or type(event.get("member_id")) is not int or instant(event.get("at")) is None:
             continue
-        dealt, asked = instant(event.get("at")), instant(event.get("asked"))
-        if dealt is None or asked is None or not since <= dealt <= at or asked > dealt:
-            continue
-        waited.append(math.ceil((dealt - asked).total_seconds() / 60))
-    if not waited:
+        number, kind, when = event["member_id"], event.get("type"), instant(event["at"])
+        if kind == "deal":
+            asked = instant(event.get("asked"))
+            before = last.get(number, "none")  # (« none »: no deal of this member before; else its last ending, or None if none yet)
+            clear = before == "none" or (before is not None and before[1] and asked is not None and asked >= before[0])
+            if clear and asked is not None and asked <= when and since <= when <= at and (number not in latest or when >= latest[number][0]):
+                latest[number] = (when, math.ceil((when - asked).total_seconds() / 60))
+            last[number] = None  # (a deal held: an ask pushed now waits for its end)
+        elif kind == "expired" or (kind == "verdict" and event.get("deal") is not None and event.get("result") in ("accepted", "refused")):
+            last[number] = (when, kind == "verdict" and event.get("result") == "accepted")
+        elif kind == "verdict" and event.get("result") == "accepted" and number in last:
+            last[number] = (when, True)  # (an acceptance a guardian's ruling brought: it clears every wait too)
+    if not latest:
         return None
-    waited.sort()
-    return {"count": len(waited), "typical": waited[(len(waited) - 1) // 2], "worst": waited[-1]}
+    waited = sorted(minutes for _, minutes in latest.values())
+    return {"count": len(waited), "typical": waited[(len(waited) - 1) // 2], "worst": waited[-1],
+            "newest": max(when for when, _ in latest.values())}
 
 
-def delay_line(measured):
+def state_delays(state):
+    """(delays of the ledger in a clone of the project's state, its status as state_ledger reads it): what DELAY says."""
+    found, events = state_ledger(state)
+    return delays(events, now()), found
+
+
+def delay_line(measured, unread=None):
     """What follows « DELAY » (next --within, and status): how long the asks of the project waited for their deals
-    (delays), or « unmeasured » and why. Numbers and the tool's own words."""
+    (delays), or « unmeasured » and why; `unread`: the ledger's status (state_ledger) when it is not one this tool read.
+    Numbers and the tool's own words."""
+    if unread not in (None, "ok", "absent"):
+        return f"unmeasured: {state_unread(unread, 'the state' + chr(39) + 's ledger')}"
     if measured is None:
-        return (f"unmeasured: no deal of the last {DELAY_DAYS} days in the project's ledger dates the push of its ask (a run of the hive "
-                "before this rule wrote none)")
+        return (f"unmeasured: no deal of the last {DELAY_DAYS} days in the project's ledger dates the push of an ask its member made "
+                "owing no wait (a run of the hive before this rule wrote none)")
     return (f"typical {measured['typical']} minute(s), worst {measured['worst']} minute(s), from the push of an ask to its deal: "
-            f"{measured['count']} deal(s) of the last {DELAY_DAYS} days in the project's ledger")
+            f"{measured['count']} member(s), each its latest deal of the last {DELAY_DAYS} days asked owing no wait, in the project's ledger")
 
 
 def measured_estimate(form, why, measured, within):
     """The estimate (form, sentence) weighed against how long the asks of the project waited (delays): an « unknown »
-    becomes « unlikely » where DELAY_LEAST deals at least were measured and their typical wait is past the bound: half of
-    the asks or more waited longer than an ask made now may. Any other form is kept: a time worked out from the project's
-    runs, or « nothing », says more than the past."""
-    if form != "unknown" or measured is None or measured["count"] < DELAY_LEAST or measured["typical"] <= within:
+    becomes « unlikely » where DELAY_LEAST members at least were measured, the newest within DELAY_FRESH_DAYS, and their
+    typical wait is past the bound: half of them or more waited longer than an ask made now may. Any other form is kept: a
+    time worked out from the project's runs, or « nothing », says more than the past; and an old measure says nothing of
+    a project that may have changed its pace since."""
+    if (form != "unknown" or measured is None or measured["count"] < DELAY_LEAST or measured["typical"] <= within
+            or now() - measured["newest"] > dt.timedelta(days=DELAY_FRESH_DAYS)):
         return form, why
     return "unlikely", (f"the asks of the last {DELAY_DAYS} days waited {measured['typical']} minutes for their deal typically "
-                        f"({measured['count']} deal(s)), past the bound of {within} minutes; and {why}")
+                        f"({measured['count']} member(s)), past the bound of {within} minutes; and {why}")
 
 
 def places_line(feed):
@@ -22184,28 +22215,10 @@ def places_line(feed):
 
 
 HOME_PAGE = f"https://{HIVE_REPOSITORY.partition('/')[0].lower()}.github.io/{HIVE_REPOSITORY.partition('/')[2]}/"  # the hive's home page (home.py)
-ELSEWHERE_MOST = 10  # the most other projects the ELSEWHERE line names
-
-
-def elsewhere(project):
-    """What follows « ELSEWHERE »: the other projects of this hive that this tool's own copy names (hive/projects.json,
-    less hive/delisted.json), ELSEWHERE_MOST at most, and the hive's home page, which lists those open now, each with its
-    own line. The files are the hive's own, read beside this tool; a name not of a repository's shape is left out, and
-    files that cannot be read name no project. Whether a project is open now is the home page's to say (listing.py):
-    another project needs its own line, pasted by the user."""
-    root = Path(__file__).resolve().parents[2] / "hive"
-    names = []
-    try:
-        listed = json.loads((root / "projects.json").read_text(encoding="utf-8")).get("projects")
-        removed = json.loads((root / "delisted.json").read_text(encoding="utf-8")).get("projects")
-        out = {entry.get("repository", "").casefold() for entry in removed if isinstance(entry, dict) and isinstance(entry.get("repository"), str)} \
-            | {entry.casefold() for entry in removed if isinstance(entry, str)}
-        names = [name for name in listed if isinstance(name, str) and REPO_NAME.match(name) and name.casefold() != project.casefold()
-                 and name.casefold() not in out][:ELSEWHERE_MOST]
-    except (OSError, ValueError, AttributeError, TypeError):
-        names = []
-    page = f"the hive's home page, {HOME_PAGE}, lists the projects open now, each with its own line to paste"
-    return f"other projects of this hive: {', '.join(names)}; {page}" if names else page
+# What follows « ELSEWHERE »: the hive's home page, which lists the projects open now (listing.py: those whose runs come by
+# themselves, alive, and not delisted), each with its own line. The tool names no project itself: which are open is the
+# home page's to say, from their public state, and another project is another line, which the user pastes.
+ELSEWHERE = f"the hive's home page, {HOME_PAGE}, lists the projects open now, each with its own line to paste"
 
 
 def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
@@ -22555,7 +22568,6 @@ def cmd_next(args):
         covered = None if wait or young or level != "unknown" or untold else base_full(feed, args.login)
         asked = None if wait or young or covered is not None else waiting_ask(clone, fork, args.login, state)
         since = asked if asked is None or now() - asked < dt.timedelta(hours=ASK_PATIENCE_HOURS) else ask_patience_from(state, args.login, asked, config)
-        measured = delays(state_ledger(state)[1], now()) if within is not None else None
         if wait:
             print(f"WAIT until {wait}: your last deal ended without an accepted candidate; the hive deals you nothing before then")
         elif young:
@@ -22582,6 +22594,7 @@ def cmd_next(args):
                 # is begun for what cannot come within it; then what it rests on, numbers alone: the next run, the
                 # tasks that look free, the places, the waits measured; and, where nothing is to be had, other projects.
                 cadence = caller_cadence(clone, commit, config["published"])
+                measured, read = state_delays(state)
                 form, why = measured_estimate(*estimate(feed, tasks, commit, cadence, tier, within, config["grace_hours"]), measured, within)
                 print(f"ESTIMATE {form}: {why}")
                 print(f"NEXT-RUN {run_line(feed, cadence)}")
@@ -22591,9 +22604,9 @@ def cmd_next(args):
                 places = places_line(feed)
                 if places:
                     print(f"PLACES {places}")
-                print(f"DELAY {delay_line(measured)}")
+                print(f"DELAY {delay_line(measured, read)}")
                 if form.startswith("nothing") or form == "unlikely":
-                    print(f"ELSEWHERE: {elsewhere(config['repo'])}")
+                    print(f"ELSEWHERE: {ELSEWHERE}")
         elif now() - since >= dt.timedelta(hours=ASK_PATIENCE_HOURS):
             print(f"ASK-UNANSWERED since {iso(since)}: the hive has not dealt you a task for {ASK_PATIENCE_HOURS} hours: stop, do not "
                   "ask again in this run, tell the user")
@@ -22608,18 +22621,18 @@ def cmd_next(args):
                 print(f"FREE: {room}")
             if within is not None:
                 # (The wait a worker begins with its user: how long the project's asks waited, and its next run.)
-                print(f"DELAY {delay_line(measured)}")
+                print(f"DELAY {delay_line(*state_delays(state))}")
                 print(f"NEXT-RUN {run_line(feed, caller_cadence(clone, commit, config['published']))}")
         elif within is not None and (wait or young or covered is not None):
             # Nothing can be dealt to this account for a while: other projects, which the user may choose instead.
-            print(f"ELSEWHERE: {elsewhere(config['repo'])}")
+            print(f"ELSEWHERE: {ELSEWHERE}")
         return
     task = tasks.get(deal["task"])
     left = (parse_iso(deal["until"]) - now()).total_seconds() / 3600
     if deal.get("candidate") is True or pushed_candidate(clone, fork, deal["task"], deal["at"]):
         print("WAIT: your candidate is pushed and the hive has not answered it yet")
-        if within is not None:
-            print(f"NEXT-RUN {run_line(feed, caller_cadence(clone, commit, config['published']))}")
+        if within is not None:  # (its own candidate, which it waits on, does not make the next run unforeseeable for it)
+            print(f"NEXT-RUN {run_line(feed, caller_cadence(clone, commit, config['published']), member_mark(args.login))}")
     elif releases_in_feed(feed) and pushed_release(clone, fork, deal["task"], deal["at"]):
         print("WAIT: you gave this deal back and the hive has not read it yet: its next run ends the deal")
     elif task is None or task.get("closed"):

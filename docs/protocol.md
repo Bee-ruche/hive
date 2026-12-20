@@ -1275,7 +1275,12 @@ The hive's files there:
 
   **A deal says when its ask was pushed** (`asked`): GitHub's instant of the last push to the member's fork as the run
   listed the ask, never later than the deal. It is how long an ask waited, measured: `hive.py status`, and `next`
-  for a worker that waits with its user, say the typical and the longest wait of the last 30 days (`DELAY`). GitHub's
+  for a worker that waits with its user, say the typical and the longest wait of the last 30 days (`DELAY`), counting
+  for each member its latest ask made owing no wait (its first deal, or one after an acceptance, asked after it: an ask
+  pushed while its member held a deal, or waited after one, waited for its member), so that no account weighs more
+  than another. Asks never dealt are not seen: the figures are shorter than a volunteer's wait, never
+  longer. They decide nothing of the hive's: a worker's estimate reads them (an estimate with no time turns « unlikely »
+  where three members at least waited past its bound, typically, the newest within seven days). GitHub's
   clock, not the member's: an ask's commit dates itself. A fork pushed again after its ask makes the wait look
   shorter, never longer. A deal that follows its member's candidate in the same run (that member waited for its
   verdict, not for a deal), one whose fork GitHub gave no instant of, and a line written before this rule have none;
