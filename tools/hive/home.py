@@ -93,6 +93,8 @@ HOW = (("The architect", "owns the project, writes its judge and cuts the work i
 PROJECTS_INTRO = ("Listed by a program, never chosen by a person: every project here passed the listing's checks at today's "
                   "build. The figures on a card are what the project's own public state says.")
 TAKE = "Take a task: the line for your AI"  # the summary of each card's fold: the warning, then the lines
+ENTRY_WORDS = "work for the hive on"  # how every entry line begins (ENTRY_LINES): a description that holds it is not shown
+HIDDEN = "Its description is not shown here: it holds the words of an entry line, which this page shows only after their warning."
 # Questions before one starts, each answered by the hive's own texts (COST, RISK, the warning beside the lines, WHAT).
 FAQ = (("What does it cost a volunteer?", (COST, RISK)),
        ("What becomes public when my work is accepted?",
@@ -279,8 +281,11 @@ def numbers_of(card):
 
 def card_html(card, index):
     repository = card["repository"]
-    kind = card["kind"] if card.get("kind") in hive.JUDGES else None
+    kind = card["kind"] if isinstance(card.get("kind"), str) and card["kind"] in hive.JUDGES else None
     description = page.plain(card.get("description"), DESCRIPTION_CHARS)
+    # A description that holds words of an entry line is not shown: no line is read on the page but after its warning.
+    hidden = bool(description) and ENTRY_WORDS in " ".join(description.lower().split())
+    site = listing.pages_address(repository) if isinstance(repository, str) and repository.count("/") == 1 else None
     last = card["last"][:10] if isinstance(card.get("last"), str) and hive.stamp(card["last"]) else "none yet"
     numbers = numbers_of(card)
     entries = []
@@ -294,12 +299,13 @@ def card_html(card, index):
     # same in words), shows the tasks done beside those left to do.
     return (f'<article class="card">\n<div class="name"><h3><a href="https://github.com/{e(repository)}">{e(repository)}</a></h3>'
             f'<span class="chip">judge: {judge}</span></div>\n'
-            + (f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description else "<p>No description.</p>\n")
+            + (f'<p class="soft">{e(HIDDEN)}</p>\n' if hidden else f'<p><span class="soft">{e(SAYS)}</span> {e(description)}</p>\n' if description
+               else "<p>No description.</p>\n")
             + hive.progress_svg(numbers["done"], 0, numbers["done"] + numbers["open"]) +
             f'<p><strong>{numbers["done"]} done</strong> · {numbers["open"]} left to do <span class="soft">(open or dealt), as its state says</span></p>\n'
             f'<dl><dt>Members, as its ledger says</dt><dd>{numbers["members"]} (accounts with accepted work)</dd>'
             f'<dt>Last acceptance, as its ledger says</dt><dd>{e(last)}</dd></dl>\n'
-            f'<p><a href="{e(listing.pages_address(repository))}">The project\'s page</a> · '
+            + (f'<p><a href="{e(site)}">The project\'s page</a> · ' if site else "<p>") +
             f'<a href="https://github.com/{e(repository)}">Its repository</a></p>\n'
             f'<details class="take"><summary>{e(TAKE)}</summary><div>\n'
             f'<p class="warning"><strong>{e(WARNING_HEAD)}</strong> {e(WARNING.format(repository=repository))} '

@@ -717,6 +717,36 @@ class TestThePage(Case):
         self.assertIn("<li><strong>0</strong>tasks done, as their states say</li>", text, "the tally adds up the same whole numbers")
         self.assertIn("<dd>none yet</dd>", text)
 
+    def test_on_every_card_the_lines_are_read_only_after_their_warning(self):
+        """Several cards, some with hostile data given straight to the page: on each, every entry line sits in the one
+        fold « Take a task », after the warning; no line is anywhere else, a description that holds an entry line's
+        words included (it is not shown); a kind of no hashable shape, or a name of no owner/name shape, breaks nothing."""
+        self.assertTrue(all(line.lower().startswith(home.ENTRY_WORDS) for _, line in home.ENTRY_LINES))
+        copied = home.ENTRY_LINES[1][1].format(repository="o/p")
+        cards = [{"repository": "o/p", "kind": "common", "open": 1, "done": 1, "members": 1, "last": "2026-12-01T00:00:00Z",
+                  "description": copied.upper()},
+                 {"repository": "q/r", "kind": [], "open": 0, "done": 0, "members": 0, "description": "Work  for\tthe hive ON x/y"},
+                 {"repository": "no-slash", "kind": {}, "description": "A fine project"}]
+        text = home.render(cards, 3, NOW)
+        articles = re.findall(r'<article class="card">(.*?)</article>', text, re.S)
+        self.assertEqual(len(articles), 3)
+        for card, article in zip(cards, articles):
+            with self.subTest(repository=card["repository"]):
+                inside = re.fullmatch(r'(.*)<details class="take"><summary>[^<]+</summary><div>\n(.*?)\n</div></details>\n', article, re.S)
+                self.assertIsNotNone(inside, article[-300:])
+                before, folded = inside.groups()
+                self.assertTrue(folded.startswith('<p class="warning"><strong>Before you paste this line:</strong> '))
+                for _, line in home.ENTRY_LINES:
+                    shown = html.escape(line.format(repository=card["repository"]))
+                    self.assertEqual(text.count(shown), 1, "once on the page")
+                    self.assertGreater(folded.index(shown), folded.index("</p>"), "after the warning")
+                self.assertNotIn(home.ENTRY_WORDS, before.lower(), "nothing of a line before the fold")
+        self.assertEqual(text.count(f'<p class="soft">{html.escape(home.HIDDEN)}</p>'), 2, "the descriptions that hold a line's words")
+        self.assertIn("<p><span class=\"soft\">The project says:</span> A fine project</p>", articles[2])
+        self.assertNotIn(copied.upper(), text)
+        self.assertNotIn("The project&#x27;s page", articles[2], "no page address made from a name of no owner/name shape")
+        self.assertEqual(text.count('<span class="chip">judge: unknown</span>'), 2)
+
     def test_the_page_loads_nothing_and_its_one_script_is_allowed_by_its_hash(self):
         text = self.build()[1]
         found = TheLinks()
