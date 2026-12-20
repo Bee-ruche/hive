@@ -38701,9 +38701,10 @@ print("{}")
                     self.assertFalse(counted.exists(), "the check itself was not run")
                     self.assertEqual(kept.read_text(), "cannot not-proven\n")
             record.unlink(missing_ok=True)
-            record.symlink_to(self.tmp / "elsewhere")
+            # The link's target is written first: on Windows (Git for Windows), a link to no file cannot be made.
             (self.tmp / "elsewhere").write_text(
                 f"proven at=2026-12-20T00:00:00Z check={hashlib.sha256(self.check.read_bytes()).hexdigest()} commit={'1' * 40} published={'2' * 40} wrong={'3' * 40}\n")
+            record.symlink_to(self.tmp / "elsewhere")
             shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
             self.tick(more={"FAKE_ACCEPT": commit})
             self.assertIn("result=cannot reason=not-proven", self.file("out"), "a record that is a link is no record")
