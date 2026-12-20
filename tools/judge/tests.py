@@ -1,0 +1,744 @@
+#!/usr/bin/env python3
+"""Bee's judge of a fifth kind, « tests », its first level, data (docs/tests-judge.md). NOT YET OFFERED: no project can
+name it (the hive's JUDGE_MODULES, the architect's skill and the settings' kinds do not list it) until it is proven.
+
+A candidate is ONE new case file, an input and the answer it expects, which the project's protected driver plays.
+Nothing the candidate sends is built or run: its file is read as bytes on the host, and only its input reaches the
+tip's driver, in a container. The candidate is correct when, in the same judgement as the tip's own cases:
+  - the library's answer to its input is exactly the answer it expects;
+  - it covers, in one function of the library, at least the manifest's floor of lines, or of branches, that none of
+    the tip's cases covers;
+  - it kills at least one mutant of the library that none of the tip's cases kills.
+Coverage and mutants are measured here, as whole numbers. The mutants are made by this file from the library's code as
+the tip holds it, and all of them are played: no draw, no list kept apart.
+
+  tests.py --tip TREE --candidate TREE --task-file PATH --budget SECONDS [--tip-itself] [--workdir DIR] [--json FILE] [--keep]
+  tests.py --tip TREE --image-only
+
+Exit code: 0 correct, 1 refused (the candidate's doing), 2 failure to judge (the machine's, the project's or the
+registry's own).
+
+Who holds what. This file, its commands in the containers (tests_play.sh), the step budget (tests_steps.c), the
+isolation (container.py) and the safe reading (reading.py) are the registry's. The project's part is at ITS TIP, under
+paths a candidate cannot change: a manifest that is data (bee/tests/project.json), the library's C files, its headers
+and the driver. The tip's cases are in the manifest's folder of cases, where a candidate adds one file.
+
+One judgement (the tip's side first, as the reference kind does):
+  1. the manifest, the task's one file, the time it needs against the budget; the tip's cases read and checked; for a
+     candidate, its tree the tip's plus that one new file and nothing else, the file read once, within its bound;
+  2. the mutants made, on the host, from the library's files at the tip;
+  3. one container builds the library as the tip holds it, and every mutant, each into a binary of its own;
+  4. one container plays the tip's cases: the library twice on each (its answers must be the cases' and the same
+     twice), its coverage over them all, and every mutant on them in their order, up to its first kill;
+  5. for a candidate, one container plays its case alone: the library twice, its coverage, and each mutant no tip's
+     case kills.
+Steps 3 and 4 run the tip's own code on the tip's own cases: a failure there is on the tip's side (`"fault": "tip"`).
+"""
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import sys
+import tempfile
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import container  # noqa: E402
+import reference  # noqa: E402  (the second kind's reading of trees, its containers and its bounded folders)
+from reading import JudgeError, MachineFailure, Refusal, clean, log, plain, read_output  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MANIFEST = "bee/tests/project.json"
+MANIFEST_BYTES = 64 * 1024
+KIND_FILES = ("tests_play.sh", "tests_steps.c")  # the registry's, mounted read-only in the kind's containers
+PATH = reference.PATH
+NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")  # a case's name: cases/<name>.case
+SUFFIX = ".case"
+STANDARDS = ("c89", "c99", "c11", "c17", "gnu89", "gnu99", "gnu11", "gnu17")
+# Every number of the manifest lies between a floor and a cap of the kind's own: (floor, cap).
+NUMBERS = {"floor": (1, 1000), "cases_most": (1, 20000), "case_bytes": (16, 1 << 20), "answer_bytes": (1, 1 << 20),
+           "mutants_most": (1, 50000), "steps": (1000, 10 ** 10), "run_seconds": (1, 60), "build_seconds": (10, 1800),
+           "play_seconds": (10, 1800), "memory_mb": (128, 4096), "output_mb": (16, 4096), "jobs": (1, 16)}
+FIELDS = {"library", "include", "driver", "cases", "std", *NUMBERS}
+STATUS_MOST = 63      # a driver's own exit statuses: 0 to 63; the kind's own are above (tests_play.sh, run)
+STEPS_STATUS = 99     # past the step budget (tests_steps.c)
+WALL_STATUSES = (124, 137)  # stopped at the time bound of one run (timeout's TERM, then its KILL a little later)
+OVERHEAD = reference.OVERHEAD
+RESULTS_MB = 64       # what one play container may write of answers, coverage and outcomes
+COVERAGE_BYTES = 32 << 20  # gcov's JSON for one file of the library
+STATE = {}            # what the report says of a judgement that stops: the step, the case
+FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
+TMPFS = True          # bounded folders as memory file systems (False only in the tests' own copy, test_tests.py)
+
+
+class TipFault(reference.TipFault):
+    """A failure to judge on the TIP's side: the library, the driver or the tip's own cases failed to build or play as
+    the kind requires (steps 3 and 4), before anything of the candidate's was played. Said as such (`"fault": "tip"`)."""
+
+
+# ---------------------------------------------------------------- the manifest: data, every field checked
+
+def check_manifest(raw):
+    """The manifest as the kind uses it. Anything else than the fields below, in the shapes below: a failure to judge."""
+    if not isinstance(raw, dict) or set(raw) != FIELDS:
+        raise JudgeError("the manifest: exactly the fields " + ", ".join(sorted(FIELDS)))
+    manifest = {"library": reference.paths(raw["library"], "library"), "include": reference.paths(raw["include"], "include", 0),
+                "driver": reference.paths(raw["driver"], "driver")}
+    for name in ("library", "driver"):
+        if not all(path.endswith(".c") for path in manifest[name]):
+            raise JudgeError(f"the manifest's {name}: C files (.c)")
+    if not isinstance(raw["cases"], str) or not PATH.fullmatch(raw["cases"]):
+        raise JudgeError("the manifest's cases: a plain relative path (the folder of the cases)")
+    manifest["cases"] = raw["cases"]
+    if raw["std"] not in STANDARDS:
+        raise JudgeError("the manifest's std: one of " + ", ".join(STANDARDS))
+    manifest["std"] = raw["std"]
+    for name, bounds in NUMBERS.items():
+        manifest[name] = reference.whole(raw[name], bounds, name)
+    sources = manifest["library"] + manifest["include"] + manifest["driver"]
+    # The folder of the cases is where a candidate writes: never a path the library, its headers or the driver are
+    # read from, never under bee/ (the project's own tooling).
+    if reference.within(manifest["cases"], sources + ["bee"]):
+        raise JudgeError("the manifest's cases: a folder of its own, apart from the library, its headers, the driver and bee/")
+    if set(manifest["library"]) & set(manifest["driver"]):
+        raise JudgeError("the manifest: a file is both the library's and the driver's")
+    return manifest
+
+
+def read_manifest(tip):
+    try:
+        data = read_output(tip, MANIFEST, MANIFEST_BYTES)
+    except (Refusal, OSError) as error:
+        raise JudgeError(f"the project's manifest ({MANIFEST}) cannot be read: {clean(str(error), 200)}") from None
+    if data is None:
+        raise JudgeError(f"the project's tip holds no manifest ({MANIFEST})")
+    try:
+        return check_manifest(json.loads(data.decode("utf-8")))
+    except (ValueError, RecursionError) as error:
+        raise JudgeError(f"the project's manifest is not JSON: {clean(str(error), 200)}") from None
+
+
+def budget(manifest):
+    """The worst case of a candidate's whole judgement, in seconds: its three containers each at its time bound."""
+    return manifest["build_seconds"] + 2 * manifest["play_seconds"] + 3 * OVERHEAD
+
+
+# ---------------------------------------------------------------- a case file: its one form
+
+CASE_INPUT = re.compile(rb"input (0|[1-9][0-9]{0,8})\n")
+CASE_ANSWER = re.compile(rb"\nanswer (0|[1-9][0-9]?) (0|[1-9][0-9]{0,8})\n")
+
+
+def parse_case(data, manifest, blame, name):
+    """(input, status, answer) of a case file, which has one form alone, byte for byte:
+        input <n>\\n<the n bytes of the input>\\nanswer <status> <m>\\n<the m bytes of the answer>\\n
+    the numbers in decimal with no leading zero, the status the driver's (0 to 63). Anything else is `blame`'s."""
+    if len(data) > manifest["case_bytes"]:
+        raise blame(f"{name}: larger than the manifest's case_bytes ({manifest['case_bytes']})")
+    first = CASE_INPUT.match(data)
+    if first is None:
+        raise blame(f"{name}: not a case file (its first line is « input <length> »)")
+    at = first.end() + int(first.group(1))
+    second = CASE_ANSWER.match(data, at)
+    if at > len(data) or second is None:
+        raise blame(f"{name}: not a case file (its input is not followed by « answer <status> <length> »)")
+    status, size = int(second.group(1)), int(second.group(2))
+    if status > STATUS_MOST:
+        raise blame(f"{name}: a status above {STATUS_MOST} (the kind's own statuses are above)")
+    if size > manifest["answer_bytes"]:
+        raise blame(f"{name}: an answer longer than the manifest's answer_bytes ({manifest['answer_bytes']})")
+    end = second.end() + size
+    if data[end:] != b"\n":
+        raise blame(f"{name}: not a case file (its answer is not followed by one line feed, and nothing after)")
+    return data[first.end():first.end() + int(first.group(1))], status, data[second.end():end]
+
+
+def frame_case(given, status, answer):
+    """A case file's bytes (parse_case's one form)."""
+    return b"input %d\n%s\nanswer %d %d\n%s\n" % (len(given), given, status, len(answer), answer)
+
+
+def case_path(manifest, name):
+    return f"{manifest['cases']}/{name}{SUFFIX}"
+
+
+def case_of(task_files, manifest):
+    """The case a task names: its files must be exactly one, <cases>/<name>.case. Else the task is the project's error."""
+    files = list(task_files or [])
+    prefix = manifest["cases"] + "/"
+    if len(files) != 1 or not files[0].startswith(prefix) or not files[0].endswith(SUFFIX) \
+            or not NAME.fullmatch(files[0][len(prefix):-len(SUFFIX)]):
+        raise JudgeError(f"the task's files must be exactly one, {prefix}<name>{SUFFIX}")
+    return files[0]
+
+
+# ---------------------------------------------------------------- trees on the host: read as bytes, nothing followed
+
+def tip_cases(tip, manifest):
+    """[(name, input, status, answer)] of the tip's cases, in the order of their names. The folder holds case files and
+    nothing else; a project with no case yet holds no folder (git keeps no empty one)."""
+    folder = manifest["cases"]
+    try:
+        fd = reference.descend(tip, folder.split("/"))
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise JudgeError(f"the tip's folder of cases ({folder}) cannot be read: {clean(str(error), 200)}") from None
+    try:
+        names = sorted(os.listdir(fd))
+    finally:
+        os.close(fd)
+    if len(names) > manifest["cases_most"]:
+        raise JudgeError(f"the tip holds more cases than the manifest's cases_most ({manifest['cases_most']})")
+    cases, inputs = [], {}
+    for entry in names:
+        name = entry[:-len(SUFFIX)] if entry.endswith(SUFFIX) else None
+        if name is None or not NAME.fullmatch(name):
+            raise JudgeError(f"the tip's folder of cases holds {clean(entry, 80)}, which is no case file (<name>{SUFFIX})")
+        path = f"{folder}/{entry}"
+        try:
+            mode = os.lstat(os.path.join(tip, path)).st_mode
+            data = read_output(tip, path, manifest["case_bytes"] + 1) if stat.S_ISREG(mode) else None
+        except (Refusal, OSError) as error:
+            raise JudgeError(f"the tip's case {path}: {clean(str(error), 200)}") from None
+        if data is None:
+            raise JudgeError(f"the tip's case {path} is not a plain file")
+        given, status, answer = parse_case(data, manifest, JudgeError, f"the tip's case {path}")
+        if given in inputs:
+            raise JudgeError(f"the tip's cases {inputs[given]} and {name} have the same input")
+        inputs[given] = name
+        cases.append((name, given, status, answer))
+    return cases
+
+
+def only_the_case_is_new(tip, candidate, path):
+    """Refusal unless the candidate's tree is the tip's plus one plain file at `path`, which the tip does not hold (and
+    the folders that lead to it, where the tip holds none): a case is a new file, or nothing."""
+    if os.path.lexists(os.path.join(tip, path)):
+        raise Refusal(f"the tip already holds {path}: a candidate's case is a new file")
+    ours = reference.snapshot(tip)
+    try:
+        theirs = reference.snapshot(candidate)
+    except JudgeError:
+        raise Refusal("the candidate's tree holds too many entries to be read") from None
+    what = theirs.pop(path, None)
+    if what is None or what[0] != "file":
+        raise Refusal(f"the candidate's tree holds no plain file at {path}")
+    parts = path.split("/")
+    for depth in range(1, len(parts)):
+        folder = "/".join(parts[:depth])
+        if folder not in ours and theirs.get(folder) == ("folder",):
+            del theirs[folder]
+    if ours != theirs:
+        raise Refusal("the candidate changes something else than its one new case file")
+    for relative, seen in ours.items():
+        if seen[0] == "file" and not reference.same_bytes(os.path.join(tip, relative), os.path.join(candidate, relative)):
+            raise Refusal("the candidate changes something else than its one new case file")
+
+
+# ---------------------------------------------------------------- the mutants: made here, from the tip's library
+
+PUNCTUATORS = sorted(("...", "<<=", ">>=", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "*=", "/=", "%=",
+                      "+=", "-=", "&=", "^=", "|=", "##", "[", "]", "(", ")", "{", "}", ".", "&", "*", "+", "-", "~", "!",
+                      "/", "%", "<", ">", "^", "|", "?", ":", ";", "=", ",", "#"), key=len, reverse=True)
+# Each operator a mutant may put in its place, in this order: the mutants are made in the order of the library's files,
+# then of the places in a file, then of this table.
+REPLACEMENTS = {"<": ("<=", ">="), "<=": ("<", ">"), ">": (">=", "<="), ">=": (">", "<"), "==": ("!=",), "!=": ("==",),
+                "&&": ("||",), "||": ("&&",), "+": ("-",), "-": ("+",), "*": ("/",), "/": ("*",), "%": ("*",),
+                "++": ("--",), "--": ("++",), "+=": ("-=",), "-=": ("+=",)}
+# A « * » is a product only after an operand: an identifier that is no word of these, a number, a literal, « ) » or
+# « ] ». Anywhere else it is a pointer's declarator or a pointer read: no mutant there (it would never compile, or be
+# another operator's mutant).
+TYPE_WORDS = {"char", "short", "int", "long", "float", "double", "void", "signed", "unsigned", "const", "volatile",
+              "restrict", "_Bool", "size_t", "struct", "union", "enum", "static", "extern", "register", "auto", "return",
+              "sizeof", "case", "goto", "else", "do"}
+DECIMAL = re.compile(r"(0|[1-9][0-9]{0,17})([uUlL]{0,3})\Z")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+NUMBER = re.compile(r"\.?[0-9](?:[eEpP][+-]|[0-9A-Za-z_.])*")
+
+
+def tokens(text):
+    """[(offset, token)] of C source text (bytes read as Latin-1, one character a byte), comments, string and character
+    literals, white space and preprocessing lines left out: the places a mutant may change. A text the reading cannot
+    end (a comment or a literal that never closes) is the project's: JudgeError."""
+    found, at, size, line_start = [], 0, len(text), True
+    while at < size:
+        c = text[at]
+        if c == "\n":
+            at, line_start = at + 1, True
+            continue
+        if c in " \t\r\f\v":
+            at += 1
+            continue
+        if text.startswith("/*", at):
+            end = text.find("*/", at + 2)
+            if end < 0:
+                raise JudgeError("a comment of the library never ends")
+            at = end + 2
+            continue
+        if text.startswith("//", at):
+            while at < size and text[at] != "\n":
+                at += 2 if text.startswith("\\\n", at) else 1
+            continue
+        if c == "#" and line_start:  # a preprocessing line, its continuations included: no mutant there
+            while at < size and text[at] != "\n":
+                if text.startswith("/*", at):
+                    end = text.find("*/", at + 2)
+                    if end < 0:
+                        raise JudgeError("a comment of the library never ends")
+                    at = end + 2
+                else:
+                    at += 2 if text.startswith("\\\n", at) else 1
+            continue
+        line_start = False
+        word = IDENTIFIER.match(text, at)
+        if word and text[word.end():word.end() + 1] in ("'", '"') and word.group() in ("L", "u", "U", "u8"):
+            at = word.end()
+            c = text[at]
+        elif word:
+            found.append((at, word.group()))
+            at = word.end()
+            continue
+        if c in "'\"":
+            end = at + 1
+            while end < size and text[end] != c:
+                if text[end] == "\n":
+                    raise JudgeError("a literal of the library does not end on its line")
+                end += 2 if text[end] == "\\" else 1
+            if end >= size:
+                raise JudgeError("a literal of the library never ends")
+            found.append((at, "literal"))
+            at = end + 1
+            continue
+        number = NUMBER.match(text, at)
+        if number:
+            found.append((at, number.group()))
+            at = number.end()
+            continue
+        for punctuator in PUNCTUATORS:
+            if text.startswith(punctuator, at):
+                found.append((at, punctuator))
+                at += len(punctuator)
+                break
+        else:
+            found.append((at, c))  # (a character C does not know: compiled as the tip has it, no mutant there)
+            at += 1
+    return found
+
+
+def mutants(sources):
+    """[(file index, offset, length, replacement, line)] of every mutant of the library's files, `sources` [(path, bytes)]
+    in the manifest's order: each operator of REPLACEMENTS by each of its others, each decimal integer constant by the
+    next one up and the next one down (0 by 1). A mutant that does not compile is stillborn: the build says so."""
+    made = []
+    for index, (_, data) in enumerate(sources):
+        text = data.decode("latin-1")
+        found = tokens(text)
+        for position, (offset, token) in enumerate(found):
+            previous = found[position - 1][1] if position else ""
+            if token in REPLACEMENTS:
+                operand = previous in (")", "]", "literal") or bool(NUMBER.fullmatch(previous)) \
+                    or (bool(IDENTIFIER.fullmatch(previous)) and previous not in TYPE_WORDS)
+                if token == "*" and not operand:
+                    continue  # (a declarator, or a pointer read: never a product)
+                choices = REPLACEMENTS[token]
+            else:
+                number = DECIMAL.match(token)
+                if number is None:
+                    continue
+                value, suffix = int(number.group(1)), number.group(2)
+                choices = (f"{value + 1}{suffix}",) + ((f"{value - 1}{suffix}",) if value else ())
+            line = text.count("\n", 0, offset) + 1
+            made += [(index, offset, len(token), choice, line) for choice in choices]
+    return made
+
+
+# ---------------------------------------------------------------- coverage: gcov's JSON, read on the host
+
+def coverage(data, path):
+    """(lines, branches) gcov's JSON says the runs covered in the library's file `path`: {(path, function, line)} of
+    each line run at least once, {(path, function, line, branch)} of each branch taken at least once."""
+    try:
+        report = json.loads(data.decode("utf-8"))
+        files = [entry for entry in report["files"] if entry["file"] == path]
+        lines, branches = set(), set()
+        for entry in files:
+            for line in entry["lines"]:
+                where = (path, str(line.get("function_name", "")), int(line["line_number"]))
+                if int(line["count"]) > 0:
+                    lines.add(where)
+                for number, branch in enumerate(line.get("branches", [])):
+                    if int(branch["count"]) > 0:
+                        branches.add(where + (number,))
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        raise JudgeError(f"gcov's report on {path} cannot be read: {clean(str(error), 200)}") from None
+    return lines, branches
+
+
+def gains(tip, new):
+    """{function: (new lines, new branches)}: what the candidate's case covers that the tip's cases do not, by function."""
+    found = {}
+    for which, (ours, theirs) in enumerate(zip(tip, new)):
+        for item in theirs - ours:
+            key = f"{item[0]}:{item[1]}"
+            counts = found.setdefault(key, [0, 0])
+            counts[which] += 1
+    return {key: tuple(value) for key, value in found.items()}
+
+
+# ---------------------------------------------------------------- containers
+
+def launch_in_docker(steps, command, mounts, pids, seconds, blame, what):
+    return reference.launch(steps.docker, command, mounts, pids, seconds, blame, what)
+
+
+LAUNCH = launch_in_docker  # (the tests' own copy runs the same commands without Docker: test_tests.py)
+
+
+class Steps:
+    """The containers of one judgement: the image, the manifest's bounds, the work folder."""
+
+    def __init__(self, image, manifest, work):
+        self.docker = container.Docker(image, memory=f"{manifest['memory_mb']}m") if image else None
+        self.manifest, self.work, self.count = manifest, work, 0
+
+    def folder(self, name):
+        self.count += 1
+        return os.path.join(self.work, f"{self.count:03d}-{name}")
+
+    @contextlib.contextmanager
+    def bounded(self, name, megabytes):
+        path = self.folder(name)
+        if TMPFS:
+            with reference.bounded_folder(path, megabytes) as path:
+                yield path
+            return
+        os.mkdir(path)
+        os.chmod(path, 0o777)
+        try:
+            yield path
+        finally:
+            shutil.rmtree(path, ignore_errors=True)
+
+    def run(self, command, mounts, seconds, blame, what):
+        return LAUNCH(self, command, mounts, 8 * self.manifest["jobs"] + 64, seconds, blame, what)
+
+    def lists(self, name, entries):
+        folder = self.folder(name)
+        for file_name, lines in entries.items():
+            reference.keep_file(folder, file_name, "".join(f"{line}\n" for line in lines).encode())
+        return folder
+
+
+def kind_folder(steps):
+    folder = steps.folder("kind")
+    for name in KIND_FILES:
+        with open(os.path.join(HERE, name), "rb") as f:
+            reference.keep_file(folder, name, f.read())
+    return folder
+
+
+def inputs_folder(steps, numbered):
+    folder = steps.folder("cases")
+    os.makedirs(folder)
+    os.chmod(folder, 0o755)
+    for number, given in numbered:
+        reference.keep_file(folder, f"c{number}.in", given)
+    return folder
+
+
+NUMBER_TEXT = r"(0|[1-9][0-9]{0,9})"
+# One line of a play's outcomes: a mutant no case killed; a kill, by the case numbered and the killing run's status; a
+# run stopped by the clock, or two answers for one input (unstable), on the case numbered.
+OUTCOME = re.compile(rf"none {NUMBER_TEXT}|kill {NUMBER_TEXT} {NUMBER_TEXT} {NUMBER_TEXT}|(wall|unstable) {NUMBER_TEXT} {NUMBER_TEXT}")
+
+
+def read_play(results, numbers, played, library, manifest, blame):
+    """What one play container left: {case number: (status, answer, stable)} of the library as the tip holds it,
+    (lines, branches) of its coverage, {mutant: (outcome, case number or None, the killing run's status or None)}. Anything missing or ill-formed is
+    `blame`'s: the container is the kind's own commands."""
+    def need(relative, most):
+        try:
+            data = read_output(results, relative, most)
+        except Refusal as error:
+            raise blame(f"the play: {clean(str(error), 200)}") from None
+        if data is None:
+            raise blame(f"the play left no {relative}")
+        return data
+    need("played", 0)
+    answers = {}
+    for number in numbers:
+        status = need(f"p/c{number}.st", 8).decode("ascii", "replace").strip()
+        if not status.isdigit():
+            raise blame(f"the play left no status for case {number}")
+        answers[number] = (int(status), need(f"p/c{number}.out", manifest["answer_bytes"] + 1024),
+                           read_output(results, f"p/c{number}.unstable", 0) is None)
+    lines, branches = set(), set()
+    for index, path in enumerate(library):
+        more_lines, more_branches = coverage(need(f"coverage{index}.json", COVERAGE_BYTES), path)
+        lines |= more_lines
+        branches |= more_branches
+    outcomes, said_lines = {}, 0
+    for shard in range(manifest["jobs"]):
+        need(f"kills{shard}.done", 0)
+        for line in need(f"kills{shard}", 16 << 20).decode("ascii", "replace").splitlines():
+            said, said_lines = OUTCOME.fullmatch(line), said_lines + 1
+            if said is None:
+                raise blame("the play wrote an outcome that is not well formed")
+            if said.group(1) is not None:
+                outcomes[int(said.group(1))] = ("none", None, None)
+            elif said.group(2) is not None:
+                outcomes[int(said.group(2))] = ("kill", int(said.group(3)), int(said.group(4)))
+            else:
+                outcomes[int(said.group(6))] = (said.group(5), int(said.group(7)), None)
+    if said_lines != len(played) or sorted(outcomes) != sorted(played) or any(case is not None and case not in numbers for _, case, _ in outcomes.values()):
+        raise blame("the play's outcomes are not one for each mutant played")
+    return answers, (lines, branches), outcomes
+
+
+# ---------------------------------------------------------------- one judgement
+
+def image_of():
+    return container.image_id(container.build_image((), os.environ.get("BEE_JUDGE_NETWORK")))
+
+
+def judge(args, work):
+    """One judgement, step by step (docs/tests-judge.md). Returns the report's figures; Refusal: code 1; JudgeError: code 2."""
+    container.new_judgement()
+    STATE["step"] = 1
+    manifest = read_manifest(args.tip)
+    path = case_of(args.task_file, manifest)
+    STATE["case"] = path
+    needed = budget(manifest)
+    if needed > args.budget:
+        raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
+    cases = tip_cases(args.tip, manifest)
+    if not args.tip_itself:  # what can be told of a candidate without running anything is told first
+        only_the_case_is_new(args.tip, args.candidate, path)
+        try:
+            data = read_output(args.candidate, path, manifest["case_bytes"])
+        except Refusal as error:
+            raise Refusal(f"{path}: larger than the manifest's case_bytes ({manifest['case_bytes']}), or not a plain file: "
+                          f"{clean(str(error), 200)}") from None
+        new = parse_case(data, manifest, Refusal, path)
+        same = next((name for name, given, _, _ in cases if given == new[0]), None)
+        if same is not None:
+            raise Refusal(f"{path}: the same input as the tip's case {same}: it adds nothing")
+    if len(cases) + 1 > manifest["cases_most"] and not args.tip_itself:
+        raise Refusal(f"the tip holds the manifest's cases_most ({manifest['cases_most']}): no case more is taken")
+
+    STATE["step"] = 2
+    steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
+    sources = steps.folder("sources")
+    listed = manifest["library"] + manifest["include"] + manifest["driver"]
+    reference.copy_paths(args.tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), sources, JudgeError)
+    library = []
+    for relative in manifest["library"]:
+        with open(os.path.join(sources, relative), "rb") as f:
+            library.append((relative, f.read()))
+    made = mutants(library)
+    if len(made) > manifest["mutants_most"]:
+        raise JudgeError(f"the library gives {len(made)} mutants, above the manifest's mutants_most ({manifest['mutants_most']}): "
+                         "every mutant is played, so the manifest allows them all, or the library is cut into fewer files")
+    kind = kind_folder(steps)
+    plan = steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
+                                "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
+    memory_kb = max(65536, manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1))
+
+    STATE["step"] = 3
+    with steps.bounded("built", manifest["output_mb"]) as built:
+        steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
+                   str(manifest["jobs"])], [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)],
+                  manifest["build_seconds"], TipFault, "the build of the library and its mutants")
+        try:
+            if read_output(built, "built", 0) is None or read_output(built, "plain", manifest["output_mb"] << 20) is None:
+                raise TipFault("the build of the library left no binary")
+            stillborn = {n for n in range(len(made)) if read_output(built, f"m/{n}.stillborn", 0) is not None}
+            living = [n for n in range(len(made)) if n not in stillborn]
+            if any(not os.path.isfile(os.path.join(built, "m", str(n))) for n in living):
+                raise TipFault("the build of the mutants left a mutant neither built nor stillborn")
+        except Refusal as error:
+            raise TipFault(f"the build: {clean(str(error), 200)}") from None
+        figures = FIGURES  # (what is measured so far, in the report whatever the outcome)
+        figures.update({"cases": len(cases), "mutants": len(made), "stillborn": len(stillborn)})
+        log(f"{len(made)} mutants, {len(stillborn)} stillborn, {len(cases)} cases at the tip")
+
+        STATE["step"] = 4
+        numbers = list(range(len(cases)))
+        tip_answers, tip_cover, tip_outcomes = play(steps, sources, plan, built, kind, manifest, numbers,
+                                                    [given for _, given, _, _ in cases], living, TipFault, "the tip's cases")
+        for number, (name, _, status, answer) in enumerate(cases):
+            said_status, said, stable = tip_answers[number]
+            if not stable:
+                raise TipFault(f"the library does not answer the tip's case {name} the same way twice")
+            if said_status > STATUS_MOST:
+                raise TipFault(f"the library's run on the tip's case {name} ends with status {said_status} "
+                               f"({'past the step budget' if said_status == STEPS_STATUS else 'stopped at its time bound' if said_status in WALL_STATUSES else 'a signal, or the kind own status'})")
+            if (said_status, said) != (status, answer):
+                raise TipFault(f"the tip's case {name}: its answer is not the library's")
+        for mutant, (outcome, case, _) in sorted(tip_outcomes.items()):
+            if outcome in ("wall", "unstable"):
+                raise TipFault(f"mutant {mutant} on the tip's case {cases[case][0]}: "
+                               + ("stopped at the time bound of one run (never a kill: a failure to judge)" if outcome == "wall"
+                                  else "two answers for one input (a kill must be the same twice)"))
+        killed = {mutant for mutant, (outcome, _, _) in tip_outcomes.items() if outcome == "kill"}
+        survivors = [mutant for mutant in living if mutant not in killed]
+        figures.update({"killed_tip": len(killed), "killed_tip_by_steps": sum(1 for outcome, _, status in tip_outcomes.values() if status == STEPS_STATUS),
+                        "lines_tip": len(tip_cover[0]), "branches_tip": len(tip_cover[1])})
+        log(f"the tip's cases kill {len(killed)} of {len(living)} mutants and cover {len(tip_cover[0])} lines and "
+            f"{len(tip_cover[1])} branches")
+        if args.tip_itself:
+            STATE["step"] = 6
+            return {**figures, "killed_new": 0, "killed_new_by_steps": 0, "new_lines": 0, "new_branches": 0}
+
+        STATE["step"] = 5
+        number = len(cases)
+        new_answers, new_cover, new_outcomes = play(steps, sources, plan, built, kind, manifest, [number], [new[0]], survivors,
+                                                    JudgeError, "the candidate's case")
+    STATE["step"] = 6
+    said_status, said, stable = new_answers[number]
+    if said_status in WALL_STATUSES:
+        raise JudgeError(f"{path}: the library's run on its input was stopped at the time bound of one run (a failure to judge)")
+    if not stable:
+        raise Refusal(f"{path}: the library does not answer its input the same way twice")
+    if said_status == STEPS_STATUS:
+        raise Refusal(f"{path}: the library's run on its input passes the step budget ({manifest['steps']})")
+    if said_status > STATUS_MOST:
+        raise Refusal(f"{path}: the library's run on its input ends with status {said_status} (a crash is a bug: bugs are not "
+                      "taken at this level)")
+    if (said_status, said) != new[1:]:
+        raise Refusal(f"{path}: its expected answer is not the library's")
+    found = gains(tip_cover, new_cover)
+    best = max(found.items(), key=lambda item: (max(item[1]), item[0]), default=("", (0, 0)))
+    figures.update({"new_lines": max((lines for lines, _ in found.values()), default=0),
+                    "new_branches": max((branches for _, branches in found.values()), default=0)})
+    log(f"its case covers, beyond the tip's, at most {figures['new_lines']} lines and {figures['new_branches']} branches of one "
+        f"function ({best[0] or 'none'})")
+    if max(figures["new_lines"], figures["new_branches"]) < manifest["floor"]:
+        raise Refusal(f"{path}: it covers, in no function, the manifest's floor ({manifest['floor']}) of new lines or of new "
+                      f"branches (at most {figures['new_lines']} lines, {figures['new_branches']} branches)")
+    for mutant, (outcome, _, _) in sorted(new_outcomes.items()):
+        if outcome in ("wall", "unstable"):
+            raise JudgeError(f"mutant {mutant} on the candidate's case: "
+                             + ("stopped at the time bound of one run (never a kill: a failure to judge)" if outcome == "wall"
+                                else "two answers for one input (a kill must be the same twice)"))
+    figures["killed_new"] = sum(1 for outcome, _, _ in new_outcomes.values() if outcome == "kill")
+    figures["killed_new_by_steps"] = sum(1 for _, _, status in new_outcomes.values() if status == STEPS_STATUS)
+    if not figures["killed_new"]:
+        raise Refusal(f"{path}: it kills no mutant the tip's cases leave alive ({len(survivors)} of them)")
+    log(f"its case kills {figures['killed_new']} mutants the tip's cases leave alive")
+    return figures
+
+
+def play(steps, sources, plan, built, kind, manifest, numbers, given, played, blame, what):
+    """One play container: the cases numbered `numbers` (their inputs `given`), the mutants `played` on them."""
+    cases = inputs_folder(steps, zip(numbers, given))
+    lists = steps.lists("play", {"cases": numbers, "play": played})
+    for name in ("library", "driver", "include"):
+        shutil.copyfile(os.path.join(plan, name), os.path.join(lists, name))
+        os.chmod(os.path.join(lists, name), 0o644)
+    with steps.bounded("work", manifest["output_mb"]) as work, steps.bounded("results", RESULTS_MB) as results:
+        steps.run(["sh", "/kind/tests_play.sh", "play", "/src", "/plan", "/bin", "/cases", "/work", "/results", manifest["std"],
+                   str(manifest["run_seconds"]), str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1)),
+                   str(manifest["jobs"])],
+                  [(sources, "/src", True), (lists, "/plan", True), (built, "/bin", True), (cases, "/cases", True), (kind, "/kind", True),
+                   (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}")
+        return read_play(results, numbers, played, manifest["library"], manifest, blame)
+
+
+def write_report(path, report):
+    """The report, whole or not at all."""
+    if not path:
+        return
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=folder, prefix=".tests-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def stopped(number, frame):
+    """SIGTERM's handler, as the reference kind's: the judgement unwinds (its bounded folders given back), code 2."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise SystemExit(2)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Bee's judge of the tests kind, data level: one new case file.")
+    parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
+    parser.add_argument("--candidate", help="the candidate's tree, written out")
+    parser.add_argument("--task-file", action="append", help="the file the task lists: <cases>/<name>.case")
+    parser.add_argument("--budget", type=int, default=3600, help="seconds a whole judgement of this project is given")
+    parser.add_argument("--tip-itself", action="store_true", help="the commit judged is the tip's: does the machine work?")
+    parser.add_argument("--workdir", help="where this judgement's folders are made")
+    parser.add_argument("--json", help="where the report is written")
+    parser.add_argument("--keep", action="store_true", help="keep the work folder")
+    parser.add_argument("--image-only", action="store_true", help="prepare the image, and stop")
+    args = parser.parse_args(argv)
+    if args.image_only:
+        read_manifest(args.tip)
+        log("image ready: " + image_of())
+        return 0
+    if not args.tip_itself and not args.candidate:
+        raise JudgeError("--candidate is needed, unless --tip-itself")
+    if args.workdir:
+        os.makedirs(args.workdir, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="tests-", dir=args.workdir)
+    os.chmod(work, 0o755)
+    signal.signal(signal.SIGTERM, stopped)
+    STATE.clear()
+    FIGURES.clear()
+    try:
+        figures = judge(args, work)
+    finally:
+        if args.keep:
+            log(f"work folder kept: {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+    write_report(args.json, {"kind": "tests", "code": 0, **STATE, **figures})
+    log(f"correct: {figures}")
+    return 0
+
+
+def stop(code, message, json_path, fault=None):
+    """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
+    message = plain(message, 4000)
+    print(message, file=sys.stderr)
+    try:
+        write_report(json_path, {"kind": "tests", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE, **FIGURES})
+    except (OSError, ValueError):
+        pass
+    return code
+
+
+def outcome_of(argv=None):
+    """main's outcome as the exit code, every error said as the kind says it (the command line's own entry, and the tests')."""
+    where = next((argv[i + 1] for i, word in enumerate(argv[:-1]) if word == "--json"), None) if argv else None
+    try:
+        return main(argv)
+    except Refusal as refusal:
+        return stop(1, f"judge: REFUSED: {clean(str(refusal), 2000)}", where)
+    except TipFault as error:
+        return stop(2, f"judge: failure to judge, on the tip's side (not the candidate's): {clean(str(error), 2000)}", where, "tip")
+    except MachineFailure as error:
+        return stop(2, f"judge: failure to judge, of the machine: {clean(str(error), 2000)}", where)
+    except JudgeError as error:
+        return stop(2, f"judge: failure to judge: {clean(str(error), 2000)}", where)
+    except Exception:  # noqa: BLE001 — a defect of the judge itself: never a success, never a raw trace
+        return stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where)
+
+
+if __name__ == "__main__":
+    sys.exit(outcome_of(sys.argv[1:]))

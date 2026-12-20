@@ -1,0 +1,5 @@
+input 3
+8/0
+answer 0 24
+error: division by zero
+
