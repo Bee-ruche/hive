@@ -363,12 +363,28 @@ private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (th
   CHECKED=""
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] \
     || { rm -rf "$base.checked" && mkdir "$base.checked" && printf '%s\n' "$digest" > "$base.checked/digest"; } || return 0
+  # (a check its self-test has not proven, for these very bytes, says nothing: publish yes is the orders' default, so the
+  # proof the person saw hold is the gate before any publication alone. Read before any word kept, so that no pass kept
+  # from before stands for a check not proven now. The record is private-check.sh --self-test's own, .check-proven,
+  # written by controller.sh install; a check changed since, or never proven, is « cannot not-proven », kept so that the
+  # item is told once, and read again at every try (held_cannot), so that a self-test run meanwhile counts at the next
+  # tick. A guard against error, as the record is a file of this machine.)
+  local proven_ bytes_
+  if command -v sha256sum > /dev/null 2>&1; then bytes_="$(sha256sum < "$TICK_WORK/check")"; else bytes_="$(shasum -a 256 < "$TICK_WORK/check")"; fi
+  bytes_="${bytes_%% *}"
+  proven_="$( { [ -f "$base.check-proven" ] && [ ! -L "$base.check-proven" ] && head -c 400 "$base.check-proven"; } 2>/dev/null | head -n 1)"
+  if ! [[ "$bytes_" =~ ^[0-9a-f]{64}$ && "$proven_" =~ ^proven\ at=[0-9TZ:-]{20}\ check=$bytes_\ commit=[0-9a-f]{40}\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]]; then
+    CHECKED="cannot not-proven"
+    printf '%s\n' "$CHECKED" | put "$kept"
+    return 0
+  fi
   if [ -f "$kept" ] && [ ! -L "$kept" ]; then
     said="$(head -n 1 "$kept")"
-    # (a pass kept; a fail kept CHECK_FAIL_MINUTES, then run again, so that no revert rests on an old word; a cannot an hour)
+    # (a pass kept; a fail kept CHECK_FAIL_MINUTES, then run again, so that no revert rests on an old word; a cannot an
+    # hour, but not-proven, which the check now proven runs past)
     if [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
        || { [[ "$said" =~ ^fail\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +"$CHECK_FAIL_MINUTES" 2>/dev/null)" ]; } \
-       || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
+       || { [[ "$said" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] && [ "$said" != "cannot not-proven" ] && [ -z "$(find "$kept" -maxdepth 0 -mmin +60 2>/dev/null)" ]; }; then
       CHECKED="$said"; return 0
     fi
     was="$said"
@@ -418,14 +434,15 @@ private_check() {  # private_check COMMIT PUBLISHED [KEY]: the private check (th
 }
 
 held_cannot() {  # held_cannot COMMIT PUBLISHED: 0 when the newest word kept for COMMIT (under this digest) is a cannot due for
-  # another try: held against another published tip, or an hour old (a told item whose check could not run is run again,
-  # though due names it HELD)
+  # another try: held against another published tip, or an hour old, or « not-proven » (a told item whose check could not
+  # run is run again, though due names it HELD)
   local newest
   [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] || return 1
   # shellcheck disable=SC2012
   newest="$(ls -t "$base.checked/$1-"* 2>/dev/null | head -n 1)"
   [ -n "$newest" ] && [ -f "$newest" ] && [ ! -L "$newest" ] || return 1
   [[ "$(head -n 1 "$newest")" =~ ^cannot\ [a-z0-9-]{1,40}$ ]] || return 1
+  [ "$(head -n 1 "$newest")" != "cannot not-proven" ] || return 0  # (read again at every tick: the gate alone, no run, until a self-test proves it)
   [ "$newest" != "$base.checked/$1-${2:0:12}" ] || [ -n "$(find "$newest" -maxdepth 0 -mmin +60 2>/dev/null)" ]
 }
 

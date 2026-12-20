@@ -13003,10 +13003,11 @@ PROGRESS_CSS = SOBER_CSS
 PROGRESS_MARKS = {"done": "✓", "todo": "▢", "blocked": "·", "check": "?", "yours": "▢"}
 PROGRESS_WORDS = {"done": "done", "todo": "to do", "blocked": "waits", "check": "not read", "yours": "waiting for your merge"}
 PROGRESS_PREREQUISITES = "Prerequisites: tools/hive/preflight.sh reads them, in your own terminal (the doctor does not)"
-# The controller publishing alone: the orders' publish yes, set by a second pull request once the private check is proven
+# The controller publishing alone: the orders' publish yes, their default since 20 December 2026, which acts once the private
+# check is proven (the tick runs no check its self-test has not proven); the person's to cut by a pull request that sets no
 # (the architect's guide, section 11, step 4). Shown in step 4, never counted (a project may keep publish no, and nothing
 # waits on it), never ready from the clone's branches (the person's own merge), and never what is done now.
-PROGRESS_PUBLISH_ALONE = "The controller may publish alone (publish yes, once the private check is proven)"
+PROGRESS_PUBLISH_ALONE = "The controller may publish alone (publish yes, the default, once the private check is proven)"
 PROGRESS_UNCOUNTED = (PROGRESS_PREREQUISITES, PROGRESS_PUBLISH_ALONE)  # (shown, never counted, never what a step waits on)
 PROGRESS_LINES_MOST = 200  # (the doctor's MISSING and WRONG lines the page shows; the rest counted)
 PROGRESS_LANGUAGES = ("en", "fr")
@@ -13039,10 +13040,10 @@ PROGRESS_LABELS = {
                                                     "Vos consignes : ce que le contrôleur peut faire seul"),
     "The watchdog": ("The watchdog: it tells you, even with your machine off, when something has waited too long",
                      "Le chien de garde : il vous prévient, même machine éteinte, quand quelque chose attend depuis trop longtemps"),
-    PROGRESS_PUBLISH_ALONE: ("The controller may publish alone: publish yes in your orders, by a pull request you merge once your "
-                             "private check is proven (not counted)",
-                             "Le contrôleur peut publier seul : publish yes dans vos consignes, par une pull request que vous fusionnez une fois "
-                             "votre vérification privée prouvée (non comptée)"),
+    PROGRESS_PUBLISH_ALONE: ("The controller may publish alone: publish yes in your orders, the default, once your private check is "
+                             "proven; a pull request you merge sets no, to stop it (not counted)",
+                             "Le contrôleur peut publier seul : publish yes dans vos consignes, par défaut, une fois votre vérification "
+                             "privée prouvée ; une pull request que vous fusionnez met no, pour l'arrêter (non comptée)"),
     "Open to others: people named in members.only, or any account": ("Open to others: the people you invite, or anyone",
                                                                       "Ouvert aux autres : les personnes que vous invitez, ou tout le monde"),
 }
@@ -13323,8 +13324,8 @@ def progress_steps(out, seen):
             ("Your standing orders (hive/controller.json)", "done" if said_ok("controller") else "todo", ("Ask your AI for step 4, the controller", None)),
             ("The watchdog", "done" if said_ok("watchdog") else "todo", ("Ask your AI for step 4, the controller", None)),
             (PROGRESS_PUBLISH_ALONE, "done" if said_ok("controller") and publish_alone else "todo",
-             ("Once your private check is proven (controller.sh show says it), merge the pull request your AI prepares that sets "
-              "publish yes in hive/controller.json", None))]),
+             ("Once your private check is proven (controller.sh show says it), the controller publishes alone: publish yes is the "
+              "orders' default; where your orders say no, merge the pull request your AI prepares that sets yes", None))]),
         ("Opening", [
             # (the architect's own decision: people named in members.only beside the owner, or any account, members.only null)
             # (open to every account counts once the doctor reads its guards as the open preset's: an OK of its own on
@@ -18139,8 +18140,10 @@ def due(out, args, project, repo):
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
                     "them by a pull request" + (DUE_SYNC_NO if held_back else ""), key=f"sync:{seen.commit[:12]}")
         elif pull is not None and online:
-            protected = due_touches(repo, hive_tip, pull[1])
-            state = due_pull_state(out, project, pull[0], pull[1], protected is not False, window, asked, args.gh, at, checked=False, ref=seen.published)
+            # (whatever it carries, .github/ and the settings included: its head is the published branch itself, at the
+            # commit publish.sh merges, so it brings nothing the published branch lacks; publish.sh merges it, the person
+            # never: the founder's decision of 20 December 2026)
+            state = due_pull_state(out, project, pull[0], pull[1], False, window, asked, args.gh, at, checked=False, ref=seen.published)
             if state is not None:
                 level, what = state
                 out.say(level, "sync", [("pr", pull[0]), ("commit", pull[1]), ("state", what)],

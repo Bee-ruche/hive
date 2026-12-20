@@ -23,6 +23,7 @@
       "Read(~/.hive/controller/*.seen/check)",
       "Read(~/.hive/controller/*.check-log)",
       "Read(~/.hive/controller/*.check-clone/**)",
+      "Read(~/.hive/controller/*.check-proven)",
       "Read(~/.hive/controller/*.check-work*/**)",
       "Read(~/.hive/controller/*.crontab.previous)"
     ]

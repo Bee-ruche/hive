@@ -59,14 +59,20 @@ bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --pri
 ```
 
 It shows first, and writes nothing and runs no program before the yes (the AI's `--help`, asked to see that it runs as the
-controller calls it, is run after it, before anything is written): the config as it will be (the bootstrap's file, with any `<key>=<value>`
+controller calls it, is run after it, before anything is written): the config as it will be (the file there, or, where
+none is yet, a first one it writes itself of the advised values: the project, gh by its whole path, Docker's bounds 2,
+2g and 3, a pace of 20, the `os-scheduler` mode, a tick's time of 900 seconds and a machine id it draws, with the
+account that publishes named in the command, `account=<login>`, never guessed; then any `<key>=<value>`
 given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
 check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
 kept), and the self-test it then runs; GitHub is asked nothing before the yes (the entry's minutes, half-way between the
 project's runs, are asked after it, with the gh of the config as it is written). On the yes it writes the config (the tick's own rules reading it, as for `set`),
 then at once the entry with the digest of the files just written, which no one types: the entry and the config cannot
-disagree, and no tick falls between them; then it runs the check's self-test ("Its self-test, and its record", below),
-not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
+disagree, and no tick falls between them; then it asks whether the AI is signed in as cron runs the entry (`<ai> auth status`, with cron's environment alone:
+HOME, the user's names, a short PATH with the entry's `--path` folders, no token variable; no model called; only whether
+it says `"loggedIn": true` is kept, never its answer, which holds the account's address); then it runs the check's
+self-test ("Its self-test, and its record", below), in a folder of its own under `~/.hive/controller/` (what an earlier
+one left there taken away first, removed again after), not again for bytes and commits it already proved, and ends with one summary, each part `DONE` or `NOT DONE` and what to
 do (status 1 when one is not done). Run again, it writes the same entry: never a second one. The crontab as it was before the first install
 is kept as `<owner>__<name>.crontab.previous`, never written over by a later one: where it cannot be kept, no entry is
 written. A `crontab -l` that fails other than for having no crontab yet is no empty
@@ -463,6 +469,13 @@ writes its word on a line of the `.out` (any other line of that shape is taken o
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
 ```
 
+**Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
+`<owner>__<name>.check-proven` ("Its self-test, and its record", below): where it does not name these very bytes (no
+self-test held, or the check changed since), the check is not run and its word is `cannot not-proven`, kept an hour as
+any `cannot`. `publish` is `yes` by default, so this record, which `controller.sh install` writes once the person's
+self-test held, is what stands before any publication alone; the record is a file of this machine, a guard against
+error, not a proof the person typed anything.
+
 The command is run as `<check> <commit> <published> <word file>`: the accepted commit, the published branch's tip the
 tick read with the orders, and the file it writes its word to. Its contract: it checks the work the range brings
 (`git diff <published>...<commit>`: an empty range is `CANNOT`), with cases or data the bees never saw (seeds it draws
@@ -557,8 +570,10 @@ meanwhile waits, `WAIT busy`), and refuses to start while a tick holds it. When 
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
 while the bytes are those it recorded; « NOT PROVEN » otherwise. Any program of the machine could write that file: it is
 what the record says, which the person's AI tells them, asking them to confirm they ran the self-test, so that no later
-session makes the proof again on its own. It is a guard against redoing work and against error, never the person's word: the pull request that sets `publish` yes stays
-theirs to merge (the architect's guide, section 11, step 4). While `publish` is `no`, the tick runs no check at all, and
+session makes the proof again on its own. It is a guard against redoing work and against error, never the person's word.
+The tick runs no check this record does not name ("Only a proven check speaks", above): with `publish` yes, the orders'
+default, the person's self-test is what lets the controller publish alone, and `publish` no, by a pull request they
+merge, is how they stop it (the architect's guide, section 11, step 3). While `publish` is `no`, the tick runs no check at all, and
 `publish.sh` refuses every commit (`REFUSED … state=orders-no`, its hint naming that pull request), passes kept from
 before included.
 
@@ -678,7 +693,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
-| `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the person merges: nothing more (it opens none beside it). |
+| `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the architect's AI merges (`routine-merge.sh`, not yours to run): nothing more (it opens none beside it). |
 | `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
@@ -700,9 +715,13 @@ branch is that very commit's tree (else `PERSON state=moved`: the person reverts
 person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell
 the person, revert nothing.
 
-**Who merges what.** `publish.sh` and `cutter.sh` are the only scripts of the hive that merge, and they refuse, by path,
-any pull request that changes `.github/`, `hive/project.json` or `hive/controller.json` (`cutter.sh` merges nothing but
-the tasks and the backlog); the revert's and the pin's pull requests are merged by no script at all. The controller's
+**Who merges what.** `publish.sh` and `cutter.sh` are the only scripts of the hive the controller merges with, and they
+refuse, by path, any publication or cut that changes `.github/`, `hive/project.json` or `hive/controller.json`
+(`cutter.sh` merges nothing but the tasks and the backlog); the sync, which brings the published branch into the hive's
+at the published branch's very commit, carries whatever the published branch holds, those paths included, and
+`publish.sh` merges it all the same (the founder's decision of 20 December 2026: the syncs are no longer the person's).
+The architect's AI has one more, `tools/hive/routine-merge.sh`, for a sync from `hive-pr/sync`, the backlog and a
+launch's mend, which the session's rights do not name and which refuses to run in it; the revert's and the pin's pull requests are merged by no script at all. The controller's
 headless session runs those scripts and nothing else of the kind: its rights (`tools/hive/controller-settings.json`,
 "The session's rights" above) let it run the hive's own scripts by their whole commands, and no `gh`, `git` or `docker`
 of its own. That is the barrier, the scripts and the session's rights together, and it is aimed at one thing: text that
