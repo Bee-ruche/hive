@@ -746,6 +746,22 @@ class TestThePage(Case):
         self.assertNotIn(copied.upper(), text)
         self.assertNotIn("The project&#x27;s page", articles[2], "no page address made from a name of no owner/name shape")
         self.assertEqual(text.count('<span class="chip">judge: unknown</span>'), 2)
+        # The filter, at best: a line's words in full-width letters, or its other words alone, are read as the line's; a
+        # description with none of them is shown.
+        wide = "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in "Work for the HIVE on x/y")
+        self.assertNotEqual(wide.lower(), "work for the hive on x/y")
+        for description in (wide, "Run it with me,  one TASK now", "\u3000work\u3000for the hive\u00a0on"):
+            with self.subTest(description=description):
+                self.assertTrue(home.holds_entry_words(description))
+                shown = home.render([{"repository": "o/p", "kind": "common", "description": description}], 1, NOW)
+                self.assertIn(f'<p class="soft">{html.escape(home.HIDDEN)}</p>', shown)
+                self.assertNotIn("The project says:", shown)
+        for description in ("Work for the hivemind", "One task at a time, for the hive", None, 7):
+            with self.subTest(description=description):
+                self.assertFalse(home.holds_entry_words(description))
+        kept = home.render([{"repository": "o/p", "kind": "common", "description": "One task at a time, for the hive"}], 1, NOW)
+        self.assertIn('<p><span class="soft">The project says:</span> One task at a time, for the hive</p>', kept)
+        self.assertNotIn(html.escape(home.HIDDEN), kept)
 
     def test_the_page_loads_nothing_and_its_one_script_is_allowed_by_its_hash(self):
         text = self.build()[1]

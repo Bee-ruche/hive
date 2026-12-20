@@ -3128,7 +3128,7 @@ class TestTheForecast(Case):
         self.assertIn('A task is done when the judge accepted a candidate for it. Its judge: '
                       '<a href="https://github.com/Bee-ruche/hive/blob/main/docs/reference-judge.md">reference</a>.', progress)
         join = re.search(r'<section class="join">(.*?)</section>', text, re.S).group(1)
-        self.assertIn('<p class="note">This project takes any GitHub account aged 90 days or more.</p>', join)
+        self.assertIn('<p class="note">GitHub accounts aged 90 days or more may be dealt a task.</p>', join)
         week = re.search(r'<section id="week">(.*?)</section>', text, re.S).group(1)
         self.assertIn(str(page.tile("Work ahead", "Running out", page.LEVEL_WORDS["urgent"])), week, "the level urgent, in plain words")
         self.assertEqual(set(page.WORK_AHEAD), set(page.LEVEL_WORDS), "every level has its words")
@@ -3139,16 +3139,16 @@ class TestTheForecast(Case):
         self.assertNotIn("_takes", files["summary.json"], "index.html's alone")
         self.harmless(files)
         invited = self.made(project={**self.config(), "members": {**test_hive.CONFIG.get("members", {}), "only": [1001, 1002]}})
-        self.assertIn('<p class="note">This project takes only the accounts it invites.</p>', invited["index.html"])
+        self.assertIn('<p class="note">Only the accounts this project invites may be dealt a task.</p>', invited["index.html"])
         anyone = self.made(project={**self.config(), "members": {**test_hive.CONFIG.get("members", {}), "min_account_age_days": 0}})
-        self.assertIn('<p class="note">This project takes any GitHub account.</p>', anyone["index.html"])
+        self.assertIn('<p class="note">Any GitHub account may be dealt a task.</p>', anyone["index.html"])
         said = self.made(project={**self.config(), "judge": {"kind": "astrology"}})["index.html"]  # (a file the hive does not load)
         self.assertNotIn("Its judge:", said)
-        self.assertNotIn("This project takes", said)
+        self.assertNotIn("may be dealt a task.</p>", said)
         self.assertNotIn("Work ahead", said)
         bare = self.make()["index.html"]
         self.assertNotIn("Its judge:", bare)
-        self.assertNotIn("This project takes", bare)
+        self.assertNotIn("may be dealt a task.</p>", bare)
         self.assertNotIn("Work ahead", bare, "no forecast, no tile")
 
     def test_what_is_not_given_or_not_told_makes_the_forecast_say_less(self):

@@ -40,6 +40,7 @@ import html
 import os
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -67,15 +68,16 @@ LEAD = ("La Ruche, the hive, deals small tasks of open-source projects to volunt
         "program, the judge, runs each piece of work in a sandbox without network; what it accepts becomes a commit "
         "credited to its volunteer.")
 # What a volunteer lends, and whose risk it is: the words of docs/join.md, "What you risk, in one place", and of README.md.
-RISK = ("What you lend is your AI assistant's spare quota, nothing else. Whether your AI provider's terms allow an organised "
-        "effort that uses volunteers' leftover quota is not settled: no provider has answered in writing, so the risk is on "
-        "your own account.")
+RISK = ("What you lend is your AI assistant's spare quota, and lending it has risks of its own. Whether your AI "
+        "provider's terms allow an organised effort that uses volunteers' leftover quota is not settled: no provider has "
+        "answered in writing, so the risk is on your own account.")
 WHAT = ("La Ruche, the hive, is a set of public rules, and the code that applies them, for working on an open-source "
         "project with people and AI agents you do not know.")  # under « How it works »
-COST = ("What it costs a volunteer: their AI assistant's quota, and nothing else. The hive holds no token or password of "
-        "theirs and asks for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.)")
+COST = ("What it costs a volunteer: their AI assistant's quota. The hive holds no token or password of theirs and asks "
+        "for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.) What else they risk "
+        "is listed in one place in the hive's guide for volunteers, docs/join.md: \"What you risk, in one place\".")
 # Three facts under the doors: (heading, the hive's own sentence), each drawn with a small mark of its own.
-FACTS = (("Your quota, nothing else", "The hive holds no token or password of yours and asks for no payment. Keep your plan's "
+FACTS = (("Your quota, and the risks below", "The hive holds no token or password of yours and asks for no payment. Keep your plan's "
                                       "paid overage off."),
          ("Judged without network", "Each candidate runs in a sandbox, then is accepted or refused."),
          ("Credited in public", "Every accepted task is one commit, in the project's public ledger."))
@@ -93,8 +95,13 @@ HOW = (("The architect", "owns the project, writes its judge and cuts the work i
 PROJECTS_INTRO = ("Listed by a program, never chosen by a person: every project here passed the listing's checks at today's "
                   "build. The figures on a card are what the project's own public state says.")
 TAKE = "Take a task: the line for your AI"  # the summary of each card's fold: the warning, then the lines
-ENTRY_WORDS = "work for the hive on"  # how every entry line begins (ENTRY_LINES): a description that holds it is not shown
-HIDDEN = "Its description is not shown here: it holds the words of an entry line, which this page shows only after their warning."
+ENTRY_WORDS = "work for the hive on"  # how every entry line begins (ENTRY_LINES)
+# Words of every entry line (ENTRY_LINES), lower case: a description that holds one of them, read as holds_entry_words
+# reads it, is not shown. At best: a description can still say what a line says in other words. What holds is that the
+# lines themselves are shown nowhere but in the fold, after their warning.
+ENTRY_PHRASES = (ENTRY_WORDS, "with me, one task now")
+HIDDEN = ("Its description is not shown here: it holds words of the lines for your AI, which this page shows only in the "
+          "fold below, after their warning.")
 # Questions before one starts, each answered by the hive's own texts (COST, RISK, the warning beside the lines, WHAT).
 FAQ = (("What does it cost a volunteer?", (COST, RISK)),
        ("What becomes public when my work is accepted?",
@@ -244,7 +251,7 @@ START_LINE = ("Help me put <owner/project> in the hive: take " + HIVE + " afresh
 # first door's, with how many projects are listed: render()).
 DOORS = (("I have AI quota to spare", "Work for a project",
           "Pick a project, paste one line in your AI assistant's session, and it does one task. What it costs you: your "
-          "assistant's quota, and nothing else.", "#projects", "See the projects"),
+          "assistant's quota, and the risks said below.", "#projects", "See the projects"),
          ("I have a project", "Put it in the hive",
           "Your own AI sets up a judge and cuts the work into small tasks; you say yes at each step. " + START_TIME,
           "#start", "Start your own project"))
@@ -279,12 +286,20 @@ def numbers_of(card):
     return {name: card[name] if type(card.get(name)) is int and card[name] >= 0 else 0 for name in ("open", "done", "members")}
 
 
+def holds_entry_words(text):
+    """Whether `text` holds one of ENTRY_PHRASES, read in NFKC (a full-width letter, or another compatibility form, reads as its
+    plain one; a look-alike of another script does not), in lower case (casefold), its runs of white space as one space."""
+    if not isinstance(text, str):
+        return False
+    read = " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    return any(phrase in read for phrase in ENTRY_PHRASES)
+
 def card_html(card, index):
     repository = card["repository"]
     kind = card["kind"] if isinstance(card.get("kind"), str) and card["kind"] in hive.JUDGES else None
     description = page.plain(card.get("description"), DESCRIPTION_CHARS)
-    # A description that holds words of an entry line is not shown: no line is read on the page but after its warning.
-    hidden = bool(description) and ENTRY_WORDS in " ".join(description.lower().split())
+    # A description that holds words of an entry line is not shown (at best: ENTRY_PHRASES).
+    hidden = holds_entry_words(description)
     site = listing.pages_address(repository) if isinstance(repository, str) and repository.count("/") == 1 else None
     last = card["last"][:10] if isinstance(card.get("last"), str) and hive.stamp(card["last"]) else "none yet"
     numbers = numbers_of(card)
