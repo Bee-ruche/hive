@@ -22,8 +22,8 @@
 #     ever merged: a pause the person sets later on a running project is theirs); no change, its case aside, of the judge
 #     (bee/), of hive/ (the settings, the orders), of a CODEOWNERS, nor anywhere in a path of a name that begins with a
 #     dot (.github/, what runs, when, with which rights, the pin included; an agent's settings, .claude/, .cursor*…) or of
-#     a Markdown file an agent reads as its instructions (CLAUDE.md, AGENTS.md, a SKILL.md…: guarded, below): the
-#     person's; no submodule and no link among what it changes (GitHub's tree at that head); each commit authored and
+#     a file an agent reads as its instructions (CLAUDE.md, AGENTS.md, a SKILL.md…, whatever its extension: guarded,
+#     below), nor of a path hive/project.json's "protected" there names (covered, below): the person's; no submodule and no link among what it changes (GitHub's tree at that head); each commit authored and
 #     committed by that account, none a merge; 100 files at most.
 #   - backlog and repair: what they bring is read at the head given (GitHub's compare of the base branch with it), and, as
 #     GitHub links a commit to an account by its address alone, each commit is signed and verified for that account, or
@@ -36,7 +36,7 @@
 # the account is the person's own: what that account may merge, GitHub decides.
 #
 # One line on its standard output, « <WORD> <kind> name=value…: what next », and its exit code:
-#   0 MERGED (or DONE: merged already); 2 REFUSED (the person merges it, with merge.sh) or CANNOT (gh, GitHub);
+#   0 MERGED (or DONE: merged already; « MERGED … read=failed » where gh merged it and reading it back failed); 2 REFUSED (the person merges it, with merge.sh) or CANNOT (gh, GitHub);
 #   11 WAIT (GitHub has not computed its mergeability yet, or a check runs: run it again in a few minutes).
 # tools/hive/test_hive.py (TestTheRoutineMerge) runs it with a stand-in for gh.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
@@ -69,13 +69,21 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch" || line CANNOT "pr=$number" "no scratch folder"  2  # (gh pr merge touches no clone of the person's from here)
 said_gh() { shown "$(head -c 600 "$scratch/said" 2>/dev/null | tr '\n' ' ')"; }
 api() { bounded 120 "$gh" api --hostname github.com "$@" 2> "$scratch/said"; }
+# unread WORD FIELDS TEXT CODE: the line of a question GitHub did not answer as read; once gh has said it merged
+# (merged_said), the merge is made and only its reading back failed: said so, never a CANNOT or a WAIT that would have it
+# tried again
+unread() {
+  [ -z "${merged_said:-}" ] \
+    || line MERGED "pr=$number commit=$head read=failed" "merged (gh said so), but reading it back failed ($3): its branch $merged_ref is left; see it with gh pr view $number --repo $project" 0
+  line "$@"
+}
 asked() {  # asked VAR WHAT PATH JQ: GitHub's answer in VAR, or the line (never in a $(…), where its exit would end that alone):
   # GitHub refused (CANNOT) or did not answer (WAIT)
   local got__
   if got__="$(api "$3" --jq "$4")"; then printf -v "$1" '%s' "$got__"; return 0; fi
   case "$(cat "$scratch/said" 2>/dev/null)" in
-    *"HTTP 4"[0-9][0-9]*) line CANNOT "pr=$number asked=$2" "GitHub refused the question: $(said_gh)" 2 ;;
-    *) line WAIT "pr=$number asked=$2" "GitHub did not answer now: run it again in a few minutes" 11 ;;
+    *"HTTP 4"[0-9][0-9]*) unread CANNOT "pr=$number asked=$2" "GitHub refused the question: $(said_gh)" 2 ;;
+    *) unread WAIT "pr=$number asked=$2" "GitHub did not answer now: run it again in a few minutes" 11 ;;
   esac
 }
 
@@ -102,7 +110,7 @@ pull() {
   read -r p_state p_draft p_merged p_from p_head p_ref p_base p_by p_commits p_files p_mergeable p_merge <<<"$said_"
   [[ "${p_state:-}" =~ ^(open|closed)$ && "${p_draft:-}" =~ ^(true|false)$ && "${p_merged:-}" =~ ^(true|false)$ && "${p_head:-}" =~ ^[0-9a-f]{40}$
      && "${p_commits:-}" =~ ^[0-9]{1,6}$ && "${p_files:-}" =~ ^[0-9]{1,6}$ && "${p_mergeable:-}" =~ ^(true|false|null)$ && "${p_merge:-}" =~ ^[a-z_]{1,20}$ ]] \
-    && branchy "${p_ref:-}" && branchy "${p_base:-}" || line CANNOT "pr=$number" "GitHub's answer on the pull request is of a shape this script does not read" 2
+    && branchy "${p_ref:-}" && branchy "${p_base:-}" || unread CANNOT "pr=$number" "GitHub's answer on the pull request is of a shape this script does not read" 2
 }
 pull
 [ "$p_from" = "$lower" ] || refused "pr=$number" "its head is a branch of another repository ($(shown "$p_from"))"
@@ -180,12 +188,15 @@ commits_mine() {
 
 # guarded: 0 when a path, its case aside, is the person's to change: the judge (bee/), the settings and the orders (hive/),
 # who must review what (a CODEOWNERS), and, anywhere in the path, any name that begins with a dot (.github/, what runs and
-# with which rights; an agent's settings and instructions, .claude/, .cursor*, .junie/, .mcp.json…; .gitattributes,
-# .gitmodules, the hooks of .husky/…) or a Markdown file an agent reads as its instructions (CLAUDE.md, AGENTS.md and
-# AGENTS.override.md, GEMINI.md, QWEN.md, CONVENTIONS.md, a SKILL.md…), or opencode.json. Each part is read as a Windows
-# checkout writes it, its trailing dots and spaces dropped; a backslash, a colon or a tilde is no name of a mend's.
+# with which rights; an agent's settings and instructions, .claude/, .cursor*, .junie/, .mcp.json, .augment-guidelines…;
+# .gitattributes, .gitmodules, the hooks of .husky/…) or of the families of the files an agent reads as its instructions,
+# whatever their extension or none (CLAUDE.md, CLAUDE.txt, AGENTS.md, AGENTS.override.md, AGENTS.markdown, agent.md,
+# GEMINI.md, replit.md, a SKILL.md…, opencode.json): a superset of hive.py's PROTECTED_NAMES and PROTECTED_DIRS, which
+# tools/hive/test_hive.py holds it to. Each part is read as a Windows checkout writes it, its trailing dots and spaces
+# dropped; a backslash, a colon or a tilde is no name of a mend's.
+GUARDED_STEMS="claude agent agents gemini qwen crush warp junie replit opencode airules conventions copilot-instructions skill codeowners"
 guarded() {
-  local lower_ rest_ part_ norm_=""
+  local lower_ rest_ part_ stem_ norm_=""
   lower_="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   case "$lower_" in *\\*|*:*|*~*) return 0 ;; esac
   rest_="$lower_"
@@ -194,15 +205,42 @@ guarded() {
     case "$part_" in .*|" "*) return 0 ;; esac
     while [[ "$part_" == *[.\ ] ]]; do part_="${part_%?}"; done  # (as a Windows checkout writes it)
     norm_="$norm_${norm_:+/}$part_"
-    case "$part_" in
-      .*|codeowners|claude*.md|agents*.md|gemini*.md|qwen*.md|crush*.md|conventions*.md|copilot-instructions*.md|skill.md|opencode.json*) return 0 ;;
-    esac
+    case "$part_" in .*) return 0 ;; esac
+    for stem_ in $GUARDED_STEMS; do
+      case "$part_" in "$stem_"|"$stem_".*|"$stem_"*.md) return 0 ;; esac
+    done
     [ "$rest_" != "${rest_#*/}" ] || break
     rest_="${rest_#*/}"
   done
   case "$norm_" in bee|bee/*|hive|hive/*) return 0 ;; esac
   return 1
 }
+
+# covered: 0 when one of the project's own protected patterns (hive/project.json's "protected" on the published branch, in
+# $scratch/protected, lower-cased: its tests, its judge, a script its CI runs) covers a path, as hive.py's matches() reads
+# them (an exact path, « dir/** » for everything below, or a pattern of * and ? on the whole path), its case aside, as it
+# is and as a Windows checkout writes it
+covered() {
+  local low_ form_ p_
+  low_="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  while IFS= read -r p_; do
+    [ -n "$p_" ] || continue
+    for form_ in "$low_" "$(printf '%s' "$low_" | sed -E 's/[. ]+(\/|$)/\1/g')"; do
+      if [[ "$p_" == */\*\* ]]; then
+        [[ "$form_" == "${p_%/\*\*}" || "$form_" == "${p_%\*\*}"* ]] && return 0
+      else
+        [[ "$form_" == $p_ ]] && return 0
+      fi
+    done
+  done < "$scratch/protected"
+  return 1
+}
+# (the patterns as JSON, as launch.sh reads the settings: each a line « pattern <it> », or « odd » for one this script does
+# not read alike, none in a shape hive.py does not take or with a bracket, a backslash, a parenthesis or a bar, which a
+# pattern of bash reads otherwise than one of Python's fnmatch)
+PROTECTED_JQ='.content | gsub("\n"; "") | @base64d | fromjson | (.protected // [])
+  | if type == "array" then (.[] | if type == "string" and test("\\A[ -~]{1,200}\\z") and (test("[\\[\\\\()|]") | not) then "pattern \(.)" else "odd" end)
+    else "odd" end'
 
 # launch_not_over: "paused": true is also the person's own pause of a project that runs; a launch's mend is merged only
 # while the launch has not lifted the pause yet, nor anything been published: no pull request into the published branch,
@@ -243,6 +281,10 @@ case "$kind" in
     [ "$paused" = true ] \
       || refused "pr=$number" "hive/project.json on $published does not say \"paused\": true: the launch is over, and a mend of the published branch is the person's"
     launch_not_over
+    asked patterns_ protected "repos/$project/contents/hive/project.json?ref=$published" "$PROTECTED_JQ"
+    ! printf '%s\n' "$patterns_" | grep -q -x odd \
+      || refused "pr=$number" "hive/project.json on $published protects paths with a pattern this script does not read alike"
+    printf '%s\n' "$patterns_" | sed -n 's/^pattern //p' | tr '[:upper:]' '[:lower:]' > "$scratch/protected"
     range_read
     # (none of the person's files, by name or by former name: the judge, what runs and with which rights, the settings and
     # the orders, the reviews, an agent's instructions; such a mend goes by their merge.sh)
@@ -250,6 +292,7 @@ case "$kind" in
       for path_ in "$name_" "$before_"; do
         [ "$path_" != - ] || continue
         ! guarded "$path_" || refused "pr=$number" "it changes $(shown "$path_"): the judge (bee/), .github/, hive/, a CODEOWNERS or an agent's instructions are the person's to merge"
+        ! covered "$path_" || refused "pr=$number" "it changes $(shown "$path_"), which hive/project.json's \"protected\" names (the project's tests, its judge, what its CI runs): the person's to merge"
       done
     done < "$scratch/files"
     # (plain files alone: no submodule, whose commit brings code no one read here, and no link, among the names it
@@ -296,6 +339,8 @@ bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --matc
   --subject "Merge pull request #$number: $kind, from $p_ref" \
   --body "A merge with no stake ($kind), made by tools/hive/routine-merge.sh at $head." > "$scratch/merged" 2> "$scratch/said"
 code=$?
+merged_ref="$p_ref"
+[ "$code" != 0 ] || merged_said=1
 tries=0
 while :; do  # (a merge gh says it made is read back; GitHub may show it a moment later)
   pull

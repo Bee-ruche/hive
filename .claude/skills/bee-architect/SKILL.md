@@ -555,7 +555,8 @@ pin.
   It refuses a mend that touches the person's files, whatever their case: the judge (`bee/`, which judges everything
   after it), `.github/` (what runs, when, with which rights, and the pin), `hive/` (the settings and the orders), a
   `CODEOWNERS`, or, anywhere in a path, a name that begins with a dot (`.claude/`, `.cursor*`, …) or a file an agent
-  reads as its instructions (`CLAUDE.md`, `AGENTS.md`, a `SKILL.md`, …), or a submodule or a link; and one made once the launch lifted the pause or
+  reads as its instructions (`CLAUDE.md`, `AGENTS.md`, a `SKILL.md`, …, whatever its extension), a path the project's own
+  `"protected"` names (its tests, its judge, a script its CI runs), or a submodule or a link; and one made once the launch lifted the pause or
   anything was published (a pause the person sets later is theirs). Such a mend is the person's, by their `merge.sh`
   line: a change of the judge stays theirs. The rehearsal reads the workflows before the launch, so that a mend of
   `.github/` is rare.
@@ -1427,7 +1428,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    `<published>`, in a throwaway clone of the project, never on `<CLONE>`'s own branches (the branches you push for your
    pull requests, above). Show its diff, wait for its checks, and merge it yourself, a launch's mend having no stake
    (`bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> repair <n> <its head>`: "The merges your AI makes",
-   above); where it refuses (the judge under `bee/`, a file of `.github/` or `hive/`, an agent's instructions), give the person its merge, for their own
+   above); where it refuses (the judge under `bee/`, a file of `.github/` or `hive/`, an agent's instructions, a path `"protected"` names), give the person its merge, for their own
    terminal (`bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n>`: "The person's merges", above). Once it is
    merged, the same launch line again, which the person runs: it reads GitHub's `<published>` further on than the clone's, pushes nothing there, and
    brings `<branch>` forward to it. A mend you committed on `<CLONE>`'s `<published>` before (the launch then stops on

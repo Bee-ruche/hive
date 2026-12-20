@@ -45887,6 +45887,9 @@ if args[:3] == ["api", "--hostname", "github.com"]:
                             for c in pull["commits_list"]]}, jq)
     for number, pull in state["pulls"].items():
         if path == f"{repo}/pulls/{number}":
+            if pull.get("merged") and state.get("unreadable_after_merge"):
+                sys.stderr.write("gh: Bad Gateway (HTTP 502)\n")
+                sys.exit(1)
             pull["reads"] = pull.get("reads", 0) + 1
             state["last_pull"] = number
             if pull.get("moves_at_read") and pull["reads"] >= pull["moves_at_read"][0]:
@@ -46072,6 +46075,66 @@ sys.exit(4)
         self.setUp()
         self.change(9, files=[{"status": "modified", "filename": "src/bee/x.c"}, {"status": "added", "filename": "docs/notes-on-claude.md"}], changed_files=2)
         self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0)
+
+    def test_the_guard_of_a_mend_holds_every_name_the_hive_protects_from_a_contribution(self):
+        # (routine-merge.sh's guarded() and hive.py's PROTECTED_NAMES and PROTECTED_DIRS kept alike: each name the hive
+        # never lets a contribution change, at the root, below, in another case, a folder with what it holds, is the
+        # person's to merge in a mend too; and the families of an agent's instructions whatever their extension)
+        script = (REGISTRY / "tools/hive/routine-merge.sh").read_text()
+        guard = "\n".join(line for line in script.splitlines() if line.startswith("GUARDED_STEMS="))
+        guard += "\n" + script[script.index("\nguarded() {"):].split("\n}\n", 1)[0] + "\n}\n"
+        names = []
+        for name in sorted(hive.PROTECTED_NAMES | hive.PROTECTED_DIRS):
+            names += [name, f"src/deep/{name}", name.upper(), f"a/{name.capitalize()}. "]
+        for name in sorted(hive.PROTECTED_DIRS):
+            names += [f"{name}/x", f"src/{name.upper()}/y/z"]
+        names += ["AGENTS.markdown", "CLAUDE.txt", "CLAUDE", "docs/agent.md", "Agents", "replit.md", "junie.md", "warp.md", "airules.md",
+                  "opencode.md", "opencode.jsonc", ".augment-guidelines", "QWEN.txt", "skill.yaml", "CODEOWNERS.txt"]
+        allowed = ["src/bee/x.c", "docs/notes-on-claude.md", "src/main.c", "agentic/x.c", "lib/warping.c", "build/Makefile"]
+        ran = subprocess.run([shutil.which("bash"), "-c", guard + 'for p in "$@"; do if guarded "$p"; then echo "G $p"; else echo "- $p"; fi; done', "_",
+                              *names, *allowed], capture_output=True, text=True, timeout=60)
+        said = dict((line[2:], line[0]) for line in ran.stdout.splitlines())
+        self.assertEqual([name for name in names if said.get(name) != "G"], [], ran.stderr)
+        self.assertEqual([name for name in allowed if said.get(name) != "-"], [], "names that only look like the person's are a mend's")
+
+    def test_a_mend_leaves_what_the_project_protects_to_the_person(self):
+        settings = ('{"branch": "hive", "paused": true, "published": "main",\n'
+                    ' "protected": ["tests/**", "ci/run.sh", "src/*.judge", "Tools/Check?.py"]}')
+        for name, before in (("tests/unit/a.c", None), ("TESTS/x", None), ("tests", None), ("ci/run.sh", None), ("CI/Run.sh.", None),
+                             ("src/deep/x.judge", None), ("tools/check1.py", None), ("src/ok.c", "ci/run.sh")):
+            with self.subTest(name=name, before=before):
+                self.setUp()
+                self.github({**self.github(), "settings": settings})
+                entry = {"status": "renamed" if before else "modified", "filename": name, **({"previous_filename": before} if before else {})}
+                self.change(9, files=[entry], changed_files=1)
+                code, said = self.run_it(self.P, "repair", "9", self.B)
+                self.assertEqual(code, 2, said)
+                self.assertIn(f"it changes {before or name}, which hive/project.json's \"protected\" names", said)
+                self.assertEqual(self.merges(), [], "nothing merged")
+        self.setUp()
+        self.github({**self.github(), "settings": settings})
+        self.change(9, files=[{"status": "modified", "filename": "testsuite/a.c"}, {"status": "added", "filename": "ci/run.sh.bak"},
+                              {"status": "modified", "filename": "tools/check12.py"}], changed_files=3)
+        code, said = self.run_it(self.P, "repair", "9", self.B)
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED repair pr=9 commit={self.B}"), "what no pattern names is a mend's: " + said)
+        # (patterns this script does not read as hive.py does: refused whole, whatever the files)
+        for protected in ('["src/[ab].c"]', '["a\\\\b"]', '["x/+(y)"]', '"tests/**"', '[1]'):
+            with self.subTest(protected=protected):
+                self.setUp()
+                self.github({**self.github(), "settings": '{"branch": "hive", "paused": true, "protected": %s}' % protected})
+                code, said = self.run_it(self.P, "repair", "9", self.B)
+                self.assertEqual(code, 2, said)
+                self.assertIn("protects paths with a pattern this script does not read alike", said)
+                self.assertEqual(self.merges(), [])
+
+    def test_a_merge_made_whose_reading_back_fails_says_it_is_merged(self):
+        self.github({**self.github(), "unreadable_after_merge": True})
+        code, said = self.run_it(self.P, "repair", "9", self.B)
+        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED repair pr=9 commit={self.B} read=failed"), said)
+        self.assertIn("merged (gh said so), but reading it back failed", said)
+        self.assertIn("its branch hive-pr/judge is left", said)
+        self.assertEqual(self.merges(), ["9"])
+        self.assertEqual(self.github()["deleted"], [])
 
     def test_unsigned_commits_are_merged_only_where_no_other_account_may_push(self):
         verified = [{"sha": "c" * 40, "author": {"login": "octo-cat"}, "committer": {"login": "octo-cat"}, "parents": [{"sha": "d" * 40}], "verified": True}]
