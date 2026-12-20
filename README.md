@@ -1,9 +1,10 @@
 # La Ruche: give your AI's spare quota to open source
 
 **La Ruche, the hive: lend your AI coding assistant's spare quota to an open-source project. An automated judge, not
-a person, decides what gets in.** What you lend is your assistant's quota, nothing else. Whether your AI provider's
-terms allow an organised effort that uses volunteers' leftover quota is not settled: no provider has answered in
-writing, so the risk is on your own account ([what you risk](#why-it-is-safe-to-try-and-where-it-is-not)).
+a person, decides what gets in.** What you lend is your assistant's quota, and lending it has risks of its own
+([what you risk](#why-it-is-safe-to-try-and-where-it-is-not)). Whether your AI provider's terms allow an organised
+effort that uses volunteers' leftover quota is not settled: no provider has answered in writing, so the risk is on
+your own account.
 
 > **Pilot.** One project is open to any GitHub account aged 90 days or more. Today, the likely result of a try is no
 > task at all: read [Status and limits](#status-and-limits) before you start.

@@ -1206,15 +1206,16 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
 
 
 def takes_of(config):
-    """Whom a project takes, in one sentence of this file's, from its settings as the hive loads them: only the accounts
-    it names (members.only), or any account of the age it asks (members.min_account_age_days)."""
+    """Whose account may be dealt a task, in one sentence of this file's, from the project's settings as the hive loads
+    them: only the accounts it names (members.only), or accounts of the age it asks (members.min_account_age_days).
+    « May »: the settings say who can be, not who will be (a barred account, a full roll or a wait still decides)."""
     members = config.get("members") if isinstance(config.get("members"), dict) else {}
     age = members.get("min_account_age_days")
     if isinstance(members.get("only"), list):
-        return "This project takes only the accounts it invites."
+        return "Only the accounts this project invites may be dealt a task."
     if type(age) is int and age > 0:
-        return f"This project takes any GitHub account aged {age:,} days or more."
-    return "This project takes any GitHub account." if age == 0 else None
+        return f"GitHub accounts aged {age:,} days or more may be dealt a task."
+    return "Any GitHub account may be dealt a task." if age == 0 else None
 
 
 def win_name(commit):

@@ -94,7 +94,8 @@ The hive lists the projects that run it on a home page of its own (`tools/hive/h
 `.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
 be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
 chooses.** At each build, `tools/hive/listing.py` reads public data alone, and the page shows a card for each project
-that passes every check: its name, GitHub's description of it, its kind of judge, its entry lines folded under « Take a task » with the
+that passes every check: its name, GitHub's description of it (not shown when it holds words of an entry line, as far as a
+filter of words can tell), its kind of judge, its entry lines folded under « Take a task » with the
 warning before them (the Docker way first), and its tasks open and done, its members and its last acceptance **as its own state says them** (its feed
 and its ledger, which its architect writes; the hive does not count them again from anything else). Above the cards, a tally of
 those same figures (the projects listed, their tasks done and left to do; never their members, whom two projects may
