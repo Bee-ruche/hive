@@ -20,9 +20,10 @@
 #   - repair: from hive-pr/<word> into the published branch while hive/project.json there says "paused": true and the
 #     launch is not over (no pull request into the published branch from launch.sh's hive-pr/unpause or from a publication
 #     ever merged: a pause the person sets later on a running project is theirs); no change, its case aside, of the judge
-#     (bee/), of .github/ (what runs, when, with which rights, the pin included), of hive/ (the settings, the orders),
-#     of a CODEOWNERS, nor anywhere in a path of a file or folder an agent reads as its instructions (CLAUDE.md, AGENTS.md,
-#     .claude/, a SKILL.md, and the others of tools/hive/local.sh's GUARDED): the person's; each commit authored and
+#     (bee/), of hive/ (the settings, the orders), of a CODEOWNERS, nor anywhere in a path of a name that begins with a
+#     dot (.github/, what runs, when, with which rights, the pin included; an agent's settings, .claude/, .cursor*…) or of
+#     a Markdown file an agent reads as its instructions (CLAUDE.md, AGENTS.md, a SKILL.md…: guarded, below): the
+#     person's; no submodule and no link among what it changes (GitHub's tree at that head); each commit authored and
 #     committed by that account, none a merge; 100 files at most.
 #   - backlog and repair: what they bring is read at the head given (GitHub's compare of the base branch with it), and, as
 #     GitHub links a commit to an account by its address alone, each commit is signed and verified for that account, or
@@ -127,7 +128,7 @@ range_read() {
   [ "$p_commits" -ge 1 ] && [ "$p_commits" -le 100 ] || refused "pr=$number" "$p_commits commits: one to a hundred"
   asked range_ compare "repos/$project/compare/$p_base...$head?per_page=100" \
     '"total \(.total_commits) \(.files | length)",
-     (.files[] | if ((.filename | test("^[ -~]{1,400}$")) and ((.previous_filename // "-") | test("^[ -~]{1,400}$")))
+     (.files[] | if ((.filename | test("\\A[ -~]{1,400}\\z")) and ((.previous_filename // "-") | test("\\A[ -~]{1,400}\\z")))
                  then "file \(.status)\t\(.filename)\t\(.previous_filename // "-")" else "file odd\todd\todd" end),
      (.commits[] | "commit \(.sha) \((.author.login // "-") | ascii_downcase) \((.committer.login // "-") | ascii_downcase) \(.parents | length) \(.commit.verification.verified == true)")'
   read -r _ total_ count_ <<<"$(printf '%s\n' "$range_" | grep -m 1 '^total ')"
@@ -146,13 +147,14 @@ range_read() {
 # otherwise the refusal, saying which. (Apps installed with write access, and the repository's own workflows, are the
 # person's settings: not read here.)
 sole_pusher() {
-  local pushers_ keys_ count_ writing_ other_=""
+  local pushers_ keys_ count_ unread_ writing_ other_=""
   asked pushers_ collaborators "repos/$project/collaborators?affiliation=all&per_page=100" \
-    '"\(length) " + ([.[] | select(.permissions.push == true or .permissions.maintain == true or .permissions.admin == true) | .login | ascii_downcase] | join(" "))'
-  count_="${pushers_%% *}"
-  [[ "$count_" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number" "GitHub's list of collaborators is of a shape this script does not read" 2
+    '"\(length) \([.[] | select(.permissions == null)] | length) " + ([.[] | select(.permissions.push == true or .permissions.maintain == true or .permissions.admin == true) | .login | ascii_downcase] | join(" "))'
+  read -r count_ unread_ pushers_ <<<"$pushers_"
+  [[ "${count_:-}" =~ ^[0-9]{1,3}$ && "${unread_:-}" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number" "GitHub's list of collaborators is of a shape this script does not read" 2
   [ "$count_" -lt 100 ] || refused "pr=$number" "a hundred collaborators or more: who else may push could not be read whole"
-  for word_ in ${pushers_#* }; do [ "$word_" = "$me" ] || other_="$other_${other_:+ }$(shown "$word_")"; done
+  [ "$unread_" = 0 ] || refused "pr=$number" "GitHub gave no rights for $unread_ collaborator(s): who else may push could not be read whole"
+  for word_ in ${pushers_:-}; do [ "$word_" = "$me" ] || other_="$other_${other_:+ }$(shown "$word_")"; done
   [ -z "$other_" ] || refused "pr=$number" "its commits are not signed (GitHub's verified) by $login, and other accounts may push to $project ($other_): GitHub links a commit to an account by its address alone"
   asked keys_ keys "repos/$project/keys?per_page=100" '"\(length) \([.[] | select(.read_only != true)] | length)"'
   read -r count_ writing_ <<<"$keys_"
@@ -176,23 +178,30 @@ commits_mine() {
   [ -z "$unsigned_" ] || sole_pusher
 }
 
-# guarded: 0 when a path, its case aside, is the person's to change: the judge (bee/), what runs and with which rights
-# (.github/), the settings and the orders, who must review what (a CODEOWNERS), or, anywhere in the path, a file or folder
-# an agent reads as its instructions or settings (tools/hive/local.sh's GUARDED, a SKILL.md, .gitattributes and others)
+# guarded: 0 when a path, its case aside, is the person's to change: the judge (bee/), the settings and the orders (hive/),
+# who must review what (a CODEOWNERS), and, anywhere in the path, any name that begins with a dot (.github/, what runs and
+# with which rights; an agent's settings and instructions, .claude/, .cursor*, .junie/, .mcp.json…; .gitattributes,
+# .gitmodules, the hooks of .husky/…) or a Markdown file an agent reads as its instructions (CLAUDE.md, AGENTS.md and
+# AGENTS.override.md, GEMINI.md, QWEN.md, CONVENTIONS.md, a SKILL.md…), or opencode.json. Each part is read as a Windows
+# checkout writes it, its trailing dots and spaces dropped; a backslash, a colon or a tilde is no name of a mend's.
 guarded() {
-  local lower_ rest_ part_
+  local lower_ rest_ part_ norm_=""
   lower_="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-  case "$lower_" in bee|bee/*|.github|.github/*|hive|hive/*) return 0 ;; esac
+  case "$lower_" in *\\*|*:*|*~*) return 0 ;; esac
   rest_="$lower_"
   while :; do
     part_="${rest_%%/*}"
+    case "$part_" in .*|" "*) return 0 ;; esac
+    while [[ "$part_" == *[.\ ] ]]; do part_="${part_%?}"; done  # (as a Windows checkout writes it)
+    norm_="$norm_${norm_:+/}$part_"
     case "$part_" in
-      claude.md|claude.local.md|agents.md|gemini.md|skill.md|codeowners|.claude|.codex|.gemini|.cursor*|.windsurf*|.mcp.json \
-      |.clinerules|.roo|.continue|.aider*|.vscode|.idea|.devcontainer|.envrc|.gitignore|.gitattributes|.gitmodules) return 0 ;;
+      .*|codeowners|claude*.md|agents*.md|gemini*.md|qwen*.md|crush*.md|conventions*.md|copilot-instructions*.md|skill.md|opencode.json*) return 0 ;;
     esac
-    [ "$rest_" != "${rest_#*/}" ] || return 1
+    [ "$rest_" != "${rest_#*/}" ] || break
     rest_="${rest_#*/}"
   done
+  case "$norm_" in bee|bee/*|hive|hive/*) return 0 ;; esac
+  return 1
 }
 
 # launch_not_over: "paused": true is also the person's own pause of a project that runs; a launch's mend is merged only
@@ -243,6 +252,18 @@ case "$kind" in
         ! guarded "$path_" || refused "pr=$number" "it changes $(shown "$path_"): the judge (bee/), .github/, hive/, a CODEOWNERS or an agent's instructions are the person's to merge"
       done
     done < "$scratch/files"
+    # (plain files alone: no submodule, whose commit brings code no one read here, and no link, among the names it
+    # changes, as GitHub's tree at that very head holds them, read whole)
+    asked tree_ tree "repos/$project/git/trees/$head?recursive=1" \
+      '"\(.truncated)", (.tree[] | select(.mode == "160000" or .mode == "120000") | "\(.mode)\t\(.path)")'
+    [ "$(printf '%s\n' "$tree_" | head -n 1)" = false ] \
+      || refused "pr=$number" "GitHub's tree at that head is too large to read whole: whether it brings a submodule or a link cannot be read"
+    cut -f2 "$scratch/files" > "$scratch/names"
+    while IFS=$'\t' read -r mode_ path_; do
+      [ -n "$path_" ] || continue
+      ! grep -F -x -q -- "$path_" "$scratch/names" \
+        || refused "pr=$number" "it brings $(if [ "$mode_" = 160000 ]; then echo a submodule; else echo a link; fi) ($(shown "$path_")): the person's to merge"
+    done <<<"$(printf '%s\n' "$tree_" | tail -n +2)"
     commits_mine ;;
 esac
 

@@ -45872,6 +45872,8 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         answer(state.get("keys", []), jq)
     if path.startswith(repo + "/contents/hive/backlog.jsonl?ref="):
         answer({"type": state.get("backlog_type", "file")}, jq)
+    if path.startswith(repo + "/git/trees/") and path.endswith("?recursive=1"):
+        answer({"truncated": state.get("tree_truncated", False), "tree": state.get("tree", [{"path": "src", "mode": "040000"}])}, jq)
     if path.startswith(repo + "/compare/"):
         key = path[len(repo + "/compare/"):].split("?")[0]
         said = state["compare"].get(key)
@@ -46030,7 +46032,9 @@ sys.exit(4)
                              ("docs/.claude/settings.json", None), ("lib/Skill.md", None), (".cursorrules", None), ("a/.cursor/rules/x.mdc", None),
                              (".mcp.json", None), ("tools/GEMINI.md", None), (".codex/config.toml", None), (".windsurfrules", None),
                              ("CLAUDE.local.md", None), (".gitattributes", None), ("hive/tasks.jsonl", None), ("notes.md", "CLAUDE.md"),
-                             (".GitHub/workflows/x.yml", None)):
+                             (".GitHub/workflows/x.yml", None), ("AGENTS.override.md", None), ("docs/.junie/guidelines.md", None),
+                             ("QWEN.md", None), ("CONVENTIONS.md", None), ("opencode.json", None), (".husky/pre-commit", None), ("bee./x", None),
+                             ("src/CLAUDE.md. ", None), ("src\\x.c", None), ("a/../bee/y", None), ("src/c:x", None)):
             with self.subTest(name=name, before=before):
                 self.setUp()
                 entry = {"status": "renamed" if before else "modified", "filename": name, **({"previous_filename": before} if before else {})}
@@ -46045,9 +46049,28 @@ sys.exit(4)
         code, said = self.run_it(self.P, "repair", "9", self.B)
         self.assertEqual(code, 2, said)
         self.assertIn("not printable ASCII", said)
+        self.setUp()  # (a line's end in a name: never a second line read as another file)
+        self.change(9, files=[{"status": "modified", "filename": "ok.c\nbee/x"}], changed_files=1)
+        code, said = self.run_it(self.P, "repair", "9", self.B)
+        self.assertEqual(code, 2, said)
+        self.assertIn("not printable ASCII", said)
+        # (no submodule and no link among what it changes, as GitHub's tree at that head holds them; a tree not read whole: refused)
+        for tree, why in (([{"path": "build/Makefile", "mode": "160000"}], "it brings a submodule (build/Makefile)"),
+                          ([{"path": "src/unit/one.c", "mode": "120000"}], "it brings a link (src/unit/one.c)"),
+                          (None, "too large to read whole")):
+            with self.subTest(why=why):
+                self.setUp()
+                self.github({**self.github(), **({"tree": tree} if tree else {"tree_truncated": True})})
+                code, said = self.run_it(self.P, "repair", "9", self.B)
+                self.assertEqual(code, 2, said)
+                self.assertIn(why, said)
+                self.assertEqual(self.merges(), [])
+        self.setUp()
+        self.github({**self.github(), "tree": [{"path": "vendor/lib", "mode": "160000"}, {"path": "src/link", "mode": "120000"}]})
+        self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0, "a submodule or a link it does not change: none of its business")
         # (names that only look like the person's are a mend's: a bee folder below the root, a file named like one)
         self.setUp()
-        self.change(9, files=[{"status": "modified", "filename": "src/bee/x.c"}, {"status": "added", "filename": "docs/claude-notes.md"}], changed_files=2)
+        self.change(9, files=[{"status": "modified", "filename": "src/bee/x.c"}, {"status": "added", "filename": "docs/notes-on-claude.md"}], changed_files=2)
         self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0)
 
     def test_unsigned_commits_are_merged_only_where_no_other_account_may_push(self):
@@ -46058,6 +46081,7 @@ sys.exit(4)
                 ("a maintainer", {"collaborators": [*other[:1], {"login": "m", "permissions": {"push": False, "maintain": True}}]}, None, "(m)"),
                 ("a deploy key that writes", {"keys": [{"read_only": True}, {"read_only": False}]}, None, "a deploy key may push"),
                 ("a hundred collaborators", {"collaborators": [{"login": f"u{i}", "permissions": {"pull": True}} for i in range(100)]}, None, "could not be read whole"),
+                ("a collaborator listed without rights", {"collaborators": [*other[:1], {"login": "x"}]}, None, "gave no rights for 1 collaborator(s): who else may push could not be read whole"),
                 ("one reader beside", {"collaborators": [*other[:1], {"login": "reader", "permissions": {"pull": True, "push": False}}]}, None, None),
                 ("signed and verified, others may push", {"collaborators": other, "keys": [{"read_only": False}]}, verified, None)):
             for kind, number in (("backlog", "8"), ("repair", "9")):

@@ -554,8 +554,8 @@ pin.
   lifted the pause yet (section 7, "On a WRONG, mend what is yours"): `routine-merge.sh <PROJECT> repair <n> <its head>`.
   It refuses a mend that touches the person's files, whatever their case: the judge (`bee/`, which judges everything
   after it), `.github/` (what runs, when, with which rights, and the pin), `hive/` (the settings and the orders), a
-  `CODEOWNERS`, or, anywhere in a path, a file an agent reads as its instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
-  a `SKILL.md`, `.cursor*` and the others `tools/hive/local.sh` guards); and one made once the launch lifted the pause or
+  `CODEOWNERS`, or, anywhere in a path, a name that begins with a dot (`.claude/`, `.cursor*`, …) or a file an agent
+  reads as its instructions (`CLAUDE.md`, `AGENTS.md`, a `SKILL.md`, …), or a submodule or a link; and one made once the launch lifted the pause or
   anything was published (a pause the person sets later is theirs). Such a mend is the person's, by their `merge.sh`
   line: a change of the judge stays theirs. The rehearsal reads the workflows before the launch, so that a mend of
   `.github/` is rare.
