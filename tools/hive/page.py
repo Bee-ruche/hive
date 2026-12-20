@@ -1038,6 +1038,8 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     # The project's id: the feed's; else its file of settings' (--project), when given; else the state folder's name.
     named = read_project_id(project) if project is not None else None
     settings = read_settings(project, repository) if project is not None and listed is not None else None  # (the tally's: the grace)
+    # (and index.html's, read without the task file too: the kind of judge and whom the project takes)
+    told = settings if settings is not None else read_settings(project, repository) if project is not None else None
     project, tasks, titles = read_feed(state)
     project = project or named or matching(Path(state).resolve().name, PROJECT, PROJECT_MAX)
 
@@ -1195,7 +1197,24 @@ def collect(state, now, tasks=None, project=None, repository=None, backlog=None,
     data["_forecast_lines"] = foreseen[1] if foreseen is not None else None
     data["stats_json"] = compare_stats(read_json(state, "stats.json"), models)
     data["_wins"] = wins  # for the cards; not part of summary.json
+    # What the project's file of settings says (--project), for index.html alone: its kind of judge, a word of the hive's
+    # own, and whom it takes. Nothing is shown of a file that does not load.
+    judge = told.get("judge") if told is not None else None
+    data["_judge"] = judge["kind"] if isinstance(judge, dict) and judge.get("kind") in hive.JUDGES else None
+    data["_takes"] = takes_of(told) if told is not None else None
     return data
+
+
+def takes_of(config):
+    """Whom a project takes, in one sentence of this file's, from its settings as the hive loads them: only the accounts
+    it names (members.only), or any account of the age it asks (members.min_account_age_days)."""
+    members = config.get("members") if isinstance(config.get("members"), dict) else {}
+    age = members.get("min_account_age_days")
+    if isinstance(members.get("only"), list):
+        return "This project takes only the accounts it invites."
+    if type(age) is int and age > 0:
+        return f"This project takes any GitHub account aged {age:,} days or more."
+    return "This project takes any GitHub account." if age == 0 else None
 
 
 def win_name(commit):
@@ -1519,6 +1538,12 @@ def progress_bar(tasks):
 
 WHAT = ("A project of La Ruche: volunteers' AI coding assistants do its tasks one at a time, "
         "and a judge in a sandbox decides what is integrated.")  # what a stranger is told first, in one sentence
+# The hive's own home page (tools/hive/home.py), where its GitHub Pages serve it: the brand at the top and the footer
+# lead there. Made from the hive's own address (tools/hive/address), never from a project's.
+HIVE_HOME = Link("https://" + hive.HIVE_REPOSITORY.partition("/")[0].lower() + ".github.io/" + hive.HIVE_REPOSITORY.partition("/")[2] + "/")
+# The forecast's level as « Work ahead » says it in « This week » (LEVEL_WORDS says what each means, under it).
+WORK_AHEAD = {"ok": "Enough", "soon": "Running low", "urgent": "Running out", "starving": "None left", "unknown": "Too early to tell",
+              "paused": "Paused"}
 ENDED_BY_HIVE = "Ended by the hive, at no cost to the member"  # the name of what HIVE_SIDE counts
 TOO_FEW = "too few members to show"  # in place of a model's judged count and rate (model_rows)
 MODELS_NOTE = (f"How many candidates of a model were judged, and its rate, are shown once at least {MODEL_MEMBERS_MIN} members stand "
@@ -1742,12 +1767,16 @@ def render_html(data, title, repo_url, join):
                     progress_bar(tasks) if tasks["total"] else None,
                     el("ul", [el("li", el("span", class_=f"sw s{position}"), f"{tasks[status]:,} {STATUS_WORDS[status]}")
                               for position, status in enumerate(STATUSES, 1)], class_="legend"),
-                    el("p", "A task is done when the judge accepted a candidate for it.", class_="note")]
+                    el("p", "A task is done when the judge accepted a candidate for it.",
+                       [" Its judge: ", el("a", data["_judge"], href=Link(f"{hive.HIVE_DOCS}docs/{data['_judge']}-judge.md")), "."]
+                       if data.get("_judge") else None, class_="note")]
     base = data["trusted_base"]
     takes = None if base is None else el(  # (the project bounds its active members: read_base())
         "p", f"Members: {base['active']:,} active (holding a task, or with a contribution accepted in the last {base['active_days']:,} days); "
              f"the project takes {base['cover']:,} at most. "
              + ("A new member is dealt a task now." if base["takes_new"] else "A new member is dealt a task once there is room."), class_="note")
+    if data.get("_takes"):  # (whom its settings take: takes_of())
+        takes = [el("p", data["_takes"], class_="note"), takes]
     hero = el("div", el("section", el("h2", "Progress", class_="kicker"), progress, id="progress"), join_block(None, takes, top=True),
               class_="hero")
 
@@ -1768,6 +1797,8 @@ def render_html(data, title, repo_url, join):
         tile("Members with an integration", week["members"]),
         tile("Candidates judged", week["judged"]),
         tile("Acceptance rate", percent(week["acceptance_rate"]), f"{week['accepted']} accepted of {week['judged']} judged"),
+        tile("Work ahead", WORK_AHEAD[data["forecast"]["level"]], LEVEL_WORDS[data["forecast"]["level"]])
+        if data.get("forecast") is not None and data["forecast"].get("level") in WORK_AHEAD else None,
     ], class_="tiles"), id="week")
 
     if data["recent"]:
@@ -1909,13 +1940,13 @@ def render_html(data, title, repo_url, join):
     nav = el("nav", el("a", "Integrations", href=Link("#recent")), el("a", "Members", href=Link("#members")), el("a", "Take part", href=Link("#join")),
              aria_label="This page")
     body = el("body",
-              el("header", el("div", el("p", "La Ruche", class_="hive"), nav, class_="top"), el("h1", project),
+              el("header", el("div", el("p", el("a", "La Ruche", href=HIVE_HOME), class_="hive"), nav, class_="top"), el("h1", project),
                  el("p", title, class_="lead") if title else None, el("p", WHAT, class_="what")),
               el("main", hero, opening, this_week, el("section", el("h2", "Recent integrations"), recent, id="recent"),
                  el("section", el("h2", "Members"), members, id="members"),
                  el("h2", "For the curious, and for the architect", class_="kicker more"), folds, join_block(join)),
               el("footer", el("p", f"Made from the project's public ledger, as of {data['generated_at']}. No script, no tracker, nothing loaded from elsewhere."
-                              + (f" Ledger lines that could not be read and are left out: {left_out}." if left_out else "") + odd)))
+                              + (f" Ledger lines that could not be read and are left out: {left_out}." if left_out else "") + odd, " ", el("a", "La Ruche", href=HIVE_HOME), ".")))
     return "<!DOCTYPE html>\n" + el("html", head, body, lang="en") + "\n"
 
 

@@ -44,6 +44,8 @@ NAMED = re.compile(r"index\.html|badge\.svg|summary\.json|members/[1-9][0-9]{0,1
 # page under wins/ may: its own card, beside it.
 LOCAL_HREF = re.compile(r"(?:wins/[0-9a-f]{40}\.html|members/[1-9][0-9]{0,18}(?:-badge)?\.svg)\Z")
 BESIDE_HREF = re.compile(r"[0-9a-f]{40}\.svg\Z")
+HOME = "https://bee-ruche.github.io/hive/"  # the hive's own home page, which index.html's brand and footer lead to
+JUDGE_HREF = re.compile(r"https://github\.com/Bee-ruche/hive/blob/main/docs/(?:common|reference|relay|proof)-judge\.md\Z")  # the hive's text on a kind of judge
 # The elements an SVG of the tool may hold. « svg » is also a card's inner frame; « style » is there for one reason: a
 # card must read on a light and on a dark page in ONE file, which takes a prefers-color-scheme rule. A style can also
 # load and hide, so harmless() accepts one only when it is page.CARD_CSS, byte for byte, directly under the root.
@@ -280,7 +282,8 @@ class Case(unittest.TestCase):
                                 or (BESIDE_HREF.match(href) and name == f"wins/{href[:40]}.html" and f"wins/{href}" in files), (name, href))
             else:
                 self.assertTrue(href in (join, "join.html", REPO) or MEMBER_HREF.match(href) or COMMIT_HREF.match(href)
-                                or (LOCAL_HREF.match(href) and href in files), (name, href))
+                                or (LOCAL_HREF.match(href) and href in files)
+                                or (name == "index.html" and (href == HOME or JUDGE_HREF.match(href))), (name, href))
         self.assertEqual(len(seen.ids), len(set(seen.ids)), "an anchor names one place")
         # The second line of defence, should the builder ever let something through: the browser is told to load and run
         # nothing, and to send no address of this site along. Spelled here, not read from page.py.
@@ -294,7 +297,7 @@ class Case(unittest.TestCase):
             if MEMBER_HREF.match(link["href"]) or COMMIT_HREF.match(link["href"]) or link["href"] == REPO:
                 self.assertEqual(link.get("rel"), "nofollow noopener", (name, link["href"]))
         for address in re.findall(r"https?://[^\"<> ]*", text):
-            self.assertTrue(address.startswith("https://github.com/") or address == "http://www.w3.org/2000/svg"
+            self.assertTrue(address.startswith("https://github.com/") or address == "http://www.w3.org/2000/svg" or (name == "index.html" and address == HOME)
                             or (site is not None and under_wins and address.startswith(f"{site}/wins/{name[5:45]}.")), (name, address))
         return seen
 
@@ -1324,7 +1327,7 @@ class TestHostile(Case):
             self.assertEqual([attribute for attribute in seen.attributes if attribute.startswith("on") or attribute in ("src", "style")], [], name)
             self.assertEqual(seen.styles, [str(page.CSS)] + [str(page.CARD_CSS)] * name.startswith("wins/"), name)
             for href in seen.hrefs:
-                self.assertTrue(href in (JOIN, "#join", "#recent", "#members", "../index.html") or re.match(r"https://github\.com/[A-Za-z0-9%._~-]*\Z", href)
+                self.assertTrue(href in (JOIN, "#join", "#recent", "#members", "../index.html", HOME) or re.match(r"https://github\.com/[A-Za-z0-9%._~-]*\Z", href)
                                 or (LOCAL_HREF.match(href) and href in files) or (BESIDE_HREF.match(href) and f"wins/{href}" in files), (name, href))
         for name, content in files.items():
             self.assertTrue(NAMED.fullmatch(name), name)
@@ -1907,7 +1910,7 @@ class TestWhatTheBrowserIsTold(Case):
         index = self.pages["index.html"]
         self.assertEqual(sum(1 for link in index.links if MEMBER_HREF.match(link["href"])), 5, "the first screen, two integrations, two members")
         self.assertEqual(sum(1 for link in index.links if COMMIT_HREF.match(link["href"])), 2)
-        self.assertEqual([link.get("rel") for link in index.links if link["href"].startswith("http")].count(None), 1, "the join page is the project's own")
+        self.assertEqual([link.get("rel") for link in index.links if link["href"].startswith("http") and link["href"] != HOME].count(None), 1, "the join page is the project's own")
 
 
 class TestColours(unittest.TestCase):
@@ -2245,7 +2248,7 @@ class TestFirstScreen(Case):
         self.assertEqual(opening, self.TOP + "toy" "A toy, made faster." + page.WHAT + self.beside(progress) + "Latest accepted contribution"
                          "3.7 %better · compression throughput n6" "toy-0002 Title of toy-0002" "by bob · 10 Nov 2026 · what the judge measured")
         self.assertEqual(seen.items("legend"), ["2 done", "0 being worked on", "1 open", "0 closed"], "each part of the bar, its number beside it")
-        self.assertEqual(seen.hrefs[:6], ["#recent", "#members", "#join", "#join", "https://github.com/bob", f"wins/{sha(5002)}.html"],
+        self.assertEqual(seen.hrefs[:7], [HOME, "#recent", "#members", "#join", "#join", "https://github.com/bob", f"wins/{sha(5002)}.html"],
                          "the page's own parts, how to take part, then the latest contribution's member and its page")
         self.assertNotIn("carol", opening, "a refusal is not what the page opens on")
         # After it, the counters and the tables, in this order; then the rest, folded, each under its heading (the tasks
@@ -2259,9 +2262,9 @@ class TestFirstScreen(Case):
                           ("measures", "Three measures", "yield 67 %")], "each folded block keeps its heading, and says in a few words what it holds")
         self.assertEqual(self.files["index.html"].count("<details"), 5, "nothing else is folded")
         self.assertTrue(seen.said.endswith("How to take part" + page.JOIN_WORDS + "How to joinMade from the project's public ledger, as of "
-                                           f"{NOW}. No script, no tracker, nothing loaded from elsewhere."), seen.said)
+                                           f"{NOW}. No script, no tracker, nothing loaded from elsewhere. La Ruche."), seen.said)
         self.assertEqual(seen.ids.count("join"), 1)
-        self.assertEqual([link["href"] for link in seen.links if link["href"].startswith("http") and "rel" not in link], [JOIN],
+        self.assertEqual([link["href"] for link in seen.links if link["href"].startswith("http") and "rel" not in link and link["href"] != HOME], [JOIN],
                          "the block at the end alone leads to the join page")
         self.assertEqual(seen.row("2026-11-10"), ["2026-11-10", "toy-0002 Title of toy-0002", "3.7 % better · compression throughput n6", "bob", sha(5002)[:10]],
                          "the measured gain is on the page, in the table too")
@@ -3114,6 +3117,39 @@ class TestTheForecast(Case):
             self.assertNotIn(title, section, "nothing of the backlog's text")
         self.assertNotIn(self.TIP, files["index.html"] + files["summary.json"], "the tip read is shown nowhere")
         self.assertEqual(self.summary(files)["attention"]["stuck"][0]["failures"], 3, "the attention section is as it was")
+
+    def test_the_first_screen_says_the_judges_kind_whom_the_project_takes_and_the_work_ahead(self):
+        """What the project's file of settings says, on the first screen: its kind of judge, linked to the hive's text on
+        it, and whom it takes; and the forecast's level in « This week », in plain words. Nothing of it without the file,
+        nor of a file that does not load; the brand and the footer lead to the hive's own home page."""
+        files = self.made(tip=self.tips())
+        text = files["index.html"]
+        progress = re.search(r'<section id="progress">(.*?)</section>', text, re.S).group(1)
+        self.assertIn('A task is done when the judge accepted a candidate for it. Its judge: '
+                      '<a href="https://github.com/Bee-ruche/hive/blob/main/docs/reference-judge.md">reference</a>.', progress)
+        join = re.search(r'<section class="join">(.*?)</section>', text, re.S).group(1)
+        self.assertIn('<p class="note">This project takes any GitHub account aged 90 days or more.</p>', join)
+        week = re.search(r'<section id="week">(.*?)</section>', text, re.S).group(1)
+        self.assertIn(str(page.tile("Work ahead", "Running out", page.LEVEL_WORDS["urgent"])), week, "the level urgent, in plain words")
+        self.assertEqual(set(page.WORK_AHEAD), set(page.LEVEL_WORDS), "every level has its words")
+        self.assertIn(f'<p class="hive"><a href="{HOME}">La Ruche</a></p>', text)
+        self.assertEqual(text.count(f'<a href="{HOME}">La Ruche</a>'), 2, "the brand and the footer")
+        self.assertEqual(page.HIVE_HOME, HOME, "the hive's own address, as GitHub Pages serves it")
+        self.assertNotIn("_judge", files["summary.json"])
+        self.assertNotIn("_takes", files["summary.json"], "index.html's alone")
+        self.harmless(files)
+        invited = self.made(project={**self.config(), "members": {**test_hive.CONFIG.get("members", {}), "only": [1001, 1002]}})
+        self.assertIn('<p class="note">This project takes only the accounts it invites.</p>', invited["index.html"])
+        anyone = self.made(project={**self.config(), "members": {**test_hive.CONFIG.get("members", {}), "min_account_age_days": 0}})
+        self.assertIn('<p class="note">This project takes any GitHub account.</p>', anyone["index.html"])
+        said = self.made(project={**self.config(), "judge": {"kind": "astrology"}})["index.html"]  # (a file the hive does not load)
+        self.assertNotIn("Its judge:", said)
+        self.assertNotIn("This project takes", said)
+        self.assertNotIn("Work ahead", said)
+        bare = self.make()["index.html"]
+        self.assertNotIn("Its judge:", bare)
+        self.assertNotIn("This project takes", bare)
+        self.assertNotIn("Work ahead", bare, "no forecast, no tile")
 
     def test_what_is_not_given_or_not_told_makes_the_forecast_say_less(self):
         """Without the backlog, the stock is unknown; without the commit of the branch the hive writes (no listing, a
