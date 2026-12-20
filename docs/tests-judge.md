@@ -196,7 +196,19 @@ Measured on 20 December 2026 with the toy library (`tests_toy/lib/calc.c`, 157 l
 over (769 and 3,064 lines, each copy's functions renamed: a library much of which no case reaches), cases drawn at
 random, the kind's commands run as `test_tests.py` runs them (one container, 4 processors, `jobs` 4):
 
-MEASURED_TABLE
+| Library | Mutants (stillborn) | Tip's cases | Build: the library and every mutant | Play: the tip's cases, every mutant | Whole question about the tip |
+| --- | --- | --- | --- | --- | --- |
+| 157 lines | 111 (7) | 53 | 0.7 s | 0.8 s | 1.6 s |
+| 157 lines | 111 (7) | 203 | 0.7 s | 2.7 s | 3.5 s |
+| 769 lines | 555 (35) | 53 | 6.2 s | 8.7 s | 14.9 s |
+| 3,064 lines | 2,220 (140) | 53 | 67 s | 38 s | 105 s |
+| 3,064 lines | 2,220 (140) | 203 | 66 s | 147 s | 214 s |
+
+Docker's own start of each container comes on top (the budget counts 10 s for each of the three). A candidate's case adds
+one play of the library and of the mutants the tip's cases leave alive, one run each (two for a kill). A mutant's build
+is one compile of its file and one link: about 30 ms each at 3,064 lines, 4 side by side, so it grows with the number of
+mutants times the size of the file, about as the square of a file's size.
+
 
 One compile per mutant fits a judgement of this kind as far as these sizes go: the build of the mutants grows with the
 number of mutants times the time to compile the mutated file, and the play with the mutants the tip's cases leave alive

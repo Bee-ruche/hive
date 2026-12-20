@@ -549,7 +549,6 @@ def judge(args, work):
     kind = kind_folder(steps)
     plan = steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
                                 "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
-    memory_kb = max(65536, manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1))
 
     STATE["step"] = 3
     with steps.bounded("built", manifest["output_mb"]) as built:
