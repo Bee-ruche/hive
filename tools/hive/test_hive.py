@@ -45404,8 +45404,8 @@ class TestThePreflight(unittest.TestCase):
                                                                    "headless (claude -p, with Claude Code's own permission flags)")], lines)
         code, lines = self.run_it(missing=("claude",), codex=True)
         self.assertEqual(code, 0, lines)
-        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: your AI's session and your bee's "
-                                                                   "each need a file reader of its own")], lines)
+        self.assertTrue([line for line in lines if line.startswith("NOTE codex (Codex CLI) is on this PATH: your AI's session needs a file reader of its own, "
+                                                                   "which Codex CLI has not; your bee may be Codex CLI")], lines)
         for args in (("--controler",), ("--controller", "x")):
             with self.subTest(args=args):
                 folder = Path(tempfile.mkdtemp(prefix="preflight-"))

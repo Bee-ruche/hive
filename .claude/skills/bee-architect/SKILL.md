@@ -357,7 +357,8 @@ or git's configuration, which may hold a token. Each MISSING line names the arch
 reader of its own, a tool that opens a file by its full path with no shell command, that also runs shell commands: the
 bee's card forbids reading its clone through the shell, and a bee with no file reader stops before it asks for a task
 (`docs/local.md`, rule 4; a simulated trial of 18 December 2026: Codex CLI, as the bee, stopped there). Claude Code has
-both. **The controller (step 4) runs Claude Code itself**, headless, whatever assistant the person talks to: its
+both. Since 20 December 2026 the bee alone may also be Codex CLI, which reads its clone through the launcher
+(`docs/local.md`, section 3; no whole task tried yet); this session still needs a file reader of its own. **The controller (step 4) runs Claude Code itself**, headless, whatever assistant the person talks to: its
 session and its roles are `claude -p`, with Claude Code's own permission flags (`docs/controller.md`, "The roles"), and
 no other assistant runs them yet. Say it at step 1, in plain words, before any choice, with what `preflight.sh` read
 of this machine. Where the person has Codex CLI alone, or another assistant with no file reader, say what follows: the

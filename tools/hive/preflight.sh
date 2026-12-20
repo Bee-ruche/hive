@@ -112,7 +112,7 @@ else
   say NOTE "claude (Claude Code) is not on this PATH: your AI's session and your bee's (step 3) each need an assistant with a file reader of its own that runs shell commands, and the controller (step 4) runs Claude Code headless (claude -p), whatever assistant you talk to. With another assistant alone (Codex CLI, say), install Claude Code and sign it in (claude auth login), for all three (docs/architect.md, \"Which assistants fit\")"
 fi
 if command -v codex > /dev/null 2>&1; then
-  say NOTE "codex (Codex CLI) is on this PATH: your AI's session and your bee's each need a file reader of its own, which the bee's card asks (docs/local.md, rule 4: a simulated trial of 18 December 2026 found none in Codex CLI, and its bee stopped there), and the controller runs claude -p alone: Claude Code serves the three"
+  say NOTE "codex (Codex CLI) is on this PATH: your AI's session needs a file reader of its own, which Codex CLI has not; your bee may be Codex CLI, reading its clone through the launcher (docs/local.md, rule 4 and section 3, since 20 December 2026; no whole task tried yet); and the controller runs claude -p alone: Claude Code serves the three"
 fi
 if [ "$missing" -gt 0 ]; then
   echo "In this order on a new machine: gh auth login --scopes workflow; gh auth setup-git; then push the published branch first (docs/architect.md, \"What you need\")."
