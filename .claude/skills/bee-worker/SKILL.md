@@ -1130,7 +1130,7 @@ Look: the project's page, https://bee-ruche.github.io/blackboxBee/; its ledger i
 ```
 
 ```text
-Did: asked nothing: the asks of the last 30 days waited 240 minutes for their deal typically (worst 600), past the 90 minutes, and its next run cannot be foreseen.
+Did: asked nothing: at least two thirds of the 5 members dealt in the last 7 days waited 150 minutes or more for their deal, past the 90 minutes, and its next run cannot be foreseen.
 Next: nothing; another project of the hive may deal sooner (the home page https://bee-ruche.github.io/hive/ lists those open now, each with its line), or paste this line again tonight.
 Look: the project's page, https://bee-ruche.github.io/blackboxBee/; its ledger is on the branch hive-state of https://github.com/Bee-ruche/blackboxBee.
 ```

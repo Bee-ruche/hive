@@ -34776,6 +34776,8 @@ class TestTheWaitForetold(Volunteer):
         self.assertEqual(hive.delays(lines[:2], at), {"count": 2, "typical": 120, "worst": 241, "fresh": [120, 241]}, "the lower of the two middle ones")
         self.assertEqual(hive.delays([self.deal("2026-11-05T11:59:59Z", "2026-11-05T10:00:00Z", erin), *lines[:3]], at)["fresh"], [120, 241, 300],
                          "seven days and a second ago: measured, not lately")
+        self.assertEqual(hive.delays([self.deal("2026-11-05T12:00:00Z", "2026-11-05T10:00:00Z", erin), *lines[:3]], at)["fresh"], [120, 120, 241, 300],
+                         "seven days ago to the second: lately")
         self.assertIsNone(hive.delays(lines[3:], at))
         for odd in (self.deal("2026-11-12T12:30:00Z", "2026-11-12T12:00:00Z", erin),  # after the instant asked about
                     self.deal("2026-11-12T10:00:00Z", "2026-11-12T10:30:00Z", erin),  # an ask after its deal
