@@ -710,6 +710,7 @@ clone_names_unread() {  # how many of the entries below PLACE that clone_names w
   printf '%s' "${count:-0}"
 }
 if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; then
+  LC_ALL=C  # (bytes, for every name held to printable ASCII below, in this shell and its programs alike)
   [[ $LOGIN =~ $LOGIN_RE ]] || die "local.sh $COMMAND takes --login: the GitHub account the bee works for, as check's LOCAL login line gives it"
   FORK="${FORK:-$NAME}"
   if ! [[ $FORK =~ $NAME_RE ]] || [ "$FORK" = . ] || [ "$FORK" = .. ]; then die "--fork: the name of your fork's repository"; fi
@@ -781,7 +782,7 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
     while IFS= read -r -d '' path; do
       if [ "$shown" -ge "$FILES_MOST" ]; then more=$((more + 1)); continue; fi
       rel=${path#"$CLONE_AT/"}
-      if ! (LC_ALL=C; [[ $rel =~ ^[\ -~]+$ ]]); then odd=$((odd + 1)); continue; fi
+      if ! [[ $rel =~ ^[\ -~]+$ ]]; then odd=$((odd + 1)); continue; fi
       if [ -L "$path" ]; then say "| $rel (a link: never opened)"
       elif [ -f "$path" ]; then say "| $rel"
       else say "| $rel (not a plain file: never read)"; fi
@@ -799,7 +800,7 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
   # in bytes); the others counted, and said after the fence.
   searched=() large=0 odd=0
   while IFS= read -r -d '' path; do
-    if ! (LC_ALL=C; [[ ${path#"$CLONE_AT/"} =~ ^[\ -~]+$ ]]); then odd=$((odd + 1)); continue; fi
+    if ! [[ ${path#"$CLONE_AT/"} =~ ^[\ -~]+$ ]]; then odd=$((odd + 1)); continue; fi
     if [ ! -r "$path" ]; then unread=$((unread + 1)); continue; fi
     searched+=("$path")
   done < <(clone_names -type f -links 1 -size -$((READ_MOST + 1))c)

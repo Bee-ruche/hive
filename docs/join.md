@@ -267,7 +267,8 @@ One limit today:
 
    Its sandbox then lets the session write only in that folder and in your fork's clone (made later, by the
    launcher), with no network: it edits the task's files without asking you, and the clone's `.git` stays read-only
-   to it. Each step of the hive runs outside the sandbox, and asks your approval: allow that one command for good if
+   to it. Inside the sandbox, its own commands run without asking you too: they read any file your account can, and
+   write in those two folders; the card's rules, not the sandbox, keep them from the clone and your secrets. Each step of the hive runs outside the sandbox, and asks your approval: allow that one command for good if
    you choose, as your assistant tells you. The hive needs no more than this line: no network for the sandbox, and
    no setting that skips an approval; the rest of your Codex settings stays your choice. Tried on Linux (WSL) with
    Codex CLI 0.179.0, headless: its sandbox, the launcher's reads and `apply_patch` in the clone; not yet a whole
