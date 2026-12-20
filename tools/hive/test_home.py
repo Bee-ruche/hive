@@ -552,14 +552,14 @@ class TestThePage(Case):
         self.assertEqual(said[-1], "home: 1 of 1 project(s) listed")
         self.assertIn('<a href="https://github.com/Bee-ruche/toy">Bee-ruche/toy</a>', text)
         self.assertIn('<p><span class="soft">The project says:</span> A toy project</p>', text, "its own words, said to be the project's")
-        self.assertIn('<dt>Tasks, as its state says</dt><dd>2 left to do (open or dealt), 2 done</dd>', text)
+        self.assertIn('<p><strong>2 done</strong> · 2 left to do <span class="soft">(open or dealt), as its state says</span></p>', text)
         self.assertIn('<dt>Members, as its ledger says</dt><dd>2 (accounts with accepted work)</dd>', text)
         self.assertIn('<dt>Last acceptance, as its ledger says</dt><dd>2026-12-01</dd>', text)
         self.assertIn(f"<p>{html.escape(home.JOINING)}</p>", text)
         self.assertIn(f"<p>{html.escape(home.FIGURES)}</p>", text)
         self.assertNotIn("could not be checked", text)
         self.assertNotRegex(text.lower(), r"the hive count|hive counted|anyone can join")
-        self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/common-judge.md">common</a>', text)
+        self.assertIn('<span class="chip">judge: <a href="https://github.com/Bee-ruche/hive/blob/main/docs/common-judge.md">common</a></span>', text)
         self.assertIn('<a href="https://bee-ruche.github.io/toy/">The project\x27s page</a>', text)
         for _, line in home.ENTRY_LINES:
             self.assertIn(f'>{line.format(repository=REPO)}</code></pre><button type="button" data-copy=', text)
@@ -567,63 +567,89 @@ class TestThePage(Case):
         card = text.split('<article class="card">', 1)[1].split("</article>", 1)[0]
         self.assertLess(card.index("Before you paste this line:"), min(card.index(line.format(repository=REPO)) for _, line in home.ENTRY_LINES),
                         "the warning before the lines, always")
-        self.assertNotIn("<details", card, "the warning is never folded away from the lines (the founder decides whether it is)")
+        # The lines are folded under « Take a task », the warning folded with them and before them: no line anywhere
+        # else on the card or the page, and the warning never in another fold than its lines.
+        folded = re.findall(r'<details class="take"><summary>([^<]+)</summary><div>\n(.*?)\n</div></details>', card, re.S)
+        self.assertEqual([summary for summary, _ in folded], [home.TAKE])
+        inside = folded[0][1]
+        self.assertTrue(inside.startswith('<p class="warning"><strong>Before you paste this line:</strong> '), inside[:80])
+        for _, line in home.ENTRY_LINES:
+            self.assertEqual(text.count(line.format(repository=REPO)), 1, "each line once on the page, inside the fold")
+            self.assertIn(line.format(repository=REPO), inside)
+        self.assertEqual(card.count("<details"), 1)
+        self.assertEqual([label for label, _ in home.ENTRY_LINES], ["On a machine of yours, with Docker (recommended)", "In a session of your assistant"],
+                         "the Docker way first, said to be the one recommended")
+        self.assertLess(inside.index("with Docker (recommended)"), inside.index("In a session of your assistant"))
         self.assertIn(hive.progress_svg(2, 0, 4), card, "the tasks done beside those left to do, drawn (the list says them in words)")
         for _, path in home.LINKS:
             self.assertIn(f'href="https://github.com/Bee-ruche/hive/blob/main/{path}"', text)
         self.assertIn("1 of the 1 projects that asked to be listed pass the checks today.", text)
 
-    def test_two_doors_then_the_projects_then_how_to_start_one(self):
-        """What the hive is, then two doors: one for whoever has AI quota to give, to the projects; one for whoever has a
-        project, to « Start your own project ». The projects come first, the banner heading them, how a project gets
-        listed folded above their cards; the title and the heading are as they were (the founder decides them)."""
+    def test_the_title_two_doors_then_how_it_works_then_the_projects_then_how_to_start_one(self):
+        """The public title (« spare quota »), what the hive does, then two doors: one for whoever has AI quota to give,
+        to the projects; one for whoever has a project, to « Start your own project ». Then what a volunteer lends and
+        whose risk it is, and the banner; how it works; the projects, how a project gets listed folded above their cards;
+        then how to start one, then the questions."""
         text = self.build()[1]
-        self.assertIn("<title>La Ruche: the hive</title>", text)
-        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", text), ["La Ruche, the hive"])
-        self.assertIn(f'<p class="lead">{html.escape(home.WHAT[0])}</p>', text)
+        self.assertIn("<title>La Ruche: give your AI's spare quota to open source</title>", text)
+        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", text), [html.escape(home.TITLE)])
+        self.assertIn("spare quota", home.TITLE)
+        self.assertIn(f'<p class="lead">{html.escape(home.LEAD)}</p>', text)
         doors = re.findall(r'<section class="door"><p class="who">([^<]+)</p><h2>([^<]+)</h2><p>([^<]+)</p><p class="go"><a href="([^"]+)">([^<]+)</a></p></section>',
                            text)
-        self.assertEqual(doors, [("I have AI quota to spare", "Work for a project", html.escape(home.COST), "#projects", "See the projects"),
-                                 ("I have a project", "Start a project", html.escape(home.START_WHAT[0]), "#start", "Start your own project")])
-        self.assertLess(text.index('<div class="doors">'), text.index('id="projects"'))
-        self.assertIn(f'<section class="plain" id="projects">\n<h2>Projects</h2>\n<p class="banner">{html.escape(home.BANNER)}</p>\n', text,
-                      "where the doors and the bar lead, the banner first: being listed is not being open to anyone")
-        self.assertLess(text.index('<p class="banner">'), text.index('<article class="card">'))
-        self.assertLess(text.index('id="projects"'), text.index('id="start"'))
-        listed = text.split('<section class="plain" id="projects">', 1)[1].split("</details>", 1)[0]
-        self.assertTrue(listed.endswith(f"<details><summary>{html.escape(home.LISTED)}</summary>\n<p>{html.escape(home.HOW_LISTED)}</p>\n"
-                                        f"<p>{html.escape(home.JOINING)}</p>\n<p>{html.escape(home.FIGURES)}</p>\n"), listed)
-        self.assertLess(text.index("</details>"), text.index('<article class="card">'), "folded above the cards")
+        self.assertEqual(doors, [("I have AI quota to spare", "Work for a project", html.escape(home.DOORS[0][2]), "#projects", "See the 1 project"),
+                                 ("I have a project", "Put it in the hive", html.escape(home.DOORS[1][2]), "#start", "Start your own project")])
+        # What a volunteer lends, and that the risk is on their own account: docs/join.md's own words.
+        join = " ".join((ROOT / "docs/join.md").read_text(encoding="utf-8").replace("\n>  ", " ").split())
+        self.assertIn("No provider has answered in writing, and until one does, the risk is on your account", join)
+        self.assertIn(f'<p class="risk">{html.escape(home.RISK)}</p>', text)
+        self.assertIn("the risk is on your own account", home.RISK)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme.startswith("# La Ruche: give your AI's spare quota to open source\n"), "the README opens on the same title")
+        self.assertIn("so the risk is on your own account", " ".join(readme.split("\n> ", 1)[0].split()), "and says whose risk it is, first")
+        self.assertLess(text.index('<div class="doors">'), text.index('<p class="risk">'))
+        self.assertLess(text.index('<p class="risk">'), text.index(f'<p class="banner">{html.escape(home.BANNER)}</p>'))
+        order = [text.index(mark) for mark in ('<div class="doors">', 'id="how"', 'id="projects"', 'id="start"', 'id="faq"', "<footer>")]
+        self.assertEqual(order, sorted(order), "doors, how it works, the projects, how to start one, the questions")
+        self.assertEqual(re.findall(r'<ol class="flow">(.*?)</ol>', text, re.S)[0].count("<li>"), 4)
+        projects = text.split('<section class="band" id="projects">', 1)[1].split("</section>", 1)[0]
+        listed = projects.split('<div class="cards">', 1)[0]
+        self.assertIn(f"<details><summary>{html.escape(home.LISTED)}</summary><div>\n<p>{html.escape(home.HOW_LISTED)}</p>\n"
+                      "<p>1 of the 1 projects that asked to be listed pass the checks today.</p>\n"
+                      f"<p>{html.escape(home.JOINING)}</p>\n<p>{html.escape(home.FIGURES)}</p>\n", listed, "folded above the cards")
+        self.assertIn("<ul class=\"tally\" aria-label=\"Today's listing\">", listed)
+        self.assertEqual(re.findall(r"<li><strong>([0-9]+)</strong>([^<]+)</li>", listed),
+                         [("1", "project listed"), ("2", "tasks done, as their states say"), ("2", "tasks left to do")],
+                         "the cards' own figures added up, the members never")
+        # Questions before one starts: the hive's own texts, folded; none holds an entry line.
+        faq = text.split('<section class="band" id="faq">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(re.findall(r"<details><summary>([^<]+)</summary>", faq), [html.escape(question, quote=True) for question, _ in home.FAQ])
+        self.assertIn(f"<p>{html.escape(home.COST, quote=True)}</p>", faq)
+        self.assertNotIn("Work for the hive on", faq)
+        self.assertNotRegex(faq.lower(), r"written by an ai|by an ai\b")
+        # No percentage anywhere on the page (its style aside), nor a bar of the progress page's.
+        shown = text.split("</style>", 1)[1]
+        self.assertNotRegex(shown, r"[0-9] ?%|<progress", "no percentage on the home page")
 
-    def test_start_your_own_project_says_the_path_in_plain_words_with_the_progress_pages_figures(self):
+    def test_start_your_own_project_says_the_path_in_plain_words(self):
         """For a person who is no developer: what the hive does for them, the five steps with their times (the progress
-        page's own steps and times), the share of the way each ends at (the progress page's own counts: the two pages say
-        the same), folded, what they need, what their own hands do, and docs/architect.md's line to give their AI, with a
-        Copy button; below the projects."""
+        page's own steps and times), and no percentage; what they need, what their own hands do, and docs/architect.md's
+        line to give their AI, with a Copy button; below the projects."""
         text = self.build()[1]
-        start = text.split('<section class="now" id="start">', 1)[1].split("</section>", 1)[0]
+        start = text.split('<section class="band" id="start">', 1)[1].split("</section>", 1)[0]
         self.assertIn("<h2>Start your own project</h2>", start)
-        steps, _, _ = hive.progress_steps(hive.Doctor(), hive.Seen(None, "a/b", None))
-        self.assertEqual([hive.progress_counts(subs)[1] for _, subs in steps], [1, 3, 7, 2, 1])
-        self.assertEqual([(title, hive.progress_percent(reached, total)) for title, reached, total in home.start_scale()],
-                         [(title, percent) for (title, _), percent in zip(steps, (20, 40, 60, 80, 100))], "each step a fifth of the way")
-        before, folded = start.split("<details>", 1)
-        folded, after = folded.split("</details>", 1)
-        self.assertTrue(folded.startswith(f"<summary>{html.escape(home.START_SHARES)}</summary>"))
-        for number, (title, reached, total) in enumerate(home.start_scale(), 1):
+        before, after = start.split('<div class="panel">', 1)
+        for number, title in enumerate(hive.PROGRESS_STEP_SAID, 1):
             name, time_taken, about = hive.PROGRESS_STEP_SAID[title]["en"]
-            percent = hive.progress_percent(reached, total)
             self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="soft">{html.escape(time_taken)}</span></div>'
                           f"<p>{html.escape(about, quote=True)}</p></li>", before)
-            self.assertIn(f'<li><div class="head"><strong>{number}. {html.escape(name)}</strong><span class="pct">{percent} %</span></div>'
-                          f'<progress class="sr" value="{reached}" max="{total}">{percent} %</progress>{hive.progress_svg(reached, 0, total)}'
-                          f'<p class="soft">{percent} % of the way once this step and those before it are done</p></li>', folded)
-        self.assertNotRegex(before + after, r"[0-9] %|<progress|<svg", "the percentages and their bars are folded, all of them")
+        self.assertEqual(number, 5)
+        self.assertNotRegex(start, r"[0-9] ?%|<progress|<svg|<details", "no percentage, no bar, nothing folded")
         for need in home.START_NEEDS:
             self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", after)
         self.assertIn(f'<pre><code id="start-line">{html.escape(home.START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>', after)
         self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/architect.md">docs/architect.md</a>', after)
-        self.assertGreater(text.index('id="start"'), text.index("<h2>Projects</h2>"), "below the projects")
+        self.assertGreater(text.index('id="start"'), text.index("<h2>Projects you can work for</h2>"), "below the projects")
         self.assertIn("never types a yes for you", home.START_HANDS)
         self.assertNotRegex(start.lower(), r"\b(deal|deals|ruleset|rulesets|tick|digest|preset|bees?-line)\b", "none of the hive's own words")
         self.assertNotIn("founder", start)
@@ -686,8 +712,9 @@ class TestThePage(Case):
         self.assertNotIn("<i>", text)
         self.assertNotIn("<b>", text)
         self.assertNotIn("<u>", text)
-        self.assertIn("<dd>unknown</dd>", text)
-        self.assertIn("<dd>0 left to do (open or dealt), 0 done</dd>", text)
+        self.assertIn('<span class="chip">judge: unknown</span>', text)
+        self.assertIn("<p><strong>0 done</strong> · 0 left to do", text)
+        self.assertIn("<li><strong>0</strong>tasks done, as their states say</li>", text, "the tally adds up the same whole numbers")
         self.assertIn("<dd>none yet</dd>", text)
 
     def test_the_page_loads_nothing_and_its_one_script_is_allowed_by_its_hash(self):
@@ -697,7 +724,7 @@ class TestThePage(Case):
         self.assertEqual(found.sources, [], "no source, no inline style attribute")
         self.assertEqual(found.scripts, 1)
         anchors = [link for link in found.links if link.startswith("#")]  # (the page's own parts: an id of the page each)
-        self.assertEqual(sorted(set(anchors)), ["#projects", "#start"])
+        self.assertEqual(sorted(set(anchors)), ["#faq", "#how", "#projects", "#start"])
         self.assertTrue(all(f' id="{anchor[1:]}"' in text for anchor in anchors), anchors)
         others = [link for link in found.links if not link.startswith("#")]
         self.assertTrue(all(link.startswith("https://") for link in others), others)
@@ -840,7 +867,7 @@ class TestThePage(Case):
         self.assertIn(listing.WARNING_SENTENCE, home.WARNING_HEAD)
         begin = re.search(r"give it one line:\n\n(> Help me put .*?)\n\n", architect, re.S).group(1)
         self.assertEqual(" ".join(line[2:] for line in begin.splitlines()), home.START_LINE, "the line to give one's AI is architect.md's own")
-        self.assertIs(home.ENTRY_LINES[0][1], listing.ENTRY_LINE, "the line the listing looks for is the line the page shows")
+        self.assertIs(home.ENTRY_LINES[1][1], listing.ENTRY_LINE, "the line the listing looks for is the line the page shows")
 
 
 class TestTheHomeWorkflow(unittest.TestCase):

@@ -94,13 +94,14 @@ The hive lists the projects that run it on a home page of its own (`tools/hive/h
 `.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
 be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
 chooses.** At each build, `tools/hive/listing.py` reads public data alone, and the page shows a card for each project
-that passes every check: its name, GitHub's description of it, its kind of judge, its entry line with the warning
-beside it, and its tasks open and done, its members and its last acceptance **as its own state says them** (its feed
-and its ledger, which its architect writes; the hive does not count them again from anything else). Above the cards, a part
-for a person who wants to start a project of their own, developer or not: what the hive does for them, the five steps of
-[architect.md](architect.md) with their times and the share of the way each ends at (the same steps and percentages as the
-architect's progress page, `hive.py doctor --page`), what they need, and the line to give their AI, architect.md's
-own. The checks:
+that passes every check: its name, GitHub's description of it, its kind of judge, its entry lines folded under « Take a task » with the
+warning before them (the Docker way first), and its tasks open and done, its members and its last acceptance **as its own state says them** (its feed
+and its ledger, which its architect writes; the hive does not count them again from anything else). Above the cards, a tally of
+those same figures (the projects listed, their tasks done and left to do; never their members, whom two projects may
+share). Below the cards, a part for a person who wants to start a project of their own, developer or not: what the hive
+does for them, the five steps of [architect.md](architect.md) with their times (the same steps as the architect's
+progress page, `hive.py doctor --page`; the home page shows no percentage), what they need, and the line to give their
+AI, architect.md's own. The checks:
 
 - its repository is public, not archived, under one of the licenses approved by the OSI that the listing names (MIT,
   Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0, AGPL-3.0, Unlicense), as
