@@ -407,16 +407,19 @@ class TestInTheJudgesContainers(unittest.TestCase):
         return code, json.loads((self.tmp / "report.json").read_text())
 
     def test_accepted_and_refused_in_containers(self):
+        """The verdicts in the judge's containers, and the same figures as the kind's commands give without Docker."""
         code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"))
         self.assertEqual(code, 0, report)
-        here = TestWholeJudgements.kept_figures(report)
-        self.assertEqual((report["cases"], report["killed_new"] > 0), (3, True), here)
+        self.assertEqual((report["cases"], report["killed_new"] > 0), (3, True), report)
         code, report = self.judge("wrong", case("2147483647+1", "-2147483648\n"))
         self.assertEqual(code, 1, report)
         self.assertIn("its expected answer is not the library's", report["reason"])
         code, report = self.judge("subtract", case("3-1", "2\n"))
-        self.assertEqual(code, 1, report)
-        self.assertIn("covers, in no function", report["reason"])
+        self.assertEqual((code, report["new_lines"], report["new_branches"], report["killed_new"] > 0), (0, 0, 2, True), report)
+        if COMPILERS:
+            with mock.patch.object(tests, "LAUNCH", launch_here), mock.patch.object(tests, "TMPFS", False):
+                here = self.judge("subtract", case("3-1", "2\n"))[1]
+            self.assertEqual(TestWholeJudgements.kept_figures(here), TestWholeJudgements.kept_figures(report))
 
 
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (
