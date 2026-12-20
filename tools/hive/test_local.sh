@@ -3537,7 +3537,7 @@ rm -rf "${CLONE:?}/many"
 if [ "$(id -u)" -ne 0 ]; then
   mkdir -p "$CLONE/closed" && printf 'int z;\n' > "$CLONE/closed/z.c" && chmod 000 "$CLONE/closed"
   launch files "${READER[@]}"
-  check "files: a folder that cannot be read, said, never taken for an empty one" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL files-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
+  check "files: a folder that cannot be read, said, never taken for an empty one, nor for a walk stopped" eval '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q files-stopped && printf "%s\n" "$OUT" | grep -qx "LOCAL files-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
   printf 'int' > "$T/desk/hive-find.txt"
   launch find "${READER[@]}" --text-file hive-find.txt
   check "find: a folder that cannot be read, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
@@ -3571,18 +3571,19 @@ check "find: a C1 control and U+2028 shown as ? in a line found" eval '[ "$CODE"
 printf 'a' > "$T/desk/hive-find.txt"
 launch find "${READER[@]}" --text-file hive-find.txt
 check "find: the binary files it does not search, counted and said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-binary: 1 binary files (a NUL byte) not searched"'
-mkdir -p "$T/nosort"
+mkdir -p "$T/notail"
 for dir in /usr/local/bin /usr/bin /bin; do
-  for program in "$dir"/*; do name=${program##*/}; [ "$name" = sort ] || [ -e "$T/nosort/$name" ] || ln -s "$program" "$T/nosort/$name"; done
+  for program in "$dir"/*; do name=${program##*/}; [ "$name" = tail ] || [ -e "$T/notail/$name" ] || ln -s "$program" "$T/notail/$name"; done
 done
-CASE_PATH="$T/gitbin:$T/bin:$T/nosort" launch files "${READER[@]}"
-check "files: refused, no sort on the PATH (never an answer of nothing)" eval 'refused 2 "local.sh files: sort is not on this machine'"'"'s PATH"'
+CASE_PATH="$T/gitbin:$T/bin:$T/notail" launch files "${READER[@]}"
+check "files: refused, no tail on the PATH (never an answer of nothing)" eval 'refused 2 "local.sh files: tail is not on this machine'"'"'s PATH"'
 mkdir -p "$T/badgrep"
 cat > "$T/badgrep/grep" <<GREP
 #!/usr/bin/env bash
 # (grep as the case says: STUB_GREP=fail ends a search with code 2, slow sleeps first; its own checks and counts are grep's)
 case " \$* " in *" -c "*|*" -- - "*) exec $(command -v grep) "\$@" ;; esac
 [ "\${STUB_GREP:-}" != slow ] || sleep 5
+[ "\${STUB_GREP:-}" != cut ] || { printf '%s/some/f1.c:1:a line cut in its midd' "$CLONE"; exec sleep 5; }
 [ "\${STUB_GREP:-}" != fail ] || exit 2
 exec $(command -v grep) "\$@"
 GREP
@@ -3607,11 +3608,14 @@ launch find "${READER[@]}" --text-file hive-find.txt --path-file hive-read.txt
 check "find: past its files, and past its bytes, the rest not searched and said" eval '[ "$CODE" -eq 0 ] \
   && printf "%s\n" "$OUT" | grep -qx "LOCAL find-many: 10 more files not searched, past 30: look in a folder of it (--path-file)" \
   && printf "%s\n" "$OUT" | grep -qx "LOCAL find-stopped: 25 files not searched, past 60 bytes searched"'
-STUB_GREP=slow CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+STUB_GREP=slow CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt --path-file hive-read.txt
 check "find: a search past its time stopped, and said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL find-failed: grep ended with code 143" \
   && printf "%s\n" "$OUT" | grep -q "^LOCAL find-stopped: [0-9]* files not searched, past 2 seconds"'
+STUB_GREP=cut CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt --path-file hive-read.txt
+check "find: a search stopped mid-line, its own record still read (said, never shown glued to the cut line)" eval '[ "$CODE" -eq 0 ] \
+  && printf "%s\n" "$OUT" | grep -q "^LOCAL find-failed: grep ended with code 143" && ! printf "%s\n" "$OUT" | grep -q "code [0-9]*\$\|?code"'
 LAUNCHER="$MAIN_LAUNCHER"
-rm -rf "${CLONE:?}/some" "${T:?}/nosort" "${T:?}/badgrep"
+rm -rf "${CLONE:?}/some" "${T:?}/notail" "${T:?}/badgrep"
 check "read, files, find: no program of the clone ran, nor its git's fsmonitor" eval '[ ! -e "$RAN_MARK" ]'
 folded_names() { sed -n '/^SET_ASIDE_FOLDED="/,/"$/p' "$ROOT/tools/hive/local.sh" | sed -e 's/^SET_ASIDE_FOLDED=//' -e 's/[\\"]//g' | tr ' ' '\n' | grep . | LC_ALL=C sort; }
 hive_names() { (cd "$ROOT/tools/hive" && python3 -I -c 'import sys; sys.path.insert(0, "."); from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS; print("\n".join(sorted(SET_ASIDE_NAMES | SET_ASIDE_DIRS)))') | LC_ALL=C sort; }
