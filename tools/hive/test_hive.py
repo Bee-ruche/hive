@@ -44402,7 +44402,7 @@ if bare == repo and method == "GET":''')
         self.github(state)
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
-        self.assertIn("WRONG the first run has not started after 0 minutes: GitHub has given it no runner yet "
+        self.assertIn("WRONG the first run has not started after 0 minutes: GitHub has not begun it yet, with no runner yet or behind another run of the project "
                       "(https://github.com/Owner/toyBee/actions/runs/77); run this same command again later: it waits for that run and starts no other", out)
         state = self.github()
         state["run_status"] = "completed"
@@ -44442,7 +44442,17 @@ if bare == repo and method == "GET":''')
                 ([done("hive / plan"), {"name": "hive / record", "status": "in_progress", "conclusion": None}], 1,
                  "WRONG the first run has not ended after 0 minutes: https://github.com/Owner/toyBee/actions; run this same command again later"),
                 ([done("hive / plan", "skipped"), waiting], 1, "WRONG the first run has not ended after 0 minutes"),
-                ([waiting], 1, "WRONG the first run has not ended after 0 minutes")):
+                ([waiting], 1, "WRONG the first run has not ended after 0 minutes"),
+                ([done("hive / plan"), {"name": "hive / judge", "status": "in_progress", "conclusion": None}, waiting], 1,
+                 "WRONG the first run has not ended after 0 minutes"),
+                ([done("hive / plan", "failure"), done("hive / record", "skipped"), done("hive / apply", "skipped"), waiting], 1,
+                 "WRONG the first run's job hive / plan ended failure"),
+                ([done("hive / plan"), done("hive / judge", "cancelled"), waiting], 1, "WRONG the first run's job hive / judge ended cancelled"),
+                # (the project's own names for its jobs: the hive's keys, after GitHub's « / », are what is read; another
+                # job of the run, a signal's, is not the hive's part)
+                ([done("the run / plan"), done("the run / judge"), done("the run / apply"), done("tell / signal", "failure"),
+                  {"name": "ask-next / next", "status": "in_progress", "conclusion": None}], 0, "OK the first run ended well"),
+                ([done("next / plan"), done("next / apply"), done("hive / record")], 1, "WRONG the first run has not ended after 0 minutes")):
             with self.subTest(jobs=[(job["name"], job["conclusion"]) for job in jobs]):
                 self.setUp()
                 state = self.github()

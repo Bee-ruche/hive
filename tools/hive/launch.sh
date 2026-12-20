@@ -598,12 +598,15 @@ else
   done
   did "the first run started"
 fi
-# (the run's own work is its hive job's; its last job, next, waits up to next_minutes after the run's first job began,
-# then asks for the following run: once next has begun, the hive job has ended, and the first run is judged by it alone.
-# GitHub may also take a while to give the run's first job a runner: a run with no job yet has not started.)
+# (the run's own work is its hive job's, run.yml's plan, record, judge and apply; its last job, next.yml's next, waits up
+# to next_minutes after the run's first job began, then asks for the following run: once next has begun, the hive job has
+# ended, and the first run is judged by it alone. GitHub names a called job « <the caller's job> / <its own key> », and
+# these keys are the hive's own, whatever the project calls its jobs; any other job (a signal's) is not read here.
+# GitHub may also take a while to give the run's first job a runner, or hold the run behind another of the project's:
+# a run with no job yet has not started.)
 first_run_jobs() {  # <run id>: none (no job yet), going, well, or the first job of the hive's part that did not end well
-  api --method GET "repos/$project/actions/runs/$1/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("next /") | not)] as $hive
-    | [.jobs[] | select(.name | startswith("next /"))] as $next
+  api --method GET "repos/$project/actions/runs/$1/jobs?per_page=100" --jq '[.jobs[] | select(.name | test(" / (plan|record|judge|apply)$"))] as $hive
+    | [.jobs[] | select(.name | endswith(" / next"))] as $next
     | if (.jobs | length) == 0 then "none"
       elif ($next | length) == 0 or ($hive | length) == 0 or any($hive[]; .status != "completed") then "going"
       elif all($hive[]; .conclusion == "success" or .conclusion == "skipped") and any($hive[]; .conclusion == "success") then "well"
@@ -630,7 +633,7 @@ while :; do
   fi
   if [ "$(now_s)" -ge "$deadline" ]; then
     if [[ "$id" =~ ^[0-9]{1,15}$ ]] && [ "$jobs_said" = none ]; then
-      say WRONG "the first run has not started after $((WAIT / 60)) minutes: GitHub has given it no runner yet (https://github.com/$project/actions/runs/$id); run this same command again later: it waits for that run and starts no other"
+      say WRONG "the first run has not started after $((WAIT / 60)) minutes: GitHub has not begun it yet, with no runner yet or behind another run of the project (https://github.com/$project/actions/runs/$id); run this same command again later: it waits for that run and starts no other"
     else
       say WRONG "the first run has not ended after $((WAIT / 60)) minutes: https://github.com/$project/actions; run this same command again later: it waits for that run and starts no other"
     fi
