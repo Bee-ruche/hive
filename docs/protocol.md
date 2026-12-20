@@ -1279,8 +1279,10 @@ The hive's files there:
   for each member its latest ask made owing no wait (its first deal, or one after an acceptance, asked after it: an ask
   pushed while its member held a deal, or waited after one, waited for its member), so that no account weighs more
   than another. Asks never dealt are not seen: the figures are shorter than a volunteer's wait, never
-  longer. They decide nothing of the hive's: a worker's estimate reads them (an estimate with no time turns « unlikely »
-  where three members at least waited past its bound, typically, the newest within seven days). GitHub's
+  longer, but for a member's own case (an account the hive reads only once old enough, a low tier), which lengthens its
+  own measure alone. They decide nothing of the hive's: a worker's estimate reads them (an estimate with no time turns
+  « unlikely » where five members at least were dealt in the last seven days, and two thirds of them waited past its
+  bound). GitHub's
   clock, not the member's: an ask's commit dates itself. A fork pushed again after its ask makes the wait look
   shorter, never longer. A deal that follows its member's candidate in the same run (that member waited for its
   verdict, not for a deal), one whose fork GitHub gave no instant of, and a line written before this rule have none;

@@ -86,8 +86,8 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   FREE: <counts>                  next: beside an ask that waits (and beside ASK, with --within): the tasks that look
                                   free in the feed, by tier; asks nothing
   ESTIMATE <form>: <sentence>     next --within: beside ASK, what an ask made now may bring within that bound: « likely
-                                  within <n> minutes », « unknown » (no time can be given), « unlikely » (the asks of
-                                  the last 30 days waited longer than the bound, typically) or « nothing » (« nothing
+                                  within <n> minutes », « unknown » (no time can be given), « unlikely » (two thirds
+                                  of the members dealt in the last 7 days waited longer than the bound) or « nothing » (« nothing
                                   before <instant> »: no deal within it; an ask made after that instant may have one)
   NEXT-RUN <instant>: <sentence>  next --within: beside ASK, an ask or a candidate that waits: when the hive's next run
                                   is due (or NEXT-RUN unknown: <sentence>, why no time can be given)
@@ -18376,8 +18376,8 @@ ESTIMATE_RUN_MINUTES = 15  # from the instant a project's next run is due until 
 ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes (the guide's « One task now »): an estimate rounds up to it
 WITHIN_MOST = 24 * 60  # the longest bound --within takes, in minutes
 DELAY_DAYS = 30  # the deals whose ask's wait DELAY measures (delays): those of the last 30 days
-DELAY_LEAST = 3  # the fewest members measured that may turn an « unknown » estimate into « unlikely » (measured_estimate)
-DELAY_FRESH_DAYS = 7  # and how recent the newest of them must be
+DELAY_LEAST = 5  # the fewest members measured lately that may turn an « unknown » estimate into « unlikely » (measured_estimate)
+DELAY_FRESH_DAYS = 7  # how lately: the days measured_estimate reads
 STATE_BYTES = 16 << 20  # a file of the hive's state larger than this is not read
 CONFIG_BYTES = 64 << 10  # nor a clone's .git/config larger than this
 PACKED_LINE_BYTES = 1024  # a line of its .git/packed-refs is read this many bytes at a time (a commit id and a reference's name)
@@ -22139,9 +22139,10 @@ def delays(events, at):
     deal, or waited after a deal that ended otherwise, waited for its member, not for the project. One measure for each
     member, its latest such deal of the last DELAY_DAYS days up to `at`: no member, nor a few accounts, weighs more than one
     of the others. {"count": the members measured, "typical": the median (the lower of the two middle ones), "worst": the
-    longest, "newest": the instant of the newest deal measured}, or None where none is. Asks never dealt (taken back, or
-    unanswered) are not seen, and the wait ends at the deal's line, some minutes before a worker's state shows it: the
-    figures are shorter than a volunteer's wait, never longer. Instants, numbers and codes of the ledger's own fields
+    longest, "fresh": the waits of the members whose measure is within DELAY_FRESH_DAYS of `at`, sorted}, or None where
+    none is. Asks never dealt (taken back, or unanswered) are not seen, and the wait ends at the deal's line, some minutes
+    before a worker's state shows it; a member's own case (an account the hive reads only once old enough, a low tier, a
+    project whose places were full) may lengthen its own measure, and no more than its own. Instants, numbers and codes of the ledger's own fields
     alone: no text, no login."""
     since, last, latest = at - dt.timedelta(days=DELAY_DAYS), {}, {}
     for event in events:
@@ -22162,8 +22163,8 @@ def delays(events, at):
     if not latest:
         return None
     waited = sorted(minutes for _, minutes in latest.values())
-    return {"count": len(waited), "typical": waited[(len(waited) - 1) // 2], "worst": waited[-1],
-            "newest": max(when for when, _ in latest.values())}
+    fresh = sorted(minutes for when, minutes in latest.values() if at - when <= dt.timedelta(days=DELAY_FRESH_DAYS))
+    return {"count": len(waited), "typical": waited[(len(waited) - 1) // 2], "worst": waited[-1], "fresh": fresh}
 
 
 def state_delays(state):
@@ -22187,15 +22188,15 @@ def delay_line(measured, unread=None):
 
 def measured_estimate(form, why, measured, within):
     """The estimate (form, sentence) weighed against how long the asks of the project waited (delays): an « unknown »
-    becomes « unlikely » where DELAY_LEAST members at least were measured, the newest within DELAY_FRESH_DAYS, and their
-    typical wait is past the bound: half of them or more waited longer than an ask made now may. Any other form is kept: a
-    time worked out from the project's runs, or « nothing », says more than the past; and an old measure says nothing of
-    a project that may have changed its pace since."""
-    if (form != "unknown" or measured is None or measured["count"] < DELAY_LEAST or measured["typical"] <= within
-            or now() - measured["newest"] > dt.timedelta(days=DELAY_FRESH_DAYS)):
+    becomes « unlikely » where DELAY_LEAST members at least were measured within DELAY_FRESH_DAYS (an old measure says
+    nothing of a project that may have changed its pace since), and two thirds of them waited past the bound: their
+    lower third's wait is past it, so that a few accounts whose own case kept them waiting cannot make it so alone. Any
+    other form is kept: a time worked out from the project's runs, or « nothing », says more than the past."""
+    fresh = measured.get("fresh") if isinstance(measured, dict) else None
+    if form != "unknown" or not fresh or len(fresh) < DELAY_LEAST or fresh[(len(fresh) - 1) // 3] <= within:
         return form, why
-    return "unlikely", (f"the asks of the last {DELAY_DAYS} days waited {measured['typical']} minutes for their deal typically "
-                        f"({measured['count']} member(s)), past the bound of {within} minutes; and {why}")
+    return "unlikely", (f"at least two thirds of the {len(fresh)} member(s) whose ask was dealt in the last {DELAY_FRESH_DAYS} days waited "
+                        f"{fresh[(len(fresh) - 1) // 3]} minutes or more for their deal, past the bound of {within} minutes; and {why}")
 
 
 def places_line(feed):

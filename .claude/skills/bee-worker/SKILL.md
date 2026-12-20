@@ -109,8 +109,8 @@ WAIT: <sentence>                next: nothing to do in this run (or WAIT until <
 FREE: <counts>                  next: beside an ask that waits (and beside ASK, with --within): the tasks that look
                                 free in the feed, by tier; asks nothing
 ESTIMATE <form>: <sentence>     next --within: beside ASK, what an ask made now may bring within that bound: « likely
-                                within <n> minutes », « unknown » (no time can be given), « unlikely » (the asks of
-                                the last 30 days waited longer than the bound, typically) or « nothing » (« nothing
+                                within <n> minutes », « unknown » (no time can be given), « unlikely » (two thirds
+                                of the members dealt in the last 7 days waited longer than the bound) or « nothing » (« nothing
                                 before <instant> »: no deal within it; an ask made after that instant may have one)
 NEXT-RUN <instant>: <sentence>  next --within: beside ASK, an ask or a candidate that waits: when the hive's next run
                                 is due (or NEXT-RUN unknown: <sentence>, why no time can be given)
