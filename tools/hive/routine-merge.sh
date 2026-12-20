@@ -74,7 +74,7 @@ api() { bounded 120 "$gh" api --hostname github.com "$@" 2> "$scratch/said"; }
 # tried again
 unread() {
   [ -z "${merged_said:-}" ] \
-    || line MERGED "pr=$number commit=$head read=failed" "merged (gh said so), but reading it back failed ($3): its branch $merged_ref is left; see it with gh pr view $number --repo $project" 0
+    || line MERGED "pr=$number commit=$head read=failed" "merged (gh said so; or put in a merge queue), but reading it back failed ($3): its branch $merged_ref is left; see it with gh pr view $number --repo $project" 0
   line "$@"
 }
 asked() {  # asked VAR WHAT PATH JQ: GitHub's answer in VAR, or the line (never in a $(…), where its exit would end that alone):
@@ -127,7 +127,7 @@ fi
 
 # range_read: what the merge of the given head brings, read once at that very head (GitHub's compare of the base branch
 # with it, never the pull request's head of the moment): its files, one a line « <status>\t<name>\t<previous name or -> »
-# in $scratch/files (a name of anything but printable ASCII, a tab or a line's end included, is « odd »), and its commits,
+# in $scratch/files (a name of anything but printable ASCII, a tab or a line's end included, or the name « - », is « odd »), and its commits,
 # one a line « <sha> <author> <committer> <parents> <verified> » in $scratch/commits; 100 of each at most, each list
 # read whole or refused
 range_read() {
@@ -136,7 +136,8 @@ range_read() {
   [ "$p_commits" -ge 1 ] && [ "$p_commits" -le 100 ] || refused "pr=$number" "$p_commits commits: one to a hundred"
   asked range_ compare "repos/$project/compare/$p_base...$head?per_page=100" \
     '"total \(.total_commits) \(.files | length)",
-     (.files[] | if ((.filename | test("\\A[ -~]{1,400}\\z")) and ((.previous_filename // "-") | test("\\A[ -~]{1,400}\\z")))
+     (.files[] | if ((.filename | test("\\A[ -~]{1,400}\\z")) and ((.previous_filename // "-") | test("\\A[ -~]{1,400}\\z"))
+                     and .filename != "-" and .previous_filename != "-")
                  then "file \(.status)\t\(.filename)\t\(.previous_filename // "-")" else "file odd\todd\todd" end),
      (.commits[] | "commit \(.sha) \((.author.login // "-") | ascii_downcase) \((.committer.login // "-") | ascii_downcase) \(.parents | length) \(.commit.verification.verified == true)")'
   read -r _ total_ count_ <<<"$(printf '%s\n' "$range_" | grep -m 1 '^total ')"
@@ -147,7 +148,7 @@ range_read() {
     || refused "pr=$number" "its files at that head could not all be listed ($count_ read, $p_files said)"
   [ "$total_" = "$p_commits" ] && [ "$(grep -c . "$scratch/commits" || true)" = "$total_" ] \
     || refused "pr=$number" "its commits at that head could not all be read ($total_ read, $p_commits said)"
-  ! grep -q '^odd' "$scratch/files" || refused "pr=$number" "a file's name holds a character this script does not read (not printable ASCII)"
+  ! grep -q '^odd' "$scratch/files" || refused "pr=$number" "a file's name holds a character this script does not read (not printable ASCII, or the name « - »)"
 }
 
 # sole_pusher: 0 when no account but the one gh answers as may push to the repository, read live (its collaborators with
@@ -236,9 +237,9 @@ covered() {
   return 1
 }
 # (the patterns as JSON, as launch.sh reads the settings: each a line « pattern <it> », or « odd » for one this script does
-# not read alike, none in a shape hive.py does not take or with a bracket, a backslash, a parenthesis or a bar, which a
+# not read alike, none in a shape hive.py does not take (a list of strings, where it is said at all) or with a bracket, a backslash, a parenthesis or a bar, which a
 # pattern of bash reads otherwise than one of Python's fnmatch)
-PROTECTED_JQ='.content | gsub("\n"; "") | @base64d | fromjson | (.protected // [])
+PROTECTED_JQ='.content | gsub("\n"; "") | @base64d | fromjson | (if has("protected") then .protected else [] end)
   | if type == "array" then (.[] | if type == "string" and test("\\A[ -~]{1,200}\\z") and (test("[\\[\\\\()|]") | not) then "pattern \(.)" else "odd" end)
     else "odd" end'
 
