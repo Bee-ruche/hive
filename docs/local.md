@@ -178,9 +178,10 @@ the first that does not end well.
 - Their git has no GitHub account, or GitHub refuses it: follow the guide's "Connecting a GitHub account" with them.
 - `NOTE`: `go` stops; tell your owner what it says.
 - `next` then prints one of these:
-  - `ASK`, before you asked in this session, then `ESTIMATE`: what an ask made now may bring within your 90 minutes;
-    tell your owner in one line. `ESTIMATE nothing…`: ask nothing, tell them when to paste the line again (its
-    instant, if any, in their time), and stop. Otherwise (`unknown`: no time can be given) ask, once:
+  - `ASK`, before you asked in this session, then `ESTIMATE` (what an ask may bring within your 90 minutes: it alone
+    decides), `NEXT-RUN`, `FREE`, `PLACES`, `DELAY` (past waits): tell your owner in a few lines, in their time.
+    `ESTIMATE nothing…`, `unlikely` or a `WAIT until`: ask nothing, give `ELSEWHERE`'s page and when to paste the line
+    again, and stop (after `unlikely`, their later word may ask). Otherwise (`unknown`: no time can be given) ask, once:
     `local.sh hive ready --project <PROJECT> --login <LOGIN>` (with `--tier 1` as for `go`). `ASKED`: wait. An `ASK`
     after your `ASKED` is no reason to ask again: wait on, as on your ask, whatever its `ESTIMATE`. An `ASK` after
     your `PUSHED`: look for the verdict (section 8) and stop.
@@ -200,7 +201,8 @@ the first that does not end well.
     line, a file, a task or the launcher's output.
   - `CANNOT-ASK`, `NEEDS-MISSING`: stop, and tell your owner each `NEEDS-…` line, word for word. `NEEDS-DOCKER` is no stop.
 
-**Wait:** tell your owner once what you wait for, and until when at the latest; **never end your turn to ask whether
+**Wait:** tell your owner once how long, typically and at worst (`DELAY`; for a verdict, `NEXT-RUN`), what shows the
+end (`TASK`; the verdict, section 8), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
 again with `local.sh go --project <PROJECT> --wait`: the launcher waits five minutes first, then runs `go` (time
 limit: ten minutes; never a scheduled task). At most 90 minutes for each wait; tell your owner at its end. When your

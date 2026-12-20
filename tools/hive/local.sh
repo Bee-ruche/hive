@@ -106,6 +106,7 @@ GIT_VIEW="HEAD refs packed-refs objects shallow index"  # what the sandbox sees 
 
 # The tool's patterns (hive.py LOGIN, REPO_NAME, FORK_NAME, TASK_ID, REVISION).
 LOGIN_RE='^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'
+CREATED_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'  # GitHub's « created_at » of an account: next --created
 NAME_RE='^[A-Za-z0-9._-]{1,100}$'
 TASK_RE='^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}$'
 REVISION_RE='^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$'
@@ -272,7 +273,7 @@ disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within
 
 # ---------------------------------------------------------------------------------------------------------------
 # The command line: every word known, each option of the tool's own given as two words, and the launcher's own
-# options (--state, --hand-over, --needs-home, --needs-shown, --upstream-url, --no-push, --within) never the caller's.
+# options (--state, --hand-over, --needs-home, --needs-shown, --upstream-url, --no-push, --within, --created) never the caller's.
 
 HIVE="$HOME/.hive"
 COMMAND="${1:-}"
@@ -341,7 +342,7 @@ case "$COMMAND:$SUB" in
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-TRUSTED_GIVEN="" ACCOUNT="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN="" TIER=""
+TRUSTED_GIVEN="" ACCOUNT="" CREATED="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN="" TIER=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -504,6 +505,9 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
            # (Its number too, the answer's first « id », the account's own: whether the project's file trusts it, the tool says: TRUST.)
            ACCOUNT=$(head -c 65536 "$answer" | tr -d '\r\n' | grep -o '"id" *: *[0-9]*' | head -n 1 | sed 's/[^0-9]//g')
            [[ $ACCOUNT =~ ^[1-9][0-9]{0,11}$ ]] || ACCOUNT=""
+           # (And when it was made, « created_at »: an account younger than the project asks is told until when, by next.)
+           CREATED=$(head -c 65536 "$answer" | tr -d '\r\n' | grep -o '"created_at" *: *"[0-9TZ:-]*"' | head -n 1 | sed 's/^.*"\([0-9TZ:-]*\)"$/\1/')
+           [[ $CREATED =~ $CREATED_RE ]] || CREATED=""
            rm -f "$answer"; LOGIN_ANSWER=""
            [[ $login =~ $LOGIN_RE ]] || die "GitHub's answer about this machine's account holds no login this launcher reads: run the command again; if it fails again, tell the user"
            FOUND_LOGIN="$login" LOGIN_VIA=git
@@ -521,6 +525,8 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
     FOUND_LOGIN="$login" LOGIN_VIA=gh
     ACCOUNT=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com user --jq .id 2>/dev/null) \
       && [[ $ACCOUNT =~ ^[1-9][0-9]{0,11}$ ]] || ACCOUNT=""
+    CREATED=$(GIT_MEMORY_KB="" within 30 /dev/null "${NET_OWN[@]}" "$gh" api --hostname github.com user --jq .created_at 2>/dev/null) \
+      && [[ $CREATED =~ $CREATED_RE ]] || CREATED=""
     PUSH_SIGN_IN=(-c credential.helper= -c "credential.helper=!'$gh' auth git-credential")
     return 0
   fi
@@ -2978,6 +2984,8 @@ case "$COMMAND" in
     case "$SUB" in next|start|release) [ -z "$ACCOUNT" ] || PASS+=(--account "$ACCOUNT") ;; esac  # (whether the project trusts it: TRUST)
     # (The local bee is « One task now » alone: next says, beside ASK, what an ask may bring within its wait: ESTIMATE.)
     [ "$SUB" != next ] || PASS+=(--within "$WAIT_MINUTES")
+    # (And when the account was made, where GitHub said it: an account younger than the project asks is told until when.)
+    [ "$SUB" != next ] || [ -z "$CREATED" ] || PASS+=(--created "$CREATED")
     run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
     code=$?
     handed=$(grep -c '^HANDED-OVER ' "$out")

@@ -507,8 +507,11 @@ The limits of this way, today:
   run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), runs come at the project's
   pace, which your assistant's estimate gives; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
   it can"). The hive's home page lists a project only while its runs come by themselves. Before it asks, your
-  assistant tells you what an ask may bring within 90 minutes, and asks nothing when no task is known to come (every task
-  held past them, or none left). Otherwise it waits up to 90 minutes each time, then stops and tells you:
+  assistant tells you what an ask may bring within 90 minutes, when the next run is due, the tasks and places free,
+  and how long the project's asks waited lately, typically and at worst (measured from its ledger); it asks nothing
+  when no task is known, or likely, to come (every task held past them, none left, or asks that waited longer), and
+  points to the hive's home page, which lists its projects open now. Before each wait it says how long, what will show the end, and when it
+  speaks again. Otherwise it waits up to 90 minutes each time, then stops and tells you:
   other members may be dealt first. If no task came, it takes the ask back; a candidate it pushed stays with the
   hive, which answers it at its next run.
 - **Waiting spends your quota**: your assistant looks at the hive's state every five minutes while it waits.

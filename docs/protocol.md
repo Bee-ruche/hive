@@ -1273,6 +1273,21 @@ The hive's files there:
   branch the run read the project's settings at (`settings`), from which a later run reads whether the project was
   paused while the deal was live. A line without them (written before this rule) reads as before.
 
+  **A deal says when its ask was pushed** (`asked`): GitHub's instant of the last push to the member's fork as the run
+  listed the ask, never later than the deal. It is how long an ask waited, measured: `hive.py status`, and `next`
+  for a worker that waits with its user, say the typical and the longest wait of the last 30 days (`DELAY`), counting
+  for each member its latest ask made owing no wait (its first deal, or one after an acceptance, asked after it: an ask
+  pushed while its member held a deal, or waited after one, waited for its member), so that no account weighs more
+  than another. Asks never dealt are not seen: the figures are shorter than a volunteer's wait, never
+  longer, but for a member's own case (an account the hive reads only once old enough, a low tier), which lengthens its
+  own measure alone. They decide nothing of the hive's: a worker's estimate reads them (an estimate with no time turns
+  « unlikely » where five members at least were dealt in the last seven days, and two thirds of them waited past its
+  bound). GitHub's
+  clock, not the member's: an ask's commit dates itself. A fork pushed again after its ask makes the wait look
+  shorter, never longer. A deal that follows its member's candidate in the same run (that member waited for its
+  verdict, not for a deal), one whose fork GitHub gave no instant of, and a line written before this rule have none;
+  a project's ledger measures nothing until a run at a pin that writes it.
+
   An `expired` line carries the task, the deal it ends, the account's number and `fault` (true when the deal ended
   at no cost to its member: the fork could not be read for a day, the project closed the task, or it was paused
   while the deal was live). One whose member
