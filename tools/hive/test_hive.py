@@ -21734,7 +21734,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         run, role = self.read("tools/hive/controller-run.sh"), self.read("tools/hive/role.sh")
         self.assertIn('exec "$ai" -p "$prompt"', run, "the session run as claude -p")
         self.assertIn('ai="claude"', role)
-        self.assertIn("with no file reader, stop and tell your owner", self.flat("docs/local.md"), "the bee's card, rule 4")
+        self.assertIn("with no file reader, read, list and search through the launcher alone (`read`, `files`, `find`: section 3), and edit with your file editor by full path (Codex CLI's `apply_patch`); with neither, stop and tell your owner.", self.flat("docs/local.md"), "the bee's card, rule 4")
         # Opening to any account ends the owner's own bee: said before it is decided, never promised after.
         for said in ("**Announced at step 1: opening ends the owner's own bee.**", "Never promise the owner's bee for after an opening to any account",
                      "a project opened to any account reads no work of its owner's own bee (invited people keep it)",

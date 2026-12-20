@@ -243,8 +243,10 @@ and why.
   project's file could try to have you use them, and that you will not; they may open another session without them
   if they prefer. Ask nothing about them, and say again in your final message that you called none.
 - **Your tools.** In the local way you read the clone's files with a file reader of yours, by their full path, and
-  never with a shell command (the guide's "On a machine, through Docker"). With no file reader, stop: nothing was
-  asked of the hive. Tell your owner which assistants have one (join.md, "Which assistants fit").
+  never with a shell command of yours (the guide's "On a machine, through Docker"); with no file reader, through the
+  launcher's `read`, `files` and `find` alone, and you edit them with a file editor of yours (Codex CLI's way,
+  local.md). With neither, stop: nothing was asked of the hive. Tell your owner which assistants fit (join.md, "Which
+  assistants fit").
 - **Waiting.** The guide's "One task now" waits five minutes between two looks, up to 90 minutes, without a scheduled
   task, and asks nothing when `next`'s `ESTIMATE` line says no task is known to come within them. If your tool cannot wait
   like that, say so and stop: nothing was asked of the hive. While you wait, and when

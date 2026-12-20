@@ -108,17 +108,18 @@ Have each of these before any step. The sections below say each in full.
 
 Your assistant can be a bee only if, in one session, it has:
 - a shell that runs commands, and waits for one that lasts five minutes and more, up to 90 minutes in all;
-- through Docker, a file reader: a tool of its own that reads a file by its full path, apart from its shell. The
-  launcher's rules forbid `cat`, `ls` and `grep` on the clone of your fork, where a command could start what the
-  project's code left there, so an assistant that reads files only through its shell stops before it asks for a task,
-  at no cost. Tools that list and search files help too; without them, it reads the files the task names and asks you
-  for anything more.
+- through Docker, a way to read files that starts nothing of the clone of your fork: a file reader (a tool of its own
+  that reads a file by its full path, apart from its shell), or else the launcher's own `read`, `files` and `find`
+  with a file editor of its own. The launcher's rules forbid `cat`, `ls` and `grep` on that clone, where a command
+  could start what the project's code left there. An assistant with neither stops before it asks for a task, at no
+  cost.
 
 Which ones:
 - **Claude Code** has all of it, and the hive's trials ran with it.
-- **Codex CLI** is a second choice, not worked out yet ("Set it up once", below). As the hive found when trying it on
-  18 December 2026, it ran commands but read files only through its shell: through Docker, it stopped before asking
-  for a task.
+- **Codex CLI** reads files only through its shell (a trial of 18 December 2026 stopped there): through Docker, it
+  reads the clone through the launcher, and edits with its own `apply_patch`, since 20 December 2026: start it as
+  step 4 of "On a machine of yours, through Docker" says, which also says what was tried. Its scheduled worker is not
+  worked out ("Set it up once").
 - **A chat with no shell** (in a browser or a phone's app) cannot run the hive's commands: it cannot be a bee.
 - **Any other assistant** fits if it has the above. At its first step it checks, and stops, at no cost, if it lacks
   one.
@@ -256,6 +257,21 @@ One limit today:
    so not your home folder itself, `~/.hive` or `~/.hive/work`. On Windows, its shell may be Git Bash or Windows
    PowerShell: an assistant in PowerShell runs the hive's commands through the bash of Git for Windows itself, and
    asks you nothing.
+
+   **With Codex CLI**, start it from that folder with your login and your fork's name (most often the project's)
+   in this line, typed by you:
+
+   ```text
+   codex --sandbox workspace-write --ask-for-approval on-request --add-dir ~/.hive/work/<your-login>/<fork>
+   ```
+
+   Its sandbox then lets the session write only in that folder and in your fork's clone (made later, by the
+   launcher), with no network: it edits the task's files without asking you, and the clone's `.git` stays read-only
+   to it. Each step of the hive runs outside the sandbox, and asks your approval: allow that one command for good if
+   you choose, as your assistant tells you. The hive needs no more than this line: no network for the sandbox, and
+   no setting that skips an approval; the rest of your Codex settings stays your choice. Tried on Linux (WSL) with
+   Codex CLI 0.179.0, headless: its sandbox, the launcher's reads and `apply_patch` in the clone; not yet a whole
+   task, nor Codex's own window (what it offers to allow may be broader), macOS or Windows.
 
    Connectors are best left out (mail, calendar, documents, chat, your browser, your computer). If your session
    holds some that reach your browser, mail, calendar, documents or chat, your assistant keeps them, calls none of

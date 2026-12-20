@@ -68,10 +68,10 @@ controller, step 4):
 bash ~/.hive/architect/tools/hive/preflight.sh
 ```
 
-**Which assistants fit.** The AI you talk to here, and your bee's (step 3), each need a file reader of its own (a tool
-that opens a file by its full path, with no shell command) and must run shell commands: the bee's card forbids reading
-its clone through the shell, and a bee with no file reader stops before it asks for a task ([local.md](local.md), rule
-4). Claude Code has both. The controller (step 4) runs Claude Code itself, headless (`claude -p`, with Claude Code's own
+**Which assistants fit.** The AI you talk to here needs a file reader of its own (a tool that opens a file by its full
+path, with no shell command) and must run shell commands. Your bee (step 3) runs shell commands, and reads its clone
+with a file reader or, with none, through the launcher alone: the bee's card forbids reading it through the shell
+([local.md](local.md), rule 4; Codex CLI's way since 20 December 2026). Claude Code has both. The controller (step 4) runs Claude Code itself, headless (`claude -p`, with Claude Code's own
 permission flags), whatever assistant you talk to: no other runs its session and its roles yet. With Codex CLI alone
 (a simulated trial of 18 December 2026: as the bee, it had no file reader and stopped), install Claude Code with its
 official installer, sign it in once in your own terminal (`claude auth login`, with your own Claude account), and give

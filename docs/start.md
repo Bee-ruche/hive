@@ -102,9 +102,9 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 - **Docker, installed and started:** Docker Desktop on Windows or macOS, Docker Engine on Linux. Docker Desktop's
   licence terms are yours to check.
 - **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all, **and
-  reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI is a
-  second choice, not worked out yet: as the hive found when trying it on 18 December 2026, it read files only through
-  its shell, and stopped before asking for a task. [join.md](join.md), "Which assistants fit", says more.
+  reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI reads
+  files only through its shell: through Docker, it reads them through the launcher instead, since 20 December 2026,
+  not yet tried on a whole task. [join.md](join.md), "Which assistants fit", says how to start it.
 - **A session of it with no connector.** Connectors are best left out: mail, calendar, documents, chat, your browser,
   your computer. If your session holds some that reach your browser, mail, calendar, documents or chat, your assistant
   keeps them, calls none of them for the hive's work, not even to check, and tells you so. One that drives your
