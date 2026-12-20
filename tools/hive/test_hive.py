@@ -46093,7 +46093,7 @@ sys.exit(4)
             names += [name, f"src/deep/{name}", name.upper(), f"a/{name.capitalize()}. "]
         for name in sorted(hive.PROTECTED_DIRS):
             names += [f"{name}/x", f"src/{name.upper()}/y/z"]
-        names += ["AGENTS.markdown", "CLAUDE.txt", "CLAUDE", "docs/agent.md", "Agents", "replit.md", "junie.md", "warp.md", "airules.md",
+        names += ["AGENTS.markdown", "CLAUDE.txt", "CLAUDE", "docs/agent.md", "Agents", "replit.md", "junie.md", "warp.md", "airules.md", "CODEX.md",
                   "opencode.md", "opencode.jsonc", ".augment-guidelines", "QWEN.txt", "skill.yaml", "CODEOWNERS.txt"]
         allowed = ["src/bee/x.c", "docs/notes-on-claude.md", "src/main.c", "agentic/x.c", "lib/warping.c", "build/Makefile"]
         ran = subprocess.run([shutil.which("bash"), "-c", guard + 'for p in "$@"; do if guarded "$p"; then echo "G $p"; else echo "- $p"; fi; done', "_",

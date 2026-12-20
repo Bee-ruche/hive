@@ -195,7 +195,7 @@ commits_mine() {
 # GEMINI.md, replit.md, a SKILL.md…, opencode.json): a superset of hive.py's PROTECTED_NAMES and PROTECTED_DIRS, which
 # tools/hive/test_hive.py holds it to. Each part is read as a Windows checkout writes it, its trailing dots and spaces
 # dropped; a backslash, a colon or a tilde is no name of a mend's.
-GUARDED_STEMS="claude agent agents gemini qwen crush warp junie replit opencode airules conventions copilot-instructions skill codeowners"
+GUARDED_STEMS="claude agent agents gemini qwen crush warp junie replit opencode codex airules conventions copilot-instructions skill codeowners"
 guarded() {
   local lower_ rest_ part_ stem_ norm_=""
   lower_="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"

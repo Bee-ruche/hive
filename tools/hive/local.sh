@@ -639,7 +639,7 @@ fi
 SET_ASIDE_FOLDED=".agents .aiassistant .aider .aider.conf.yml .amazonq .augment .augment-guidelines .claude .clinerules .codex \
 .continue .continuerules .crush .cursor .cursorrules .devcontainer .envrc .gemini .github .gitmodules .goosehints .idea .idx .junie \
 .kilocode .kiro .mcp.json .opencode .openhands .qwen .roo .roorules .rules .trae .vscode .warp .windsurf .windsurfrules .zed \
-agent.md agents.md agents.override.md airules.md claude.local.md claude.md conventions.md copilot-instructions.md crush.md gemini.md \
+agent.md agents.md agents.override.md airules.md claude.local.md claude.md codex.md conventions.md copilot-instructions.md crush.md gemini.md \
 junie.md opencode.md qwen.md replit.md skill.md warp.md"
 READ_LINES=2000 READ_BYTES=262144 READ_WIDE=4000 READ_MOST=16777216 FILES_MOST=2000 FOUND_MOST=200 FOUND_WIDE=300
 WALK_SECONDS=120 SEARCH_SECONDS=300 FILES_COUNTED=100000 FOUND_FILES=5000 FOUND_BATCH=100 FOUND_BYTES=268435456
