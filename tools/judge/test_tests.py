@@ -373,6 +373,27 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
         self.assertIn("its answer is not the library's", report["reason"])
 
+    def test_a_larger_library_is_measured_the_same(self):
+        """The library with eight more copies of its code, each copy's functions renamed and never called: its coverage's
+        counters are far larger than an answer, and the figures of the code the cases run are the toy's own."""
+        import re
+        tip = self.tmp / "larger"
+        shutil.copytree(self.tip, tip)
+        text = (tip / "lib/calc.c").read_text()
+        body = re.sub(r"#define CALC_\w+ .*\n", "", text.split('#include "calc.h"\n', 1)[1])
+        names = ("skip_spaces", "peek", "fits", "number", "factor", "term", "expr", "calc_eval", "calc_name", "reader")
+        for copy in range(1, 9):
+            (tip / "lib/calc.c").write_text((tip / "lib/calc.c").read_text()
+                                            + re.sub(r"\b(" + "|".join(names) + r")\b", rf"\1_{copy}", body))
+        (tip / "lib/calc.h").write_text((tip / "lib/calc.h").read_text().replace("#endif", "".join(
+            f"int calc_eval_{copy}(const char *, size_t, long *);\nconst char *calc_name_{copy}(int);\n" for copy in range(1, 9)) + "#endif"))
+        data = case("2147483647+1", "error: overflow\n")
+        small, large = self.judge("overflow", data)[1], self.judge("overflow", data, tip=tip)
+        self.assertEqual(large[0], 0, large[1])
+        kept = ("cases", "killed_tip", "lines_tip", "branches_tip", "new_lines", "new_branches", "killed_new")
+        self.assertEqual({k: large[1][k] for k in kept}, {k: small[k] for k in kept})
+        self.assertGreater(large[1]["mutants"], 8 * small["mutants"])
+
     def test_a_project_with_no_case_yet_takes_its_first(self):
         shutil.rmtree(self.tip / "cases")
         code, report = self.judge(itself=True)

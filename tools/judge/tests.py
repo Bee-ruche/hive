@@ -461,7 +461,7 @@ OUTCOME = re.compile(rf"none {NUMBER_TEXT}|kill {NUMBER_TEXT} {NUMBER_TEXT} {NUM
 
 def read_play(results, numbers, played, library, manifest, blame):
     """What one play container left: {case number: (status, answer, stable)} of the library as the tip holds it,
-    (lines, branches) of its coverage, {mutant: (outcome, case number or None, the killing run's status or None)}. Anything missing or ill-formed is
+    (lines, branches) of its coverage (or, where the play could not measure it, its words why), {mutant: (outcome, case number or None, the killing run's status or None)}. Anything missing or ill-formed is
     `blame`'s: the container is the kind's own commands."""
     def need(relative, most):
         try:
@@ -480,7 +480,11 @@ def read_play(results, numbers, played, library, manifest, blame):
         answers[number] = (int(status), need(f"p/c{number}.out", manifest["answer_bytes"] + 1024),
                            read_output(results, f"p/c{number}.unstable", 0) is None)
     lines, branches = set(), set()
-    for index, path in enumerate(library):
+    try:
+        fault = read_output(results, "coverage.fault", 4096)
+    except Refusal as error:
+        raise blame(f"the play: {clean(str(error), 200)}") from None
+    for index, path in enumerate(library if fault is None else ()):
         more_lines, more_branches = coverage(need(f"coverage{index}.json", COVERAGE_BYTES), path)
         lines |= more_lines
         branches |= more_branches
@@ -499,7 +503,7 @@ def read_play(results, numbers, played, library, manifest, blame):
                 outcomes[int(said.group(6))] = (said.group(5), int(said.group(7)), None)
     if said_lines != len(played) or sorted(outcomes) != sorted(played) or any(case is not None and case not in numbers for _, case, _ in outcomes.values()):
         raise blame("the play's outcomes are not one for each mutant played")
-    return answers, (lines, branches), outcomes
+    return answers, (lines, branches) if fault is None else plain(fault, 300), outcomes
 
 
 # ---------------------------------------------------------------- one judgement
@@ -581,6 +585,8 @@ def judge(args, work):
                                f"({'past the step budget' if said_status == STEPS_STATUS else 'stopped at its time bound' if said_status in WALL_STATUSES else 'a signal, or the kind own status'})")
             if (said_status, said) != (status, answer):
                 raise TipFault(f"the tip's case {name}: its answer is not the library's")
+        if isinstance(tip_cover, str):
+            raise TipFault(f"the coverage of the tip's cases: {tip_cover}")
         for mutant, (outcome, case, _) in sorted(tip_outcomes.items()):
             if outcome in ("wall", "unstable"):
                 raise TipFault(f"mutant {mutant} on the tip's case {cases[case][0]}: "
@@ -613,6 +619,8 @@ def judge(args, work):
                       "taken at this level)")
     if (said_status, said) != new[1:]:
         raise Refusal(f"{path}: its expected answer is not the library's")
+    if isinstance(new_cover, str):
+        raise JudgeError(f"the coverage of the candidate's case: {new_cover}")
     found = gains(tip_cover, new_cover)
     best = max(found.items(), key=lambda item: (max(item[1]), item[0]), default=("", (0, 0)))
     figures.update({"new_lines": max((lines for lines, _ in found.values()), default=0),

@@ -164,12 +164,28 @@ play() {
         n=$((n + 1))
     done < "$PLAN/library"
     gcc --coverage "$BIN"/d/*.o "$WORK"/c/*.o "$BIN/steps.o" -o "$WORK/c/driver"
+    # (its runs write no answer that counts, and their counters at their end: no file bound but the work folder's own size)
+    answers=$BLOCKS
+    BLOCKS=unlimited
+    # A coverage run must end as the library's own run of the case did: its counters are written at its end. Where one
+    # does not, or a file's counters are missing, the play says so (coverage.fault) and the host decides, once it has read
+    # the library's answers.
     for c in $LIST; do
         run "$WORK/c/driver" "$CASES/c$c.in" /dev/null
+        read -r expected < "$RESULTS/p/c$c.st"
+        if [ "$ST" != "$expected" ] && [ ! -e "$RESULTS/coverage.fault" ]; then
+            echo "the coverage's run of case $c ends with status $ST, the library's with $expected" > "$RESULTS/coverage.fault"
+        fi
     done
+    BLOCKS=$answers
     n=0
     while IFS= read -r file; do
-        (cd "$SRC" && gcov -b --json-format --stdout -o "$WORK/c/$n.o" "$file" 2> /dev/null) > "$RESULTS/coverage$n.json"
+        if [ -n "$LIST" ] && [ ! -s "$WORK/c/$n.gcda" ] && [ ! -e "$RESULTS/coverage.fault" ]; then
+            echo "the coverage's counters of $file were not written" > "$RESULTS/coverage.fault"
+        fi
+        if [ ! -e "$RESULTS/coverage.fault" ]; then
+            (cd "$SRC" && gcov -b --json-format --stdout -o "$WORK/c/$n.o" "$file" 2> /dev/null) > "$RESULTS/coverage$n.json"
+        fi
         n=$((n + 1))
     done < "$PLAN/library"
     rm -rf "$WORK/c"

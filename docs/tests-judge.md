@@ -154,6 +154,11 @@ one. What could still differ between two plays is the outcome of one run; the ki
 - **Each run is alone.** No argument and no environment (`env -i`), its standard output bounded (`ulimit -f`, past it
   the run ends on a signal, which is an answer like another), its address space bounded (`ulimit -v`: a mutant that
   allocates without end fails to allocate, the same each time, rather than being killed by the machine).
+- **The coverage is the library's own runs'.** The coverage is read from a build of its own (gcov's counters, written
+  when a run ends), run on each case after the library's runs, with no answer-sized bound on what it writes (the
+  counters of a large library are far larger than an answer; the container's work folder bounds them). Each of its runs
+  must end with the status the library's run of the case ended with, and every file of the library must have its
+  counters: otherwise the coverage is not measured, which is a failure to judge (the tip's fault on the tip's cases).
 
 A status from the kind's own range in a run of the library on a case says what ended it: 99 the step budget, 124 or
 137 the clock, 128 + n the signal n. On a candidate's case: the step budget, or a signal (a crash), is a refusal (a
@@ -161,7 +166,8 @@ crash is a bug, which this level does not take), the clock a failure to judge.
 
 `test_tests.py` holds each of these: two whole judgements of the same case give the same figures, and two judgements of
 the tip itself; a library whose mutants never end is measured the same twice, the step budget killing them; a driver
-that sleeps on one answer gives a failure to judge, the tip's when the sleeping run is a mutant's on a tip's case.
+that sleeps on one answer gives a failure to judge, the tip's when the sleeping run is a mutant's on a tip's case; the
+library with eight more copies of its code, never called, gives the toy's own coverage and kills.
 
 ## One judgement
 
@@ -196,13 +202,13 @@ Measured on 20 December 2026 with the toy library (`tests_toy/lib/calc.c`, 157 l
 over (769 and 3,064 lines, each copy's functions renamed: a library much of which no case reaches), cases drawn at
 random, the kind's commands run as `test_tests.py` runs them (one container, 4 processors, `jobs` 4):
 
-| Library | Mutants (stillborn) | Tip's cases | Build: the library and every mutant | Play: the tip's cases, every mutant | Whole question about the tip |
-| --- | --- | --- | --- | --- | --- |
-| 157 lines | 111 (7) | 53 | 0.7 s | 0.8 s | 1.6 s |
-| 157 lines | 111 (7) | 203 | 0.7 s | 2.7 s | 3.5 s |
-| 769 lines | 555 (35) | 53 | 6.2 s | 8.7 s | 14.9 s |
-| 3,064 lines | 2,220 (140) | 53 | 67 s | 38 s | 105 s |
-| 3,064 lines | 2,220 (140) | 203 | 66 s | 147 s | 214 s |
+| Library | Mutants (stillborn) | Tip's cases (drawn) | Their kills, lines, branches | Build: the library and every mutant | Play: the tip's cases, every mutant | Whole question about the tip |
+| --- | --- | --- | --- | --- | --- | --- |
+| 157 lines | 111 (7) | 53 | 81, 87, 68 | 0.7 s | 0.8 s | 1.5 s |
+| 157 lines | 111 (7) | 203 | 82, 87, 68 | 0.7 s | 2.7 s | 3.4 s |
+| 769 lines | 555 (35) | 53 | 80, 85, 66 | 6.2 s | 8.5 s | 14.7 s |
+| 3,064 lines | 2,220 (140) | 53 | 79, 86, 66 | 66 s | 38 s | 104 s |
+| 3,064 lines | 2,220 (140) | 203 | 82, 88, 69 | 66 s | 145 s | 211 s |
 
 Docker's own start of each container comes on top (the budget counts 10 s for each of the three). A candidate's case adds
 one play of the library and of the mutants the tip's cases leave alive, one run each (two for a kill). A mutant's build
