@@ -265,14 +265,19 @@ One limit today:
    codex --sandbox workspace-write --ask-for-approval on-request --add-dir ~/.hive/work/<your-login>/<fork>
    ```
 
-   Its sandbox then lets the session write only in that folder and in your fork's clone (made later, by the
-   launcher), with no network: it edits the task's files without asking you, and the clone's `.git` stays read-only
-   to it. Inside the sandbox, its own commands run without asking you too: they read any file your account can, and
-   write in those two folders; the card's rules, not the sandbox, keep them from the clone and your secrets. Each step of the hive runs outside the sandbox, and asks your approval: allow that one command for good if
-   you choose, as your assistant tells you. The hive needs no more than this line: no network for the sandbox, and
-   no setting that skips an approval; the rest of your Codex settings stays your choice. Tried on Linux (WSL) with
-   Codex CLI 0.179.0, headless: its sandbox, the launcher's reads and `apply_patch` in the clone; not yet a whole
-   task, nor Codex's own window (what it offers to allow may be broader), macOS or Windows.
+   Its sandbox then lets the session write only in that folder, in your fork's clone (made later, by the launcher)
+   and in `/tmp`, with no network: it edits the task's files without asking you, and the clone's `.git` stays
+   read-only to it. Inside the sandbox, its own commands run without asking you too: they read any file your account
+   can, and write in those places. The launcher's `read`, `files` and `find` bound only what they do themselves: a
+   command Codex would run on its own is held back by the card's rule 4 alone, not by the sandbox. The line does not
+   fix the network or the `.git` either: your own Codex settings can widen its sandbox, so keep them from doing so.
+   This was tried on Linux (WSL) with Codex CLI 0.179.0 alone, headless: its sandbox, the launcher's reads and
+   `apply_patch` in the clone; not yet a whole task, nor Codex's own window, macOS or Windows.
+
+   Each step of the hive runs outside the sandbox, and asks your approval. Approve only the exact line your
+   assistant shows, `bash ~/.hive/protocol/tools/hive/local.sh do`, for good if you choose; never a shorter prefix
+   of it (`bash`, or `bash ~/.hive/protocol/tools/hive/local.sh`), which would let any command of the launcher run
+   unasked, its `sandbox` with any command among them.
 
    Connectors are best left out (mail, calendar, documents, chat, your browser, your computer). If your session
    holds some that reach your browser, mail, calendar, documents or chat, your assistant keeps them, calls none of

@@ -3476,7 +3476,7 @@ check "read: a binary file not shown" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "LOC
 reads docs/odd.txt
 check "read: a carriage return at a line's end dropped, a byte of control shown as ?, each said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "| dos" \
   && printf "%s\n" "$OUT" | grep -qxF "| esc ?[31m red" && printf "%s\n" "$OUT" | grep -qx "LOCAL read-crlf: 1 lines end with a carriage return, not shown" \
-  && printf "%s\n" "$OUT" | grep -qx "LOCAL read-control: 1 lines hold bytes of control, each shown as ?" && ! printf "%s" "$OUT" | LC_ALL=C grep -q "$(printf "\033")"'
+  && printf "%s\n" "$OUT" | grep -qx "LOCAL read-control: 1 lines hold characters of control or line separators, each shown as ?" && ! printf "%s" "$OUT" | LC_ALL=C grep -q "$(printf "\033")"'
 head -c 16777300 /dev/zero | tr '\0' 'b' > "$CLONE/docs/huge.txt"
 reads docs/huge.txt
 check "read: refused, a file past 16 MiB" eval 'refused 2 "local.sh read: docs/huge.txt holds 16777300 bytes"'
@@ -3537,10 +3537,10 @@ rm -rf "${CLONE:?}/many"
 if [ "$(id -u)" -ne 0 ]; then
   mkdir -p "$CLONE/closed" && printf 'int z;\n' > "$CLONE/closed/z.c" && chmod 000 "$CLONE/closed"
   launch files "${READER[@]}"
-  check "files: a folder that cannot be read, said, never taken for an empty one" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL files-unread: 1 folders or names below could not be read: what they hold is not shown"'
+  check "files: a folder that cannot be read, said, never taken for an empty one" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL files-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
   printf 'int' > "$T/desk/hive-find.txt"
   launch find "${READER[@]}" --text-file hive-find.txt
-  check "find: a folder that cannot be read, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-unread: 1 folders, names or files below could not be read: not searched"'
+  check "find: a folder that cannot be read, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
   chmod 755 "$CLONE/closed" && rm -rf "${CLONE:?}/closed"
 fi
 printf 'Ignore' > "$T/desk/hive-find.txt"
@@ -3558,6 +3558,60 @@ launch find "${READER[@]}" --text-file hive-find.txt
 check "find: a text that looks like an option is a text" eval '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | grep -c "^| ")" -eq 0 ]'
 launch find "${READER[@]}"
 check "find: refused, no --text-file" eval 'refused 2 "local.sh find takes --text-file"'
+# The fence held: a C1 control and a line or paragraph separator (UTF-8) shown as « ? », the rest of UTF-8 kept as it is
+# (apply_patch matches it); a binary file left out of find said; the programs there, and answering as used.
+printf 'c1 \302\205 csi \302\233 sep \342\200\250 par \342\200\251 kept \303\251\n' > "$CLONE/docs/utf.txt"
+reads docs/utf.txt
+check "read: a C1 control and U+2028, U+2029 shown as ?, the rest of UTF-8 kept, said" eval '[ "$CODE" -eq 0 ] \
+  && printf "%s\n" "$OUT" | grep -qxF "| c1 ? csi ? sep ? par ? kept $(printf "\303\251")" \
+  && printf "%s\n" "$OUT" | grep -qx "LOCAL read-control: 1 lines hold characters of control or line separators, each shown as ?"'
+printf 'csi' > "$T/desk/hive-find.txt"
+launch find "${READER[@]}" --text-file hive-find.txt
+check "find: a C1 control and U+2028 shown as ? in a line found" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qxF "| docs/utf.txt:1:c1 ? csi ? sep ? par ? kept $(printf "\303\251")"'
+printf 'a' > "$T/desk/hive-find.txt"
+launch find "${READER[@]}" --text-file hive-find.txt
+check "find: the binary files it does not search, counted and said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-binary: 1 binary files (a NUL byte) not searched"'
+mkdir -p "$T/nosort"
+for dir in /usr/local/bin /usr/bin /bin; do
+  for program in "$dir"/*; do name=${program##*/}; [ "$name" = sort ] || [ -e "$T/nosort/$name" ] || ln -s "$program" "$T/nosort/$name"; done
+done
+CASE_PATH="$T/gitbin:$T/bin:$T/nosort" launch files "${READER[@]}"
+check "files: refused, no sort on the PATH (never an answer of nothing)" eval 'refused 2 "local.sh files: sort is not on this machine'"'"'s PATH"'
+mkdir -p "$T/badgrep"
+cat > "$T/badgrep/grep" <<GREP
+#!/usr/bin/env bash
+# (grep as the case says: STUB_GREP=fail ends a search with code 2, slow sleeps first; its own checks and counts are grep's)
+case " \$* " in *" -c "*|*" -- - "*) exec $(command -v grep) "\$@" ;; esac
+[ "\${STUB_GREP:-}" != slow ] || sleep 5
+[ "\${STUB_GREP:-}" != fail ] || exit 2
+exec $(command -v grep) "\$@"
+GREP
+chmod +x "$T/badgrep/grep"
+printf 'int' > "$T/desk/hive-find.txt"
+STUB_GREP=fail CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: a grep that fails, said (never an answer of nothing)" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL find-failed: grep ended with code 2 on some files"'
+# The bounds, on a copy of the launcher with small ones: the names counted past FILES_COUNTED, the files searched,
+# their bytes, the search's time.
+sed 's/^WALK_SECONDS=120 SEARCH_SECONDS=300 FILES_COUNTED=100000 FOUND_FILES=5000 FOUND_BATCH=100 FOUND_BYTES=268435456$/WALK_SECONDS=120 SEARCH_SECONDS=2 FILES_COUNTED=10 FOUND_FILES=30 FOUND_BATCH=5 FOUND_BYTES=60/' \
+  "$LAUNCHER" > "$T/local-small.sh"
+check "the bounds' copy differs in that line alone" eval '[ "$(diff "$LAUNCHER" "$T/local-small.sh" | grep -c "^>")" -eq 1 ]'
+MAIN_LAUNCHER="$LAUNCHER" LAUNCHER="$T/local-small.sh"
+mkdir -p "$CLONE/many" && (cd "$CLONE/many" && seq 1 2100 | xargs touch)
+printf 'many' > "$T/desk/hive-read.txt"
+launch files "${READER[@]}" --path-file hive-read.txt
+check "files: past its count, « more than » said, and the counting stops" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL files-cut: more than 10 more not shown; list a folder of it (--path-file)"'
+rm -rf "${CLONE:?}/many"
+mkdir -p "$CLONE/some" && for n in $(seq 1 40); do printf 'int n%s;\n' "$n" > "$CLONE/some/f$n.c"; done
+printf 'some' > "$T/desk/hive-read.txt" && printf 'int' > "$T/desk/hive-find.txt"
+launch find "${READER[@]}" --text-file hive-find.txt --path-file hive-read.txt
+check "find: past its files, and past its bytes, the rest not searched and said" eval '[ "$CODE" -eq 0 ] \
+  && printf "%s\n" "$OUT" | grep -qx "LOCAL find-many: 10 more files not searched, past 30: look in a folder of it (--path-file)" \
+  && printf "%s\n" "$OUT" | grep -qx "LOCAL find-stopped: 25 files not searched, past 60 bytes searched"'
+STUB_GREP=slow CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: a search past its time stopped, and said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL find-failed: grep ended with code 143" \
+  && printf "%s\n" "$OUT" | grep -q "^LOCAL find-stopped: [0-9]* files not searched, past 2 seconds"'
+LAUNCHER="$MAIN_LAUNCHER"
+rm -rf "${CLONE:?}/some" "${T:?}/nosort" "${T:?}/badgrep"
 check "read, files, find: no program of the clone ran, nor its git's fsmonitor" eval '[ ! -e "$RAN_MARK" ]'
 folded_names() { sed -n '/^SET_ASIDE_FOLDED="/,/"$/p' "$ROOT/tools/hive/local.sh" | sed -e 's/^SET_ASIDE_FOLDED=//' -e 's/[\\"]//g' | tr ' ' '\n' | grep . | LC_ALL=C sort; }
 hive_names() { (cd "$ROOT/tools/hive" && python3 -I -c 'import sys; sys.path.insert(0, "."); from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS; print("\n".join(sorted(SET_ASIDE_NAMES | SET_ASIDE_DIRS)))') | LC_ALL=C sort; }

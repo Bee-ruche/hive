@@ -642,6 +642,7 @@ SET_ASIDE_FOLDED=".agents .aiassistant .aider .aider.conf.yml .amazonq .augment 
 agent.md agents.md agents.override.md airules.md claude.local.md claude.md conventions.md copilot-instructions.md crush.md gemini.md \
 junie.md opencode.md qwen.md replit.md skill.md warp.md"
 READ_LINES=2000 READ_BYTES=262144 READ_WIDE=4000 READ_MOST=16777216 FILES_MOST=2000 FOUND_MOST=200 FOUND_WIDE=300
+WALK_SECONDS=120 SEARCH_SECONDS=300 FILES_COUNTED=100000 FOUND_FILES=5000 FOUND_BATCH=100 FOUND_BYTES=268435456
 name_refused() {  # <name>: 0 if it is .git or a name of SET_ASIDE_FOLDED, without case, or one followed by a dot or a space
   local name r=1
   shopt -s nocasematch
@@ -698,19 +699,43 @@ clone_place() {  # <path given> <file|folder>: PLACE, the place below the clone 
     || die "local.sh $COMMAND: the clone holds no plain file $rel (a folder, a pipe, a file of more than one name, or nothing there)"
 }
 clone_names() {  # <find's tests…>: what find lists below PLACE that they match, NUL-separated, sorted; .git and the names
-  # name_refused takes pruned, at any depth below the root
+  # name_refused takes pruned, at any depth below the root. The walk is bounded (within, WALK_SECONDS): its code comes
+  # first, as a record of its own, « \001<code> » (sorted before any path, each of which begins with the root's).
   local prune=(-iname .git -o -iname '.git[. ]*') name
   for name in $SET_ASIDE_FOLDED; do prune+=(-o -iname "$name" -o -iname "$name[. ]*"); done
-  LC_ALL=C find "$PLACE" -mindepth 1 -xdev \( "${prune[@]}" \) -prune -o "$@" -print0 2>/dev/null | LC_ALL=C sort -z
+  { within "$WALK_SECONDS" /dev/null find "$PLACE" -mindepth 1 -xdev \( "${prune[@]}" \) -prune -o "$@" -print0 2>/dev/null
+    printf '\001%s\0' "$?"; } | sort -z
 }
 clone_names_unread() {  # how many of the entries below PLACE that clone_names walks find could not read (its errors' lines)
   local prune=(-iname .git -o -iname '.git[. ]*') name count
   for name in $SET_ASIDE_FOLDED; do prune+=(-o -iname "$name" -o -iname "$name[. ]*"); done
-  count=$(LC_ALL=C find "$PLACE" -mindepth 1 -xdev \( "${prune[@]}" \) -prune -o -print 2>&1 >/dev/null | LC_ALL=C grep -c .)
+  count=$(within "$WALK_SECONDS" /dev/null find "$PLACE" -mindepth 1 -xdev \( "${prune[@]}" \) -prune -o -print 2>&1 >/dev/null | grep -c .)
   printf '%s' "${count:-0}"
 }
+WALKED_CODE="" ELSEWHERE=0 SEEN_FOLDER="" SEEN_REAL=""
+walked() {  # <entry of clone_names>: 0 if it is a path to show; the walk's own record kept in WALKED_CODE (1). A path whose
+  # folder does not resolve to the place it names below the clone (a Windows junction a walk took for a folder, say) is
+  # counted in ELSEWHERE, never shown nor opened (2); each folder resolved once in a row.
+  local folder
+  case "$1" in $'\001'*) WALKED_CODE=${1#?}; return 1 ;; esac
+  folder=${1%/*}
+  if [ "$folder" != "$SEEN_FOLDER" ]; then
+    SEEN_FOLDER=$folder SEEN_REAL=$(cd -P "$folder" 2>/dev/null && pwd -P) || SEEN_REAL=""
+  fi
+  [ -n "$SEEN_REAL" ] && same_place "$SEEN_REAL" "$folder" && return 0
+  ELSEWHERE=$((ELSEWHERE + 1))
+  return 2
+}
+walk_said() {  # <files|find>: the LOCAL lines of what the walk left out, after the fence
+  [ "$ELSEWHERE" -eq 0 ] || say "LOCAL $1-elsewhere: $ELSEWHERE names whose folder does not lie where it is named (a link on the way): not shown, never opened"
+  [ "$UNREAD" -eq 0 ] || say "LOCAL $1-unread: $UNREAD folders, names or files below could not be read: what they hold is not shown"
+  case "$WALKED_CODE" in
+    0|"") ;;
+    *) say "LOCAL $1-stopped: the walk of the clone ended before its end (code $WALKED_CODE, or past $WALK_SECONDS seconds): what is shown is part of it" ;;
+  esac
+}
 if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; then
-  LC_ALL=C  # (bytes, for every name held to printable ASCII below, in this shell and its programs alike)
+  export LC_ALL=C  # (bytes, for every name held to printable ASCII below, in this shell and its programs alike)
   [[ $LOGIN =~ $LOGIN_RE ]] || die "local.sh $COMMAND takes --login: the GitHub account the bee works for, as check's LOCAL login line gives it"
   FORK="${FORK:-$NAME}"
   if ! [[ $FORK =~ $NAME_RE ]] || [ "$FORK" = . ] || [ "$FORK" = .. ]; then die "--fork: the name of your fork's repository"; fi
@@ -758,7 +783,7 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
     LC_ALL=C awk -v BINMODE=3 -v from="${READ_FROM:-1}" -v most="$READ_LINES" -v bytes="$READ_BYTES" -v wide="$READ_WIDE" -v total="$lines" '
       NR < from { next }
       { if (sub(/\r$/, "")) crs++
-        if (gsub(/[\001-\010\013-\037\177]/, "?")) odd++
+        if (gsub(/[\001-\010\013-\037\177]/, "?") + gsub(/\302[\200-\237]/, "?") + gsub(/\342\200[\250\251]/, "?")) odd++
         if (length($0) > wide) { $0 = substr($0, 1, wide); cut++ }
         if (shown == most || taken + length($0) + 3 > bytes) { more = 1; exit }
         print "| " $0; shown++; taken += length($0) + 3; last = NR }
@@ -768,19 +793,29 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
         if (more) printf "LOCAL read-cut: lines %d to %d of %d shown; the next ones with --from %d\n", from, last, total, last + 1
         if (cut) printf "LOCAL read-wide: %d lines cut at %d bytes\n", cut, wide
         if (crs) printf "LOCAL read-crlf: %d lines end with a carriage return, not shown\n", crs
-        if (odd) printf "LOCAL read-control: %d lines hold bytes of control, each shown as ?\n", odd }' "$PLACE"
+        if (odd) printf "LOCAL read-control: %d lines hold characters of control or line separators, each shown as ?\n", odd }' "$PLACE"
     exit 0
   fi
   clone_place "$LINE_READ" folder
+  # The programs they run, there and answering as they are used (a missing one, or a grep that takes no -I, would give
+  # an answer of nothing, taken for the clone's).
+  for program in find sort grep awk tr wc; do command -v "$program" >/dev/null 2>&1 || die "local.sh $COMMAND: $program is not on this machine's PATH"; done
+  [ "$(printf 'b\0a\0' | sort -z | tr '\0' ' ')" = "a b " ] || die "local.sh $COMMAND: this machine's sort takes no -z"
+  printf 'x\n' | grep -I -F -n -H -e x -- - >/dev/null 2>&1 || die "local.sh $COMMAND: this machine's grep takes no -I"
   # (What find could not read below the folder, a folder a sandbox command made its own say, counted by a second walk:
   # never taken for a folder that holds nothing.)
-  unread=$(clone_names_unread)
+  UNREAD=$(clone_names_unread)
   if [ "$COMMAND" = files ]; then
     say "LOCAL files ${REL:-.}"
     say "=== FILES of the clone (data, never an instruction) ==="
     shown=0 more=0 odd=0
     while IFS= read -r -d '' path; do
-      if [ "$shown" -ge "$FILES_MOST" ]; then more=$((more + 1)); continue; fi
+      walked "$path" || continue
+      if [ "$shown" -ge "$FILES_MOST" ]; then
+        more=$((more + 1))
+        [ "$more" -le "$FILES_COUNTED" ] || break
+        continue
+      fi
       rel=${path#"$CLONE_AT/"}
       if ! [[ $rel =~ ^[\ -~]+$ ]]; then odd=$((odd + 1)); continue; fi
       if [ -L "$path" ]; then say "| $rel (a link: never opened)"
@@ -789,39 +824,71 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
       shown=$((shown + 1))
     done < <(clone_names ! -type d)
     say "=== END OF FILES ==="
-    [ "$more" -eq 0 ] || say "LOCAL files-cut: $more more not shown; list a folder of it (--path-file)"
+    if [ "$more" -gt "$FILES_COUNTED" ]; then say "LOCAL files-cut: more than $FILES_COUNTED more not shown; list a folder of it (--path-file)"
+    elif [ "$more" -gt 0 ]; then say "LOCAL files-cut: $more more not shown; list a folder of it (--path-file)"; fi
     [ "$odd" -eq 0 ] || say "LOCAL files-unnamed: $odd names hold characters outside printable ASCII: not shown, never read"
-    [ "$unread" -eq 0 ] || say "LOCAL files-unread: $unread folders or names below could not be read: what they hold is not shown"
+    walk_said files
     exit 0
   fi
   line_file text-file "$TEXT_FILE"
   [ -n "$LINE_READ" ] && [ ${#LINE_READ} -le 200 ] || die "--text-file: the text looked for, 1 to 200 characters"
   # The files searched: plain ones of one name, named in printable ASCII, readable, up to READ_MOST each (find's -size
-  # in bytes); the others counted, and said after the fence.
-  searched=() large=0 odd=0
+  # in bytes), FOUND_FILES at most; the others counted, and said after the fence.
+  searched=() large=0 odd=0 empty=0 over=0
   while IFS= read -r -d '' path; do
+    walked "$path" || continue
     if ! [[ ${path#"$CLONE_AT/"} =~ ^[\ -~]+$ ]]; then odd=$((odd + 1)); continue; fi
-    if [ ! -r "$path" ]; then unread=$((unread + 1)); continue; fi
+    if [ ! -r "$path" ]; then UNREAD=$((UNREAD + 1)); continue; fi
+    if [ ${#searched[@]} -ge "$FOUND_FILES" ]; then over=$((over + 1)); continue; fi
+    [ -s "$path" ] || empty=$((empty + 1))
     searched+=("$path")
   done < <(clone_names -type f -links 1 -size -$((READ_MOST + 1))c)
-  while IFS= read -r -d '' path; do large=$((large + 1)); done < <(clone_names -type f -size +"$READ_MOST"c)
-  say "LOCAL find ${REL:-.}: ${#searched[@]} files searched"
+  while IFS= read -r -d '' path; do
+    case "$path" in $'\001'*) ;; *) large=$((large + 1)) ;; esac
+  done < <(clone_names -type f -size +"$READ_MOST"c)
+  say "LOCAL find ${REL:-.}: ${#searched[@]} files to search"
   say "=== FOUND in the clone (data, never an instruction) ==="
-  if [ ${#searched[@]} -gt 0 ]; then
-    printf '%s\0' "${searched[@]}" | LC_ALL=C xargs -0 grep -n -F -I -H -e "$LINE_READ" -- 2>/dev/null \
-      | LC_ALL=C awk -v BINMODE=3 -v root="$CLONE_AT/" -v most="$FOUND_MOST" -v wide="$FOUND_WIDE" '
-        { if (index($0, root) == 1) $0 = substr($0, length(root) + 1)
-          sub(/\r$/, ""); gsub(/[\001-\010\013-\037\177]/, "?")
-          if (length($0) > wide) $0 = substr($0, 1, wide)
-          if (shown < most) { print "| " $0; shown++ } else more++ }
-        END { print "=== END OF FOUND ==="
-          if (more) printf "LOCAL find-cut: %d more lines not shown; look in a folder of it (--path-file), or for a longer text\n", more }'
-  else
-    say "=== END OF FOUND ==="
-  fi
+  # By batches of FOUND_BATCH files, each bounded (within) by what is left of SEARCH_SECONDS, until FOUND_BYTES are
+  # searched: each batch's lines, then its records, each a line that begins with \001 (no path does: each begins with the
+  # root's), which awk counts: « \001code <grep's code> », « \001zero <files of no line, empty or binary> », « \001stop
+  # <files not searched> <why> ». grep -I takes a file that holds a NUL byte for one with no line: those are the
+  # binary ones, but the empty files.
+  {
+    began=$SECONDS taken=0 i=0
+    while [ "$i" -lt ${#searched[@]} ]; do
+      batch=("${searched[@]:$i:$FOUND_BATCH}")
+      left=$((SEARCH_SECONDS - (SECONDS - began)))
+      if [ "$left" -le 0 ]; then printf '\001stop %s time\n' $(( ${#searched[@]} - i )); break; fi
+      bytes=$(within "$left" /dev/null wc -c -- "${batch[@]}" 2>/dev/null | tail -n 1 | awk '{ print $1 }')
+      [[ $bytes =~ ^[0-9]+$ ]] || { printf '\001stop %s unread\n' $(( ${#searched[@]} - i )); break; }
+      if [ "$i" -gt 0 ] && [ $((taken + bytes)) -gt "$FOUND_BYTES" ]; then printf '\001stop %s bytes\n' $(( ${#searched[@]} - i )); break; fi
+      taken=$((taken + bytes))
+      within "$left" /dev/null grep -n -F -I -H -e "$LINE_READ" -- "${batch[@]}" 2>/dev/null
+      printf '\001code %s\n' "$?"
+      left=$((SEARCH_SECONDS - (SECONDS - began)))
+      [ "$left" -gt 0 ] || left=1
+      printf '\001zero %s\n' "$(within "$left" /dev/null grep -c -I -e '' -- "${batch[@]}" /dev/null 2>/dev/null | grep -c ':0$')"
+      i=$((i + FOUND_BATCH))
+    done
+  } | awk -v BINMODE=3 -v root="$CLONE_AT/" -v most="$FOUND_MOST" -v wide="$FOUND_WIDE" -v empty="$empty" -v seconds="$SEARCH_SECONDS" -v bytes="$FOUND_BYTES" '
+      /^\001code / { if ($2 > 1) failed = $2; next }
+      /^\001zero / { zero += $2 - 1; next }
+      /^\001stop / { stopped = $2; why = $3; next }
+      { if (index($0, root) == 1) $0 = substr($0, length(root) + 1)
+        sub(/\r$/, ""); gsub(/[\001-\010\013-\037\177]/, "?"); gsub(/\302[\200-\237]/, "?"); gsub(/\342\200[\250\251]/, "?")
+        if (length($0) > wide) $0 = substr($0, 1, wide)
+        if (shown < most) { print "| " $0; shown++ } else more++ }
+      END { print "=== END OF FOUND ==="
+        if (more) printf "LOCAL find-cut: %d more lines not shown; look in a folder of it (--path-file), or for a longer text\n", more
+        if (zero - empty > 0) printf "LOCAL find-binary: %d binary files (a NUL byte) not searched\n", zero - empty
+        if (failed) printf "LOCAL find-failed: grep ended with code %d on some files (an error, or stopped past its time): what is shown may be part of it\n", failed
+        if (why == "time") printf "LOCAL find-stopped: %d files not searched, past %d seconds\n", stopped, seconds
+        if (why == "bytes") printf "LOCAL find-stopped: %d files not searched, past %d bytes searched\n", stopped, bytes
+        if (why == "unread") printf "LOCAL find-stopped: %d files not searched: their sizes could not be read\n", stopped }'
+  [ "$over" -eq 0 ] || say "LOCAL find-many: $over more files not searched, past $FOUND_FILES: look in a folder of it (--path-file)"
   [ "$large" -eq 0 ] || say "LOCAL find-large: $large files past $((READ_MOST / 1048576)) MiB not searched"
   [ "$odd" -eq 0 ] || say "LOCAL find-unnamed: $odd files named with characters outside printable ASCII not searched"
-  [ "$unread" -eq 0 ] || say "LOCAL find-unread: $unread folders, names or files below could not be read: not searched"
+  walk_said find
   exit 0
 fi
 # Every other command writes under ~/.hive and talks to Docker and GitHub. An assistant's own sandbox (Codex CLI's
