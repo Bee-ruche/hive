@@ -470,8 +470,11 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   else
     private_check "$sha" "$2" "$key"
   fi
-  [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: the private check of that commit, run by the tick\n' \
-    "$sha" "${CHECKED%% *}" "${CHECKED#* }" >> "$TICK_WORK/out"
+  # (not proven: the check was not run, and what the person types to prove it, written whole, for the session to give them
+  # as it is: install's own self-test, or a check copied from a skeleton older than the self-test copied again first)
+  local hint="the private check of that commit, run by the tick"
+  [ "$CHECKED" != "cannot not-proven" ] || hint="the private check was not run: its self-test has not proven these very bytes on this machine (a controller installed before the proof, or a check changed since). Nothing is published alone until the person runs, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test $sha $2 (a commit the check passes; its self-test writes the proof). A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in"
+  [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: %s\n' "$sha" "${CHECKED%% *}" "${CHECKED#* }" "$hint" >> "$TICK_WORK/out"
 }
 
 digest_of() {  # digest_of FOLDER: the SHA-256 of the config and the check as FOLDER holds their copies, each framed by its name

@@ -15,14 +15,18 @@
 #     GitHub computes it with the rules of its base (clean: its required checks passed);
 #   - sync: from hive-pr/sync into the hive's branch (hive/project.json's "branch" on the published branch), its head a
 #     commit the published branch holds (GitHub's compare): it brings nothing the published branch lacks, whatever paths;
-#   - backlog: from hive-pr/backlog into the published branch, its one file hive/backlog.jsonl (no other, no rename), each
-#     commit authored and committed by that account (as GitHub links them), none a merge;
+#   - backlog: from hive-pr/backlog into the published branch, its one file hive/backlog.jsonl (no other, no rename, a
+#     plain file), each commit authored and committed by that account (as GitHub links them), none a merge;
 #   - repair: from hive-pr/<word> into the published branch while hive/project.json there says "paused": true and the
 #     launch is not over (no pull request into the published branch from launch.sh's hive-pr/unpause or from a publication
-#     ever merged: a pause the person sets later on a running project is theirs); no change of hive/project.json,
-#     hive/controller.json, a CODEOWNERS, or any file of .github/ (the settings, the orders, the reviews, and what
-#     runs, when, with which rights, the pin included: the person's); each commit authored and committed by that account,
-#     none a merge; 100 files at most.
+#     ever merged: a pause the person sets later on a running project is theirs); no change, its case aside, of the judge
+#     (bee/), of .github/ (what runs, when, with which rights, the pin included), of hive/ (the settings, the orders),
+#     of a CODEOWNERS, nor anywhere in a path of a file or folder an agent reads as its instructions (CLAUDE.md, AGENTS.md,
+#     .claude/, a SKILL.md, and the others of tools/hive/local.sh's GUARDED): the person's; each commit authored and
+#     committed by that account, none a merge; 100 files at most.
+#   - backlog and repair: what they bring is read at the head given (GitHub's compare of the base branch with it), and, as
+#     GitHub links a commit to an account by its address alone, each commit is signed and verified for that account, or
+#     no other account (collaborator, organization owner, team) and no deploy key may push to the repository, read live.
 # Then it reads the pull request again (its mergeability and, for a mend, the pause, too), merges it plainly (a merge
 # commit, its title and message this script's own; never --admin, never --auto) with gh pr merge --match-head-commit
 # <head>, so that GitHub itself refuses a head that moved, reads it back merged, and deletes its branch hive-pr/... .
@@ -112,32 +116,83 @@ fi
 [[ "$p_ref" =~ ^hive-pr/[a-z0-9][a-z0-9-]{0,39}$ ]] && [ "$p_ref" != hive-pr/unpause ] \
   || refused "pr=$number" "its branch is $(shown "$p_ref"), not one of the guide's hive-pr/<one word>"
 
-# commits_mine: each commit of the pull request authored and committed by the account gh answers as, as GitHub links them,
-# none a merge; 100 at most (one page)
-commits_mine() {
-  local listed_ count_
+# range_read: what the merge of the given head brings, read once at that very head (GitHub's compare of the base branch
+# with it, never the pull request's head of the moment): its files, one a line « <status>\t<name>\t<previous name or -> »
+# in $scratch/files (a name of anything but printable ASCII, a tab or a line's end included, is « odd »), and its commits,
+# one a line « <sha> <author> <committer> <parents> <verified> » in $scratch/commits; 100 of each at most, each list
+# read whole or refused
+range_read() {
+  local range_ total_ count_
+  [ "$p_files" -ge 1 ] && [ "$p_files" -le 100 ] || refused "pr=$number" "$p_files files: one to a hundred"
   [ "$p_commits" -ge 1 ] && [ "$p_commits" -le 100 ] || refused "pr=$number" "$p_commits commits: one to a hundred"
-  asked listed_ commits "repos/$project/pulls/$number/commits?per_page=100" \
-    '.[] | "\(.sha) \((.author.login // "-") | ascii_downcase) \((.committer.login // "-") | ascii_downcase) \(.parents | length)"'
-  count_="$(printf '%s\n' "$listed_" | grep -c . || true)"
-  [ "$count_" = "$p_commits" ] || refused "pr=$number" "its commits could not all be read ($count_ of $p_commits)"
-  while read -r sha_ author_ committer_ parents_; do
-    [[ "$sha_" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "pr=$number" "GitHub's list of commits is of a shape this script does not read" 2
+  asked range_ compare "repos/$project/compare/$p_base...$head?per_page=100" \
+    '"total \(.total_commits) \(.files | length)",
+     (.files[] | if ((.filename | test("^[ -~]{1,400}$")) and ((.previous_filename // "-") | test("^[ -~]{1,400}$")))
+                 then "file \(.status)\t\(.filename)\t\(.previous_filename // "-")" else "file odd\todd\todd" end),
+     (.commits[] | "commit \(.sha) \((.author.login // "-") | ascii_downcase) \((.committer.login // "-") | ascii_downcase) \(.parents | length) \(.commit.verification.verified == true)")'
+  read -r _ total_ count_ <<<"$(printf '%s\n' "$range_" | grep -m 1 '^total ')"
+  [[ "${total_:-}" =~ ^[0-9]{1,6}$ && "${count_:-}" =~ ^[0-9]{1,6}$ ]] || line CANNOT "pr=$number" "GitHub's comparison is of a shape this script does not read" 2
+  printf '%s\n' "$range_" | sed -n 's/^file //p' > "$scratch/files"
+  printf '%s\n' "$range_" | sed -n 's/^commit //p' > "$scratch/commits"
+  [ "$count_" = "$p_files" ] && [ "$(grep -c . "$scratch/files" || true)" = "$count_" ] \
+    || refused "pr=$number" "its files at that head could not all be listed ($count_ read, $p_files said)"
+  [ "$total_" = "$p_commits" ] && [ "$(grep -c . "$scratch/commits" || true)" = "$total_" ] \
+    || refused "pr=$number" "its commits at that head could not all be read ($total_ read, $p_commits said)"
+  ! grep -q '^odd' "$scratch/files" || refused "pr=$number" "a file's name holds a character this script does not read (not printable ASCII)"
+}
+
+# sole_pusher: 0 when no account but the one gh answers as may push to the repository, read live (its collaborators with
+# push, maintain or admin, an organization's owners and teams included, as GitHub lists them; no deploy key that writes);
+# otherwise the refusal, saying which. (Apps installed with write access, and the repository's own workflows, are the
+# person's settings: not read here.)
+sole_pusher() {
+  local pushers_ keys_ count_ writing_ other_=""
+  asked pushers_ collaborators "repos/$project/collaborators?affiliation=all&per_page=100" \
+    '"\(length) " + ([.[] | select(.permissions.push == true or .permissions.maintain == true or .permissions.admin == true) | .login | ascii_downcase] | join(" "))'
+  count_="${pushers_%% *}"
+  [[ "$count_" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number" "GitHub's list of collaborators is of a shape this script does not read" 2
+  [ "$count_" -lt 100 ] || refused "pr=$number" "a hundred collaborators or more: who else may push could not be read whole"
+  for word_ in ${pushers_#* }; do [ "$word_" = "$me" ] || other_="$other_${other_:+ }$(shown "$word_")"; done
+  [ -z "$other_" ] || refused "pr=$number" "its commits are not signed (GitHub's verified) by $login, and other accounts may push to $project ($other_): GitHub links a commit to an account by its address alone"
+  asked keys_ keys "repos/$project/keys?per_page=100" '"\(length) \([.[] | select(.read_only != true)] | length)"'
+  read -r count_ writing_ <<<"$keys_"
+  [[ "${count_:-}" =~ ^[0-9]{1,3}$ && "${writing_:-}" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number" "GitHub's list of deploy keys is of a shape this script does not read" 2
+  [ "$count_" -lt 100 ] && [ "$writing_" = 0 ] \
+    || refused "pr=$number" "its commits are not signed (GitHub's verified) by $login, and a deploy key may push to $project: GitHub links a commit to an account by its address alone"
+}
+
+# commits_mine: each commit of the range authored and committed by the account gh answers as, as GitHub links them, none
+# a merge; and, as GitHub links a commit to an account by its address alone, each signed and verified for that account
+# (GitHub's verification), or no other account able to push to the repository (sole_pusher)
+commits_mine() {
+  local unsigned_=""
+  while read -r sha_ author_ committer_ parents_ verified_; do
+    [[ "$sha_" =~ ^[0-9a-f]{40}$ && "${verified_:-}" =~ ^(true|false)$ ]] || line CANNOT "pr=$number" "GitHub's list of commits is of a shape this script does not read" 2
     [ "$author_" = "$me" ] && [ "$committer_" = "$me" ] \
       || refused "pr=$number" "its commit ${sha_:0:12} is not authored and committed by $login as GitHub links it (author $(shown "$author_"), committer $(shown "$committer_")): a commit made with another address than the account's, or on GitHub's site"
     [ "$parents_" = 1 ] || refused "pr=$number" "its commit ${sha_:0:12} is a merge"
-  done <<<"$listed_"
+    [ "$verified_" = true ] || unsigned_=1
+  done < "$scratch/commits"
+  [ -z "$unsigned_" ] || sole_pusher
 }
 
-# files_read: the pull request's files, one a line: « <status>\t<name>\t<previous name or -> », in $scratch/files, their
-# patches as GitHub gives them in $scratch/patches (each « <name>\t<its patch, one line, \n escaped> »); 100 at most
-files_read() {
-  local count_
-  [ "$p_files" -ge 1 ] && [ "$p_files" -le 100 ] || refused "pr=$number" "$p_files files: one to a hundred"
-  asked files_ files "repos/$project/pulls/$number/files?per_page=100" '.[] | "\(.status)\t\(.filename)\t\(.previous_filename // "-")"'
-  printf '%s\n' "$files_" | grep . > "$scratch/files"
-  count_="$(grep -c . "$scratch/files" || true)"
-  [ "$count_" = "$p_files" ] || refused "pr=$number" "its files could not all be listed ($count_ of $p_files)"
+# guarded: 0 when a path, its case aside, is the person's to change: the judge (bee/), what runs and with which rights
+# (.github/), the settings and the orders, who must review what (a CODEOWNERS), or, anywhere in the path, a file or folder
+# an agent reads as its instructions or settings (tools/hive/local.sh's GUARDED, a SKILL.md, .gitattributes and others)
+guarded() {
+  local lower_ rest_ part_
+  lower_="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$lower_" in bee|bee/*|.github|.github/*|hive|hive/*) return 0 ;; esac
+  rest_="$lower_"
+  while :; do
+    part_="${rest_%%/*}"
+    case "$part_" in
+      claude.md|claude.local.md|agents.md|gemini.md|skill.md|codeowners|.claude|.codex|.gemini|.cursor*|.windsurf*|.mcp.json \
+      |.clinerules|.roo|.continue|.aider*|.vscode|.idea|.devcontainer|.envrc|.gitignore|.gitattributes|.gitmodules) return 0 ;;
+    esac
+    [ "$rest_" != "${rest_#*/}" ] || return 1
+    rest_="${rest_#*/}"
+  done
 }
 
 # launch_not_over: "paused": true is also the person's own pause of a project that runs; a launch's mend is merged only
@@ -166,9 +221,12 @@ case "$kind" in
   backlog)
     [ "$p_ref" = hive-pr/backlog ] || refused "pr=$number" "the backlog comes from hive-pr/backlog, not $(shown "$p_ref")"
     [ "$p_base" = "$published" ] || refused "pr=$number" "the backlog goes into the published branch, $published, not $(shown "$p_base")"
-    files_read
+    range_read
     [ "$(cat "$scratch/files")" = "$(printf 'modified\thive/backlog.jsonl\t-')" ] || [ "$(cat "$scratch/files")" = "$(printf 'added\thive/backlog.jsonl\t-')" ] \
       || refused "pr=$number" "it changes more than hive/backlog.jsonl, or renames it"
+    # (a plain file at that head, no link: GitHub's contents say « file »)
+    asked type_ type "repos/$project/contents/hive/backlog.jsonl?ref=$head" .type
+    [ "$type_" = file ] || refused "pr=$number" "hive/backlog.jsonl at that head is not a plain file ($(shown "$type_"))"
     commits_mine ;;
   repair)
     [ "$p_ref" != hive-pr/sync ] && [ "$p_ref" != hive-pr/backlog ] || refused "pr=$number" "$(shown "$p_ref") is the way of another kind"
@@ -176,21 +234,14 @@ case "$kind" in
     [ "$paused" = true ] \
       || refused "pr=$number" "hive/project.json on $published does not say \"paused\": true: the launch is over, and a mend of the published branch is the person's"
     launch_not_over
-    files_read
+    range_read
+    # (none of the person's files, by name or by former name: the judge, what runs and with which rights, the settings and
+    # the orders, the reviews, an agent's instructions; such a mend goes by their merge.sh)
     while IFS=$'\t' read -r status_ name_ before_; do
       for path_ in "$name_" "$before_"; do
-        case "$path_" in
-          hive/project.json|hive/controller.json|.github/workflows/hive.yml|.github/workflows/watchdog.yml)
-            refused "pr=$number" "it changes $path_ (the settings, the orders, the pin or the watchdog: the person's)" ;;
-          CODEOWNERS|*/CODEOWNERS)
-            refused "pr=$number" "it changes $(shown "$path_"), who must review what: the person's" ;;
-        esac
+        [ "$path_" != - ] || continue
+        ! guarded "$path_" || refused "pr=$number" "it changes $(shown "$path_"): the judge (bee/), .github/, hive/, a CODEOWNERS or an agent's instructions are the person's to merge"
       done
-      # (nothing of .github/: what runs, when, and with which rights, the judge check the rules require included, is the
-      # person's; a launch's mend there goes by their merge.sh. The rehearsal reads the workflows before the launch)
-      case "$name_$before_" in
-        *.github/*) refused "pr=$number" "it changes $(shown "$name_") in .github/ (what runs, when, with which rights: the person's)" ;;
-      esac
     done < "$scratch/files"
     commits_mine ;;
 esac

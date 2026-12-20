@@ -36031,6 +36031,10 @@ class TestThePublishStep(unittest.TestCase):
     SCRIPT = REGISTRY / "tools/hive/publish.sh"
     P, S, PT, HT = "Bee-ruche/toy", "3" * 40, "1" * 40, "2" * 40
     LOGIN = "toy-architect"  # (the account gh answers as: the architect's)
+    CHECK = "#!/bin/sh\n# the person's private check\n"  # (the copy the tick ran, .seen/check, and its self-test's record: proven)
+    PROVEN = {"bee-ruche__toy.seen/check": CHECK,
+              "bee-ruche__toy.check-proven": f"proven at=2026-12-20T10:00:00Z check={hashlib.sha256(CHECK.encode()).hexdigest()} "
+                                             f"commit={'1' * 40} published={'1' * 40} wrong={'2' * 40}\n"}
     GH = r'''#!/usr/bin/env python3
 import json, os, subprocess, sys, time
 fake = os.environ["FAKE"]
@@ -36159,8 +36163,10 @@ sys.exit(done.returncode)
         # Its PATH holds the stand-ins and the few programs it and they run, and nothing else: a real gh (GitHub's runners have
         # one) is never reached.
         for name, found in (("tr", shutil.which("tr")), ("grep", shutil.which("grep")), ("jq", shutil.which("jq")), ("python3", sys.executable),
-                            ("sort", shutil.which("sort")), ("awk", shutil.which("awk"))):
-            os.symlink(found, folder / "bin" / name)
+                            ("sort", shutil.which("sort")), ("awk", shutil.which("awk")),
+                            ("sha256sum", shutil.which("sha256sum")), ("shasum", shutil.which("shasum"))):
+            if found:  # (one of the two hashes at least: macOS has shasum alone)
+                os.symlink(found, folder / "bin" / name)
         # (under MSYS2, its programs load the runtime's libraries from their own folder: the python the stand-ins run needs it)
         runtime = f":{os.path.dirname(sys.executable)}" if sys.platform.startswith(("msys", "cygwin")) else ""
         env = {"PATH": str(folder / "bin") + runtime, "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET", **(more or {})}
@@ -36191,7 +36197,7 @@ sys.exit(done.returncode)
         S, PT, other = self.S, self.PT, "4" * 40
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 2,
                                                                         "commits": [{"sha": other}, {"sha": S}]}})
-        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        conf = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", **self.PROVEN}
         ordered_yes = {**world, **self.live({"publish": "yes", "revert": "yes", "paused": "no"})}  # (the live orders: test_the_orders_are_read_live)
         checked = {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
         reviewed = {f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
@@ -36228,6 +36234,39 @@ sys.exit(done.returncode)
                                                                                        "say whether the project has a controller (hive/controller.json): try again"),
                          "GitHub's plain refusal: CANNOT")
 
+    def test_a_pass_kept_is_of_a_proven_check_or_publishes_nothing(self):
+        """The tick runs no check its self-test has not proven; the gate reads the same proof: a pass kept in .checked from
+        before the proof (a controller installed before it), or of a check changed since, publishes nothing. The record
+        must name the bytes the tick ran (.seen/check); a commit the person released is their own reading."""
+        S, PT = self.S, self.PT
+        world = {**self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
+                                                                                "commits": [{"sha": S}]}}),
+                 **self.live({"publish": "yes", "paused": "no"})}
+        passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
+        record = self.PROVEN["bee-ruche__toy.check-proven"]
+        for case, files in (("no record", {"bee-ruche__toy.seen/check": self.CHECK}),
+                            ("no copy of the check", {"bee-ruche__toy.check-proven": record}),
+                            ("a record of other bytes", {**self.PROVEN, "bee-ruche__toy.seen/check": self.CHECK + "# changed\n"}),
+                            ("a record cut short", {**self.PROVEN, "bee-ruche__toy.check-proven": record.split(" commit=")[0] + "\n"})):
+            with self.subTest(case=case):
+                for merge in ((), ("--merge",)):
+                    got, said, asked = self.publish(world, "--project", self.P, "--sha", S, *merge, controller={**passed, **files})
+                    self.assertEqual((got, said.split(":")[0]), (2, f"REFUSED publish commit={S} state=not-proven"), said)
+                    self.assertIn("controller.sh install <owner/name> --self-test", said)
+                    self.assertEqual(self.writes(asked), [], "nothing opened, nothing merged")
+        # (a record that is a link is no record; its target written first: Windows cannot make a link to no file)
+        target = Path(tempfile.mkdtemp(prefix="elsewhere-")) / "record"
+        self.addCleanup(shutil.rmtree, target.parent, True)
+        target.write_text(record)
+        got, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**passed, "bee-ruche__toy.seen/check": self.CHECK},
+                                        link=("bee-ruche__toy.check-proven", target))
+        self.assertEqual(said.split(":")[0], f"REFUSED publish commit={S} state=not-proven", said)
+        self.assertEqual(self.publish(world, "--project", self.P, "--sha", S, controller={**passed, **self.PROVEN})[1].split(":")[0],
+                         f"OPENED publish pr=40 commit={S}", "proven: published")
+        self.assertEqual(self.publish(world, "--project", self.P, "--sha", S, controller={**passed, f"bee-ruche__toy.released/{S}": ""})[1].split(":")[0],
+                         f"OPENED publish pr=40 commit={S}", "released by the person: their own reading")
+
     def live(self, orders=None, raw=None):
         """GitHub's answer for hive/controller.json on the published branch, as gh gives it (base64): `orders` as JSON, or
         `raw` bytes as they are."""
@@ -36246,7 +36285,7 @@ sys.exit(done.returncode)
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
                                                                              "commits": [{"sha": S}]}})
         passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
-                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n", "bee-ruche__toy.seen/orders": "publish=yes\npaused=no\n"}
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n", "bee-ruche__toy.seen/orders": "publish=yes\npaused=no\n", **self.PROVEN}
         for live, code, state in (({"publish": "no", "paused": "no"}, 2, "REFUSED publish commit={S} state=orders-no"),
                                   ({"publish": "no"}, 2, "REFUSED publish commit={S} state=orders-no"),
                                   ({"publish": "yes", "paused": "yes"}, 2, "REFUSED publish commit={S} state=paused"),
@@ -36296,7 +36335,7 @@ sys.exit(done.returncode)
         world = self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 1,
                                                                              "commits": [{"sha": S}]}})
         passed = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n",
-                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
+                  f"bee-ruche__toy.reviewed/{S}": "pass ok\n", **self.PROVEN}
         whole = {key: values[0] for key, values in hive.CONTROLLER_ORDERS.items()} | {"alarm_hours": hive.CONTROLLER_ALARM[0]}
         long = json.dumps({"publish": "yes"}).encode()[:-1] + b" " * hive.CONTROLLER_BYTES + b"}"
         for raw, taken in ((json.dumps(whole).encode(), True), (json.dumps({**whole, "alarm_hours": hive.CONTROLLER_ALARM[2]}).encode(), True),
@@ -38715,6 +38754,28 @@ print("{}")
         code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
         self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
         self.assertEqual(len(counted.read_text().splitlines()), 1, "proven: the check runs")
+
+    def test_a_controller_installed_before_the_proof_says_what_the_person_types(self):
+        """A controller installed before this version: its config and the record of the person's yes (.check-confirmed),
+        and no .check-proven. Its tick stops publishing alone; its NOTE check line says so and gives, whole, the command
+        that proves the check (install's self-test, with the commit and the published tip written in), and what to do with
+        a check copied from a skeleton that has no self-test."""
+        commit = "c" * 40
+        self.assertTrue((self.dir / "bee-ruche__toy.check-confirmed").exists(), "the fixture is a controller installed with a yes")
+        self.prove = False
+        try:
+            (self.dir / "bee-ruche__toy.check-proven").unlink(missing_ok=True)
+            shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+            code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
+        finally:
+            self.prove = True
+        self.assertEqual(code, 10, (out, err))
+        said = next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
+        self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=not-proven: the private check was not run"), said)
+        self.assertIn(f"bash ~/.hive/controller/hive/tools/hive/controller.sh install Bee-ruche/toy --self-test {commit} {'1' * 40} ", said)
+        self.assertIn("Nothing is published alone until the person runs", said)
+        self.assertIn("copied again from tools/hive/private-check.sh", said)
+        self.assertNotIn("\n", said.rstrip("\n"))
 
     def real_due(self, *lines):
         """due's own lines and exit code (hive.DueOut, given the told keys of the tick's arguments): [level, item, fields, hint, key]."""
@@ -45805,14 +45866,27 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         answer({"content": base64.b64encode(text.encode()).decode()}, jq)
     if path == repo + "/pulls?state=closed&base=main&per_page=100":
         answer(state.get("closed", []), jq)
+    if path == repo + "/collaborators?affiliation=all&per_page=100":
+        answer(state.get("collaborators", [{"login": state["login"], "permissions": {"push": True, "maintain": True, "admin": True}}]), jq)
+    if path == repo + "/keys?per_page=100":
+        answer(state.get("keys", []), jq)
+    if path.startswith(repo + "/contents/hive/backlog.jsonl?ref="):
+        answer({"type": state.get("backlog_type", "file")}, jq)
     if path.startswith(repo + "/compare/"):
-        said = state["compare"].get(path[len(repo + "/compare/"):].split("?")[0])
-        if said is None:
+        key = path[len(repo + "/compare/"):].split("?")[0]
+        said = state["compare"].get(key)
+        if said is not None:
+            answer({"status": said}, jq)
+        pull = state["pulls"].get(state.get("last_pull", ""))  # (base...head: what the pull request last read brings, at its head)
+        if pull is None or key != pull["base"]["ref"] + "..." + pull["head"]["sha"]:
             missing()
-        answer({"status": said}, jq)
+        answer({"status": "ahead", "total_commits": len(pull["commits_list"]), "files": pull["files"],
+                "commits": [{"commit": {"verification": {"verified": c.get("verified", False)}}, **{k: v for k, v in c.items() if k != "verified"}}
+                            for c in pull["commits_list"]]}, jq)
     for number, pull in state["pulls"].items():
         if path == f"{repo}/pulls/{number}":
             pull["reads"] = pull.get("reads", 0) + 1
+            state["last_pull"] = number
             if pull.get("moves_at_read") and pull["reads"] >= pull["moves_at_read"][0]:
                 pull["head"]["sha"] = pull["moves_at_read"][1]
             if pull.get("edits_at_read") and pull["reads"] >= pull["edits_at_read"][0]:
@@ -45851,8 +45925,7 @@ sys.exit(4)
                      "pulls": {"7": self.pull(7, self.A, "hive-pr/sync", "hive", files=[{"status": "modified", "filename": ".github/workflows/hive.yml"}]),
                                "8": self.pull(8, self.B, "hive-pr/backlog", "main", files=[{"status": "modified", "filename": "hive/backlog.jsonl"}]),
                                "9": self.pull(9, self.B, "hive-pr/judge", "main", files=[
-                                   {"status": "modified", "filename": "bee/judge/check.sh", "patch": "@@ -1 +1 @@\n-a\n+b"},
-                                   {"status": "added", "filename": "bee/judge/cases/one.txt"}])}})
+                                   {"status": "modified", "filename": "build/Makefile"}, {"status": "added", "filename": "src/unit/one.c"}])}})
 
     def pull(self, number, head, ref, base, files, commits=None, **more):
         commits = commits or [{"sha": "c" * 40, "author": {"login": "octo-cat"}, "committer": {"login": "Octo-Cat"}, "parents": [{"sha": "d" * 40}]}]
@@ -45926,8 +45999,8 @@ sys.exit(4)
                 ("the watchdog renamed away", "9", "repair", {"files": [{"status": "renamed", "filename": "w.yml", "previous_filename": ".github/workflows/watchdog.yml"}]},
                  "it changes .github/workflows/watchdog.yml"),
                 ("101 files", "9", "repair", {"changed_files": 101}, "one to a hundred"),
-                ("a CODEOWNERS outside .github/", "9", "repair", {"files": [{"status": "modified", "filename": "docs/CODEOWNERS"}]}, "who must review what"),
-                *((f"a mend of .github/: {what}", "9", "repair", {"files": [{"status": status, "filename": name, "patch": patch}]}, "in .github/ (what runs")
+                ("a CODEOWNERS outside .github/", "9", "repair", {"files": [{"status": "modified", "filename": "docs/CODEOWNERS"}]}, "a CODEOWNERS or an agent's instructions are the person's to merge"),
+                *((f"a mend of .github/: {what}", "9", "repair", {"files": [{"status": status, "filename": name, "patch": patch}]}, "the person's to merge")
                   for what, status, name, patch in (
                       ("the judge check's job renamed", "modified", ".github/workflows/judge-check.yml", "-    name: statements\n+    name: judge"),
                       ("a workflow added", "added", ".github/workflows/new.yml", "+on: issue_comment"),
@@ -45951,6 +46024,64 @@ sys.exit(4)
                 self.assertIn(why, said)
                 self.assertIn(f"the person merges it, in their own terminal (bash ~/.hive/architect/tools/hive/merge.sh {self.P} {number})", said)
                 self.assertEqual(self.merges(), [], "nothing merged")
+
+    def test_a_mend_leaves_the_judge_and_every_agents_instructions_to_the_person_wherever_in_the_path_and_whatever_the_case(self):
+        for name, before in (("bee/judge/check.sh", None), ("BEE/judge/x", None), ("bee", None), ("src/CLAUDE.md", None), ("AGENTS.md", None),
+                             ("docs/.claude/settings.json", None), ("lib/Skill.md", None), (".cursorrules", None), ("a/.cursor/rules/x.mdc", None),
+                             (".mcp.json", None), ("tools/GEMINI.md", None), (".codex/config.toml", None), (".windsurfrules", None),
+                             ("CLAUDE.local.md", None), (".gitattributes", None), ("hive/tasks.jsonl", None), ("notes.md", "CLAUDE.md"),
+                             (".GitHub/workflows/x.yml", None)):
+            with self.subTest(name=name, before=before):
+                self.setUp()
+                entry = {"status": "renamed" if before else "modified", "filename": name, **({"previous_filename": before} if before else {})}
+                self.change(9, files=[entry], changed_files=1)
+                code, said = self.run_it(self.P, "repair", "9", self.B)
+                self.assertEqual(code, 2, said)
+                self.assertIn(f"it changes {before or name}: the judge (bee/)", said)
+                self.assertEqual(self.merges(), [], "nothing merged")
+        # (a name no line holds as it is: refused, never read as two fields)
+        self.setUp()
+        self.change(9, files=[{"status": "modified", "filename": "src/a\tb.c"}], changed_files=1)
+        code, said = self.run_it(self.P, "repair", "9", self.B)
+        self.assertEqual(code, 2, said)
+        self.assertIn("not printable ASCII", said)
+        # (names that only look like the person's are a mend's: a bee folder below the root, a file named like one)
+        self.setUp()
+        self.change(9, files=[{"status": "modified", "filename": "src/bee/x.c"}, {"status": "added", "filename": "docs/claude-notes.md"}], changed_files=2)
+        self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0)
+
+    def test_unsigned_commits_are_merged_only_where_no_other_account_may_push(self):
+        verified = [{"sha": "c" * 40, "author": {"login": "octo-cat"}, "committer": {"login": "octo-cat"}, "parents": [{"sha": "d" * 40}], "verified": True}]
+        other = [{"login": "Octo-Cat", "permissions": {"push": True, "admin": True}}, {"login": "Friend", "permissions": {"pull": True, "push": True}}]
+        for case, state, commits, expected in (
+                ("another collaborator who may push", {"collaborators": other}, None, "other accounts may push to Owner/toyBee (friend)"),
+                ("a maintainer", {"collaborators": [*other[:1], {"login": "m", "permissions": {"push": False, "maintain": True}}]}, None, "(m)"),
+                ("a deploy key that writes", {"keys": [{"read_only": True}, {"read_only": False}]}, None, "a deploy key may push"),
+                ("a hundred collaborators", {"collaborators": [{"login": f"u{i}", "permissions": {"pull": True}} for i in range(100)]}, None, "could not be read whole"),
+                ("one reader beside", {"collaborators": [*other[:1], {"login": "reader", "permissions": {"pull": True, "push": False}}]}, None, None),
+                ("signed and verified, others may push", {"collaborators": other, "keys": [{"read_only": False}]}, verified, None)):
+            for kind, number in (("backlog", "8"), ("repair", "9")):
+                with self.subTest(case=case, kind=kind):
+                    self.setUp()
+                    self.github({**self.github(), **state})
+                    if commits:
+                        self.change(number, commits_list=commits)
+                    code, said = self.run_it(self.P, kind, number, self.B)
+                    if expected is None:
+                        self.assertEqual((code, said.split(":")[0]), (0, f"MERGED {kind} pr={number} commit={self.B}"), said)
+                    else:
+                        self.assertEqual(code, 2, said)
+                        self.assertIn(expected, said)
+                        self.assertIn("GitHub links a commit to an account by its address alone" if "whole" not in expected else expected, said)
+                        self.assertEqual(self.merges(), [], "nothing merged")
+        # (what is read is the range at the head given, GitHub's compare of the base with it; the backlog a plain file there)
+        logged = [json.loads(line) for line in (self.tmp / "gh.log").read_text().splitlines()]
+        self.assertIn(f"repos/{self.P}/compare/main...{self.B}?per_page=100", [args[3] for args in logged if len(args) > 3])
+        self.setUp()
+        self.github({**self.github(), "backlog_type": "symlink"})
+        code, said = self.run_it(self.P, "backlog", "8", self.B)
+        self.assertEqual(code, 2, said)
+        self.assertIn("not a plain file (symlink)", said)
 
     def test_a_mend_only_while_the_launch_is_not_over_and_a_sync_only_of_what_the_published_branch_holds(self):
         state = self.github()

@@ -373,6 +373,18 @@ orders_live() {  # orders_live ITEM COMMIT: returns when the orders let the step
 # controller's: only a commit the tick's own private check passed against this published tip (.checked) and the reviewer
 # passed (.reviewed, written by role.sh), and none whose range holds a commit a check failed or the reviewer held, until
 # the person releases it (controller.sh release, with their yes at their terminal).
+proven_check() {  # proven_check COMMIT: returns when the self-test's record names the bytes of the check the tick ran; else ends
+  local bytes_="" record_="" why_="the self-test has not proven the private check the tick ran (its record, .check-proven, names other bytes, or none)"
+  if [ -f "$base.seen/check" ] && [ ! -L "$base.seen/check" ]; then
+    if command -v sha256sum > /dev/null 2>&1; then bytes_="$(sha256sum < "$base.seen/check")"
+    elif command -v shasum > /dev/null 2>&1; then bytes_="$(shasum -a 256 < "$base.seen/check")"; fi
+    bytes_="${bytes_%% *}"
+  fi
+  [ ! -f "$base.check-proven" ] || [ -L "$base.check-proven" ] || IFS= read -r record_ < "$base.check-proven"
+  [[ "$bytes_" =~ ^[0-9a-f]{64}$ && "$record_" =~ ^proven\ at=[0-9TZ:-]{20}\ check=$bytes_\ commit=[0-9a-f]{40}\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]] \
+    || line REFUSED publish "commit=$1 state=not-proven" "$why_: nothing is published alone until the person proves it (controller.sh install <owner/name> --self-test <a commit the check passes> <the published tip>)" 2
+}
+
 controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
   local base said commits c total
   base="${HOME:-}/.hive/controller/${lower/\//__}"
@@ -392,6 +404,10 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
     || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
+  # (and the pass is of a proven check: the self-test's record, .check-proven, names the very bytes the tick ran, its copy
+  # .seen/check; a pass kept from before the proof, or of a check changed since, stands for nothing. A released commit is
+  # the person's own reading. A guard against error, as the tick's own gate: both are files of this machine)
+  [ -e "$base.released/$1" ] || proven_check "$1"
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
   [ ! -e "$base.released/$1" ] || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2

@@ -472,7 +472,12 @@ NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private ch
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
 `<owner>__<name>.check-proven` ("Its self-test, and its record", below): where it does not name these very bytes (no
 self-test held, or the check changed since), the check is not run and its word is `cannot not-proven`, kept an hour as
-any `cannot`. `publish` is `yes` by default, so this record, which `controller.sh install` writes once the person's
+any `cannot`. Its line says so and gives, whole, what the person types to prove it:
+`bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --self-test <that commit> <the published tip>`,
+both commits written in (a controller installed before this rule, with a yes kept and no record, gets the same line;
+a check copied from a skeleton with no `--self-test` is copied again from `tools/hive/private-check.sh` first).
+`publish.sh` reads the same record: a pass kept in `.checked/` is taken only where the record names the bytes the tick
+ran (its copy `.seen/check`), or the commit was released by the person; otherwise `REFUSED publish … state=not-proven`. `publish` is `yes` by default, so this record, which `controller.sh install` writes once the person's
 self-test held, is what stands before any publication alone; the record is a file of this machine, a guard against
 error, not a proof the person typed anything.
 
@@ -689,7 +694,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no word `told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
-| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell. |
+| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |

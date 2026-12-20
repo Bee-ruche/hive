@@ -332,17 +332,18 @@ first_config() {
 # does not give), asked « <ai> auth status » (Claude Code's: no model called), 20 seconds at most. Its answer holds the
 # account's address: only whether it says "loggedIn": true is kept. Status 0 signed in; 1 not, or not known.
 ai_signed_in() {
-  local ai_ path_="/usr/bin:/bin" word said_ code_ said_code next=""
+  local ai_ path_="/usr/bin:/bin" word code_ said_code next=""
   ai_="$(grep -a -m 1 '^ai=' "$conf" 2> /dev/null | cut -d= -f2- | tr -d '\r')"
   [ -n "$ai_" ] || ai_=claude
   for word in $1; do
     if [ -n "$next" ]; then path_="$word:$path_" next=""; elif [ "$word" = --path ]; then next=1; fi
   done
-  said_="$(mktemp "$base.auth.XXXXXX" 2> /dev/null)" || return 1
+  # (its file in AUTH_SAID, which install's trap removes too: never left behind by a stop meanwhile)
+  AUTH_SAID="$(mktemp "$base.auth.XXXXXX" 2> /dev/null)" || { AUTH_SAID=""; return 1; }
   bounded_group 20 env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" SHELL=/bin/sh PATH="$path_" "$ai_" auth status \
-    < /dev/null > "$said_" 2> /dev/null; code_=$?
-  grep -a -q -E '"loggedIn"[[:space:]]*:[[:space:]]*true' "$said_"; said_code=$?
-  rm -f "$said_"
+    < /dev/null > "$AUTH_SAID" 2> /dev/null; code_=$?
+  grep -a -q -E '"loggedIn"[[:space:]]*:[[:space:]]*true' "$AUTH_SAID"; said_code=$?
+  rm -f "$AUTH_SAID"; AUTH_SAID=""
   [ "$code_" = 0 ] && [ "$said_code" = 0 ]
 }
 
@@ -454,7 +455,7 @@ case "$command" in
     done
     mkdir "$base.set-lock" 2> /dev/null || stop "another set or install of this project goes ($base.set-lock: remove it if none does)"
     new="" shown="" cron_now="" cron_new="" kept_=""
-    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "${kept_:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
+    trap 'rm -f "${new:-}" "${new:+$new.was}" "${new:+$new.x}" "${shown:-}" "${cron_now:-}" "${cron_new:-}" "${kept_:-}" "${AUTH_SAID:-}" "$base.check-confirmed.new" "$base.check-confirmed.previous"; rmdir "$base.set-lock" 2> /dev/null' EXIT
     # (the config as it will be: the file there, or, where none is yet, a first one of the values the hive advises, written
     # here rather than by hand (the founder's decision of 20 December 2026: one command); then the changes given, and the
     # check named by its whole path)
@@ -671,10 +672,10 @@ case "$command" in
       if [ -f "$check" ] && [ "$(file_sha256 "$check" 2>/dev/null)" = "${BASH_REMATCH[2]}" ]; then
         echo "Your private check is PROVEN: its self-test gave PASS on ${BASH_REMATCH[3]:0:12} and FAIL on a copy one digit wrong, at ${BASH_REMATCH[1]}, for the check as it is now (no need to run it again)."
       else
-        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again (bash $check --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in)."
+        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone. A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in."
       fi
     else
-      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash $check --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in)."
+      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone. A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in."
     fi
     if [ -f "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
       echo "It publishes nothing alone (publish no), and its tick runs no private check. Once the check is proven, the way to publish is a pull request that sets \"publish\": \"yes\" in hive/controller.json, which you merge (the architect's guide, section 11, step 4); controller.sh release is only for a commit a check failed or the reviewer held, which you read."

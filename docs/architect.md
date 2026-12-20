@@ -210,10 +210,12 @@ by your account, at the very head read, `--match-head-commit`, its checks green)
   nothing your published branch does not hold already;
 - **the backlog's next lines** (`hive/backlog.jsonl` alone), and the tasks the cutter writes (`cutter.sh`, held to its gate);
 - **a launch's mend**, while your project is still paused and the launch has not lifted the pause yet (a pause you set
-  later on a running project is yours, and so are its mends): never one of your settings, your orders, a review rule or
-  a file of `.github/` (what runs, when, with which rights, and the pin), which stay your merge. Such a mend may change
-  the judge's own files (under `bee/`), which then judge everything that follows: your AI shows you each diff as it
-  opens it, and you may ask for any of them to wait for your own merge instead.
+  later on a running project is yours, and so are its mends): never the judge (`bee/`, which judges everything that
+  follows), your settings or orders (`hive/`), a review rule, a file of `.github/` (what runs, when, with which rights,
+  and the pin), nor a file an agent reads as its instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`, …), which stay your
+  merge. Your AI shows you each diff as it opens it, and you may ask for any of them to wait for your own merge instead.
+The backlog and a launch's mend are merged so only where each commit is signed for your account, or no other account
+and no deploy key may push to your repository: GitHub links a commit to an account by its address alone.
 
 ### How long each wait lasts
 
