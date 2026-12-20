@@ -4,6 +4,8 @@
   "Bee-ruche/minizBee",
   "Bee-ruche/cjsonRustBee",
   "Bee-ruche/blackboxBee",
-  "Bee-ruche/proofBee"
+  "Bee-ruche/proofBee",
+  "Bee-ruche/lieroBee",
+  "Bee-ruche/sphereBee"
  ]
 }
