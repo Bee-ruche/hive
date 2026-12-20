@@ -44125,7 +44125,7 @@ if bare == repo + "/actions/runs" and "head_sha=" in query:  # (the runs of a co
         answer(None, 404)
     answer({"total_count": len(state["runs_at"][sha]), "workflow_runs": state["runs_at"][sha]})
 if bare.startswith(repo + "/actions/runs/") and bare.endswith("/jobs"):
-    answer({"jobs": [{"name": name} for name in state.get("jobs", {}).get(bare.split("/")[-2], [])]})
+    answer({"jobs": [{"name": job} if isinstance(job, str) else job for job in state.get("jobs", {}).get(bare.split("/")[-2], [])]})
 if bare == repo + "/actions/workflows/hive.yml/runs":
     for run in state.get("runs", []):  # (a run going ends as the test now says)
         if run["status"] != "completed" and state.get("run_status", "completed") == "completed":
@@ -44402,7 +44402,8 @@ if bare == repo and method == "GET":''')
         self.github(state)
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
-        self.assertIn("WRONG the first run has not ended after 0 minutes", out)
+        self.assertIn("WRONG the first run has not started after 0 minutes: GitHub has given it no runner yet "
+                      "(https://github.com/Owner/toyBee/actions/runs/77); run this same command again later: it waits for that run and starts no other", out)
         state = self.github()
         state["run_status"] = "completed"
         self.github(state)
@@ -44425,6 +44426,36 @@ if bare == repo and method == "GET":''')
         self.assertEqual(code, 0, (out, err))
         self.assertEqual(self.github()["dispatched"], ["main", "main"], "a failed first run: another started")
         self.assertIn("OK the first run ended well: https://github.com/Owner/toyBee/actions/runs/78", out)
+
+    def test_the_first_run_is_judged_by_its_hive_jobs_while_next_waits(self):
+        """The run's last job, next, waits up to next_minutes after its first job began: once it has begun, the hive's jobs
+        have ended, and they alone say how the first run went (a trial, 2026-12-20: GitHub gave the first job a runner 26
+        minutes late, next waited 20 more, and the launch said WRONG of a run that had gone well)."""
+        done = lambda name, conclusion="success": {"name": name, "status": "completed", "conclusion": conclusion}  # noqa: E731
+        waiting = {"name": "next / next", "status": "in_progress", "conclusion": None}
+        for jobs, code, said in (
+                ([done("hive / plan"), done("hive / record"), done("hive / judge"), done("hive / apply"), waiting], 0,
+                 "OK the first run ended well: https://github.com/Owner/toyBee/actions/runs/77 (its last job, next, waits to ask for the following run: nothing to do)"),
+                ([done("hive / plan"), done("hive / record"), done("hive / judge", "skipped"), done("hive / apply"), waiting], 0, "OK the first run ended well"),
+                ([done("hive / plan"), done("hive / record"), done("hive / judge", "failure"), done("hive / apply", "skipped"), waiting], 1,
+                 "WRONG the first run's job hive / judge ended failure: https://github.com/Owner/toyBee/actions/runs/77; your AI reads its log with you"),
+                ([done("hive / plan"), {"name": "hive / record", "status": "in_progress", "conclusion": None}], 1,
+                 "WRONG the first run has not ended after 0 minutes: https://github.com/Owner/toyBee/actions; run this same command again later"),
+                ([done("hive / plan", "skipped"), waiting], 1, "WRONG the first run has not ended after 0 minutes"),
+                ([waiting], 1, "WRONG the first run has not ended after 0 minutes")):
+            with self.subTest(jobs=[(job["name"], job["conclusion"]) for job in jobs]):
+                self.setUp()
+                state = self.github()
+                state["run_status"] = "in_progress"
+                state["jobs"] = {"77": jobs}
+                self.github(state)
+                code_, out, err = self.launch()
+                self.assertEqual(code_, code, (out, err))
+                self.assertIn(said, out)
+                self.assertEqual(self.github()["dispatched"], ["main"])
+                if code == 0:
+                    self.assertNotIn("WRONG", out)
+                    self.assertIn("Done: the project runs.", out)
 
     def test_workflows_reach_github_by_the_published_branch_alone_and_the_pin_is_the_hives(self):
         """The hive's branch changes nothing of .github/ from the published branch, hive-state holds none (GitHub runs a

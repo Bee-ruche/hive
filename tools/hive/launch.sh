@@ -598,7 +598,18 @@ else
   done
   did "the first run started"
 fi
-deadline=$(( $(now_s) + WAIT ))
+# (the run's own work is its hive job's; its last job, next, waits up to next_minutes after the run's first job began,
+# then asks for the following run: once next has begun, the hive job has ended, and the first run is judged by it alone.
+# GitHub may also take a while to give the run's first job a runner: a run with no job yet has not started.)
+first_run_jobs() {  # <run id>: none (no job yet), going, well, or the first job of the hive's part that did not end well
+  api --method GET "repos/$project/actions/runs/$1/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("next /") | not)] as $hive
+    | [.jobs[] | select(.name | startswith("next /"))] as $next
+    | if (.jobs | length) == 0 then "none"
+      elif ($next | length) == 0 or ($hive | length) == 0 or any($hive[]; .status != "completed") then "going"
+      elif all($hive[]; .conclusion == "success" or .conclusion == "skipped") and any($hive[]; .conclusion == "success") then "well"
+      else [$hive[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.name) ended \(.conclusion // "none")"] | first // "going" end'
+}
+deadline=$(( $(now_s) + WAIT )) jobs_said=""
 while :; do
   run="$(api --method GET "repos/$project/actions/workflows/hive.yml/runs?event=workflow_dispatch&per_page=50" \
     --jq '[.workflow_runs[] | select((.id | tostring) as $id | " '"$before"' " | contains(" " + $id + " ") | not)] | last // empty | [(.id|tostring), .status, (.conclusion // "none")] | join(" ")')" || run=""
@@ -609,7 +620,22 @@ while :; do
     else say WRONG "the first run ended $(shown "$conclusion"): https://github.com/$project/actions/runs/$id; your AI reads its log with you"; fi
     break
   fi
-  [ "$(now_s)" -lt "$deadline" ] || { say WRONG "the first run has not ended after $((WAIT / 60)) minutes: https://github.com/$project/actions"; break; }
+  if [[ "$id" =~ ^[0-9]{1,15}$ ]]; then
+    jobs_said="$(first_run_jobs "$id")" || jobs_said=""
+    case "$jobs_said" in
+      well) say OK "the first run ended well: https://github.com/$project/actions/runs/$id (its last job, next, waits to ask for the following run: nothing to do)"; break ;;
+      ""|none|going) ;;
+      *) say WRONG "the first run's job $(shown "$jobs_said"): https://github.com/$project/actions/runs/$id; your AI reads its log with you"; break ;;
+    esac
+  fi
+  if [ "$(now_s)" -ge "$deadline" ]; then
+    if [[ "$id" =~ ^[0-9]{1,15}$ ]] && [ "$jobs_said" = none ]; then
+      say WRONG "the first run has not started after $((WAIT / 60)) minutes: GitHub has given it no runner yet (https://github.com/$project/actions/runs/$id); run this same command again later: it waits for that run and starts no other"
+    else
+      say WRONG "the first run has not ended after $((WAIT / 60)) minutes: https://github.com/$project/actions; run this same command again later: it waits for that run and starts no other"
+    fi
+    break
+  fi
   sleep "$PAUSE"
 done
 
