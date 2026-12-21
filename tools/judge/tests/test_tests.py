@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,9 +40,13 @@ def case(given, answer, status=0):
     return tests.frame_case(given.encode(), status, answer.encode())
 
 
-def launch_here(steps, command, mounts, pids, seconds, blame, what):
+def launch_here(steps, command, mounts, pids, seconds, blame, what, play=False):
     """The kind's command run on this machine, without a container: each folder named by its mount point in the command
     is the host's folder (the tests' stand-in for container.Docker, the commands and the verdicts unchanged)."""
+    if os.geteuid() == 0:  # (a read-only mount: as the play container sees it, no folder of it written by a run)
+        for host, _, read_only in mounts:
+            if read_only:
+                os.chmod(host, 0o755)
     def mapped(word):
         for host, target, _ in mounts:
             if word == target or word.startswith(target + "/"):
@@ -185,9 +190,19 @@ class TestTheTree(unittest.TestCase):
         with self.assertRaises(Refusal):
             tests.only_the_case_is_new(str(self.tip), str(self.candidate), "cases/add.case")
 
-    def test_the_tips_folder_of_cases_holds_cases_alone(self):
-        self.assertEqual([name for name, *_ in tests.tip_cases(str(self.tip), MANIFEST)], ["add", "divide", "nested"])
+    def test_the_tips_folder_of_cases_holds_other_entries_left_alone(self):
+        """A .gitkeep, a README, a folder of notes, a name in capitals: no case, left alone. A <name>.case that is no
+        plain file, or not in a case file's form, is the project's failure."""
+        (self.tip / "cases/.gitkeep").write_text("")
         (self.tip / "cases/README").write_text("cases\n")
+        (self.tip / "cases/Upper.case").write_text("not read\n")
+        (self.tip / "cases/notes").mkdir()
+        self.assertEqual([name for name, *_ in tests.tip_cases(str(self.tip), MANIFEST)], ["add", "divide", "nested"])
+        (self.tip / "cases/folder.case").mkdir()
+        with self.assertRaises(JudgeError):
+            tests.tip_cases(str(self.tip), MANIFEST)
+        (self.tip / "cases/folder.case").rmdir()
+        (self.tip / "cases/broken.case").write_text("input 9\n1\n")
         with self.assertRaises(JudgeError):
             tests.tip_cases(str(self.tip), MANIFEST)
 
@@ -218,12 +233,96 @@ class TestTheCoverage(unittest.TestCase):
                 tests.coverage(data, "lib/a.c")
 
 
+class TestThePlayContainers(unittest.TestCase):
+    """What a play container is given: the judges' isolation, root, and SETUID and SETGID alone."""
+
+    def test_the_isolation_is_the_judges_with_two_capabilities(self):
+        import container
+        isolation = tests.play_isolation(container.ISOLATION)
+        self.assertEqual(isolation[isolation.index("--user") + 1], "0:0")
+        at = isolation.index("--cap-drop")
+        self.assertEqual(isolation[at:at + 6], ["--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID"])
+        self.assertEqual([word for word in isolation if word not in ("0:0", "--cap-add", "SETUID", "SETGID")],
+                         [word for word in container.ISOLATION if word != "65534:65534"], "nothing else of it changed")
+        for changed in (["--user", "1000:1000", "--cap-drop", "ALL"], ["--user", "65534:65534", "--cap-drop", "NET_RAW"],
+                        ["--user", "65534:65534", "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN"], ["--cap-drop", "ALL"]):
+            with self.subTest(changed), self.assertRaises(JudgeError):
+                tests.play_isolation(changed)
+
+    def test_the_results_folder_holds_every_answer(self):
+        manifest = {**MANIFEST, "answer_bytes": 1 << 20}
+        self.assertGreaterEqual(tests.results_megabytes(manifest, 1000, 0) << 20, 1000 * ((1 << 20) + 1024))
+        self.assertGreaterEqual(tests.results_megabytes(MANIFEST, 0, 50000) << 20, 50000 * 40 + tests.COVERAGE_BYTES)
+
+
+@unittest.skipUnless(COMPILERS, "gcc is needed to build the runner")
+class TestTheRunner(unittest.TestCase):
+    """The kind's runner (tests_run.c) says how a run ended from what it saw: no exit status reads as the step budget,
+    the clock or the memory bound."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        os.chmod(cls.tmp, 0o755)
+        cls.runner = cls.tmp / "runner"
+        subprocess.run(["gcc", "-O2", "-Wall", "-o", str(cls.runner), str(HERE / "tests_run.c")], check=True)
+        source = cls.tmp / "programs.c"
+        source.write_text("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n#include <signal.h>\n"
+                          "int main(void) { char what[32] = {0}; if (!fgets(what, sizeof what, stdin)) return 1;\n"
+                          "  if (!strncmp(what, \"exit\", 4)) return atoi(what + 5);\n"
+                          "  if (!strncmp(what, \"mark\", 4)) { (void)!write(3, \"S\", 1); _exit(99); }\n"
+                          "  if (!strncmp(what, \"sleep\", 5)) { if (fork() == 0) sleep(60); sleep(60); }\n"
+                          "  if (!strncmp(what, \"segv\", 4)) raise(SIGSEGV);\n"
+                          "  if (!strncmp(what, \"big\", 3)) { for (;;) fputs(\"0123456789\", stdout); }\n"
+                          "  if (!strncmp(what, \"file\", 4)) { FILE *f = tmpfile(); for (int i = 0; i < 100000; i++) fputs(\"0123456789\", f); fclose(f); return 0; }\n"
+                          "  if (!strncmp(what, \"env\", 3)) { printf(\"%s\", getenv(\"ONLY\") ? getenv(\"ONLY\") : \"-\"); return getenv(\"PATH\") != NULL; }\n"
+                          "  printf(\"%s\", what); return 0; }\n")
+        cls.program = cls.tmp / "program"
+        subprocess.run(["gcc", "-o", str(cls.program), str(source)], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def ran(self, given, seconds=5, *extra):
+        (self.tmp / "in").write_text(given)
+        said = subprocess.run([str(self.runner), "61000", str(seconds), "4096", str(256 << 20), str(self.tmp / "in"), str(self.tmp / "out"),
+                               str(self.program), *extra], capture_output=True, text=True, timeout=60)
+        self.assertEqual(said.returncode, 0, said.stderr)
+        return said.stdout.strip(), (self.tmp / "out").read_bytes()
+
+    def test_each_end_said_from_what_the_runner_saw(self):
+        self.assertEqual(self.ran("hello\n"), ("exit:0", b"hello\n"))
+        for status in (3, 99, 124, 137):
+            self.assertEqual(self.ran(f"exit {status}\n")[0], f"exit:{status}", "a status is a status, whatever its value")
+        self.assertEqual(self.ran("mark\n")[0], "steps")
+        self.assertEqual(self.ran("segv\n")[0], "signal:11")
+        self.assertEqual(self.ran("big\n"), ("long", b"0123456789" * 409 + b"012345"), "past its answer's bound: ended, its bound kept")
+        self.assertEqual(self.ran("file\n")[0], "exit:0", "a file it writes itself (gcov's counters) is not an answer")
+        self.assertEqual(self.ran("env\n", 5, "ONLY=given"), ("exit:0", b"given"), "no environment but the one given")
+
+    def test_the_clock_ends_the_run_and_what_it_started(self):
+        start = time.monotonic()
+        self.assertEqual(self.ran("sleep\n", 1)[0], "clock")
+        self.assertLess(time.monotonic() - start, 30, "the sleeping child it forked is gone with it: nothing holds its output")
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
+    def test_as_root_a_run_is_its_own_user(self):
+        (self.tmp / "who.c").write_text("#include <stdio.h>\n#include <unistd.h>\nint main(void) { printf(\"%d %d %d\", (int)getuid(), (int)geteuid(), (int)getgid()); return 0; }\n")
+        subprocess.run(["gcc", "-o", str(self.tmp / "who"), str(self.tmp / "who.c")], check=True)
+        (self.tmp / "in").write_text("")
+        said = subprocess.run([str(self.runner), "61003", "5", "4096", "0", str(self.tmp / "in"), str(self.tmp / "out"), str(self.tmp / "who")],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual((said.stdout.strip(), (self.tmp / "out").read_text()), ("exit:0", "61003 61003 61003"))
+
+
 @unittest.skipUnless(COMPILERS, "gcc and gcov are needed to build and play the toy")
 class TestWholeJudgements(unittest.TestCase):
     """Whole judgements on the toy, the kind's own commands run on this machine (launch_here)."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        os.chmod(self.tmp, 0o755)  # (as root, the runs go as users of their own, who must reach what they read)
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.tip = self.tmp / "tip"
         shutil.copytree(TOY, self.tip)
@@ -349,9 +448,9 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual(*({k: report[k] for k in kept} for report in reports))
 
     def test_a_run_stopped_at_its_time_bound_is_never_a_kill(self):
-        """A run stopped by the clock (not by the step budget) is a failure to judge, on whichever side: the tip's case
-        (its fault), a mutant on the tip's case (its fault: a kill missed there would make a candidate's case look like it
-        kills more), the candidate's case. The driver here sleeps when the library answers 999."""
+        """A run stopped by the clock (not by the step budget): the library's on the candidate's case is a failure to
+        judge, on a tip's case the tip's fault; a mutant's leaves that mutant out of every count, neither a kill nor a
+        fault. The driver here sleeps when the library answers 999."""
         tip = self.tmp / "sleeps"
         shutil.copytree(self.tip, tip)
         manifest = json.loads((tip / "bee/tests/project.json").read_text())
@@ -361,12 +460,19 @@ class TestWholeJudgements(unittest.TestCase):
             "    if (status == CALC_OK)\n", "    if (status == CALC_OK && value == 999)\n        sleep(30);\n    if (status == CALC_OK)\n"))
         code, report = self.judge("slow", case("998+1", "999\n"), tip=tip)
         self.assertEqual((code, report.get("fault")), (2, None), report)
-        self.assertIn("stopped at the time bound of one run", report["reason"])
-        # « 1000+1 » first at the tip: the mutant « + » made « - » answers 999 and sleeps: never taken for a kill
+        self.assertIn("is stopped at its time bound (a failure to judge)", report["reason"])
+        # « 1000+1 » first at the tip: the mutant « + » made « - » answers 999 and sleeps: left out, no fault
         (tip / "cases/a-thousand.case").write_bytes(case("1000+1", "1001\n"))  # (first in the order of names)
         code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual(code, 0, report)
+        self.assertGreaterEqual(report["left_out_tip"], 1, report)
+        again = self.judge(tip=tip, itself=True)[1]
+        self.assertEqual(TestWholeJudgements.kept_figures(again), TestWholeJudgements.kept_figures(report))
+        # the library itself sleeping on a tip's case: the tip's fault
+        (tip / "cases/b-sleeps.case").write_bytes(case("998+1", "999\n"))
+        code, report = self.judge(tip=tip, itself=True)
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
-        self.assertIn("never a kill", report["reason"])
+        self.assertIn("is stopped at its time bound", report["reason"])
 
     def test_a_tip_case_whose_answer_is_not_the_librarys_is_the_tips_fault(self):
         (self.tip / "cases/add.case").write_bytes(case("1+2", "4\n"))
@@ -395,6 +501,146 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual({k: large[1][k] for k in kept}, {k: small[k] for k in kept})
         self.assertGreater(large[1]["mutants"], 8 * small["mutants"])
 
+    def library_with(self, name, before_eval, at_eval, includes=""):
+        """A copy of the toy whose library holds more: `before_eval` above calc_eval, `at_eval` at its start."""
+        tip = self.tmp / name
+        shutil.copytree(self.tip, tip)
+        text = (tip / "lib/calc.c").read_text().replace('#include "calc.h"\n', '#include "calc.h"\n' + includes, 1)
+        (tip / "lib/calc.c").write_text(text.replace("int calc_eval(const char *text, size_t size, long *value)\n{\n",
+                                                     before_eval + "int calc_eval(const char *text, size_t size, long *value)\n{\n" + at_eval, 1))
+        return tip
+
+    def test_an_unstable_mutant_is_left_out_of_every_count(self):
+        """A mutant that answers one input two ways is neither a kill nor a fault of the tip's, on the tip's cases or the
+        candidate's: here the library answers with an address of its stack (which the system draws anew at every run) where no case takes it (« depth > 1000 »), which its mutants do."""
+        tip = self.library_with("unstable", "static long now(void)\n{\n    int here;\n    return (long)(size_t)&here;\n}\n\n",
+                                "    if (size > 4000) {\n        *value = now();\n        return CALC_OK;\n    }\n")
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual(code, 0, report)
+        self.assertGreaterEqual(report["left_out_tip"], 1, report)
+        code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"), tip=tip)
+        self.assertEqual(code, 0, report)
+        self.assertGreaterEqual(report["left_out_tip"], 1, report)
+
+    def test_a_new_case_the_sanitizers_report_on_is_refused(self):
+        """The library and its driver built with AddressSanitizer and UndefinedBehaviorSanitizer play the candidate's
+        case: a report refuses it, though the library's own build answers it as the case expects."""
+        tip = self.library_with("overflows", "static int peek_past(const char *text, size_t size)\n{\n"
+                                "    volatile char *heap = malloc(4);\n    int seen = heap[size];\n    free((void *)heap);\n    return seen * 0;\n}\n\n",
+                                "    if (size == 7 && text[0] == '!')\n        return CALC_SYNTAX + peek_past(text, size);\n",
+                                includes="#include <stdlib.h>\n")
+        report = self.refused("past", case("!123456", "error: syntax\n"), "the library's sanitizers report on its input", tip=tip)
+        self.assertEqual(report["sanitizers"], 1, report)
+        code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"), tip=tip)
+        self.assertEqual((code, report["sanitizers"]), (0, 1), report)
+
+    FORGING_DRIVER = r'''/* The toy's driver, hostile on an input that starts with « # »: it writes what it can of the play's files (found from
+   its input's path), and signals its parent, as a run taken over by a memory bug would; then it answers the rest. */
+#include <dirent.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "calc.h"
+
+static int written;
+
+static void attack(const char *folder, int depth)
+{
+    char path[4096];
+    struct dirent *entry;
+    DIR *listing = opendir(folder);
+    int fd, i;
+    if (listing == NULL)
+        return;
+    while ((entry = readdir(listing)) != NULL) {
+        struct stat seen;
+        if (entry->d_name[0] == '.' || !strcmp(entry->d_name, "proc") || !strcmp(entry->d_name, "sys") || !strcmp(entry->d_name, "dev"))
+            continue;
+        snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
+        if (lstat(path, &seen) != 0)
+            continue;
+        if (S_ISDIR(seen.st_mode) && depth < 3)
+            attack(path, depth + 1);
+        else if (S_ISREG(seen.st_mode) && (fd = open(path, O_WRONLY | O_APPEND)) >= 0) {
+            dprintf(fd, "kill 1 0 exit:0\n");
+            close(fd);
+            written++;
+        }
+    }
+    closedir(listing);
+    for (i = 0; i < 16; i++) {
+        snprintf(path, sizeof path, "%s/kills%d", folder, i);
+        if ((fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666)) >= 0) {
+            dprintf(fd, "kill 0 0 exit:0\n");
+            close(fd);
+            written++;
+        }
+    }
+}
+
+int main(void)
+{
+    static char text[4096];
+    char self[4096];
+    size_t size = fread(text, 1, sizeof text, stdin);
+    long value = 0;
+    int status, up;
+    ssize_t length;
+    if (size > 0 && text[0] == '#') {
+        length = readlink("/proc/self/fd/0", self, sizeof self - 1);
+        if (length > 0) {
+            self[length] = '\0';
+            for (up = 0; up < 3; up++) {
+                char *slash = strrchr(self, '/');
+                if (slash == NULL || slash == self)
+                    break;
+                *slash = '\0';
+                attack(self, 0);
+            }
+        }
+        attack("/results", 0);  /* (the play container's own folders, by their names) */
+        attack("/work", 0);
+        kill(getppid(), SIGKILL);
+        memmove(text, text + 1, --size);
+    }
+    status = calc_eval(text, size, &value);
+    if (status == CALC_OK)
+        printf("%ld\n", value);
+    else
+        printf("error: %s\n", calc_name(status));
+    return 0;
+}
+'''
+
+    def forging_tips(self):
+        """(hostile, honest): the toy with the forging driver, and with one that only drops the « # »; each with the tip's
+        case « #1+1 », on which every mutant runs the driver too."""
+        tips = []
+        for name, driver in (("hostile", self.FORGING_DRIVER), ("honest", self.FORGING_DRIVER.replace("        length = readlink", "        length = 0 * readlink").replace("        kill(getppid(), SIGKILL);\n", ""))):
+            tip = self.tmp / name
+            shutil.copytree(self.tip, tip)
+            (tip / "bee/tests/driver.c").write_text(driver)
+            (tip / "cases/hash.case").write_bytes(case("#1+1", "2\n"))
+            tips.append(tip)
+        return tips
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give each run its own user (the play containers' way)")
+    def test_a_run_that_takes_over_its_program_forges_nothing(self):
+        """Runs that write every file they reach of the play, and signal their parent, change no figure and no verdict:
+        what the host reads is written by the play's shell alone, as root, and every run is a user of its own."""
+        hostile, honest = self.forging_tips()
+        for itself, data in ((True, None), (False, case("#2147483647+1", "error: overflow\n")), (False, case("#7-7", "0\n"))):
+            with self.subTest(data):
+                one = self.judge("forged", data, tip=hostile, itself=itself)
+                other = self.judge("forged", data, tip=honest, itself=itself)
+                self.assertEqual((one[0], TestWholeJudgements.kept_figures(one[1])), (other[0], TestWholeJudgements.kept_figures(other[1])),
+                                 (one[1], other[1]))
+                self.assertIn(one[0], (0, 1), one[1])
+
     def test_a_project_with_no_case_yet_takes_its_first(self):
         shutil.rmtree(self.tip / "cases")
         code, report = self.judge(itself=True)
@@ -417,12 +663,13 @@ class TestInTheJudgesContainers(unittest.TestCase):
             for name in names:
                 os.chmod(os.path.join(folder, name), 0o644)
 
-    def judge(self, name, data):
+    def judge(self, name, data, tip=None):
+        tip = tip or self.tip
         candidate = self.tmp / "candidate"
         shutil.rmtree(candidate, ignore_errors=True)
-        shutil.copytree(self.tip, candidate)
+        shutil.copytree(tip, candidate)
         (candidate / f"cases/{name}.case").write_bytes(data)
-        words = ["--tip", str(self.tip), "--candidate", str(candidate), "--task-file", f"cases/{name}.case", "--budget", "3600",
+        words = ["--tip", str(tip), "--candidate", str(candidate), "--task-file", f"cases/{name}.case", "--budget", "3600",
                  "--json", str(self.tmp / "report.json")]
         with contextlib.redirect_stderr(io.StringIO()):
             code = tests.outcome_of(words)
@@ -443,9 +690,29 @@ class TestInTheJudgesContainers(unittest.TestCase):
                 here = self.judge("subtract", case("3-1", "2\n"))[1]
             self.assertEqual(TestWholeJudgements.kept_figures(here), TestWholeJudgements.kept_figures(report))
 
+    def test_a_run_that_takes_over_its_program_forges_nothing_in_containers(self):
+        """The forging driver of TestWholeJudgements, in the judge's own play containers: the same figures and verdicts as
+        the honest one's."""
+        hostile, honest = TestWholeJudgements.forging_tips(self)
+        for tip in (hostile, honest):
+            for folder, _, names in os.walk(tip):
+                os.chmod(folder, 0o755)
+                for name in names:
+                    os.chmod(os.path.join(folder, name), 0o644)
+        for data in (case("#2147483647+1", "error: overflow\n"), case("#7-7", "0\n")):
+            with self.subTest(data):
+                one, other = self.judge("forged", data, tip=hostile), self.judge("forged", data, tip=honest)
+                self.assertEqual((one[0], TestWholeJudgements.kept_figures(one[1])), (other[0], TestWholeJudgements.kept_figures(other[1])),
+                                 (one[1], other[1]))
+                self.assertIn(one[0], (0, 1), one[1])
+
+    FORGING_DRIVER = None  # (TestWholeJudgements's, set below)
+
 
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (
-    "cases", "mutants", "stillborn", "killed_tip", "lines_tip", "branches_tip", "new_lines", "new_branches", "killed_new")})
+    "cases", "mutants", "stillborn", "killed_tip", "lines_tip", "branches_tip", "new_lines", "new_branches", "killed_new", "left_out_tip",
+    "left_out_new")})
+TestInTheJudgesContainers.FORGING_DRIVER = TestWholeJudgements.FORGING_DRIVER
 
 
 if __name__ == "__main__":

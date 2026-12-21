@@ -1,8 +1,10 @@
 # The judge's fifth kind: `tests`, its first level (data)
 
 **Status: built, not yet offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199,
-its last comment). This page is its first lot, the **data** level: the kind (`tools/judge/tests/tests.py`), its commands in
-the judge's containers (`tools/judge/tests/tests_play.sh`), its step budget (`tools/judge/tests/tests_steps.c`), its toy project
+its last comment). This page is its **data** level, in two lots: the first built it, the second hardened it (who writes
+what the host reads, mutants left out, the runner's words, the sanitizers). The kind (`tools/judge/tests/tests.py`), its
+commands in the judge's containers (`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its
+step budget (`tools/judge/tests/tests_steps.c`), its toy project
 (`tools/judge/tests/tests_toy/`) and its tests (`tools/judge/tests/test_tests.py`). No project can name it yet: the hive's table
 of kinds (`JUDGE_MODULES` in `tools/hive/hive.py`), the architect's skill and the settings' kinds do not list it, and a
 project file that says `"kind": "tests"` is refused as any unknown kind is. It is offered once it is proven, in a
@@ -28,25 +30,31 @@ The candidate is correct when, in the same judgement as the tip's own cases, all
    gcov's, counted by function, a line or a branch counted once whatever the number of runs.
 3. **It kills more.** It kills at least one mutant of the library that none of the tip's cases kills.
 
+And one more, which refuses: **the library's sanitizers do not report on it.** The library and its driver built with
+AddressSanitizer and UndefinedBehaviorSanitizer play the candidate's input too; where they report (or that build ends
+otherwise than the library's), the case is refused, as a bug is not taken at this level. A library that cannot be
+built with them is played without them (`sanitizers` 0).
+
 So the same case submitted twice is refused the second time (under the same name the tip holds it already; under
 another name its input is a tip's case's), and so is any case that adds nothing to what the tip's cases cover and
 kill.
 
 The answer is 0 (correct), 1 (refused) or 2 (a failure to judge), as for every kind. The report gives what was
 measured, in whole numbers, on a refusal too: `cases`, `mutants`, `stillborn`, `killed_tip`, `killed_tip_by_steps`,
-`lines_tip`, `branches_tip`, and for a candidate `new_lines`, `new_branches` (the most in one function), `killed_new`
-and `killed_new_by_steps`.
+`left_out_tip`, `lines_tip`, `branches_tip`, and for a candidate `new_lines`, `new_branches` (the most in one function),
+`killed_new`, `killed_new_by_steps`, `left_out_new` and `sanitizers` (1 where the library could be built with its
+sanitizers, which then played the case).
 
 ## Words
 
 - The **library** is the project's C files the kind measures and mutates (`library` in the manifest).
 - The **driver** is the project's own program around the library (`driver`): it reads a case's input on its
-  standard input, writes the library's answer on its standard output and ends with a status from 0 to 63. The
-  statuses above 63 are the kind's own (below).
+  standard input, writes the library's answer on its standard output and ends with a status from 0 to 63: a run of the
+  library that ends otherwise is no answer a case may expect.
 - A **case** is one file, `<cases>/<name>.case`, its name of lower-case letters, digits, `-` and `_`.
 - A **mutant** is the library with one change at one place, made by the judge (below). A mutant is **killed** by a case
-  when, on that case's input, it answers otherwise than the library does (another status, other bytes, a crash, or past
-  the step budget), the same way twice.
+  when, on that case's input, it answers otherwise than the library does (another status, other bytes, a crash, an answer past
+  its bound, or past the step budget), the same way twice.
 - A **stillborn** mutant does not compile or link: it is never played, and counts for nobody.
 
 ## The case file
@@ -98,9 +106,10 @@ library and the driver are built by the kind itself (`gcc -std=<std> -O0`), with
 `floor` is the gain rule's floor; `steps` the step budget of one run; `run_seconds` the clock's bound of one run;
 `build_seconds` and `play_seconds` the bounds of the kind's containers (the budget of a judgement is
 `build_seconds + 2 × play_seconds + 30`, which must fit `judge.timeout_seconds`); `jobs` how many builds or plays run side
-by side in one container. The tip's folder of cases holds case files and nothing else, at most `cases_most` of them,
-no two with the same input; a project with no case yet holds no folder (git keeps no empty one), and its first case
-makes it.
+by side in one container. The tip's cases are the entries of its folder named `<name>.case`, at most `cases_most` of
+them, each a plain file in the case file's form, no two with the same input; any other entry (a `.gitkeep`, a
+README, a folder of notes) is no case and is left alone. A project with no case yet may hold no folder (git keeps no
+empty one), and its first case makes it.
 
 A project protects the manifest, the library, its headers and the driver (`protected` in its file), as every kind's
 files are protected. The folder of the cases is the candidates' to add to.
@@ -138,36 +147,65 @@ Every figure is a whole number, and every comparison is between two numbers of t
 machine, from the same binaries. The tip is measured in the candidate's own judgement, never taken from an earlier
 one. What could still differ between two plays is the outcome of one run; the kind fixes it so:
 
+- **The runner says how a run ended, from what it saw.** Every run goes through the kind's runner (`tests_run.c`), which
+  writes one word: `exit:N`, `signal:N`, `long` (an answer past its bound: `answer_bytes` + 1024 bytes, which the
+  runner reads through a pipe, ending the run there), `steps`, `clock` or `oom`. The last three are the runner's own:
+  no exit status a program chooses reads as one of them.
 - **A step budget, not a clock, ends a run that goes on.** The library's objects are compiled with
   `-fsanitize-coverage=trace-pc`: the compiler calls the kind's own function (`tests_steps.c`) at the start of every
-  basic block of the library's code. A run past `steps` blocks ends at once, with the kind's status 99. The same binary
-  on the same input passes the budget, or not, on any machine and at any load. For a mutant, it is a kill (it answers
-  otherwise: status 99); for the library on a case, it is the case's refusal (or, on a tip's case, the tip's fault).
-- **A run stopped by the clock is never a kill.** The clock (`run_seconds`, through `timeout`: statuses 124 and 137)
-  only stands behind the budget, for what the budget does not count (the driver's own code, the system's). A run it
-  stops is a failure to judge (2), on whichever side: a stop on a tip's case is the tip's fault, and so is a mutant
-  stopped on a tip's case, because a kill missed there would make a candidate's case look like it kills a mutant more.
+  basic block of the library's code. A run past `steps` blocks writes its mark where the runner reads it and ends at
+  once: `steps`. The same binary on the same input passes the budget, or not, on any machine and at any load. For a
+  mutant, it is a kill (it answers otherwise); for the library on a case, it is the case's refusal (or, on a tip's case,
+  the tip's fault).
+- **A run the clock or the memory bound ends is never a kill.** The clock (`run_seconds`) only stands behind the
+  budget, for what the budget does not count (the driver's own code, the system's); the memory bound is the
+  container's (`oom`: the runner reads the container's own count of such ends). For the library itself, such an end is
+  a failure to judge (2), the tip's fault on a tip's case. For a mutant, it leaves the mutant out (below).
 - **A kill must be the same twice.** A run that answers otherwise than the library is played once more: the same
-  answer twice is a kill; two answers is a failure to judge (2), the tip's fault on a tip's case. The library itself is
-  run twice on every case: a tip's case it answers two ways is the tip's fault; a candidate's case it answers two ways is
-  refused.
-- **Each run is alone.** No argument and no environment (`env -i`), its standard output bounded (`ulimit -f`, past it
-  the run ends on a signal, which is an answer like another), its address space bounded (`ulimit -v`: a mutant that
-  allocates without end fails to allocate, the same each time, rather than being killed by the machine).
-- **The coverage is the library's own runs'.** The coverage is read from a build of its own (gcov's counters, written
-  when a run ends), run on each case after the library's runs, with no answer-sized bound on what it writes (the
-  counters of a large library are far larger than an answer; the container's work folder bounds them). Each of its runs
-  must end with the status the library's run of the case ended with, and every file of the library must have its
-  counters: otherwise the coverage is not measured, which is a failure to judge (the tip's fault on the tip's cases).
+  answer twice is a kill. The library itself is run twice on every case: a tip's case it answers two ways is the tip's
+  fault; a candidate's case it answers two ways is refused.
+- **A mutant left out counts for nobody.** A mutant that answers one input two ways, or whose run the clock or the
+  memory bound ended, on a tip's case or on the candidate's, is **left out**: neither a kill, nor a survivor, nor a
+  fault of the tip's (`left_out_tip`, `left_out_new`). Left out on a tip's case, it is not played on the candidate's;
+  left out on the candidate's, it is no kill of the candidate's. The library itself must be stable for any of this.
+- **Each run is alone.** No argument and no environment but the one the kind gives (gcov's folder, the sanitizers'
+  options), its address space bounded (a mutant that allocates without end fails to allocate, the same each time), what
+  it writes into files bounded, everything it started killed when it ends, and the folders it may write emptied before
+  the next run: no run reads what another wrote.
+- **The coverage is the library's own runs'.** The library the kind plays is built with gcov's counters too: the first
+  of its two runs on a case leaves them, in a folder of their own, and they are added to the cases' before (gcov-tool).
+  Every file of the library must have its counters after a run that ended as a driver ends: otherwise the coverage is
+  not measured, which is a failure to judge (the tip's fault on the tip's cases).
 
-A status from the kind's own range in a run of the library on a case says what ended it: 99 the step budget, 124 or
-137 the clock, 128 + n the signal n. On a candidate's case: the step budget, or a signal (a crash), is a refusal (a
-crash is a bug, which this level does not take), the clock a failure to judge.
+On a candidate's case, the library's run ending past the step budget, past its answer's bound, or on a signal (a crash)
+is a refusal (a crash is a bug, which this level does not take); the clock or the memory bound, a failure to judge.
+
+## Who writes what
+
+A case is data, but the code it runs on may have a memory bug, in the library or in one of its mutants: a run taken
+over by its input must not change what the host reads. So:
+
+- The build container runs as every judge's container does (user 65534, no capability): it compiles, and runs no
+  built program.
+- A play container starts as root, with no capability but `SETUID` and `SETGID`, the rest of the judges' isolation
+  kept (no network, a read-only system, no new privileges, its bounds). Its shell, the kind's own, alone writes what
+  the host reads (the answers, the words, the coverage, the outcomes), in folders and files that are root's.
+- Every built program runs through the runner under a user of its own, with no group and no capability: the library
+  as one user, each shard of mutants as another, gcov and gcov-tool (which read what a run wrote) as a third. A run can
+  write none of root's files, nor signal the shell, the runner or a run of another user; when it ends, every process of
+  its user is killed. Its answer reaches the shell through the runner's pipe alone.
+- What the host reads is read through the safe reader, bounded: the results' memory file system is sized from
+  `cases_most`, `answer_bytes`, the library's files and the mutants.
+
+`test_tests.py` plays a driver that, on its input, writes into every file of the play it reaches, creates the files the
+host reads, and signals its parent: the figures and the verdicts are those of the same driver without it. With the
+runner's change of user taken out, the same test fails.
 
 `test_tests.py` holds each of these: two whole judgements of the same case give the same figures, and two judgements of
 the tip itself; a library whose mutants never end is measured the same twice, the step budget killing them; a driver
-that sleeps on one answer gives a failure to judge, the tip's when the sleeping run is a mutant's on a tip's case; the
-library with eight more copies of its code, never called, gives the toy's own coverage and kills.
+that sleeps on one answer gives a failure to judge, and a mutant that sleeps on a tip's case is left out; a mutant that
+answers with an address of its stack is left out; the library with eight more copies of its code, never called, gives
+the toy's own coverage and kills; a case on which the sanitizers report is refused; the runner's words, one by one.
 
 ## One judgement
 
@@ -179,20 +217,20 @@ For a task whose one file is `<cases>/<name>.case`:
    no tip's case's. All of this before anything runs.
 2. **The mutants** are made on the host, from the library at the tip.
 3. **The build** (one container): the library as the tip holds it, and each mutant, into binaries.
-4. **The tip's cases** (one container): the library twice on each case, its coverage over them all (gcov, `-b`, on a
-   build of its own in that container), and every mutant on them up to its first kill.
-5. **The candidate's case** (one container): the library twice on its input, its coverage, and each mutant the tip's
-   cases leave alive.
+4. **The tip's cases** (one container): the library twice on each case, its coverage over them all (gcov, `-b`), and
+   every mutant on them up to its first kill.
+5. **The candidate's case** (one container): the library twice on its input, its coverage, the library built with its
+   sanitizers once, and each mutant the tip's cases leave alive and do not leave out.
 6. **The verdict**, on the host, from what the containers left (read through the safe reader, bounded): the answer, then
-   the floor, then the kills.
+   the sanitizers, then the floor, then the kills.
 
 Steps 3 and 4 run the tip's code on the tip's cases alone: a failure there (a build that fails, a tip's case whose
-answer is not the library's, a run stopped by the clock, an unstable kill) is on the tip's side (`"fault": "tip"`), as
+answer is not the library's, the library's run stopped by the clock or unstable) is on the tip's side (`"fault": "tip"`), as
 the other kinds say it. The tip against itself (`--tip-itself`) stops after step 4, answered 0: the machine builds and
 plays, and the tip's cases are sound.
 
-Every container is the common judge's image (gcc, gcov, a POSIX shell), without network, read-only, unprivileged,
-bounded in time, memory and processes; what it writes is a memory file system of bounded size, gone when the judgement
+Every container is the common judge's image (gcc, gcov, a POSIX shell), without network, read-only, bounded in time,
+memory and processes, unprivileged but for a play container's two capabilities ("Who writes what"); what it writes is a memory file system of bounded size, gone when the judgement
 ends (`reference.bounded_folder`). The kind's commands are the registry's, mounted read-only. The decisions are taken on
 the host: the containers write plain lines and gcov's JSON, which the host reads.
 
