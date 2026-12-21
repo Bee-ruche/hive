@@ -149,8 +149,12 @@ one. What could still differ between two plays is the outcome of one run; the ki
 
 - **The runner says how a run ended, from what it saw.** Every run goes through the kind's runner (`tests_run.c`), which
   writes one word: `exit:N`, `signal:N`, `long` (an answer past its bound: `answer_bytes` + 1024 bytes, which the
-  runner reads through a pipe, ending the run there), `steps`, `clock` or `oom`. The last three are the runner's own:
-  no exit status a program chooses reads as one of them.
+  runner reads through a pipe, ending the run there), `steps`, `clock`, `oom`, `killed` (a SIGKILL the runner did not
+  send and cannot name: the memory bound where the container's count cannot be read, or the program's own) or `setup`
+  (the run could not be set up: its files, its bounds, its user, its program). `clock`, `oom`, `killed` and `setup` are
+  the runner's own: no exit status a program chooses reads as one of them. `steps` is a mark the program writes on a
+  descriptor of the runner's (below): a program could write it itself, which is then its own way of ending, as any
+  other. The clock is a deadline the runner keeps itself (`poll`), whatever the run does.
 - **A step budget, not a clock, ends a run that goes on.** The library's objects are compiled with
   `-fsanitize-coverage=trace-pc`: the compiler calls the kind's own function (`tests_steps.c`) at the start of every
   basic block of the library's code. A run past `steps` blocks writes its mark where the runner reads it and ends at
@@ -159,26 +163,37 @@ one. What could still differ between two plays is the outcome of one run; the ki
   the tip's fault).
 - **A run the clock or the memory bound ends is never a kill.** The clock (`run_seconds`) only stands behind the
   budget, for what the budget does not count (the driver's own code, the system's); the memory bound is the
-  container's (`oom`: the runner reads the container's own count of such ends). For the library itself, such an end is
-  a failure to judge (2), the tip's fault on a tip's case. For a mutant, it leaves the mutant out (below).
-- **A kill must be the same twice.** A run that answers otherwise than the library is played once more: the same
-  answer twice is a kill. The library itself is run twice on every case: a tip's case it answers two ways is the tip's
+  container's (`oom`: the runner reads the container's own count of such ends). For the library itself, on its first
+  run or its second, such an end (or `killed`, or `setup`) is a failure to judge (2), the tip's fault on a tip's case,
+  never the case's refusal. For a mutant, it leaves the mutant out (below); a mutant's run that could not be set up is
+  the machine's, a failure to judge.
+- **A kill must be the same three times.** A run that answers otherwise than the library is played twice more: the
+  same answer three times is a kill. The library itself is run twice on every case: a tip's case it answers two ways is the tip's
   fault; a candidate's case it answers two ways is refused.
 - **A mutant left out counts for nobody.** A mutant that answers one input two ways, or whose run the clock or the
   memory bound ended, on a tip's case or on the candidate's, is **left out**: neither a kill, nor a survivor, nor a
   fault of the tip's (`left_out_tip`, `left_out_new`). Left out on a tip's case, it is not played on the candidate's;
   left out on the candidate's, it is no kill of the candidate's. The library itself must be stable for any of this.
 - **Each run is alone.** No argument and no environment but the one the kind gives (gcov's folder, the sanitizers'
-  options), its address space bounded (a mutant that allocates without end fails to allocate, the same each time), what
-  it writes into files bounded, everything it started killed when it ends, and the folders it may write emptied before
-  the next run: no run reads what another wrote.
+  options, a `TMPDIR` and `HOME` of its own), the umask 077, its address space bounded (a mutant that allocates without
+  end fails to allocate, the same each time), what it writes into files bounded. When it ends, every process of its
+  user is killed and reaped (the runner is their subreaper), and what its user owns at the top of `/tmp` and
+  `/dev/shm` and in its `TMPDIR` is removed; the runner then makes sure no process of the user is left, not even a
+  zombie, and finds none before a run either: else it fails, and the play with it (a failure to judge).
 - **The coverage is the library's own runs'.** The library the kind plays is built with gcov's counters too: the first
-  of its two runs on a case leaves them, in a folder of their own, and they are added to the cases' before (gcov-tool).
+  of its two runs on a case leaves them, in a folder of their own, and they are added to the cases' before (gcov-tool,
+  as a user of its own). Root takes from that folder only the files the build names, each a plain file (no link, no
+  pipe) within its bound, read out by the library's user once no process of it is left.
   Every file of the library must have its counters after a run that ended as a driver ends: otherwise the coverage is
   not measured, which is a failure to judge (the tip's fault on the tip's cases).
 
 On a candidate's case, the library's run ending past the step budget, past its answer's bound, or on a signal (a crash)
 is a refusal (a crash is a bug, which this level does not take); the clock or the memory bound, a failure to judge.
+
+The sanitizers' build plays the candidate's case once. Its answer, not only its end, must be the library's: a report
+(status 86) or another answer refuses the case. Its step budget is four times the library's (its checks may add blocks
+of their own): past it, the sanitizers say nothing either way, which is a failure to judge, as their build ended by the
+clock, the memory bound or a run that could not be set up.
 
 ## Who writes what
 
@@ -193,13 +208,18 @@ over by its input must not change what the host reads. So:
 - Every built program runs through the runner under a user of its own, with no group and no capability: the library
   as one user, each shard of mutants as another, gcov and gcov-tool (which read what a run wrote) as a third. A run can
   write none of root's files, nor signal the shell, the runner or a run of another user; when it ends, every process of
-  its user is killed. Its answer reaches the shell through the runner's pipe alone.
+  its user is killed, before the next run of that user. Its answer reaches the shell through the runner's pipe alone.
+  The runner's own process that kills them holds none of the runner's descriptors.
 - What the host reads is read through the safe reader, bounded: the results' memory file system is sized from
-  `cases_most`, `answer_bytes`, the library's files and the mutants.
+  `cases_most`, `answer_bytes`, the library's files and the mutants, its number of files from the cases. Where the
+  container's count of memory ends cannot be read, the play says so in the log.
 
 `test_tests.py` plays a driver that, on its input, writes into every file of the play it reaches, creates the files the
-host reads, and signals its parent: the figures and the verdicts are those of the same driver without it. With the
-runner's change of user taken out, the same test fails.
+host reads, leaves forged counters (a link, a pipe, a large file), files in `/tmp` and its `TMPDIR` for its later runs,
+and a process out of its group and session that writes into the answers of later runs of its user, and signals its
+parent: the figures and the verdicts are those of the same driver without it, and the driver itself says it reached
+the play's files and wrote none of another user's, nor found a former run's state. With the runner's change of user
+taken out, the same test fails.
 
 `test_tests.py` holds each of these: two whole judgements of the same case give the same figures, and two judgements of
 the tip itself; a library whose mutants never end is measured the same twice, the step budget killing them; a driver

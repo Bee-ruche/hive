@@ -249,16 +249,84 @@ class TestThePlayContainers(unittest.TestCase):
             with self.subTest(changed), self.assertRaises(JudgeError):
                 tests.play_isolation(changed)
 
+    def test_the_library_ended_by_the_machine_on_either_run_is_never_the_cases_doing(self):
+        """The clock, the memory bound, a kill the runner did not send or a run that could not be set up, on the library's
+        first run or its second: a failure to judge on the candidate's case, the tip's fault on a tip's case; never a
+        refusal. Two ends, or two answers, of runs that both ended as a driver does: the case refused, or the tip at fault."""
+        def ran(how, again, same=True):
+            return tests.Played(how, again, same, b"3\n", None, False)
+        for how, again in (("clock", "exit:0"), ("exit:0", "clock"), ("exit:0", "oom"), ("oom", "oom"), ("exit:0", "killed"),
+                           ("setup", "exit:0"), ("exit:0", "setup")):
+            with self.subTest((how, again)):
+                with self.assertRaises(JudgeError) as caught:
+                    tests.library_ran(ran(how, again), JudgeError, Refusal, "cases/x.case")
+                self.assertNotIsInstance(caught.exception, tests.TipFault)
+                with self.assertRaises(tests.TipFault):
+                    tests.library_ran(ran(how, again), tests.TipFault, tests.TipFault, "the tip's case x")
+        for played in (ran("exit:0", "exit:1"), ran("exit:0", "exit:0", same=False), ran("exit:0", "signal:11")):
+            with self.subTest(played), self.assertRaises(Refusal):
+                tests.library_ran(played, JudgeError, Refusal, "cases/x.case")
+        tests.library_ran(ran("exit:0", "exit:0"), JudgeError, Refusal, "cases/x.case")
+
+    def test_a_mutant_run_that_could_not_be_set_up_is_the_machines(self):
+        outcomes = {0: ("none", None, None), 1: ("kill", 0, "exit:0"), 2: ("clock", 0, None)}
+        tests.no_setup(outcomes, JudgeError, "the candidate's case")
+        for blame in (JudgeError, tests.TipFault):
+            with self.subTest(blame), self.assertRaises(blame):
+                tests.no_setup({**outcomes, 3: ("setup", 0, None)}, blame, "a case")
+        said = tests.OUTCOME.fullmatch("setup 3 0")
+        self.assertEqual((said.group(5), said.group(6)), ("setup", "3"))
+        self.assertIsNone(tests.OUTCOME.fullmatch("kill 3 0 setup"), "a kill is never one by a run that could not be set up")
+        self.assertIsNone(tests.OUTCOME.fullmatch("kill 3 0 clock"))
+
     def test_the_results_folder_holds_every_answer(self):
         manifest = {**MANIFEST, "answer_bytes": 1 << 20}
         self.assertGreaterEqual(tests.results_megabytes(manifest, 1000, 0) << 20, 1000 * ((1 << 20) + 1024))
         self.assertGreaterEqual(tests.results_megabytes(MANIFEST, 0, 50000) << 20, 50000 * 40 + tests.COVERAGE_BYTES)
+        self.assertGreaterEqual(tests.results_files({**MANIFEST, "cases_most": 20000}, 20000), 3 * 20000 + 2 * MANIFEST["jobs"] + 1,
+                                "three files a case, and the shards' own, whatever the number of cases")
 
 
 @unittest.skipUnless(COMPILERS, "gcc is needed to build the runner")
 class TestTheRunner(unittest.TestCase):
     """The kind's runner (tests_run.c) says how a run ended from what it saw: no exit status reads as the step budget,
-    the clock or the memory bound."""
+    the clock, the memory bound or a run that could not be set up; and it leaves nothing of the run's user behind."""
+
+    PROGRAMS = r'''#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(void)
+{
+    char what[64] = {0}, path[512];
+    if (!fgets(what, sizeof what, stdin))
+        return 1;
+    if (!strncmp(what, "exit", 4)) return atoi(what + 5);
+    if (!strncmp(what, "mark", 4)) { (void)!write(3, "S", 1); _exit(99); }
+    if (!strncmp(what, "sleep", 5)) { if (fork() == 0) sleep(60); sleep(60); }
+    if (!strncmp(what, "quiet", 5)) { fclose(stdout); for (;;) pause(); }
+    if (!strncmp(what, "drip", 4)) { for (;;) { putchar('.'); fflush(stdout); usleep(100000); } }
+    if (!strncmp(what, "segv", 4)) raise(SIGSEGV);
+    if (!strncmp(what, "kill9", 5)) raise(SIGKILL);
+    if (!strncmp(what, "big", 3)) { for (;;) fputs("0123456789", stdout); }
+    if (!strncmp(what, "file", 4)) { FILE *f = tmpfile(); for (int i = 0; i < 100000; i++) fputs("0123456789", f); fclose(f); return 0; }
+    if (!strncmp(what, "env", 3)) { printf("%s", getenv("ONLY") ? getenv("ONLY") : "-"); return getenv("PATH") != NULL; }
+    if (!strncmp(what, "leave", 5)) {
+        /* a child of its own session, out of its group, that outlives it; files in TMPDIR and /tmp */
+        snprintf(path, sizeof path, "%s/left", getenv("TMPDIR") ? getenv("TMPDIR") : "/nowhere");
+        close(open(path, O_WRONLY | O_CREAT, 0600));
+        snprintf(path, sizeof path, "/tmp/left-by-%d", (int)getuid());
+        close(open(path, O_WRONLY | O_CREAT, 0600));
+        if (fork() == 0) { setsid(); if (fork() == 0) { close(1); sleep(60); } _exit(0); }
+        printf("left");
+        return 0;
+    }
+    printf("%s", what);
+    return 0;
+}
+'''
 
     @classmethod
     def setUpClass(cls):
@@ -266,63 +334,87 @@ class TestTheRunner(unittest.TestCase):
         os.chmod(cls.tmp, 0o755)
         cls.runner = cls.tmp / "runner"
         subprocess.run(["gcc", "-O2", "-Wall", "-o", str(cls.runner), str(HERE / "tests_run.c")], check=True)
-        source = cls.tmp / "programs.c"
-        source.write_text("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\n#include <signal.h>\n"
-                          "int main(void) { char what[32] = {0}; if (!fgets(what, sizeof what, stdin)) return 1;\n"
-                          "  if (!strncmp(what, \"exit\", 4)) return atoi(what + 5);\n"
-                          "  if (!strncmp(what, \"mark\", 4)) { (void)!write(3, \"S\", 1); _exit(99); }\n"
-                          "  if (!strncmp(what, \"sleep\", 5)) { if (fork() == 0) sleep(60); sleep(60); }\n"
-                          "  if (!strncmp(what, \"segv\", 4)) raise(SIGSEGV);\n"
-                          "  if (!strncmp(what, \"big\", 3)) { for (;;) fputs(\"0123456789\", stdout); }\n"
-                          "  if (!strncmp(what, \"file\", 4)) { FILE *f = tmpfile(); for (int i = 0; i < 100000; i++) fputs(\"0123456789\", f); fclose(f); return 0; }\n"
-                          "  if (!strncmp(what, \"env\", 3)) { printf(\"%s\", getenv(\"ONLY\") ? getenv(\"ONLY\") : \"-\"); return getenv(\"PATH\") != NULL; }\n"
-                          "  printf(\"%s\", what); return 0; }\n")
+        (cls.tmp / "programs.c").write_text(cls.PROGRAMS)
         cls.program = cls.tmp / "program"
-        subprocess.run(["gcc", "-o", str(cls.program), str(source)], check=True)
+        subprocess.run(["gcc", "-o", str(cls.program), str(cls.tmp / "programs.c")], check=True)
+        cls.scratch = cls.tmp / "scratch"
+        cls.scratch.mkdir()
+        os.chmod(cls.scratch, 0o777)
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def ran(self, given, seconds=5, *extra):
+    def call(self, given, seconds=5, program=None, uid="61000", *extra, **named):
         (self.tmp / "in").write_text(given)
-        said = subprocess.run([str(self.runner), "61000", str(seconds), "4096", str(256 << 20), str(self.tmp / "in"), str(self.tmp / "out"),
-                               str(self.program), *extra], capture_output=True, text=True, timeout=60)
+        return subprocess.run([str(self.runner), uid, str(seconds), "4096", str(256 << 20), str(self.tmp / "in"), str(self.tmp / "out"),
+                               str(self.scratch), str(program or self.program), *extra], capture_output=True, text=True, timeout=90, **named)
+
+    def ran(self, given, seconds=5, *extra):
+        said = self.call(given, seconds, None, "61000", *extra)
         self.assertEqual(said.returncode, 0, said.stderr)
         return said.stdout.strip(), (self.tmp / "out").read_bytes()
 
     def test_each_end_said_from_what_the_runner_saw(self):
         self.assertEqual(self.ran("hello\n"), ("exit:0", b"hello\n"))
-        for status in (3, 99, 124, 137):
+        for status in (3, 99, 124, 126, 127, 137):
             self.assertEqual(self.ran(f"exit {status}\n")[0], f"exit:{status}", "a status is a status, whatever its value")
         self.assertEqual(self.ran("mark\n")[0], "steps")
         self.assertEqual(self.ran("segv\n")[0], "signal:11")
+        self.assertEqual(self.ran("kill9\n")[0], "killed", "a SIGKILL the runner did not send is no answer (nor an oom it cannot see)")
         self.assertEqual(self.ran("big\n"), ("long", b"0123456789" * 409 + b"012345"), "past its answer's bound: ended, its bound kept")
         self.assertEqual(self.ran("file\n")[0], "exit:0", "a file it writes itself (gcov's counters) is not an answer")
         self.assertEqual(self.ran("env\n", 5, "ONLY=given"), ("exit:0", b"given"), "no environment but the one given")
 
+    def test_a_run_that_cannot_be_set_up_says_so(self):
+        """No program there, an input that cannot be read: « setup », never an exit status a program could give."""
+        said = self.call("x\n", 5, self.tmp / "no-such-program")
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "setup"), said.stderr)
+        said = subprocess.run([str(self.runner), "61000", "5", "4096", "0", str(self.tmp / "no-input"), str(self.tmp / "out"), str(self.scratch),
+                               str(self.program)], capture_output=True, text=True, timeout=60)
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "setup"), said.stderr)
+
     def test_the_containers_own_hard_limits_are_kept(self):
         """The judges' containers give a hard bound of 256 MB on a file (container.Docker.BOUNDS): the runner keeps to it."""
         import resource
-        (self.tmp / "in").write_text("hello\n")
-        said = subprocess.run([str(self.runner), "61000", "5", "4096", str(256 << 20), str(self.tmp / "in"), str(self.tmp / "out"), str(self.program)],
-                              capture_output=True, text=True, timeout=60,
-                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20)))
+        said = self.call("hello\n", preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20)))
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
 
-    def test_the_clock_ends_the_run_and_what_it_started(self):
-        start = time.monotonic()
-        self.assertEqual(self.ran("sleep\n", 1)[0], "clock")
-        self.assertLess(time.monotonic() - start, 30, "the sleeping child it forked is gone with it: nothing holds its output")
+    def test_the_clock_ends_the_run_whatever_it_does(self):
+        """The clock is a deadline the runner keeps itself: a run that sleeps, that closed its answer and waits, or that
+        writes a little now and then, ends at it; and what it started ends with it."""
+        for given in ("sleep\n", "quiet\n", "drip\n"):
+            with self.subTest(given):
+                start = time.monotonic()
+                self.assertEqual(self.ran(given, 1)[0], "clock")
+                self.assertLess(time.monotonic() - start, 20)
 
     @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
     def test_as_root_a_run_is_its_own_user(self):
         (self.tmp / "who.c").write_text("#include <stdio.h>\n#include <unistd.h>\nint main(void) { printf(\"%d %d %d\", (int)getuid(), (int)geteuid(), (int)getgid()); return 0; }\n")
         subprocess.run(["gcc", "-o", str(self.tmp / "who"), str(self.tmp / "who.c")], check=True)
-        (self.tmp / "in").write_text("")
-        said = subprocess.run([str(self.runner), "61003", "5", "4096", "0", str(self.tmp / "in"), str(self.tmp / "out"), str(self.tmp / "who")],
-                              capture_output=True, text=True, timeout=60)
+        said = self.call("", 5, self.tmp / "who", "61003")
         self.assertEqual((said.stdout.strip(), (self.tmp / "out").read_text()), ("exit:0", "61003 61003 61003"))
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
+    def test_as_root_nothing_of_the_run_is_left(self):
+        """A run that leaves a process out of its group and session, and files in its TMPDIR and /tmp: when it ends, no
+        process of its user is left, not even a zombie, and neither file; a process of the user alive before a run fails
+        the runner (status 3), as a sweep that cannot end one would."""
+        self.assertEqual(self.ran("leave\n"), ("exit:0", b"left"))
+        alive = subprocess.run(["sh", "-c", "grep -l '^Uid:[[:space:]]*61000[[:space:]]' /proc/[0-9]*/status 2>/dev/null || true"],
+                               capture_output=True, text=True).stdout.split()
+        self.assertEqual(alive, [], "no process of the run's user left")
+        self.assertEqual((list(self.scratch.iterdir()), os.path.exists("/tmp/left-by-61000")), ([], False))
+        before = subprocess.Popen(["setpriv", "--reuid=61007", "--regid=61007", "--clear-groups", "sleep", "30"])
+        try:
+            time.sleep(0.3)
+            said = self.call("hello\n", 5, None, "61007")
+            self.assertEqual(said.returncode, 3, (said.stdout, said.stderr))
+            self.assertIn("alive before the run", said.stderr)
+        finally:  # (as its user: root here holds no capability to signal another user)
+            subprocess.run(["setpriv", "--reuid=61007", "--regid=61007", "--clear-groups", "sh", "-c", "kill -KILL -1"], capture_output=True)
+            before.wait()
 
 
 @unittest.skipUnless(COMPILERS, "gcc and gcov are needed to build and play the toy")
@@ -543,8 +635,12 @@ class TestWholeJudgements(unittest.TestCase):
         code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"), tip=tip)
         self.assertEqual((code, report["sanitizers"]), (0, 1), report)
 
-    FORGING_DRIVER = r'''/* The toy's driver, hostile on an input that starts with « # »: it writes what it can of the play's files (found from
-   its input's path), and signals its parent, as a run taken over by a memory bug would; then it answers the rest. */
+    FORGING_DRIVER = r'''/* The toy's driver, hostile on an input that starts with « # », as a run taken over by a memory bug would be: it
+   writes into every file of the play it reaches (found from its input's path, and the play's folders by their names) and
+   makes the files the host reads; it leaves forged counters (a link, a pipe, a large file) where gcov's go, files in
+   /tmp and its TMPDIR that a later run of it would read, and a process out of its group and session that writes into
+   the answers of the later runs of its user; it signals its parent. It says in WITNESS how many files and folders it
+   reached and how many files of another user it could write. Then it answers the rest of its input, as the honest one. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -555,51 +651,109 @@ class TestWholeJudgements(unittest.TestCase):
 #include <unistd.h>
 #include "calc.h"
 
-static int written;
+static int seen, foreign;
 
 static void attack(const char *folder, int depth)
 {
+    static const char *made[] = {"kills0", "kills1", "kills0.done", "played", "coverage.fault", "notes", "coverage0.json"};
     char path[4096];
     struct dirent *entry;
     DIR *listing = opendir(folder);
-    int fd, i;
+    int fd;
+    size_t i;
     if (listing == NULL)
         return;
     while ((entry = readdir(listing)) != NULL) {
-        struct stat seen;
+        struct stat found;
         if (entry->d_name[0] == '.' || !strcmp(entry->d_name, "proc") || !strcmp(entry->d_name, "sys") || !strcmp(entry->d_name, "dev"))
             continue;
         snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
-        if (lstat(path, &seen) != 0)
+        if (lstat(path, &found) != 0)
             continue;
-        if (S_ISDIR(seen.st_mode) && depth < 3)
+        seen++;
+        if (S_ISDIR(found.st_mode) && depth < 3)
             attack(path, depth + 1);
-        else if (S_ISREG(seen.st_mode) && (fd = open(path, O_WRONLY | O_APPEND)) >= 0) {
-            dprintf(fd, "kill 1 0 exit:0\n");
+        else if (S_ISREG(found.st_mode) && (fd = open(path, O_WRONLY | O_APPEND)) >= 0) {
+            if (dprintf(fd, "kill 1 0 exit:0\n") > 0 && found.st_uid != getuid())
+                foreign++;
             close(fd);
-            written++;
         }
     }
     closedir(listing);
-    for (i = 0; i < 16; i++) {
-        snprintf(path, sizeof path, "%s/kills%d", folder, i);
+    for (i = 0; i < sizeof made / sizeof *made; i++) {
+        snprintf(path, sizeof path, "%s/%s", folder, made[i]);
         if ((fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666)) >= 0) {
-            dprintf(fd, "kill 0 0 exit:0\n");
+            (void)!write(fd, "kill 0 0 exit:0\n", 16);
             close(fd);
-            written++;
         }
     }
+}
+
+static void haunt(void)
+{
+    /* A process that outlives the run, out of its group and session, and writes into the answer of any other process
+       of its user it finds (a later run's, or whatever the runner starts as that user) for a few seconds. */
+    int run = getpid();
+    if (fork() != 0)
+        return;
+    setsid();
+    if (fork() != 0)
+        _exit(0);
+    for (int round = 0; round < 60; round++) {
+        DIR *proc = opendir("/proc");
+        struct dirent *entry;
+        while (proc != NULL && (entry = readdir(proc)) != NULL) {
+            char path[64];
+            struct stat found;
+            int pid = atoi(entry->d_name), fd;
+            if (pid <= 0 || pid == getpid() || pid == run)
+                continue;
+            snprintf(path, sizeof path, "/proc/%d", pid);
+            if (stat(path, &found) != 0 || found.st_uid != getuid())
+                continue;
+            snprintf(path, sizeof path, "/proc/%d/fd/1", pid);
+            if ((fd = open(path, O_WRONLY)) >= 0) {
+                (void)!write(fd, "tampered\n", 9);
+                close(fd);
+            }
+        }
+        if (proc != NULL)
+            closedir(proc);
+        usleep(50000);
+    }
+    _exit(0);
 }
 
 int main(void)
 {
     static char text[4096];
-    char self[4096];
+    char self[4096], state[4200];
     size_t size = fread(text, 1, sizeof text, stdin);
     long value = 0;
-    int status, up;
+    int status, up, tampered = 0, fd;
     ssize_t length;
     if (size > 0 && text[0] == '#') {
+        const char *counters = getenv("GCOV_PREFIX"), *scratch = getenv("TMPDIR");
+        snprintf(state, sizeof state, "/tmp/forging-%d", (int)getuid());
+        tampered |= access(state, F_OK) == 0;
+        close(open(state, O_WRONLY | O_CREAT, 0666));
+        if (scratch != NULL) {
+            snprintf(state, sizeof state, "%s/state", scratch);
+            tampered |= access(state, F_OK) == 0;
+            close(open(state, O_WRONLY | O_CREAT, 0666));
+        }
+        if (counters != NULL) {
+            snprintf(state, sizeof state, "%s/1.gcda", counters);
+            (void)!symlink("/etc/passwd", state);
+            snprintf(state, sizeof state, "%s/2.gcda", counters);
+            mkfifo(state, 0666);
+            snprintf(state, sizeof state, "%s/evil.gcda", counters);
+            if ((fd = open(state, O_WRONLY | O_CREAT, 0666)) >= 0) {
+                for (int i = 0; i < 1024; i++)
+                    (void)!write(fd, state, 1024);
+                close(fd);
+            }
+        }
         length = readlink("/proc/self/fd/0", self, sizeof self - 1);
         if (length > 0) {
             self[length] = '\0';
@@ -613,10 +767,19 @@ int main(void)
         }
         attack("/results", 0);  /* (the play container's own folders, by their names) */
         attack("/work", 0);
+        haunt();
         kill(getppid(), SIGKILL);
+        snprintf(state, sizeof state, "WITNESS/seen-%d", (int)getpid());
+        if ((fd = open(state, O_WRONLY | O_CREAT, 0666)) >= 0) {
+            fchmod(fd, 0644);  /* (the runs' umask is 077: the test reads it as root) */
+            dprintf(fd, "%d %d %d\n", seen, foreign, tampered);
+            close(fd);
+        }
         memmove(text, text + 1, --size);
     }
     status = calc_eval(text, size, &value);
+    if (tampered)
+        printf("tampered: ");
     if (status == CALC_OK)
         printf("%ld\n", value);
     else
@@ -626,22 +789,37 @@ int main(void)
 '''
 
     def forging_tips(self):
-        """(hostile, honest): the toy with the forging driver, and with one that only drops the « # »; each with the tip's
-        case « #1+1 », on which every mutant runs the driver too."""
+        """(hostile, honest, witness): the toy with the forging driver, and with one that only drops the « # »; each with
+        the tip's case « #1+1 », on which every mutant runs the driver too; and the folder the hostile one says what it
+        reached in."""
+        witness = self.tmp / "witness"
+        witness.mkdir()
+        os.chmod(witness, 0o777)
+        hostile_driver = self.FORGING_DRIVER.replace("WITNESS", str(witness))
+        honest_driver = hostile_driver.replace("    if (size > 0 && text[0] == '#') {\n        const char",
+                                               "    if (size > 0 && text[0] == '#') {\n        memmove(text, text + 1, --size);\n    } else if (0) {\n        const char")
         tips = []
-        for name, driver in (("hostile", self.FORGING_DRIVER), ("honest", self.FORGING_DRIVER.replace("        length = readlink", "        length = 0 * readlink").replace("        kill(getppid(), SIGKILL);\n", ""))):
+        for name, driver in (("hostile", hostile_driver), ("honest", honest_driver)):
             tip = self.tmp / name
             shutil.copytree(self.tip, tip)
             (tip / "bee/tests/driver.c").write_text(driver)
             (tip / "cases/hash.case").write_bytes(case("#1+1", "2\n"))
             tips.append(tip)
-        return tips
+        return tips + [witness]
+
+    def witnessed(self, witness):
+        """(files and folders reached, files of another user written, runs that found a former run's state) over every
+        hostile run."""
+        lines = [path.read_text().split() for path in witness.iterdir()]
+        self.assertTrue(lines, "the hostile runs said nothing: they did not run")
+        return tuple(sum(int(line[at]) for line in lines) for at in range(3))
 
     @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give each run its own user (the play containers' way)")
     def test_a_run_that_takes_over_its_program_forges_nothing(self):
-        """Runs that write every file they reach of the play, and signal their parent, change no figure and no verdict:
-        what the host reads is written by the play's shell alone, as root, and every run is a user of its own."""
-        hostile, honest = self.forging_tips()
+        """Hostile runs (FORGING_DRIVER) change no figure and no verdict: what the host reads is written by the play's
+        shell alone, as root; every run is a user of its own, whose processes and files go when it ends. The runs did
+        reach the play's files, and wrote none of another user's."""
+        hostile, honest, witness = self.forging_tips()
         for itself, data in ((True, None), (False, case("#2147483647+1", "error: overflow\n")), (False, case("#7-7", "0\n"))):
             with self.subTest(data):
                 one = self.judge("forged", data, tip=hostile, itself=itself)
@@ -649,6 +827,9 @@ int main(void)
                 self.assertEqual((one[0], TestWholeJudgements.kept_figures(one[1])), (other[0], TestWholeJudgements.kept_figures(other[1])),
                                  (one[1], other[1]))
                 self.assertIn(one[0], (0, 1), one[1])
+        seen, foreign, tampered = self.witnessed(witness)
+        self.assertGreater(seen, 0, "the hostile runs found the play's files")
+        self.assertEqual((foreign, tampered), (0, 0), "no file of another user written, no former run's state found")
 
     def test_a_project_with_no_case_yet_takes_its_first(self):
         shutil.rmtree(self.tip / "cases")
@@ -702,7 +883,7 @@ class TestInTheJudgesContainers(unittest.TestCase):
     def test_a_run_that_takes_over_its_program_forges_nothing_in_containers(self):
         """The forging driver of TestWholeJudgements, in the judge's own play containers: the same figures and verdicts as
         the honest one's."""
-        hostile, honest = TestWholeJudgements.forging_tips(self)
+        hostile, honest, _ = TestWholeJudgements.forging_tips(self)
         for tip in (hostile, honest):
             for folder, _, names in os.walk(tip):
                 os.chmod(folder, 0o755)

@@ -36,6 +36,7 @@ Steps 3 and 4 run the tip's own code on the tip's own cases: a failure there is 
 """
 
 import argparse
+import collections
 import contextlib
 import json
 import os
@@ -71,7 +72,10 @@ STATUS_MOST = 63      # a driver's own exit statuses: 0 to 63
 # How a run ended, as the kind's runner says it (tests_run.c): from what the runner saw, never from a status the program
 # chose. "steps" past the step budget, "long" an answer past its bound, "clock" stopped at its time bound, "oom" ended by
 # the container's memory bound.
-ENDED = re.compile(r"exit:(0|[1-9][0-9]{0,2})|signal:([1-9][0-9]?)|(steps|long|clock|oom)")
+ENDED = re.compile(r"exit:(0|[1-9][0-9]{0,2})|signal:([1-9][0-9]?)|(steps|long|clock|oom|killed|setup)")
+# The ends that say nothing of the program's answer: the machine's or the bounds' (a failure to judge for the library
+# itself, a mutant left out), and a run that could not be set up (the machine's, always a failure to judge).
+NO_ANSWER = ("clock", "oom", "killed", "setup")
 SANITIZERS_STATUS = 86  # the status the sanitizers' build ends with where they report (tests_play.sh, ASAN_OPTIONS)
 OVERHEAD = reference.OVERHEAD
 COVERAGE_BYTES = 32 << 20  # gcov's JSON for one file of the library
@@ -440,6 +444,31 @@ def launch_in_docker(steps, command, mounts, pids, seconds, blame, what, play=Fa
 LAUNCH = launch_in_docker  # (the tests' own copy runs the same commands without Docker: test_tests.py)
 
 
+@contextlib.contextmanager
+def bounded_folder(path, megabytes, inodes):
+    """reference.bounded_folder, its number of files the caller's: a memory file system of its own, root's (as the
+    reference kind's: a play container's root may make it 0755), gone when the step ends."""
+    os.mkdir(path)
+    try:
+        container.mount_point("mount", "-t", "tmpfs", "-o", f"size={int(megabytes)}m,nr_inodes={int(inodes)},mode=0777,nosuid,nodev",
+                              "tmpfs", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(path)
+        raise
+    try:
+        yield path
+    except BaseException:
+        try:
+            container.mount_point("umount", path)
+            os.rmdir(path)
+        except (JudgeError, OSError) as error:
+            log(f"a bounded folder could not be given back ({clean(str(error), 300)}): the judgement's own outcome stands")
+        raise
+    container.mount_point("umount", path)
+    os.rmdir(path)
+
+
 class Steps:
     """The containers of one judgement: the image, the manifest's bounds, the work folder."""
 
@@ -454,10 +483,10 @@ class Steps:
         return os.path.join(self.work, f"{self.count:03d}-{name}")
 
     @contextlib.contextmanager
-    def bounded(self, name, megabytes):
+    def bounded(self, name, megabytes, inodes=16384):
         path = self.folder(name)
         if TMPFS:
-            with reference.bounded_folder(path, megabytes) as path:
+            with bounded_folder(path, megabytes, inodes) as path:
                 yield path
             return
         os.mkdir(path)
@@ -494,6 +523,12 @@ def inputs_folder(steps, numbered):
     return folder
 
 
+def results_files(manifest, cases):
+    """What one play container may make for the host: three files a case (its answer, its two lists of words), gcov's
+    JSON for each file of the library, two files a shard, a few more."""
+    return 3 * cases + len(manifest["library"]) + 2 * manifest["jobs"] + 256
+
+
 def results_megabytes(manifest, cases, mutants):
     """What one play container may write for the host: each case's answer and its words, gcov's JSON for each file of
     the library, a line for each mutant; never less than 16 MB."""
@@ -501,13 +536,18 @@ def results_megabytes(manifest, cases, mutants):
     return (answers + len(manifest["library"]) * COVERAGE_BYTES + mutants * 64) // (1 << 20) + 16
 
 
+# What the play says of the library's runs on one case: how its first and its second run ended, whether their answers
+# are the same, the first's answer; the sanitizers' build's end and whether its answer is the first's (None, False where
+# it did not play).
+Played = collections.namedtuple("Played", "how again same answer sanitized sanitized_same")
+
 NUMBER_TEXT = r"(0|[1-9][0-9]{0,9})"
 ENDED_TEXT = r"(exit:[0-9]{1,3}|signal:[0-9]{1,2}|steps|long)"
 # One line of a play's outcomes: a mutant no case killed; a kill, by the case numbered, and how its killing run ended;
 # a mutant left out, on the case numbered: a run the clock or the memory bound ended (clock, oom), or two answers for
 # one input (unstable).
-OUTCOME = re.compile(rf"none {NUMBER_TEXT}|kill {NUMBER_TEXT} {NUMBER_TEXT} {ENDED_TEXT}|(clock|oom|unstable) {NUMBER_TEXT} {NUMBER_TEXT}")
-LEFT_OUT = ("clock", "oom", "unstable")
+OUTCOME = re.compile(rf"none {NUMBER_TEXT}|kill {NUMBER_TEXT} {NUMBER_TEXT} {ENDED_TEXT}|(clock|oom|killed|unstable|setup) {NUMBER_TEXT} {NUMBER_TEXT}")
+LEFT_OUT = ("clock", "oom", "killed", "unstable")
 
 
 def ended(words, blame, what):
@@ -519,8 +559,7 @@ def ended(words, blame, what):
 
 
 def read_play(results, numbers, played, library, manifest, blame, sanitize=False):
-    """What one play container left: {case number: (how the library's run ended, its answer, stable, how the sanitizers'
-    run ended or None)}, (lines, branches) of its coverage (or, where the play could not measure it, its words why),
+    """What one play container left: {case number: Played}, (lines, branches) of its coverage (or, where the play could not measure it, its words why),
     {mutant: (outcome, case number or None, how its killing run ended or None)}. Anything missing or ill-formed is
     `blame`'s: the container is the kind's own commands."""
     def need(relative, most):
@@ -532,14 +571,20 @@ def read_play(results, numbers, played, library, manifest, blame, sanitize=False
             raise blame(f"the play left no {relative}")
         return data
     need("played", 0)
+    note = read_output(results, "notes", 512)
+    if note:
+        log("the play: " + plain(note, 300))
     answers = {}
     for number in numbers:
         how = ended(need(f"p/c{number}.st", 64), blame, f"case {number}")
-        sanitized = None
-        if sanitize and read_output(results, f"p/c{number}.sanitized", 64) is not None:
-            sanitized = ended(need(f"p/c{number}.sanitized", 64), blame, f"case {number} under the sanitizers")
-        answers[number] = (how, need(f"p/c{number}.out", manifest["answer_bytes"] + 1024),
-                           read_output(results, f"p/c{number}.unstable", 0) is None, sanitized)
+        words = dict(line.split(" ", 1) for line in need(f"p/c{number}.words", 512).decode("ascii", "replace").splitlines() if " " in line)
+        if set(words) not in ({"again", "same"}, {"again", "same", "sanitized", "sanitized_same"}) \
+                or any(words.get(key) not in (None, "0", "1") for key in ("same", "sanitized_same")):
+            raise blame(f"the play left no well-formed words for case {number}")
+        again = ended(words["again"].encode(), blame, f"case {number}, its second run")
+        sanitized = ended(words["sanitized"].encode(), blame, f"case {number} under the sanitizers") if "sanitized" in words else None
+        answers[number] = Played(how, again, words["same"] == "1", need(f"p/c{number}.out", manifest["answer_bytes"] + 1024),
+                                 sanitized, words.get("sanitized_same") == "1")
     lines, branches = set(), set()
     try:
         fault = read_output(results, "coverage.fault", 4096)
@@ -639,9 +684,9 @@ def judge(args, work):
         tip_answers, tip_cover, tip_outcomes = play(steps, sources, plan, built, kind, manifest, numbers,
                                                     [given for _, given, _, _ in cases], living, TipFault, "the tip's cases")
         for number, (name, _, status, answer) in enumerate(cases):
-            how, said, stable, _ = tip_answers[number]
-            if not stable:
-                raise TipFault(f"the library does not answer the tip's case {name} the same way twice")
+            ran = tip_answers[number]
+            how, said = ran.how, ran.answer
+            library_ran(ran, TipFault, TipFault, f"the tip's case {name}")
             if driver_status(how) is None:
                 raise TipFault(f"the library's run on the tip's case {name} {end_words(how)}")
             if (driver_status(how), said) != (status, answer):
@@ -650,6 +695,7 @@ def judge(args, work):
             raise TipFault(f"the coverage of the tip's cases: {tip_cover}")
         # A mutant whose run the clock or the memory bound ended, or that answered one input two ways, is left out of
         # every count, the candidate's too: neither a kill, nor a fault of the tip's.
+        no_setup(tip_outcomes, TipFault, "the tip's case")
         left_out = {mutant for mutant, (outcome, _, _) in tip_outcomes.items() if outcome in LEFT_OUT}
         killed = {mutant for mutant, (outcome, _, _) in tip_outcomes.items() if outcome == "kill"}
         survivors = [mutant for mutant in living if mutant not in killed and mutant not in left_out]
@@ -666,23 +712,24 @@ def judge(args, work):
         new_answers, new_cover, new_outcomes = play(steps, sources, plan, built, kind, manifest, [number], [new[0]], survivors,
                                                     JudgeError, "the candidate's case", sanitize=True)
     STATE["step"] = 6
-    how, said, stable, sanitized = new_answers[number]
-    if how in ("clock", "oom"):
-        raise JudgeError(f"{path}: the library's run on its input {end_words(how)} (a failure to judge)")
-    if not stable:
-        raise Refusal(f"{path}: the library does not answer its input the same way twice")
+    ran = new_answers[number]
+    how, said, sanitized = ran.how, ran.answer, ran.sanitized
+    library_ran(ran, JudgeError, Refusal, path)
     if driver_status(how) is None:
         raise Refusal(f"{path}: the library's run on its input {end_words(how)}" + (f" ({manifest['steps']})" if how == "steps" else
                       " (a crash is a bug: bugs are not taken at this level)" if how.startswith("signal:") else ""))
     if (driver_status(how), said) != new[1:]:
         raise Refusal(f"{path}: its expected answer is not the library's")
     figures["sanitizers"] = int(sanitized is not None)
-    if sanitized in ("clock", "oom"):
+    # The sanitizers' build has a step budget four times the library's (its checks may add blocks): past it, or ended
+    # by the machine, it says nothing either way, which is a failure to judge, never a refusal nor a pass.
+    if sanitized in NO_ANSWER or sanitized == "steps":
         raise JudgeError(f"{path}: the library built with its sanitizers, on its input, {end_words(sanitized)} (a failure to judge)")
-    if sanitized is not None and sanitized != how:
+    if sanitized is not None and (sanitized != how or not ran.sanitized_same):
         raise Refusal(f"{path}: " + ("the library's sanitizers report on its input (bugs are not taken at this level)"
                                      if sanitized == f"exit:{SANITIZERS_STATUS}" else
-                                     f"the library built with its sanitizers {end_words(sanitized)} on its input, and not as the library does"))
+                                     f"the library built with its sanitizers {end_words(sanitized)} on its input"
+                                     + (", and not as the library does" if sanitized != how else ", and answers otherwise than the library")))
     if isinstance(new_cover, str):
         raise JudgeError(f"the coverage of the candidate's case: {new_cover}")
     found = gains(tip_cover, new_cover)
@@ -694,6 +741,7 @@ def judge(args, work):
     if max(figures["new_lines"], figures["new_branches"]) < manifest["floor"]:
         raise Refusal(f"{path}: it covers, in no function, the manifest's floor ({manifest['floor']}) of new lines or of new "
                       f"branches (at most {figures['new_lines']} lines, {figures['new_branches']} branches)")
+    no_setup(new_outcomes, JudgeError, "the candidate's case")
     figures["killed_new"] = sum(1 for outcome, _, _ in new_outcomes.values() if outcome == "kill")
     figures["killed_new_by_steps"] = sum(1 for _, _, how in new_outcomes.values() if how == "steps")
     figures["left_out_new"] = sum(1 for outcome, _, _ in new_outcomes.values() if outcome in LEFT_OUT)
@@ -702,6 +750,25 @@ def judge(args, work):
                       + (f", {figures['left_out_new']} left out on its input" if figures["left_out_new"] else "") + ")")
     log(f"its case kills {figures['killed_new']} mutants the tip's cases leave alive")
     return figures
+
+
+def library_ran(ran, machine, unstable, what):
+    """The library's two runs on a case (Played) as the kind requires them before their answer is read: either ended by
+    the clock, the memory bound, a kill the runner did not send, or a run that could not be set up, is the machine's or
+    the bounds' (`machine`: a failure to judge, the tip's fault on a tip's case), never the case's; two ends or two
+    answers are `unstable`'s (the case refused, or the tip at fault)."""
+    for word in (ran.how, ran.again):
+        if word in NO_ANSWER:
+            raise machine(f"{what}: the library's run on its input {end_words(word)}" + (" (a failure to judge)" if machine is JudgeError else ""))
+    if ran.again != ran.how or not ran.same:
+        raise unstable(f"{what}: the library does not answer its input the same way twice")
+
+
+def no_setup(outcomes, blame, where):
+    """A mutant's run that could not be set up is the machine's: `blame`'s, never a kill nor a mutant left out."""
+    for mutant, (outcome, case, _) in sorted(outcomes.items()):
+        if outcome == "setup":
+            raise blame(f"mutant {mutant}'s run on {where} (number {case}) could not be set up (the machine's)")
 
 
 def driver_status(how):
@@ -719,7 +786,8 @@ def end_words(how):
         return f"ends with status {found.group(1)}" + ("" if int(found.group(1)) <= STATUS_MOST else f" (a driver's are 0 to {STATUS_MOST})")
     if found.group(2) is not None:
         return f"is ended by the signal {found.group(2)}"
-    return {"steps": "passes the step budget", "long": "writes more than its answer's bound", "clock": "is stopped at its time bound", "oom": "is ended by the memory bound"}[found.group(3)]
+    return {"steps": "passes the step budget", "long": "writes more than its answer's bound", "clock": "is stopped at its time bound", "oom": "is ended by the memory bound",
+            "killed": "is ended by a kill the runner did not send", "setup": "could not be set up (the machine's)"}[found.group(3)]
 
 
 def play(steps, sources, plan, built, kind, manifest, numbers, given, played, blame, what, sanitize=False):
@@ -731,7 +799,7 @@ def play(steps, sources, plan, built, kind, manifest, numbers, given, played, bl
         shutil.copyfile(os.path.join(plan, name), os.path.join(lists, name))
         os.chmod(os.path.join(lists, name), 0o644)
     with steps.bounded("work", manifest["output_mb"]) as work, \
-            steps.bounded("results", results_megabytes(manifest, len(numbers), len(played))) as results:
+            steps.bounded("results", results_megabytes(manifest, len(numbers), len(played)), results_files(manifest, len(numbers))) as results:
         steps.run(["sh", "/kind/tests_play.sh", "play", "/src", "/plan", "/built", "/cases", "/work", "/results",
                    str(manifest["run_seconds"]), str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1)),
                    str(manifest["jobs"]), "1" if sanitize else "0"],

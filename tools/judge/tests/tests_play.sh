@@ -66,7 +66,9 @@ sanitized() {
         (cd "$SRC" && gcc $FLAGS $SANITIZERS -fsanitize-coverage=trace-pc -c "$file" -o "$OUT/a/$n.o") || return 1
         n=$((n + 1))
     done < "$PLAN/library"
-    gcc $SANITIZERS "$OUT"/ad/*.o "$OUT"/a/*.o "$OUT/steps.o" -o "$OUT/sanitized" || return 1
+    # (its own step budget, four times the library's: the sanitizers' checks may add blocks of their own)
+    gcc -O0 -DBEE_STEPS="$((STEPS * 4))" -c "$KIND/tests_steps.c" -o "$OUT/steps4.o" || return 1
+    gcc $SANITIZERS "$OUT"/ad/*.o "$OUT"/a/*.o "$OUT/steps4.o" -o "$OUT/sanitized" || return 1
 }
 
 build() {
@@ -125,86 +127,119 @@ build() {
 PRISTINE=61000
 MUTANTS=61001
 TOOL=62000
+COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 
 run() {
-    # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (exit:N, signal:N, steps, clock, oom),
-    # its standard output into OUTPUT, at most FILE_BYTES, its address space at most MEMORY_BYTES.
+    # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
+    # steps, clock, oom, killed, setup), its answer into OUTPUT, at most FILE_BYTES, its address space at most
+    # MEMORY_BYTES, its TMPDIR and HOME the folder WORK/t<UID>, emptied after it. A runner that fails (it could not kill
+    # what a run left, or found a process of UID alive before it) fails the play: set -e.
     uid=$1 program=$2 given=$3 output=$4
     shift 4
-    "$BIN/runner" "$uid" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$program" "$@"
+    "$BIN/runner" "$uid" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
 }
 
 as_user() {
-    # as_user UID COMMAND...: the command as UID (as root; as anyone else, as that one), and nothing of UID's left after it.
+    # as_user UID COMMAND...: the command as UID (as root; as anyone else, as that one), within the time of one run, and
+    # nothing of UID's left after it.
     user=$1
     shift
     if [ "$(id -u)" = 0 ]; then
         status=0
-        setpriv --reuid="$user" --regid="$user" --clear-groups -- "$@" || status=$?
+        setpriv --reuid="$user" --regid="$user" --clear-groups -- timeout -s KILL "$BOUND" "$@" || status=$?
         setpriv --reuid="$user" --regid="$user" --clear-groups -- /bin/sh -c 'kill -KILL -1' > /dev/null 2>&1 || true  # (itself too)
         return "$status"
     fi
-    "$@"
+    timeout -s KILL "$BOUND" "$@"
 }
 
 tool() {
-    # A tool that reads what a run wrote (gcov, gcov-tool), as TOOL.
+    # A tool that reads what root copied of a run's (gcov, gcov-tool), as TOOL.
     as_user "$TOOL" "$@"
 }
 
 empty() {
-    # Everything the library's runs left in the folders they may write, gone before the next run: no run reads what
+    # Everything the library's runs left in the folder of its counters, gone before the next run: no run reads what
     # another wrote. What PRISTINE made there, PRISTINE removes (root holds no right over another user's folders); then
     # nothing must be left.
-    for folder in "$@"; do
-        as_user "$PRISTINE" /bin/sh -c 'chmod -R u+rwx "$1" 2> /dev/null; find "$1" -mindepth 1 -delete 2> /dev/null' - "$folder" || true
-        find "$folder" -mindepth 1 -delete
-    done
+    as_user "$PRISTINE" /bin/sh -c 'chmod -R u+rwx "$1" 2> /dev/null; find "$1" -mindepth 1 -delete 2> /dev/null' - "$1" || true
+    find "$1" -mindepth 1 -delete
+}
+
+fault() {
+    [ -e "$RESULTS/coverage.fault" ] || echo "$1" > "$RESULTS/coverage.fault"
 }
 
 counters() {
-    # The counters a run of case $1 left in WORK/g, added to those of the cases before it (WORK/acc, root's).
-    if ! ls "$WORK/g"/*.gcda > /dev/null 2>&1; then
-        [ -e "$RESULTS/coverage.fault" ] || echo "the counters of case $1 were not written" > "$RESULTS/coverage.fault"
-        return 0
-    fi
+    # The counters the library's run of case $1 left in WORK/g, added to those of the cases before it (WORK/acc, root's).
+    # Root takes from WORK/g only the files the library's build names (0.gcda, 1.gcda...), each a plain file (no link, no
+    # pipe: `find -type f` follows none) within COUNTERS_BYTES, copied into a folder of root's (PRISTINE reading them, as
+    # they are its own): the run that wrote them is gone by then (the runner killed every process of its user), so
+    # nothing changes them meanwhile. gcov-tool, as TOOL, reads those copies.
+    rm -rf "$WORK/c" "$WORK/m"
+    mkdir -m 755 "$WORK/c"
+    n=0
+    while IFS= read -r _; do
+        found=$(find "$WORK/g" -maxdepth 1 -name "$n.gcda" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
+        if [ -z "$found" ]; then
+            fault "the counters of case $1 were not written, or are not a plain file within their bound"
+            rm -rf "$WORK/c"
+            return 0
+        fi
+        # (read by PRISTINE, whose file it is, 0600 under the runs' umask; root writes the copy)
+        as_user "$PRISTINE" cat "$found" > "$WORK/c/$n.gcda"
+        chmod 644 "$WORK/c/$n.gcda"
+        n=$((n + 1))
+    done < "$PLAN/library"
     if ls "$WORK/acc"/*.gcda > /dev/null 2>&1; then
-        rm -rf "$WORK/m"
         mkdir -m 777 "$WORK/m"
-        tool gcov-tool merge -o "$WORK/m" "$WORK/acc" "$WORK/g" > /dev/null 2>&1 \
-            || { [ -e "$RESULTS/coverage.fault" ] || echo "the counters of case $1 could not be added" > "$RESULTS/coverage.fault"; }
+        if ! tool gcov-tool merge -o "$WORK/m" "$WORK/acc" "$WORK/c" > /dev/null 2>&1; then
+            fault "the counters of case $1 could not be added"
+        fi
         rm -f "$WORK/acc"/*.gcda
-        cp "$WORK/m"/*.gcda "$WORK/acc/" 2> /dev/null || true
-        rm -rf "$WORK/m"
+        n=0
+        while IFS= read -r _; do
+            found=$(find "$WORK/m" -maxdepth 1 -name "$n.gcda" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
+            if [ -n "$found" ]; then cp "$found" "$WORK/acc/$n.gcda"; else fault "the counters added up for case $1 are missing"; fi
+            n=$((n + 1))
+        done < "$PLAN/library"
     else
-        cp "$WORK/g"/*.gcda "$WORK/acc/"
+        cp "$WORK/c"/*.gcda "$WORK/acc/"
     fi
+    rm -rf "$WORK/c" "$WORK/m"
 }
 
 play_shard() {
     # The mutants of the shard file $1, each on the cases in their order up to its first kill. A run that differs from
-    # the library's is played once more: the same answer twice is a kill; two answers make the mutant unstable. A run
-    # the clock or the memory bound ends is no kill either. An unstable mutant, or one so ended, is said as such, and
-    # the host leaves it out of every count.
+    # the library's is played twice more: the same answer three times is a kill; two answers make the mutant unstable. A
+    # run the clock or the memory bound ends (or an end the runner cannot name) is no kill either. An unstable mutant,
+    # or one so ended, is said as such, and the host leaves it out of every count. A run that could not be set up is the
+    # machine's, said as such: the host fails the judgement.
     shard=$1
     uid=$((MUTANTS + shard))
     out="$WORK/s$shard"
     mkdir -p "$out"
+    mkdir -m 777 "$WORK/t$uid"
     : > "$RESULTS/kills$shard"
     while read -r id; do
         said="none $id"
         for c in $LIST; do
             first=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/1")
-            case "$first" in clock | oom) said="$first $id $c"; break ;; esac
+            case "$first" in clock | oom | killed | setup) said="$first $id $c"; break ;; esac
             read -r expected < "$RESULTS/p/c$c.st"
             if [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out"; then
                 continue
             fi
-            again=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/2")
-            case "$again" in
-                clock | oom) said="$again $id $c" ;;
-                *) if [ "$again" = "$first" ] && cmp -s "$out/1" "$out/2"; then said="kill $id $c $first"; else said="unstable $id $c"; fi ;;
-            esac
+            said="kill $id $c $first"
+            for again in 2 3; do
+                word=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/$again")
+                case "$word" in
+                    clock | oom | killed | setup) said="$word $id $c"; break ;;
+                esac
+                if [ "$word" != "$first" ] || ! cmp -s "$out/1" "$out/$again"; then
+                    said="unstable $id $c"
+                fi
+            done
             break
         done
         echo "$said" >> "$RESULTS/kills$shard"
@@ -222,37 +257,50 @@ play() {
     MEMORY_BYTES=$((MEMORY_KB * 1024))
     STRIP=$(cat "$BIN/p/strip")
     LIST=$(cat "$PLAN/cases")
+    [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
-    mkdir -m 777 "$WORK/g" "$WORK/scratch"  # (where the library's runs write their counters: the only folders they may)
-    # 1. The library on each case, twice: its answer, whether it gave the same twice, its counters (of the first run).
-    #    With SANITIZE, once more built with its sanitizers.
+    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the library's runs write their counters, and their TMPDIR)
+    # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
+    #    counters (of the first run). With SANITIZE, once more built with its sanitizers, and whether its answer is the
+    #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words.
     for c in $LIST; do
-        empty "$WORK/g" "$WORK/scratch"
+        empty "$WORK/g"
         run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$RESULTS/p/c$c.out" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP" > "$RESULTS/p/c$c.st"
-        counters "$c"
-        empty "$WORK/g" "$WORK/scratch"
-        again=$(run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$WORK/s/again" "GCOV_PREFIX=$WORK/scratch" "GCOV_PREFIX_STRIP=$STRIP")
-        empty "$WORK/g" "$WORK/scratch"
         read -r first < "$RESULTS/p/c$c.st"
-        if [ "$again" != "$first" ] || ! cmp -s "$WORK/s/again" "$RESULTS/p/c$c.out"; then
-            : > "$RESULTS/p/c$c.unstable"
-        fi
+        counters "$c"
+        empty "$WORK/g"
+        again=$(run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$WORK/s/again" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP")
+        same=0
+        cmp -s "$WORK/s/again" "$RESULTS/p/c$c.out" && same=1
+        {
+            echo "again $again"
+            echo "same $same"
+        } > "$RESULTS/p/c$c.words"
         if [ "$SANITIZE" = 1 ] && [ -e "$BIN/sanitized" ]; then
             # (no bound on its address space: the sanitizers reserve far more than they use; the container bounds its memory)
-            "$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$BIN/sanitized" \
+            sanitized=$("$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                 "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1" \
-                "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0" > "$RESULTS/p/c$c.sanitized"
+                "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0")
+            same=0
+            cmp -s "$WORK/s/sanitized" "$RESULTS/p/c$c.out" && same=1
+            {
+                echo "sanitized $sanitized"
+                echo "sanitized_same $same"
+            } >> "$RESULTS/p/c$c.words"
         fi
     done
-    rm -rf "$WORK/g" "$WORK/scratch" "$WORK/s"
+    empty "$WORK/g"
+    rm -rf "$WORK/g" "$WORK/s"
     # 2. The library's coverage over all these cases together: gcov's JSON for each of its files, from the counters
-    #    added up (WORK/acc) beside the build's notes.
+    #    added up (WORK/acc) beside the build's notes, read by gcov as TOOL.
     cp "$BIN"/p/*.gcno "$WORK/final/"
     cp "$WORK"/acc/*.gcda "$WORK/final/" 2> /dev/null || true
     chmod 644 "$WORK"/final/*
     n=0
     while IFS= read -r file; do
-        (cd "$SRC" && tool gcov -b --json-format --stdout -o "$WORK/final/$n.o" "$file" 2> /dev/null) > "$RESULTS/coverage$n.json"
+        if [ ! -e "$RESULTS/coverage.fault" ]; then
+            (cd "$SRC" && tool gcov -b --json-format --stdout -o "$WORK/final/$n.o" "$file" 2> /dev/null) > "$RESULTS/coverage$n.json"
+        fi
         n=$((n + 1))
     done < "$PLAN/library"
     rm -rf "$WORK/acc" "$WORK/final"
