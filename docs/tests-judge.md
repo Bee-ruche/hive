@@ -178,7 +178,8 @@ one. What could still differ between two plays is the outcome of one run; the ki
   left out on the candidate's, it is no kill of the candidate's. The library itself must be stable for any of this.
 - **Each run is alone.** No argument and no environment but the one the kind gives (gcov's folder, the sanitizers'
   options, a `TMPDIR` and `HOME` of its own), the umask 077, its address space bounded (a mutant that allocates without
-  end fails to allocate, the same each time), what it writes into files bounded. When it ends, every process of its
+  end fails to allocate, the same each time), its stack 8 MB whatever the machine gives its own programs (a recursion ends at
+  the same depth everywhere), what it writes into files bounded. When it ends, every process of its
   user is killed and reaped (the runner is their subreaper), and what its user owns at the top of `/tmp` and
   `/dev/shm` and in its `TMPDIR` is removed; the runner then makes sure no process of the user is left, not even a
   zombie, and finds none before a run either: else it fails, and the play with it (a failure to judge).
@@ -314,9 +315,9 @@ another, is refused until the first is fixed. The kinds are a closed list:
 - UndefinedBehaviorSanitizer's messages for C, each by the words it starts with, up to the first value it quotes
   (`undefined: signed integer overflow`; the list is `tests.UNDEFINED_KINDS`).
 
-**A library with `#line` directives** that name another file: a frame there names no file the build was given, and its bug
-is refused, as at a place the judge cannot read. Where the directive's path is absolute or goes up (`..`), the frame cannot
-be told from the C library's: it is passed over, and the bug is placed in the library's function that called.
+**A library with `#line` directives** has no bugs level: its reports would name other files than its own, and the judge
+could not tell where a bug is. Where the library, its headers or the driver hold one, a bug question and the tip against
+itself are a failure to judge, the tip's fault; an ordinary case is judged as ever.
 
 **A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge sees
 proves that the library overflows without them, since its own run may end by the same signal for another bug.

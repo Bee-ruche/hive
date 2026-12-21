@@ -297,6 +297,7 @@ class TestTheRunner(unittest.TestCase):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <unistd.h>
 int main(void)
 {
@@ -312,6 +313,7 @@ int main(void)
     if (!strncmp(what, "kill9", 5)) raise(SIGKILL);
     if (!strncmp(what, "big", 3)) { for (;;) fputs("0123456789", stdout); }
     if (!strncmp(what, "file", 4)) { FILE *f = tmpfile(); for (int i = 0; i < 100000; i++) fputs("0123456789", f); fclose(f); return 0; }
+    if (!strncmp(what, "stack", 5)) { struct rlimit r; getrlimit(RLIMIT_STACK, &r); printf("%llu", (unsigned long long)r.rlim_cur); return 0; }
     if (!strncmp(what, "env", 3)) { printf("%s", getenv("ONLY") ? getenv("ONLY") : "-"); return getenv("PATH") != NULL; }
     if (!strncmp(what, "leave", 5)) {
         /* a child of its own session, out of its group, that outlives it; files in TMPDIR and /tmp */
@@ -402,6 +404,18 @@ int main(void)
         import resource
         said = self.call("hello\n", preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20)))
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
+
+    def test_a_runs_stack_is_the_kinds_whatever_the_machines(self):
+        """8 MB, under a machine that gives its programs 16 (GitHub's runners do) as under one that gives 8: a recursion
+        ends at the same depth on both, and so does the verdict."""
+        import resource
+        hard = resource.getrlimit(resource.RLIMIT_STACK)[1]
+        for soft in (8 << 20, 16 << 20):
+            with self.subTest(soft):
+                if hard != resource.RLIM_INFINITY and hard < soft:
+                    self.skipTest("this machine's own hard limit is below")
+                said = self.call("stack\n", preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (soft, hard)))
+                self.assertEqual((said.returncode, said.stdout.strip(), (self.tmp / "out").read_bytes()), (0, "exit:0", b"8388608"), said.stderr)
 
     def test_the_clock_ends_the_run_whatever_it_does(self):
         """The clock is a deadline the runner keeps itself: a run that sleeps, that closed its answer and waits, or that
@@ -1305,6 +1319,20 @@ class TestBugsTurnedDown(BugsLevel):
 
 
 class TestBugsAtTheTip(BugsLevel):
+
+    def test_a_library_with_line_directives_has_no_bugs_level(self):
+        """Its reports would name another file than the library's: the tip's fault, for a bug and for the tip against
+        itself; a word that only looks like the directive is none."""
+        for number, (where, line) in enumerate((("lib/calc.c", '#line 7 "parse.y"\n'), ("lib/calc.h", '  #  line 7 "/usr/include/stdio.h"\n'),
+                                                ("bee/tests/driver.c", '# 7 "../parse.y" 1\n'))):
+            tip = self.plant(f"directive{number}")
+            (tip / where).write_text(line + (tip / where).read_text())
+            for itself in (False, True):
+                with self.subTest(where, itself=itself):
+                    code, report = self.ask(tip, "!v", itself=itself)
+                    self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+                    self.assertIn(f"{where} holds a #line directive", report["reason"])
+        self.assertIsNone(tests.LINE_DIRECTIVE.search(b"/* #line */ int line; // # line 3\n#define line 3\n#if 0\n#endif\n"))
 
     def test_a_bug_once_known_then_fixed(self):
         """Another input that shows a bug the tip holds is refused as long as it shows, and accepted once that one is

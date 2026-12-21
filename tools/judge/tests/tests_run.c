@@ -248,6 +248,8 @@ static unsigned long long number(const char *text)
     return value;
 }
 
+#define STACK_BYTES (8ULL << 20) /* a run's stack */
+
 static int bound(int resource, unsigned long long wanted)
 {
     /* A limit lowered to `wanted`, never raised above what the container gives (its own hard limits: no capability
@@ -339,7 +341,9 @@ int main(int argc, char **argv)
         for (descriptor = 4; descriptor < 1024; descriptor++)
             if (descriptor != report)
                 close(descriptor);
-        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
+        /* (its stack too: a recursion ends where it ends here, whatever stack the machine gives its own programs) */
+        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || bound(RLIMIT_STACK, STACK_BYTES) != 0
+            || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
             failed_setup(report);
         if (getuid() == 0 && (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid
                               || geteuid() != uid))

@@ -809,6 +809,18 @@ def driver_and_library_sources(tip, manifest, steps):
     return sources, files
 
 
+LINE_DIRECTIVE = re.compile(rb'(?m)^[ \t]*#[ \t]*(?:line\b|[0-9]+[ \t]+")')
+
+
+def no_line_directive(sources, files):
+    """TipFault where a file of the project's sources says that its lines are another file's (« #line », « # 12 "x.y" »): a
+    report's frames would then name that other file, and the place of a bug, its key, would not be the judge's to tell."""
+    for relative in sorted(files):
+        with open(os.path.join(sources, relative), "rb") as f:
+            if LINE_DIRECTIVE.search(f.read()):
+                raise TipFault(f"{relative} holds a #line directive: the bugs level cannot tell where a bug of such a library is")
+
+
 def plan_folder(steps, manifest, made):
     return steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
                                 "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
@@ -868,6 +880,8 @@ def judge(args, work):
     STATE["step"] = 2
     steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
     sources, files = driver_and_library_sources(args.tip, manifest, steps)
+    if bugs is not None:
+        no_line_directive(sources, files)
     library = []
     for relative in manifest["library"]:
         with open(os.path.join(sources, relative), "rb") as f:
@@ -1003,6 +1017,7 @@ def judge_bug(args, manifest, path, cases, work):
     STATE["step"] = 2
     steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
     sources, files = driver_and_library_sources(args.tip, manifest, steps)
+    no_line_directive(sources, files)
     kind = kind_folder(steps)
     plan = plan_folder(steps, manifest, [])
 
