@@ -82,6 +82,9 @@ jobs:
               cases = json.load(f)["cases"]
           root = sys.argv[2] + "/bee/judge/known-failure"
           held = sorted(os.path.relpath(os.path.join(folder, name), root) for folder, _, names in os.walk(root) for name in names)
+          for value in (cases, *held):  # (given.txt holds one value a line: none may hold a line break, nor any other control character)
+              if not isinstance(value, str) or not value.isprintable():
+                  sys.exit(f"{value!r} (the manifest's cases, or a file under bee/judge/known-failure/): not one line of printable characters")
           if len(held) != 1 or not held[0].startswith(cases + "/") or not held[0].endswith(".case"):
               sys.exit(f"bee/judge/known-failure/ holds {held}: not exactly one case file under {cases}/")
           print("budget", max(1, int(judge.get("timeout_seconds", 3600)) - hive.REFERENCE_MARGIN))

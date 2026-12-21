@@ -744,7 +744,11 @@ What to weigh:
   (`docs/tests-judge.md`, "The feasibility measured"). A new task's case is one the tip never holds, so it cannot be
   shown to fail at the tip by a run of the judge: it rests on the architect's word (`--failing`, `docs/cutter.md`, "The
   proof at the tip"). Its play containers start as root with no capability but `SETUID` and `SETGID`, so that each run
-  is a user of its own (`docs/tests-judge.md`, "Who writes what").
+  is a user of its own (`docs/tests-judge.md`, "Who writes what"). The kind brings no check for the sandbox (the `proof`
+  kind's `/hive/proof-check.sh` has no counterpart here): the architect writes `bee/check.sh` themselves, the
+  project's `check`, which runs the library on an input in the sandbox as the example's tasks ask
+  (`examples/tests-project/`), and `AGENTS.md`, which tells the bees how, meant for every volunteer (above, « Write no
+  file for an agent »); both protected, before the first run.
 - **A reference given as a published program**, whose source the project does not hold: its units are built as
   WebAssembly modules (the image `wasm`), or a candidate could call the original instead of answering as it does
   (`docs/reference-judge.md`, "Who holds what").

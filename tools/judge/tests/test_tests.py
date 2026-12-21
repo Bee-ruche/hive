@@ -374,6 +374,29 @@ int main(void)
                                str(self.program)], capture_output=True, text=True, timeout=60)
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "setup"), said.stderr)
 
+    def test_the_arguments_after_two_dashes_reach_the_program_unchanged(self):
+        """The play runs the kind's tools through the runner, their arguments after « -- »: each reaches the program as it
+        is given (one that begins with a dash, one with a space, a second « -- », one with an « = »), after its own path,
+        and none of them is taken for the environment, which the NAME=VALUE before « -- » alone make. Without « -- », the
+        program is given no argument (a built program's case)."""
+        (self.tmp / "args.c").write_text(
+            "#include <stdio.h>\n#include <stdlib.h>\n"
+            "int main(int argc, char **argv) {\n"
+            "    for (int i = 0; i < argc; i++) { fputs(argv[i], stdout); putchar(0); }\n"
+            "    printf(\"ONLY=%s\", getenv(\"ONLY\") ? getenv(\"ONLY\") : \"-\"); putchar(0);\n"
+            "    printf(\"X=%s\", getenv(\"X\") ? getenv(\"X\") : \"-\"); putchar(0);\n"
+            "    return 0;\n}\n")
+        program = self.tmp / "args"
+        subprocess.run(["gcc", "-o", str(program), str(self.tmp / "args.c")], check=True)
+        given = ["-n", "-", "two words", "--", "X=1", "--ONLY=no", ""]
+        said = self.call("", 5, program, "61000", "ONLY=given", "--", *given)
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
+        self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1],
+                         [str(program).encode(), *(word.encode() for word in given), b"ONLY=given", b"X=-"])
+        said = self.call("", 5, program, "61000", "ONLY=given")
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
+        self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1], [str(program).encode(), b"ONLY=given", b"X=-"])
+
     def test_the_containers_own_hard_limits_are_kept(self):
         """The judges' containers give a hard bound of 256 MB on a file (container.Docker.BOUNDS): the runner keeps to it."""
         import resource

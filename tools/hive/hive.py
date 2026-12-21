@@ -16776,8 +16776,9 @@ def measure_tasks(kind, manifest, config, tasks):
     name = f"{config['project']}-measure"
     if kind == "relay":
         return [{"id": name, "files": list(manifest["program"])}]
-    if kind == "tests":  # (the tip against itself: the library and its mutants built, the tip's cases played; no case is read)
-        return [{"id": name, "files": [f"{manifest['cases']}/{config['project']}-measure.case"]}]
+    if kind == "tests":  # (the tip against itself: the library and its mutants built, the tip's cases played; no case is read;
+        # its name within the judge's 64 characters of a case's name, whatever the project's name)
+        return [{"id": name, "files": [f"{manifest['cases']}/{config['project'][:56]}-measure.case"]}]
     if kind == "proof":
         named = sorted({path for task in tasks.values() if not task.get("closed") for path in task.get("files") or ()}
                        & {f"Proofs/{statement}.lean" for statement in manifest["statements"]})

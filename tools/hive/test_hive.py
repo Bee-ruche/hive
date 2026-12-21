@@ -12734,7 +12734,12 @@ class TestTheTestsKind(unittest.TestCase):
         self.assertEqual((hive.JUDGE_MODULES["tests"], module.MANIFEST, Path(module.__file__).resolve()),
                          ("tests/tests", "bee/tests/project.json", (REGISTRY / "tools/judge/tests/tests.py").resolve()))
         self.assertIs(hive.judge_module(REGISTRY, "tests/tests"), module, "loaded once in the process")
-        self.assertNotIn("tests", sys.modules, "under a name of its own: no folder of tools/judge is imported as « tests »")
+        bare, judges = sys.modules.get("tests"), (REGISTRY / "tools/judge").resolve()
+        self.assertIsNot(bare, module, "under a name of its own, not the bare « tests »")
+        if bare is not None:  # (a module of another's under that name is no matter; nothing of tools/judge may be it)
+            held = [getattr(bare, "__file__", None), *(getattr(bare, "__path__", None) or ())]
+            self.assertFalse([where for where in held if where and judges in (Path(where).resolve(), *Path(where).resolve().parents)],
+                             "no folder or file of tools/judge is imported as « tests »")
         manifest = module.check_manifest(json.loads((REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json").read_text()))
         self.assertEqual(module.budget(manifest), 300 + 2 * 600 + 30)
         self.assertEqual(hive.JUDGE_IMAGES["tests"], ("tools/judge/tests/tests.py", "--tip", "tree", "--image-only"))
@@ -12766,6 +12771,12 @@ class TestTheTestsKind(unittest.TestCase):
         manifest = module.check_manifest(json.loads((REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json").read_text()))
         self.assertEqual(hive.measure_tasks("tests", manifest, {"project": "calc"}, {}),
                          [{"id": "calc-measure", "files": ["cases/calc-measure.case"]}])
+        for project in ("a" * 56, "a" * 57, "ab-" * 30 + "c", "x" * 200):  # (the judge's NAME: at most 64 characters)
+            with self.subTest(length=len(project)):
+                (task,) = hive.measure_tasks("tests", manifest, {"project": project}, {})
+                self.assertEqual(task["id"], f"{project}-measure")
+                self.assertEqual(module.case_of(task["files"], manifest), task["files"][0], "a case's name the judge takes")
+                self.assertTrue(task["files"][0].startswith(f"cases/{project[:56]}"))
         folder = self.root / "judged"
         folder.mkdir()
         (folder / "tests.json").write_text(json.dumps({"code": 0, "seconds": {"build": 12.5, "tip_play": 20, "new_play": "x", "other": 3}}))
@@ -12827,6 +12838,27 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         given, status, answer = module.parse_case((toy / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes(), manifest, ValueError, "x")
         self.assertEqual((given, status, answer), (b"2147483647+1", 0, b"-2147483648\n"), "the library answers « error: overflow »")
         self.assertEqual((toy / "bee/judge/known-failure.reason").read_text().strip(), "its expected answer is not the library's")
+
+    def test_what_the_hive_gives_the_judge_is_one_value_a_line(self):
+        # The step that writes given.txt, run on a tip of its own: a folder of the cases that holds a line break (which
+        # would write a line of its own into given.txt, read by sed) stops the job, as does any other control character.
+        script = next(run for run in self.runs if "> given.txt <<'EOF'\n" in run).split("<<'EOF'\n", 1)[1].rsplit("\nEOF", 1)[0]
+        for cases, code in (("cases", 0), ("cases\nknown cases/x.case", 1), ("cases\r", 1), ("ca\tses", 1)):
+            with self.subTest(cases=cases), tempfile.TemporaryDirectory() as place:
+                tip = Path(place, "tip")
+                (tip / "hive").mkdir(parents=True)
+                (tip / "hive/project.json").write_text(json.dumps({"judge": {"kind": "tests", "timeout_seconds": 1800}}), encoding="utf-8")
+                (tip / "bee/tests").mkdir(parents=True)
+                (tip / "bee/tests/project.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
+                (tip / "bee/judge/known-failure/cases").mkdir(parents=True)
+                (tip / "bee/judge/known-failure/cases/wrong.case").write_text("x", encoding="utf-8")
+                done = subprocess.run([sys.executable, "-I", "-B", "-", str(self.ROOT), str(tip)], input=script, capture_output=True, text=True,
+                                      timeout=120)
+                self.assertEqual(done.returncode, code, done.stderr)
+                if code == 0:
+                    self.assertEqual(done.stdout, "budget 1680\ncases cases\nknown cases/wrong.case\n")
+                else:
+                    self.assertIn("not one line of printable characters", done.stderr)
 
 
 class TestTheProjectHoldsItsSettingsAndItsState(Base):
