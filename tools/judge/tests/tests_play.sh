@@ -6,6 +6,7 @@
 #
 #   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS [and-reported | bugs]
 #   sh tests_play.sh play  SRC PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB JOBS SANITIZE
+#   (SANITIZE: 0, 1, or « bugs »: 1, and a report asked of the build that reported)
 #   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES TIMES
 #
 # (The bugs level: « and-reported » builds the reported library too, « bugs » that one and the runner, and nothing of the
@@ -80,8 +81,10 @@ reported() {
     # reports where log_path says), with the debug lines that give a report's frames their file and function. A file is
     # written there by its path in the sources, alone or after /src/, wherever SRC is (the tests' stand-in has it
     # elsewhere). Its step budget is the sanitized library's. A build that fails fails the whole build: set -e.
+    # (-fstack-clash-protection, said here whatever the compiler's own default: a large frame touches each of its pages, so
+    # that a recursion of such frames is said a stack overflow, never the fault of an address far past the stack.)
     mkdir -p "$OUT/r"
-    REPORTED="-g -fdebug-prefix-map=$SRC=/src -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+    REPORTED="-g -fdebug-prefix-map=$SRC=/src -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fstack-clash-protection"
     n=0
     while IFS= read -r file; do
         (cd "$SRC" && gcc $FLAGS $REPORTED -c "$file" -o "$OUT/r/d$n.o")
@@ -293,7 +296,9 @@ play() {
     CAT=$(command -v cat) GCOV=$(command -v gcov) GCOV_TOOL=$(command -v gcov-tool)
     # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
     #    counters (of the first run). With SANITIZE, once more built with its sanitizers, and whether its answer is the
-    #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words.
+    #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words. With SANITIZE
+    #    « bugs » (the manifest has bugs), a build that reported runs once more, for its report (p/c<case>.report):
+    #    it changes no verdict, and says to a refused case whether its bug is one the bugs level takes.
     for c in $LIST; do
         empty "$WORK/g"
         run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$RESULTS/p/c$c.out" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP" > "$RESULTS/p/c$c.st"
@@ -307,7 +312,7 @@ play() {
             echo "again $again"
             echo "same $same"
         } > "$RESULTS/p/c$c.words"
-        if [ "$SANITIZE" = 1 ] && [ -e "$BIN/sanitized" ]; then
+        if [ "$SANITIZE" != 0 ] && [ -e "$BIN/sanitized" ]; then
             # (no bound on its address space: the sanitizers reserve far more than they use; the container bounds its memory)
             sanitized=$("$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                 "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1" \
@@ -318,6 +323,13 @@ play() {
                 echo "sanitized $sanitized"
                 echo "sanitized_same $same"
             } >> "$RESULTS/p/c$c.words"
+            if [ "$SANITIZE" = bugs ] && [ "$sanitized" = exit:86 ]; then
+                empty "$WORK/g"
+                "$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
+                    "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1:log_path=$WORK/g/r" \
+                    "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0" > "$WORK/s/word"
+                one_report "$RESULTS/p/c$c.report"
+            fi
         fi
     done
     empty "$WORK/g"

@@ -179,9 +179,9 @@ one. What could still differ between two plays is the outcome of one run; the ki
 - **Each run is alone.** No argument and no environment but the one the kind gives (gcov's folder, the sanitizers'
   options, a `TMPDIR` and `HOME` of its own), the umask 077, its address space bounded (a mutant that allocates without
   end fails to allocate, the same each time), its stack 8 MB whatever the machine gives its own programs (a recursion ends at
-  the same depth everywhere), what it writes into files bounded. When it ends, every process of its
-  user is killed and reaped (the runner is their subreaper), and what its user owns at the top of `/tmp` and
-  `/dev/shm` and in its `TMPDIR` is removed; the runner then makes sure no process of the user is left, not even a
+  the same depth everywhere; a machine whose hard limit is below sets up no run: `setup`), what it writes into files
+  bounded. When it ends, every process of its user is killed and reaped (the runner is their subreaper), and what its
+  user owns at the top of `/tmp` and `/dev/shm` and in its `TMPDIR` is removed; the runner then makes sure no process of the user is left, not even a
   zombie, and finds none before a run either: else it fails, and the play with it (a failure to judge).
 - **The coverage is the library's own runs'.** The library the kind plays is built with gcov's counters too: the first
   of its two runs on a case leaves them, in a folder of their own, and they are added to the cases' before (gcov-tool,
@@ -263,8 +263,8 @@ the host: the containers write plain lines and gcov's JSON, which the host reads
 `hive doctor` says so. What follows is what the kind does once it is offered; only its tests run it today.
 
 At this level a bee's work is one new **bug file**: an input on which the library's sanitizers, AddressSanitizer and
-UndefinedBehaviorSanitizer, report a bug that no bug file of the tip still shows. Reports alone are taken: an answer that
-seems wrong is no bug this level can take.
+UndefinedBehaviorSanitizer, report a bug that no bug file of the tip still shows. Reports alone are taken: an answer
+that seems wrong is no bug this level can take.
 
 **The manifest** takes one optional field:
 
@@ -272,13 +272,13 @@ seems wrong is no bug this level can take.
 "bugs": {"folder": "bugs", "most": 50, "references": []}
 ```
 
-`folder` is where the bug files are, apart from the folder of the cases as from every other path of the manifest and from
-`bee/`; `most` (1 to 1,000) how many bugs may still show at the tip; `references` is empty, and nothing else is taken.
-Without `bugs`, or for an ordinary case of a project that has it, the judge does what the rest of this page says, with the
-same commands, figures and verdicts; a refusal for a bug then names the folder to claim it under.
+`folder` is where the bug files are, apart from the folder of the cases as from every other path of the manifest and
+from `bee/`; `most` (1 to 1,000) how many bugs may still show at the tip; `references` is empty, and nothing else is
+taken. Without `bugs`, or for an ordinary case of a project that has it, the judge does what the rest of this page says,
+with the same commands, figures and verdicts; a refusal for a bug then names the folder to claim it under.
 
-**The bug file** is `<folder>/<name>.case`, its name as a case's: the task's folder says which question is asked. One form,
-byte for byte, at most `case_bytes`:
+**The bug file** is `<folder>/<name>.case`, its name as a case's: the task's folder says which question is asked. One
+form, byte for byte, at most `case_bytes`:
 
 ```
 input <n>
@@ -290,9 +290,9 @@ that is `input <n>\n`, the input, `\nreport\n`, and nothing after. It says nothi
 case file's form (`answer`) is refused there, and this one is refused under the folder of the cases.
 
 **What is accepted.** Before anything runs: the candidate's tree is the tip's plus that one new file; the file has the
-form; its input is that of no case and of no bug file of the tip; the tip holds fewer than `cases_most` bug files; and the
-tip's bug files with this one more fit one play ("The bound on bug files", below). Then, on the library and driver built
-with both sanitizers (`reported`), all of these:
+form; its input is that of no case and of no bug file of the tip; the tip holds fewer than `cases_most` bug files; and
+the tip's bug files with this one more fit one play ("The bound on bug files", below). Then, on the library and driver
+built with both sanitizers (`reported`), all of these:
 
 1. Fewer than `most` of the tip's bug files still show their bug, or are unread (below).
 2. The input is played three times; each run ends with status 86 and leaves one report, of a kind of the list below.
@@ -316,11 +316,14 @@ another, is refused until the first is fixed. The kinds are a closed list:
   (`undefined: signed integer overflow`; the list is `tests.UNDEFINED_KINDS`).
 
 **A library with `#line` directives** has no bugs level: its reports would name other files than its own, and the judge
-could not tell where a bug is. Where the library, its headers or the driver hold one, a bug question and the tip against
-itself are a failure to judge, the tip's fault; an ordinary case is judged as ever.
+could not tell where a bug is. Where a C source or a header of the library's or the driver's holds one (a file named
+`.c`, `.h`, `.inc` or `.def`: any other file of those folders is not read), a bug question and the tip against itself
+are a failure to judge, the tip's fault; an ordinary case is judged as ever.
 
-**A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge sees
-proves that the library overflows without them, since its own run may end by the same signal for another bug.
+**A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge
+sees proves that the library overflows without them, since its own run may end by the same signal for another bug. An
+ordinary case refused for a crash is told to claim it here only where a report of the sanitizers shows it, and no stack
+overflow.
 
 **What is refused**, with a reason that says which: no report, more than one, or one of another kind; a report in the
 driver, or at a place the judge cannot read; a bug where the tip already shows one, by the same input or by another;
@@ -332,34 +335,40 @@ judge (2), as everywhere in the kind.
 
 **The life of a bug.** An accepted bug file is at the tip, and its place is taken as long as it shows: each bug
 question, and the tip against itself, plays the tip's bug files again, twice each. One that shows at either run still
-shows. Once the library is fixed, no report comes at either: the file is then counted as fixed (`bugs_fixed`), its place
-is free, it no longer counts towards `most`, and nothing is at fault. The architect moves its input to the folder of the
-cases, as an ordinary case with the answer it now has, or removes the file. A bug file of the tip that is ill-formed is
-the tip's fault, as is a library that cannot be built with both sanitizers: a bug question is never played without them.
-Two bug files of the tip that show the same place are no fault.
+shows. Once the library is fixed, both runs end as a driver ends: the file is then counted as fixed (`bugs_fixed`), its
+place is free, it no longer counts towards `most`, and nothing is at fault. The architect moves its input to the folder
+of the cases, as an ordinary case with the answer it now has, or removes the file. A bug file of the tip that is
+ill-formed is the tip's fault, as is a library that cannot be built with both sanitizers: a bug question is never played
+without them. Two bug files of the tip that show the same place are no fault.
+
+**Neither shown nor fixed.** On a tip's bug file the library may now show something this level takes no bug for: a crash
+with no report, a stack overflow, a run past its steps, a report outside the library. That file is in `bugs_not_taken`,
+never in `bugs_fixed`: its place is free and it does not count towards `most`, but the library is not sound on that
+input, and the architect has it to look at.
 
 **A bug file never stops the project**, whatever its input makes the library do. One of the tip's whose run the clock,
 the memory bound or a kill the runner did not send ends, and that shows nothing at the other, is **unread**: no place is
 known from it, and it is no fault. It may still show its bug, so it counts towards `most`, and in `bugs_unread`, never
 in `bugs_fixed`. A run that could not be set up stays a failure to judge, the machine's. A run's user has at most 32
 processes at once: none takes those the runner needs to end it. The kernel counts them over the whole machine, so that
-user is one drawn for each play (30000 to 59999): no run of another judgement takes them either.
+user is one drawn for each play (30000 to 59999): two judgements side by side that drew the same one are unlikely, not
+impossible, and a run then may not be set up, a failure to judge.
 
 **The bound on bug files.** One play holds all the tip's bug files, one after the other, and ends within `play_seconds`.
-A bug file takes two runs, and the judge counts each to its clock, however long it takes, and one second more for what it
-does around it. So a bug candidate is refused, before anything runs, unless
+A bug file takes two runs, and the judge counts each to its clock, however long it takes, and one second more for what
+it does around it. So a bug candidate is refused, before anything runs, unless
 
 `(bug files at the tip + 1) × 2 × (run_seconds + 1) ≤ play_seconds`
 
 With `run_seconds` 10 and `play_seconds` 600, that is 27 bug files in the folder, the fixed ones included: the refusal
 says that the project must take its fixed bugs out of the folder, or raise `play_seconds`. A manifest under which a
-candidate's own three runs do not fit (`3 × (run_seconds + 1)`) is a failure to judge. For the tip against itself the
-first sum is no fault by itself.
+candidate's own three runs do not fit (`3 × (run_seconds + 1)`) is a failure to judge. A tip that holds more bug files
+than fit is at fault, and the tip against itself says so before anything runs.
 
 **One judgement.** Three containers at most, within the same budget. A candidate's: the build (the library with both
-sanitizers, nothing else), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's cases,
-the tip's bug files. The figures, in whole numbers: `bugs_tip` (the bug files the tip holds), `bugs_fixed` (those that show
-no bug any more), `bugs_unread` and, on acceptance, `bug` and `bug_report` (1).
+sanitizers, nothing else), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's
+cases, the tip's bug files. The figures, in whole numbers: `bugs_tip` (the bug files the tip holds), `bugs_fixed` (those
+the library now answers), `bugs_unread`, `bugs_not_taken` and, on acceptance, `bug` and `bug_report` (1).
 
 **Who writes what.** The runs are the library's user's, through the runner, as in "Who writes what". The sanitizers
 write their report in a folder that user can write, emptied before every run. Once no process of that user is left, the

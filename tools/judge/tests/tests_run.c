@@ -263,6 +263,15 @@ static int bound(int resource, unsigned long long wanted)
     return setrlimit(resource, &now);
 }
 
+static int stack(void)
+{
+    /* The stack is STACK_BYTES or the run is not set up: with less, a recursion would end elsewhere, and the verdict with it. */
+    struct rlimit now;
+    if (bound(RLIMIT_STACK, STACK_BYTES) != 0 || getrlimit(RLIMIT_STACK, &now) != 0)
+        return -1;
+    return now.rlim_cur == STACK_BYTES ? 0 : -1;
+}
+
 static int above(int descriptor)
 {
     /* The descriptor moved to 16 or above, out of the way of 0 to 3; -1 where it is not one. */
@@ -342,7 +351,7 @@ int main(int argc, char **argv)
             if (descriptor != report)
                 close(descriptor);
         /* (its stack too: a recursion ends where it ends here, whatever stack the machine gives its own programs) */
-        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || bound(RLIMIT_STACK, STACK_BYTES) != 0
+        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || stack() != 0
             || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
             failed_setup(report);
         if (getuid() == 0 && (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid
