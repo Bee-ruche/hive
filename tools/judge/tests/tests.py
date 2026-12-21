@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bee's judge of a fifth kind, « tests », its first level, data (docs/tests-judge.md). NOT YET OFFERED: no project can
-name it (the hive's JUDGE_MODULES, the architect's skill and the settings' kinds do not list it) until it is proven.
+"""Bee's judge of a fifth kind, « tests »: its first level, data, and its second, bugs, which is built and NOT YET
+OFFERED: a manifest that names `bugs` is a failure to judge (BUGS_OFFERED; docs/tests-judge.md, "The bugs level").
 
 A candidate is ONE new case file, an input and the answer it expects, which the project's protected driver plays.
 Nothing the candidate sends is built or run: its file is read as bytes on the host, and only its input reaches the
@@ -33,6 +33,9 @@ One judgement (the tip's side first, as the reference kind does):
   5. for a candidate, one container plays its case alone: the library twice, its coverage, and each mutant no tip's
      case kills.
 Steps 3 and 4 run the tip's own code on the tip's own cases: a failure there is on the tip's side (`"fault": "tip"`).
+
+At the bugs level the one new file is under the manifest's folder of bugs, and holds an input alone: it is taken when the
+sanitizers report on that input, in the library, a bug that no bug file of the tip still shows (judge_bug).
 """
 
 import argparse
@@ -40,6 +43,7 @@ import collections
 import contextlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import signal
@@ -80,6 +84,11 @@ NO_ANSWER = ("clock", "oom", "killed", "setup")
 SANITIZERS_STATUS = 86  # the status the sanitizers' build ends with where they report (tests_play.sh, ASAN_OPTIONS)
 OVERHEAD = reference.OVERHEAD
 COVERAGE_BYTES = 32 << 20  # gcov's JSON for one file of the library
+BUGS_OFFERED = False       # the bugs level: False until the founder's word (True only in the tests' own copy, test_tests.py)
+BUGS_FIELDS = {"folder", "most", "references"}
+BUGS_MOST = (1, 1000)      # the bounds of the manifest's bugs.most
+REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
+REPORT_RUNS = 3            # a candidate's input on the reported library; a tip's bug file is played once
 STATE = {}            # what the report says of a judgement that stops: the step, the case
 FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
 TMPFS = True          # bounded folders as memory file systems (False only in the tests' own copy, test_tests.py)
@@ -94,7 +103,9 @@ class TipFault(reference.TipFault):
 
 def check_manifest(raw):
     """The manifest as the kind uses it. Anything else than the fields below, in the shapes below: a failure to judge."""
-    if not isinstance(raw, dict) or set(raw) != FIELDS:
+    if isinstance(raw, dict) and "bugs" in raw and not BUGS_OFFERED:
+        raise JudgeError("the manifest names bugs: the tests kind's bugs level is not offered yet")
+    if not isinstance(raw, dict) or set(raw) - {"bugs"} != FIELDS:
         raise JudgeError("the manifest: exactly the fields " + ", ".join(sorted(FIELDS)))
     manifest = {"library": reference.paths(raw["library"], "library"), "include": reference.paths(raw["include"], "include", 0),
                 "driver": reference.paths(raw["driver"], "driver")}
@@ -116,7 +127,23 @@ def check_manifest(raw):
         raise JudgeError("the manifest's cases: a folder of its own, apart from the library, its headers, the driver and bee/")
     if set(manifest["library"]) & set(manifest["driver"]):
         raise JudgeError("the manifest: a file is both the library's and the driver's")
+    if "bugs" in raw:
+        manifest["bugs"] = check_bugs(raw["bugs"], sources + ["bee", manifest["cases"]])
     return manifest
+
+
+def check_bugs(raw, others):
+    """The manifest's `bugs`: {"folder": where the bug files are, apart from every path of `others`, "most": how many
+    bugs may still show at the tip, "references": [], the one value this lot takes}."""
+    if not isinstance(raw, dict) or set(raw) != BUGS_FIELDS:
+        raise JudgeError("the manifest's bugs: exactly the fields " + ", ".join(sorted(BUGS_FIELDS)))
+    if not isinstance(raw["folder"], str) or not PATH.fullmatch(raw["folder"]):
+        raise JudgeError("the manifest's bugs: folder: a plain relative path")
+    if reference.within(raw["folder"], others):
+        raise JudgeError("the manifest's bugs: a folder of its own, apart from the cases, the library, its headers, the driver and bee/")
+    if raw["references"] != []:
+        raise JudgeError("the manifest's bugs: references: [] alone (a bug shown by references is not built yet)")
+    return {"folder": raw["folder"], "most": reference.whole(raw["most"], BUGS_MOST, "bugs: most"), "references": []}
 
 
 def read_manifest(tip):
@@ -172,40 +199,70 @@ def frame_case(given, status, answer):
     return b"input %d\n%s\nanswer %d %d\n%s\n" % (len(given), given, status, len(answer), answer)
 
 
+BUG_END = b"\nreport\n"
+
+
+def parse_bug(data, manifest, blame, name):
+    """The input of a bug file, which has one form alone, byte for byte:
+        input <n>\\n<the n bytes of the input>\\nreport\\n
+    It claims that the sanitizers report on this input, and nothing of what they say. Anything else is `blame`'s."""
+    if len(data) > manifest["case_bytes"]:
+        raise blame(f"{name}: larger than the manifest's case_bytes ({manifest['case_bytes']})")
+    first = CASE_INPUT.match(data)
+    if first is None:
+        raise blame(f"{name}: not a bug file (its first line is « input <length> »)")
+    at = first.end() + int(first.group(1))
+    if at <= len(data) and CASE_ANSWER.match(data, at):
+        raise blame(f"{name}: a difference is not taken yet, only a report (its input is followed by « report », and nothing after)")
+    if at > len(data) or data[at:] != BUG_END:
+        raise blame(f"{name}: not a bug file (its input is not followed by « report », and nothing after)")
+    return data[first.end():at]
+
+
+def frame_bug(given):
+    """A bug file's bytes (parse_bug's one form)."""
+    return b"input %d\n%s" % (len(given), given) + BUG_END
+
+
 def case_path(manifest, name):
     return f"{manifest['cases']}/{name}{SUFFIX}"
 
 
 def case_of(task_files, manifest):
-    """The case a task names: its files must be exactly one, <cases>/<name>.case. Else the task is the project's error."""
+    """The file a task names: its files must be exactly one, <cases>/<name>.case, or <bugs>/<name>.case where the
+    manifest has bugs (asks_a_bug says which). Else the task is the project's error."""
     files = list(task_files or [])
-    prefix = manifest["cases"] + "/"
-    if len(files) != 1 or not files[0].startswith(prefix) or not files[0].endswith(SUFFIX) \
-            or not NAME.fullmatch(files[0][len(prefix):-len(SUFFIX)]):
-        raise JudgeError(f"the task's files must be exactly one, {prefix}<name>{SUFFIX}")
+    prefixes = [folder + "/" for folder in (manifest["cases"], manifest.get("bugs", {}).get("folder")) if folder]
+    if len(files) != 1 or not files[0].endswith(SUFFIX) \
+            or not any(files[0].startswith(prefix) and NAME.fullmatch(files[0][len(prefix):-len(SUFFIX)]) for prefix in prefixes):
+        raise JudgeError("the task's files must be exactly one, " + " or ".join(f"{prefix}<name>{SUFFIX}" for prefix in prefixes))
     return files[0]
+
+
+def asks_a_bug(path, manifest):
+    """True where the task's one file is a bug file: its folder says which question is asked."""
+    return "bugs" in manifest and path.startswith(manifest["bugs"]["folder"] + "/")
 
 
 # ---------------------------------------------------------------- trees on the host: read as bytes, nothing followed
 
-def tip_cases(tip, manifest):
-    """[(name, input, status, answer)] of the tip's cases, in the order of their names: the folder's entries named
-    <name>.case, each a plain file in the case file's form. Any other entry (a .gitkeep, a README, a folder of notes) is no
-    case, and is left alone. A project with no case yet may hold no folder (git keeps no empty one)."""
-    folder = manifest["cases"]
+def tip_files(tip, manifest, folder, blame, what):
+    """Each (name, its path, its bytes) of the files the tip holds in a folder of cases, or of bugs (`what`: « case » or
+    « bug »), in the order of their names: the folder's entries named <name>.case, each a plain file. Any other entry (a
+    .gitkeep, a README, a folder of notes) is none, and is left alone. A project with none yet may hold no folder (git
+    keeps no empty one)."""
     try:
         fd = reference.descend(tip, folder.split("/"))
     except FileNotFoundError:
-        return []
+        return
     except OSError as error:
-        raise JudgeError(f"the tip's folder of cases ({folder}) cannot be read: {clean(str(error), 200)}") from None
+        raise blame(f"the tip's folder of {what}s ({folder}) cannot be read: {clean(str(error), 200)}") from None
     try:
         names = sorted(entry for entry in os.listdir(fd) if entry.endswith(SUFFIX) and NAME.fullmatch(entry[:-len(SUFFIX)]))
     finally:
         os.close(fd)
     if len(names) > manifest["cases_most"]:
-        raise JudgeError(f"the tip holds more cases than the manifest's cases_most ({manifest['cases_most']})")
-    cases, inputs = [], {}
+        raise blame(f"the tip holds more {what}s than the manifest's cases_most ({manifest['cases_most']})")
     for entry in names:
         name = entry[:-len(SUFFIX)]
         path = f"{folder}/{entry}"
@@ -213,9 +270,16 @@ def tip_cases(tip, manifest):
             mode = os.lstat(os.path.join(tip, path)).st_mode
             data = read_output(tip, path, manifest["case_bytes"] + 1) if stat.S_ISREG(mode) else None
         except (Refusal, OSError) as error:
-            raise JudgeError(f"the tip's case {path}: {clean(str(error), 200)}") from None
+            raise blame(f"the tip's {what} {path}: {clean(str(error), 200)}") from None
         if data is None:
-            raise JudgeError(f"the tip's case {path} is not a plain file")
+            raise blame(f"the tip's {what} {path} is not a plain file")
+        yield name, path, data
+
+
+def tip_cases(tip, manifest):
+    """[(name, input, status, answer)] of the tip's cases, each in the case file's form, no two of the same input."""
+    cases, inputs = [], {}
+    for name, path, data in tip_files(tip, manifest, manifest["cases"], JudgeError, "case"):
         given, status, answer = parse_case(data, manifest, JudgeError, f"the tip's case {path}")
         if given in inputs:
             raise JudgeError(f"the tip's cases {inputs[given]} and {name} have the same input")
@@ -224,11 +288,18 @@ def tip_cases(tip, manifest):
     return cases
 
 
-def only_the_case_is_new(tip, candidate, path):
+def tip_bugs(tip, manifest):
+    """[(name, input)] of the tip's bug files, each in the bug file's form: an ill-formed one is the tip's fault. Two of
+    the same input, or that show the same bug, are none."""
+    return [(name, parse_bug(data, manifest, TipFault, f"the tip's bug {path}"))
+            for name, path, data in tip_files(tip, manifest, manifest["bugs"]["folder"], TipFault, "bug")]
+
+
+def only_the_case_is_new(tip, candidate, path, called="case file"):
     """Refusal unless the candidate's tree is the tip's plus one plain file at `path`, which the tip does not hold (and
     the folders that lead to it, where the tip holds none): a case is a new file, or nothing."""
     if os.path.lexists(os.path.join(tip, path)):
-        raise Refusal(f"the tip already holds {path}: a candidate's case is a new file")
+        raise Refusal(f"the tip already holds {path}: a candidate's {called[:-5]} is a new file")
     ours = reference.snapshot(tip)
     try:
         theirs = reference.snapshot(candidate)
@@ -243,10 +314,10 @@ def only_the_case_is_new(tip, candidate, path):
         if folder not in ours and theirs.get(folder) == ("folder",):
             del theirs[folder]
     if ours != theirs:
-        raise Refusal("the candidate changes something else than its one new case file")
+        raise Refusal(f"the candidate changes something else than its one new {called}")
     for relative, seen in ours.items():
         if seen[0] == "file" and not reference.same_bytes(os.path.join(tip, relative), os.path.join(candidate, relative)):
-            raise Refusal("the candidate changes something else than its one new case file")
+            raise Refusal(f"the candidate changes something else than its one new {called}")
 
 
 # ---------------------------------------------------------------- the mutants: made here, from the tip's library
@@ -397,6 +468,103 @@ def gains(tip, new):
             counts = found.setdefault(key, [0, 0])
             counts[which] += 1
     return {key: tuple(value) for key, value in found.items()}
+
+
+# ---------------------------------------------------------------- a sanitizer's report: read on the host, by strict patterns
+
+SOURCES_AT = "/src/"  # where a report's frames see the project's files (tests_play.sh: reported)
+# The kinds of a report the bugs level takes, and no other. AddressSanitizer's, by the beginning of its first line; an
+# overlap is one kind whatever the function, a double and a bad free have names of their own.
+ADDRESS = re.compile(r"==[0-9]+==ERROR: AddressSanitizer: (?:"
+                     r"(?P<named>heap-buffer-overflow|stack-buffer-overflow|stack-buffer-underflow|dynamic-stack-buffer-overflow|"
+                     r"global-buffer-overflow|heap-use-after-free|stack-use-after-scope|stack-use-after-return|stack-overflow|SEGV) on "
+                     r"|(?P<negative>negative-size-param): |[a-z0-9_]+-(?P<overlap>param-overlap): "
+                     r"|attempting (?P<double>double-free) on |attempting (?P<bad>free) on address )")
+# UndefinedBehaviorSanitizer's, by the words its message starts with, up to the first value it quotes: every message
+# gcc's -fsanitize=undefined gives C code (libubsan's own list).
+UNDEFINED = re.compile(r"[^ ]+: runtime error: ([a-z]+(?: [a-z]+)*)(?![a-z(-])")
+UNDEFINED_KINDS = {
+    "signed integer overflow", "negation of", "division by zero", "division of", "shift exponent", "left shift of",
+    "left shift of negative value", "index", "variable length array bound evaluates to", "load of value",
+    *(f"{access} {wrong}" for access in ("load of", "store to", "member access within")
+      for wrong in ("null pointer of type", "misaligned address", "address")),
+    "null pointer passed as argument", "null pointer returned from function declared to never return null",
+    "applying zero offset to null pointer", "applying", "addition of unsigned offset to", "subtraction of unsigned offset from",
+    "pointer index expression with base", "passing zero to", "execution reached an unreachable program point"}
+STACK_OVERFLOW = "stack-overflow"
+# What may stand before AddressSanitizer's first line: its rule, and its warning that an allocation far too large failed.
+BEFORE = re.compile(r"=+|==[0-9]+==WARNING: AddressSanitizer failed to allocate 0x[0-9a-f]+ bytes")
+FRAME = re.compile(r" {4}#(0|[1-9][0-9]{0,3}) 0x[0-9a-f]+ (.*)")
+FRAME_PLACE = re.compile(r"in ([^ ].*) ([^ ]+?)(?::[0-9]+){0,2}")
+FUNCTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def report_kind(lines):
+    """(the report's kind or None, the number of its first line): the kind from its first line alone."""
+    first = 0
+    while first < len(lines) and BEFORE.fullmatch(lines[first]):
+        first += 1
+    line = lines[first] if first < len(lines) else ""
+    found = ADDRESS.match(line)
+    if found:
+        return found["named"] or found["negative"] or found["overlap"] or found["double"] or "bad-free", first
+    found = UNDEFINED.match(line)
+    return (f"undefined: {found[1]}" if found and found[1] in UNDEFINED_KINDS else None), first
+
+
+def first_stack(lines):
+    """What the frames of the report's first stack say after their address, from its top: a report's later stacks (where
+    the memory was allocated, or freed) are never read. `lines`: those after its first one."""
+    frames = []
+    for line in lines:
+        found = FRAME.fullmatch(line)
+        if found is None:
+            if frames or not line:  # (the stack's end; or a report with no first stack: a blank line ends its head)
+                break
+            continue
+        if int(found[1]) != len(frames):
+            return []
+        frames.append(found[2])
+    return frames
+
+
+def project_file(printed, files):
+    """The project's file a frame names: its path where it is one of `files`, None where it is none of the project's (the
+    C library's, the sanitizers' own), "" where it is said as the project's and is no file the build was given."""
+    path = posixpath.normpath(printed[len(SOURCES_AT):] if printed.startswith(SOURCES_AT) else printed)
+    if path in files:
+        return path
+    return None if printed.startswith((".", "/")) and not printed.startswith(SOURCES_AT) else ""
+
+
+def report_key(data, manifest, files):
+    """(key, why there is none) of a report's bytes: key = (kind, file, function), the kind one of the closed list, the
+    file one of the project's (`files`: what the build was given), the function a C identifier; for a stack overflow
+    (kind, file, ""), since the function where the stack ends depends on its size. The place is the first frame of the
+    first stack that is in a file of the project's, and must be the library's: a library file, or one under an include
+    folder that is neither the driver nor under bee/."""
+    lines = data.decode("latin-1").split("\n")
+    kind, first = report_kind(lines)
+    if kind is None:
+        return None, "the sanitizers' report is of no kind this level takes"
+    for frame in first_stack(lines[first + 1:]):
+        if frame.endswith(")"):
+            continue  # (a module and an offset: no file)
+        place = FRAME_PLACE.fullmatch(frame)
+        path = project_file(place[2], files) if place else ""
+        if path is None:
+            continue
+        if not path or not FUNCTION.fullmatch(place[1]):
+            return None, "the sanitizers' report names a place the judge cannot read"
+        if path not in manifest["library"] and (path in manifest["driver"] or reference.within(path, ["bee"])
+                                                or not any(path.startswith(folder + "/") for folder in manifest["include"])):
+            return None, f"the sanitizers' report is in {path}, which is not the library's"
+        return (kind, path, "" if kind == STACK_OVERFLOW else place[1]), None
+    return None, "the sanitizers' report names no place in the project"
+
+
+def key_words(key):
+    return f"{key[0]} in {key[1]}" + (f", function {clean(key[2][:200])}" if key[2] else "")
 
 
 # ---------------------------------------------------------------- containers
@@ -613,6 +781,36 @@ def read_play(results, numbers, played, library, manifest, blame, sanitize=False
     return answers, (lines, branches) if fault is None else plain(fault, 300), outcomes
 
 
+def driver_and_library_sources(tip, manifest, steps):
+    """(the folder the containers read the tip's library, headers and driver from, the files it holds)."""
+    sources = steps.folder("sources")
+    listed = manifest["library"] + manifest["include"] + manifest["driver"]
+    files = reference.copy_paths(tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), sources, JudgeError)
+    return sources, files
+
+
+def plan_folder(steps, manifest, made):
+    return steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
+                                "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
+
+
+def build(steps, sources, plan, kind, built, manifest, what, level=None):
+    """The build container. `level`: None for the data level's own build; « and-reported » for it and the reported
+    library; « bugs » for the reported library alone, beside the library as the tip holds it."""
+    started = time.monotonic()
+    steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
+               str(manifest["jobs"])] + ([level] if level else []),
+              [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)],
+              manifest["build_seconds"], TipFault, what)
+    STATE["seconds"]["build"] = round(time.monotonic() - started, 1)
+
+
+def binaries(built, manifest, names):
+    """TipFault unless the build ended and left each of these binaries."""
+    if read_output(built, "built", 0) is None or any(read_output(built, name, manifest["output_mb"] << 20) is None for name in names):
+        raise TipFault("the build of the library left no binary")
+
+
 # ---------------------------------------------------------------- one judgement
 
 def image_of():
@@ -630,6 +828,9 @@ def judge(args, work):
     if needed > args.budget:
         raise JudgeError(f"the manifest's bounds add up to {needed} s, above the {args.budget} s a judgement of this project is given")
     cases = tip_cases(args.tip, manifest)
+    if asks_a_bug(path, manifest) and not args.tip_itself:
+        return judge_bug(args, manifest, path, cases, work)
+    bugs = tip_bugs(args.tip, manifest) if "bugs" in manifest and args.tip_itself else None  # (a case's own question reads none)
     if not args.tip_itself:  # what can be told of a candidate without running anything is told first
         only_the_case_is_new(args.tip, args.candidate, path)
         try:
@@ -646,9 +847,7 @@ def judge(args, work):
 
     STATE["step"] = 2
     steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
-    sources = steps.folder("sources")
-    listed = manifest["library"] + manifest["include"] + manifest["driver"]
-    reference.copy_paths(args.tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), sources, JudgeError)
+    sources, files = driver_and_library_sources(args.tip, manifest, steps)
     library = []
     for relative in manifest["library"]:
         with open(os.path.join(sources, relative), "rb") as f:
@@ -658,21 +857,15 @@ def judge(args, work):
         raise JudgeError(f"the library gives {len(made)} mutants, above the manifest's mutants_most ({manifest['mutants_most']}): "
                          "every mutant is played, so the manifest allows them all, or the library is cut into fewer files")
     kind = kind_folder(steps)
-    plan = steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
-                                "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
+    plan = plan_folder(steps, manifest, made)
 
     STATE["step"] = 3
     STATE["seconds"] = {}  # (each container's time on this machine, for hive.py measure: never a figure)
     with steps.bounded("built", manifest["output_mb"]) as built:
-        started = time.monotonic()
-        steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
-                   str(manifest["jobs"])], [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)],
-                  manifest["build_seconds"], TipFault, "the build of the library and its mutants")
-        STATE["seconds"]["build"] = round(time.monotonic() - started, 1)
+        build(steps, sources, plan, kind, built, manifest, "the build of the library and its mutants",
+              None if bugs is None else "and-reported")
         try:
-            if read_output(built, "built", 0) is None or read_output(built, "plain", manifest["output_mb"] << 20) is None \
-                    or read_output(built, "runner", manifest["output_mb"] << 20) is None:
-                raise TipFault("the build of the library left no binary")
+            binaries(built, manifest, ("plain", "runner") + (() if bugs is None else ("reported",)))
             stillborn = {n for n in range(len(made)) if read_output(built, f"m/{n}.stillborn", 0) is not None}
             living = [n for n in range(len(made)) if n not in stillborn]
             if any(not os.path.isfile(os.path.join(built, "m", str(n))) for n in living):
@@ -710,6 +903,8 @@ def judge(args, work):
         log(f"the tip's cases kill {len(killed)} of {len(living)} mutants ({len(left_out)} left out) and cover "
             f"{len(tip_cover[0])} lines and {len(tip_cover[1])} branches")
         if args.tip_itself:
+            if bugs is not None:
+                still_shown(steps, built, kind, manifest, bugs, files)
             STATE["step"] = 6
             return {**figures, "killed_new": 0, "killed_new_by_steps": 0, "left_out_new": 0, "new_lines": 0, "new_branches": 0}
 
@@ -725,7 +920,7 @@ def judge(args, work):
     library_ran(ran, JudgeError, Refusal, path)
     if driver_status(how) is None:
         raise Refusal(f"{path}: the library's run on its input {end_words(how)}" + (f" ({manifest['steps']})" if how == "steps" else
-                      " (a crash is a bug: bugs are not taken at this level)" if how.startswith("signal:") else ""))
+                      f" (a crash is a bug: {not_a_case(manifest)})" if how.startswith("signal:") else ""))
     if (driver_status(how), said) != new[1:]:
         raise Refusal(f"{path}: its expected answer is not the library's")
     figures["sanitizers"] = int(sanitized is not None)
@@ -734,7 +929,7 @@ def judge(args, work):
     if sanitized in NO_ANSWER or sanitized == "steps":
         raise JudgeError(f"{path}: the library built with its sanitizers, on its input, {end_words(sanitized)} (a failure to judge)")
     if sanitized is not None and (sanitized != how or not ran.sanitized_same):
-        raise Refusal(f"{path}: " + ("the library's sanitizers report on its input (bugs are not taken at this level)"
+        raise Refusal(f"{path}: " + (f"the library's sanitizers report on its input ({not_a_case(manifest)})"
                                      if sanitized == f"exit:{SANITIZERS_STATUS}" else
                                      f"the library built with its sanitizers {end_words(sanitized)} on its input"
                                      + (", and not as the library does" if sanitized != how else ", and answers otherwise than the library")))
@@ -758,6 +953,121 @@ def judge(args, work):
                       + (f", {figures['left_out_new']} left out on its input" if figures["left_out_new"] else "") + ")")
     log(f"its case kills {figures['killed_new']} mutants the tip's cases leave alive")
     return figures
+
+
+def not_a_case(manifest):
+    """Where a bug goes, said to a case that shows one."""
+    return f"claim it as a bug, under {manifest['bugs']['folder']}/" if "bugs" in manifest else "bugs are not taken at this level"
+
+
+def judge_bug(args, manifest, path, cases, work):
+    """One judgement of the bugs level: the candidate's one new file under the manifest's folder of bugs, an input on which
+    the sanitizers report. No mutant is made, and the tip's cases are not played. Returns the figures, as judge does."""
+    bugs = tip_bugs(args.tip, manifest)
+    only_the_case_is_new(args.tip, args.candidate, path, "bug file")
+    try:
+        data = read_output(args.candidate, path, manifest["case_bytes"])
+    except Refusal as error:
+        raise Refusal(f"{path}: larger than the manifest's case_bytes ({manifest['case_bytes']}), or not a plain file: "
+                      f"{clean(str(error), 200)}") from None
+    given = parse_bug(data, manifest, Refusal, path)
+    same = next((f"{what} {name}" for what, held in (("case", cases), ("bug", bugs)) for name, theirs, *_ in held if theirs == given), None)
+    if same is not None:
+        raise Refusal(f"{path}: the same input as the tip's {same}: it adds nothing")
+    if len(bugs) + 1 > manifest["cases_most"]:
+        raise Refusal(f"the tip holds as many bug files as the manifest's cases_most ({manifest['cases_most']}): no bug more is taken")
+
+    STATE["step"] = 2
+    steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
+    sources, files = driver_and_library_sources(args.tip, manifest, steps)
+    kind = kind_folder(steps)
+    plan = plan_folder(steps, manifest, [])
+
+    STATE["step"] = 3
+    STATE["seconds"] = {}
+    with steps.bounded("built", manifest["output_mb"]) as built:
+        build(steps, sources, plan, kind, built, manifest, "the build of the library with its sanitizers", "bugs")
+        try:
+            binaries(built, manifest, ("plain", "runner", "reported"))
+        except Refusal as error:
+            raise TipFault(f"the build: {clean(str(error), 200)}") from None
+        STATE["step"] = 4
+        shown = still_shown(steps, built, kind, manifest, bugs, files)
+        if len(shown) >= manifest["bugs"]["most"]:
+            raise Refusal(f"{len(shown)} bugs of the tip still show, and the manifest's bugs allow {manifest['bugs']['most']}: they are fixed "
+                          "before another is taken")
+        STATE["step"] = 5
+        started = time.monotonic()
+        (ran,) = play_bugs(steps, built, kind, manifest, [given], REPORT_RUNS, JudgeError, "the candidate's bug")
+        STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
+    STATE["step"] = 6
+    no_machine_end(ran, JudgeError, path)
+    key = candidate_key(ran, manifest, files, path)
+    known = next((name for name, theirs in shown.items() if theirs == key), None)
+    if known is not None:
+        raise Refusal(f"{path}: the tip's bug {known} shows it already ({key_words(key)}): another is taken there once it is fixed")
+    log(f"its input shows a bug no bug file of the tip shows: {key_words(key)}")
+    FIGURES.update({"bug": 1, "bug_report": 1})
+    return FIGURES
+
+
+# What a play says of one bug file: how each of its runs on the reported library ended, the report each left (None where
+# it left no one report), and how the library's own two runs ended (None where no report spoke of a stack overflow).
+PlayedBug = collections.namedtuple("PlayedBug", "ends reports plain")
+
+
+def no_machine_end(ran, machine, what):
+    """A bug file's run ended by the clock, the memory bound, a kill the runner did not send, or that could not be set up:
+    `machine`'s (a failure to judge; the tip's fault on a tip's bug)."""
+    for word in (*ran.ends, *(ran.plain or ())):
+        if word in NO_ANSWER:
+            raise machine(f"{what}: the library's run on its input {end_words(word)}" + (" (a failure to judge)" if machine is JudgeError else ""))
+
+
+def overflows(ran):
+    """Whether the library itself, built without the sanitizers, overflows its stack too: ended by SIGSEGV, twice. The
+    sanitizers' frames are larger: a recursion that overflows under them alone is no bug."""
+    return ran.plain is not None and all(word == f"signal:{int(signal.SIGSEGV)}" for word in ran.plain)
+
+
+def candidate_key(ran, manifest, files, path):
+    """The key of the bug a candidate's input shows, the same at each of its runs. Refusal where it shows none."""
+    keys = []
+    for word, data in zip(ran.ends, ran.reports):
+        if word != f"exit:{SANITIZERS_STATUS}":
+            raise Refusal(f"{path}: the sanitizers report nothing on its input: the library built with them {end_words(word)}")
+        if data is None:
+            raise Refusal(f"{path}: the library built with its sanitizers leaves no report on its input, or more than one file")
+        key, why = report_key(data, manifest, files)
+        if key is None:
+            raise Refusal(f"{path}: {why}")
+        keys.append(key)
+    if len(set(keys)) != 1:
+        raise Refusal(f"{path}: the sanitizers do not report the same bug every time on its input")
+    if keys[0][0] == STACK_OVERFLOW and not overflows(ran):
+        raise Refusal(f"{path}: the stack overflows under the sanitizers alone, whose frames are larger, not in the library itself")
+    return keys[0]
+
+
+def still_shown(steps, built, kind, manifest, bugs, files):
+    """{name: key} of the tip's bug files that still show a bug of the library's, each played once. One that shows none
+    any more is fixed: counted, known to nobody, never a fault."""
+    ran = []
+    if bugs:
+        started = time.monotonic()
+        ran = play_bugs(steps, built, kind, manifest, [given for _, given in bugs], 1, TipFault, "the tip's bugs")
+        STATE["seconds"]["tip_bugs"] = round(time.monotonic() - started, 1)
+    shown = {}
+    for (name, _), one in zip(bugs, ran):
+        no_machine_end(one, TipFault, f"the tip's bug {name}")
+        if one.ends[0] != f"exit:{SANITIZERS_STATUS}" or one.reports[0] is None:
+            continue
+        key, _ = report_key(one.reports[0], manifest, files)
+        if key is not None and (key[0] != STACK_OVERFLOW or overflows(one)):
+            shown[name] = key
+    FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": len(bugs) - len(shown)})
+    log(f"{len(bugs)} bug files at the tip, {len(shown)} of which still show their bug")
+    return shown
 
 
 def library_ran(ran, machine, unstable, what):
@@ -816,6 +1126,47 @@ def play(steps, sources, plan, built, kind, manifest, numbers, given, played, bl
         return read_play(results, numbers, played, manifest["library"], manifest, blame, sanitize)
 
 
+def play_bugs(steps, built, kind, manifest, given, times, blame, what):
+    """One play container: these inputs on the reported library, `times` times each. [PlayedBug]."""
+    cases = inputs_folder(steps, enumerate(given))
+    lists = steps.lists("play", {"cases": range(len(given))})
+    megabytes = (len(given) * times * (REPORT_BYTES + 4096) + manifest["answer_bytes"]) // (1 << 20) + 16
+    with steps.bounded("work", manifest["output_mb"]) as work, \
+            steps.bounded("results", megabytes, len(given) * (2 * times + 1) + 256) as results:
+        # (one run at a time: the library's own runs have half the container's memory for their address space)
+        steps.run(["sh", "/kind/tests_play.sh", "bugs", "/plan", "/built", "/cases", "/work", "/results", str(manifest["run_seconds"]),
+                   str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 512), str(times)],
+                  [(lists, "/plan", True), (built, "/built", True), (cases, "/cases", True), (kind, "/kind", True),
+                   (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}", play=True)
+        return read_bugs(results, len(given), times, blame)
+
+
+def read_bugs(results, count, times, blame):
+    """What a play of bug files left, read through the safe reader: [PlayedBug]. A report is there or not; anything else
+    missing or ill-formed is `blame`'s: the container is the kind's own commands."""
+    def left(relative, most):
+        try:
+            return read_output(results, relative, most)
+        except Refusal as error:
+            raise blame(f"the play: {clean(str(error), 200)}") from None
+    if left("played", 0) is None:
+        raise blame("the play left no played")
+    note = left("notes", 512)
+    if note:
+        log("the play: " + plain(note, 300))
+    ran = []
+    for number in range(count):
+        ends = [ended(left(f"r/b{number}.{turn}.st", 64) or b"", blame, f"bug {number}") for turn in range(1, times + 1)]
+        reports = [left(f"r/b{number}.{turn}.report", REPORT_BYTES) for turn in range(1, times + 1)]
+        words = left(f"r/b{number}.plain", 128)
+        if words is not None:
+            words = [ended(line, blame, f"bug {number}, in the library itself") for line in words.splitlines()]
+            if len(words) != 2:
+                raise blame(f"the play left no well-formed ends for bug {number}")
+        ran.append(PlayedBug(ends, reports, words))
+    return ran
+
+
 def write_report(path, report):
     """The report, whole or not at all."""
     if not path:
@@ -840,10 +1191,10 @@ def stopped(number, frame):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Bee's judge of the tests kind, data level: one new case file.")
+    parser = argparse.ArgumentParser(description="Bee's judge of the tests kind: one new case file (or bug file).")
     parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
     parser.add_argument("--candidate", help="the candidate's tree, written out")
-    parser.add_argument("--task-file", action="append", help="the file the task lists: <cases>/<name>.case")
+    parser.add_argument("--task-file", action="append", help="the file the task lists: <cases>/<name>.case (or <bugs>/<name>.case)")
     parser.add_argument("--budget", type=int, default=3600, help="seconds a whole judgement of this project is given")
     parser.add_argument("--tip-itself", action="store_true", help="the commit judged is the tip's: does the machine work?")
     parser.add_argument("--workdir", help="where this judgement's folders are made")

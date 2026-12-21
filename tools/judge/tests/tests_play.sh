@@ -4,9 +4,12 @@
 # POSIX shell, and no full Python: this file builds and plays, and writes files of plain lines and gcov's own JSON;
 # every decision is taken on the host, by tests.py, from what it reads back (bounded, through reading.read_output).
 #
-#   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS
+#   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS [and-reported | bugs]
 #   sh tests_play.sh play  SRC PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB JOBS SANITIZE
+#   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB TIMES
 #
+# (The bugs level: « and-reported » builds the reported library too, « bugs » that one, the library and the runner, and
+# nothing of the data level's; the command « bugs » plays bug files on it.)
 # SRC: the tip's library, headers and driver, read-only. PLAN: the host's lists, read-only: `library`, `driver`,
 # `include` (one path a line), `mutants` (« id file offset length replacement » a line), `play` (the mutants to play,
 # one id a line), `cases` (the cases' numbers, one a line, in their order). KIND: the folder of this file and of
@@ -71,8 +74,30 @@ sanitized() {
     gcc $SANITIZERS "$OUT"/ad/*.o "$OUT"/a/*.o "$OUT/steps4.o" -o "$OUT/sanitized" || return 1
 }
 
+reported() {
+    # The bugs level's own build of the library and the driver: both sanitizers linked in (so that both write their
+    # reports where log_path says), with the debug lines that give a report's frames their file and function. A file is
+    # written there by its path in the sources, alone or after /src/, wherever SRC is (the tests' stand-in has it
+    # elsewhere). Its step budget is the sanitized library's. A build that fails fails the whole build: set -e.
+    mkdir -p "$OUT/r"
+    REPORTED="-g -fdebug-prefix-map=$SRC=/src -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+    n=0
+    while IFS= read -r file; do
+        (cd "$SRC" && gcc $FLAGS $REPORTED -c "$file" -o "$OUT/r/d$n.o")
+        n=$((n + 1))
+    done < "$PLAN/driver"
+    n=0
+    while IFS= read -r file; do
+        (cd "$SRC" && gcc $FLAGS $REPORTED -fsanitize-coverage=trace-pc -c "$file" -o "$OUT/r/l$n.o")
+        n=$((n + 1))
+    done < "$PLAN/library"
+    gcc -O0 -DBEE_STEPS="$((STEPS * 4))" -c "$KIND/tests_steps.c" -o "$OUT/r/steps.o"
+    gcc $REPORTED -static-libasan -static-libubsan "$OUT"/r/*.o -o "$OUT/reported"
+    rm -rf "$OUT/r"
+}
+
 build() {
-    SRC=$1 PLAN=$2 KIND=$3 OUT=$4 STD=$5 STEPS=$6 JOBS=$7
+    SRC=$1 PLAN=$2 KIND=$3 OUT=$4 STD=$5 STEPS=$6 JOBS=$7 LEVEL=${8:-}
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
     gcc -O2 -Wall -o "$OUT/runner" "$KIND/tests_run.c"
@@ -92,7 +117,8 @@ build() {
     done < "$PLAN/library"
     gcc -s --coverage "$OUT"/d/*.o "$OUT"/p/*.o "$OUT/steps.o" -o "$OUT/plain"
     echo "$OUT/p" | awk -F/ '{ print NF - 1 }' > "$OUT/p/strip"  # (GCOV_PREFIX_STRIP: the counters' own folder taken off their path)
-    if ! sanitized > /dev/null 2>&1; then
+    [ -z "$LEVEL" ] || reported
+    if [ "$LEVEL" != bugs ] && ! sanitized > /dev/null 2>&1; then
         rm -f "$OUT/sanitized"
         : > "$OUT/sanitized.none"
     fi
@@ -129,6 +155,7 @@ MUTANTS=61001
 TOOL=62000
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
+REPORT_BYTES=262144  # the most a sanitizer's report may weigh (tests.REPORT_BYTES)
 
 run() {
     # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
@@ -165,12 +192,13 @@ fault() {
 }
 
 take() {
-    # take UID FOLDER NAME INTO: the file NAME of FOLDER (a folder UID writes), copied into INTO, root's: only where root
-    # sees there a plain file (no link, no pipe: `find -type f` follows none) within COUNTERS_BYTES, read by UID (whose
+    # take UID FOLDER NAME INTO [BYTES]: the file NAME of FOLDER (a folder UID writes), copied into INTO, root's: only
+    # where root sees there a plain file (no link, no pipe: `find -type f` follows none) within BYTES (COUNTERS_BYTES
+    # where none is given), read by UID (whose
     # file it is: no right of root's reads it, and a link put there since would lead UID nowhere it could not go already),
     # the copy written by the runner. No process of UID is alive by then (the runner made sure of it). True when taken.
-    found=$(find "$2" -maxdepth 1 -name "$3" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
-    [ -n "$found" ] && as_user "$1" "$COUNTERS_BYTES" "$4" "$CAT" "$found"
+    found=$(find "$2" -maxdepth 1 -name "$3" -type f -size "-$((${5:-$COUNTERS_BYTES} / 512 + 1))" 2> /dev/null)
+    [ -n "$found" ] && as_user "$1" "${5:-$COUNTERS_BYTES}" "$4" "$CAT" "$found"
 }
 
 counters() {
@@ -314,8 +342,63 @@ play() {
     : > "$RESULTS/played"
 }
 
+one_report() {
+    # The report a run left in WORK/g, copied into $1: only where that folder holds one entry in all, of any type, which
+    # is a plain file named as the runtime names it (r.<pid>), within REPORT_BYTES, its owner's to read. Anything else
+    # leaves no $1: no report, and the host decides. A file that is all this and could not be copied is the machine's
+    # failure, never « no report »: the play fails.
+    [ "$(find "$WORK/g" -mindepth 1 -maxdepth 1 | wc -l)" = 1 ] || return 0
+    if ! take "$PRISTINE" "$WORK/g" "r.[1-9]*" "$1" "$REPORT_BYTES"; then
+        rm -f "$1"
+        if [ -n "$found" ] && [ -n "$(find "$found" -maxdepth 0 -perm -400)" ]; then
+            echo "a report could not be copied" >&2
+            exit 3
+        fi
+    fi
+}
+
+bugs() {
+    # The bug files' inputs on the reported library, each TIMES times: how each run ended (r/b<number>.<time>.st) and the
+    # report it left, where it left one (r/b<number>.<time>.report). Where one of them speaks of a stack overflow, the
+    # library as the cases play it twice too, how each ended (r/b<number>.plain): the host says what it means. Nothing
+    # here reads a report but for that word, in root's own copy.
+    PLAN=$1 BIN=$2 CASES=$3 WORK=$4 RESULTS=$5 BOUND=$6 ANSWER_BYTES=$7 MEMORY_KB=$8 TIMES=$9
+    chmod 755 "$WORK" "$RESULTS"
+    FILE_BYTES=$((ANSWER_BYTES + 1024))
+    MEMORY_BYTES=$((MEMORY_KB * 1024))
+    STRIP=$(cat "$BIN/p/strip")
+    CAT=$(command -v cat)
+    [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
+    mkdir "$RESULTS/r"
+    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports, or their counters; their TMPDIR)
+    : > "$WORK/tool.out"  # (made before any run: a run that fills WORK keeps the kind's tools from nothing)
+    OPTIONS="exitcode=86:log_path=$WORK/g/r:halt_on_error=1:print_stacktrace=1"
+    for c in $(cat "$PLAN/cases"); do
+        time=1
+        while [ "$time" -le "$TIMES" ]; do
+            empty "$WORK/g"
+            # (no bound on its address space, as the sanitized library; its answer into RESULTS, which no run can fill)
+            "$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$RESULTS/answer" "$WORK/t$PRISTINE" "$BIN/reported" \
+                "ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:allocator_may_return_null=1:handle_abort=0:$OPTIONS" \
+                "UBSAN_OPTIONS=$OPTIONS" > "$RESULTS/r/b$c.$time.st"
+            one_report "$RESULTS/r/b$c.$time.report"
+            time=$((time + 1))
+        done
+        if cat "$RESULTS/r/b$c".*.report 2> /dev/null | grep -qaF "AddressSanitizer: stack-overflow on"; then
+            for _ in 1 2; do
+                empty "$WORK/g"
+                run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$RESULTS/answer" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP"
+            done > "$RESULTS/r/b$c.plain"
+        fi
+    done
+    empty "$WORK/g"
+    rm -f "$RESULTS/answer"
+    : > "$RESULTS/played"
+}
+
 case "$1" in
     build) shift; build "$@" ;;
     play) shift; play "$@" ;;
-    *) echo "tests_play.sh: build or play" >&2; exit 2 ;;
+    bugs) shift; bugs "$@" ;;
+    *) echo "tests_play.sh: build, play or bugs" >&2; exit 2 ;;
 esac

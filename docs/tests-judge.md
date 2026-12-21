@@ -3,11 +3,13 @@
 **Status: offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199, its last
 comment), and offered it on 21 December 2026. This page is its **data** level, in three lots: the first built it, the
 second hardened it (who writes what the host reads, mutants left out, the runner's words, the sanitizers), the third
-wired it into the hive (below, "The project's judge check, and the hive"). The kind (`tools/judge/tests/tests.py`), its
-commands in the judge's containers (`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its
-step budget (`tools/judge/tests/tests_steps.c`), its toy project
-(`tools/judge/tests/tests_toy/`) and its tests (`tools/judge/tests/test_tests.py`). A project names it with
-`"kind": "tests"` under `judge` in its file; a project of kind K2 (build) may take it (`hive/settings.json`).
+wired it into the hive (below, "The project's judge check, and the hive"). Its second level, **bugs**, is built and
+not offered: no project can name it (below, "The bugs level (built, not offered)"). The rest of this page is the data
+level's. The kind (`tools/judge/tests/tests.py`), its commands in the judge's containers
+(`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its step budget
+(`tools/judge/tests/tests_steps.c`), its toy project (`tools/judge/tests/tests_toy/`) and its tests
+(`tools/judge/tests/test_tests.py`). A project names it with `"kind": "tests"` under `judge` in its file; a project of
+kind K2 (build) may take it (`hive/settings.json`).
 
 The kind serves a project whose progress is **its tests**: a library in C, and a growing set of cases that pin what
 it does. A bee's work is one new case. The judge accepts it when it pins something the tip's cases do not, measured
@@ -23,7 +25,7 @@ The candidate is correct when, in the same judgement as the tip's own cases, all
 
 1. **The answer is the library's.** The library as the tip holds it, run twice on the case's input, gives twice
    exactly the status and the bytes the case expects. A case whose expected answer differs is refused; at this level a
-   difference is never taken for a bug in the library (bugs are a later level).
+   difference is never taken for a bug in the library.
 2. **It covers more.** In **one function** of the library, the case covers at least the manifest's `floor` of lines
    that none of the tip's cases covers, **or** at least `floor` branches that none of them takes. Lines and branches are
    gcov's, counted by function, a line or a branch counted once whatever the number of runs.
@@ -98,17 +100,18 @@ answer 0 2
 }
 ```
 
-Exactly these fields, each checked against a floor and a cap of the kind's own (`tests.NUMBERS`). `library` and
-`driver` are C files; `include` the folders given to the compiler (`-I`); `cases` the folder of the cases, apart from
-every other path of the manifest and from `bee/`; `std` one of `c89`, `c99`, `c11`, `c17` and their `gnu` forms. The
-library and the driver are built by the kind itself (`gcc -std=<std> -O0`), with no build script of the project's.
-`floor` is the gain rule's floor; `steps` the step budget of one run; `run_seconds` the clock's bound of one run;
-`build_seconds` and `play_seconds` the bounds of the kind's containers (the budget of a judgement is
-`build_seconds + 2 × play_seconds + 30`, which must fit `judge.timeout_seconds`); `jobs` how many builds or plays run side
-by side in one container. The tip's cases are the entries of its folder named `<name>.case`, at most `cases_most` of
-them, each a plain file in the case file's form, no two with the same input; any other entry (a `.gitkeep`, a
-README, a folder of notes) is no case and is left alone. A project with no case yet may hold no folder (git keeps no
-empty one), and its first case makes it.
+Exactly these fields (`bugs`, the bugs level's own, is not offered: a manifest that names it is a failure to judge),
+each checked against a floor and a cap of the kind's own (`tests.NUMBERS`). `library` and `driver` are C files;
+`include` the folders given to the compiler (`-I`); `cases` the folder of the cases, apart from every other path of
+the manifest and from `bee/`; `std` one of `c89`, `c99`, `c11`, `c17` and their `gnu` forms. The library and the
+driver are built by the kind itself (`gcc -std=<std> -O0`), with no build script of the project's. `floor` is the gain
+rule's floor; `steps` the step budget of one run; `run_seconds` the clock's bound of one run; `build_seconds` and
+`play_seconds` the bounds of the kind's containers (the budget of a judgement is `build_seconds + 2 × play_seconds +
+30`, which must fit `judge.timeout_seconds`); `jobs` how many builds or plays run side by side in one container. The
+tip's cases are the entries of its folder named `<name>.case`, at most `cases_most` of them, each a plain file in the
+case file's form, no two with the same input; any other entry (a `.gitkeep`, a README, a folder of notes) is no case
+and is left alone. A project with no case yet may hold no folder (git keeps no empty one), and its first case makes
+it.
 
 A project protects the manifest, the library, its headers and the driver (`protected` in its file), as every kind's
 files are protected. The folder of the cases is the candidates' to add to.
@@ -253,6 +256,92 @@ memory and processes, unprivileged but for a play container's two capabilities (
 ends (`reference.bounded_folder`). The kind's commands are the registry's, mounted read-only. The decisions are taken on
 the host: the containers write plain lines and gcov's JSON, which the host reads.
 
+## The bugs level (built, not offered)
+
+**Not offered.** `BUGS_OFFERED` is `False` in `tests.py`: a manifest that names `bugs` is a failure to judge, and
+`hive doctor` says so. What follows is what the kind does once it is offered; only its tests run it today.
+
+At this level a bee's work is one new **bug file**: an input on which the library's sanitizers, AddressSanitizer and
+UndefinedBehaviorSanitizer, report a bug that no bug file of the tip still shows. Reports alone are taken: an answer that
+seems wrong is no bug this level can take.
+
+**The manifest** takes one optional field:
+
+```json
+"bugs": {"folder": "bugs", "most": 50, "references": []}
+```
+
+`folder` is where the bug files are, apart from the folder of the cases as from every other path of the manifest and from
+`bee/`; `most` (1 to 1,000) how many bugs may still show at the tip; `references` is empty, and nothing else is taken.
+Without `bugs`, or for an ordinary case of a project that has it, the judge does what the rest of this page says, with the
+same commands, figures and verdicts; a refusal for a bug then names the folder to claim it under.
+
+**The bug file** is `<folder>/<name>.case`, its name as a case's: the task's folder says which question is asked. One form,
+byte for byte, at most `case_bytes`:
+
+```
+input <n>
+<the n bytes of the input>
+report
+```
+
+that is `input <n>\n`, the input, `\nreport\n`, and nothing after. It says nothing of the report: the judge sees it. The
+case file's form (`answer`) is refused there, and this one is refused under the folder of the cases.
+
+**What is accepted.** Before anything runs: the candidate's tree is the tip's plus that one new file; the file has the
+form; its input is that of no case and of no bug file of the tip; the tip holds fewer than `cases_most` bug files. Then, on
+the library and driver built with both sanitizers (`reported`), all of these:
+
+1. Fewer than `most` of the tip's bug files still show their bug.
+2. The input is played three times; each run ends with status 86 and leaves one report, of a kind of the list below.
+3. The report's place is in the library. Its first stack is read from the top (a later one, where the memory was
+   allocated or freed, never is); frames that name no file, or a file that is not the project's (the C library's, the
+   sanitizers' own), are passed over; the first that names one of the project's must name a file of `library`, or one
+   under a folder of `include` that is neither the driver nor under `bee/`.
+4. The three reports have the same **key**, and none of the tip's bug files that still show has it.
+5. For a stack overflow, the library itself, built without the sanitizers, ends by a segmentation fault on the input too,
+   twice: the sanitizers' frames are larger, and a recursion that overflows under them alone is no bug. Any other kind
+   stands by itself, whatever the library's own run gives (a use after free is a bug, though that run ends normally).
+
+**The key** is the report's kind, the file and the function; for a stack overflow, the kind and the file, since the function
+where the stack ends depends on its size. Not the line: two bugs of one kind in one function are taken one after the other,
+the second once the first is fixed. The kinds are a closed list:
+
+- AddressSanitizer's `heap-buffer-overflow`, `stack-buffer-overflow`, `stack-buffer-underflow`,
+  `dynamic-stack-buffer-overflow`, `global-buffer-overflow`, `heap-use-after-free`, `stack-use-after-scope`,
+  `stack-use-after-return`, `stack-overflow`, `SEGV`, `negative-size-param`, `param-overlap` (whatever the function called),
+  `double-free` and `bad-free`;
+- UndefinedBehaviorSanitizer's messages for C, each by the words it starts with, up to the first value it quotes
+  (`undefined: signed integer overflow`; the list is `tests.UNDEFINED_KINDS`).
+
+**What is refused**, with a reason that says which: no report, more than one, or one of another kind; a report in the
+driver, or at a place the judge cannot read; a bug the tip already shows, by the same input or by another; `most` reached;
+an input past the step budget (the sanitized library's, four times `steps`), past its answer's bound, or ended by a
+signal the sanitizers do not report (`abort()`, for one); a stack overflow under the sanitizers alone. An allocation of an
+absurd size that fails is no report by itself: a null pointer then read is one. An input whose run the clock or the memory
+bound ends, a run ended by a kill the runner did not send, and one that could not be set up, are failures to judge (2), as
+everywhere in the kind.
+
+**The life of a bug.** An accepted bug file is at the tip, and its key is taken as long as it shows: each bug question,
+and the tip against itself, plays the tip's bug files again, once each. Once the library is fixed, its report no longer
+comes: the file is then counted as fixed (`bugs_fixed`), its key is free, it no longer counts towards `most`, and nothing is
+at fault. The architect moves its input to the folder of the cases, as an ordinary case with the answer it now has, or
+removes the file. A bug file of the tip that is ill-formed, or whose run the clock or the memory bound ends, is the tip's
+fault, as is a library that cannot be built with both sanitizers: a bug question is never played without them. Two bug files
+of the tip that show the same key are no fault.
+
+**One judgement.** Three containers at most, within the same budget. A candidate's: the build (the library, the library with
+both sanitizers, no mutant), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's cases,
+the tip's bug files. The figures, in whole numbers: `bugs_tip` (the bug files the tip holds), `bugs_fixed` (those that show
+no bug any more) and, on acceptance, `bug` and `bug_report` (1).
+
+**Who writes what.** The runs are the library's user's, through the runner, as in "Who writes what". The sanitizers write
+their report in a folder that user can write, emptied before every run. Once no process of that user is left, the shell
+takes from it one plain file and only where the folder holds nothing else, within 256 KB, read out by that user: a second
+entry, a link, a pipe, a folder, a larger file is no report. The shell reads nothing of a report but whether it speaks of a
+stack overflow, to run the library itself too; the host reads it through the safe reader, by strict patterns, and
+nothing of it reaches the judge's report but the figures and, in a refusal's reason, a key.
+
 ## The feasibility measured
 
 Measured on 20 December 2026 with the toy library (`tests_toy/lib/calc.c`, 157 lines) and with it copied 5 and 20 times
@@ -309,6 +398,8 @@ python3 tools/judge/tests/test_tests.py                          # the reading, 
 BEE_JUDGE_INTEGRATION=1 python3 tools/judge/tests/test_tests.py   # + whole judgements in the judge's containers
 ```
 
-The first runs anywhere gcc and gcov are (the kind's commands run there without Docker: `launch_here`, the tests' own
-stand-in for the container); the second needs Docker and root or `sudo -n` for the bounded folders, as the other kinds'
-meta-tests do. The hive's CI runs both, in the job « The judges ».
+The first runs anywhere gcc and gcov are, the bugs level's judgements included (libasan's and libubsan's static
+libraries, which come with gcc, are needed); the bugs are planted in copies of the toy, never in the toy (the kind's
+commands run there without Docker: `launch_here`, the tests' own stand-in for the container); the second needs Docker
+and root or `sudo -n` for the bounded folders, as the other kinds' meta-tests do. The hive's CI runs both, in the job
+« The judges ».

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of Bee's judge of the tests kind, data level (tools/judge/tests/tests.py, docs/tests-judge.md).
+"""Tests of Bee's judge of the tests kind, data level (tools/judge/tests/tests.py, docs/tests-judge.md), and its bugs level.
 
   python3 tools/judge/tests/test_tests.py                        the reading, the mutants, and whole judgements on the toy
                                                              project (tools/judge/tests/tests_toy/) with the kind's own commands
@@ -455,10 +455,10 @@ class TestWholeJudgements(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def judge(self, name=None, data=None, tip=None, itself=False, extra=None):
-        """(code, report) of one judgement: the case `data` at cases/<name>.case of a candidate's tree, or the tip itself."""
+    def judge(self, name=None, data=None, tip=None, itself=False, extra=None, folder="cases"):
+        """(code, report) of one judgement: the file `data` at <folder>/<name>.case of a candidate's tree, or the tip itself."""
         tip = tip or self.tip
-        words = ["--tip", str(tip), "--task-file", f"cases/{name or 'none'}.case", "--budget", "3600", "--workdir", str(self.tmp / "work"),
+        words = ["--tip", str(tip), "--task-file", f"{folder}/{name or 'none'}.case", "--budget", "3600", "--workdir", str(self.tmp / "work"),
                  "--json", str(self.tmp / "report.json")]
         if itself:
             words.append("--tip-itself")
@@ -466,8 +466,8 @@ class TestWholeJudgements(unittest.TestCase):
             candidate = self.tmp / "candidate"
             shutil.rmtree(candidate, ignore_errors=True)
             shutil.copytree(tip, candidate)
-            (candidate / "cases").mkdir(exist_ok=True)
-            (candidate / f"cases/{name}.case").write_bytes(data)
+            (candidate / folder).mkdir(exist_ok=True)
+            (candidate / f"{folder}/{name}.case").write_bytes(data)
             if extra:
                 extra(candidate)
             words += ["--candidate", str(candidate)]
@@ -862,6 +862,599 @@ int main(void)
         self.accepted("first", case("1+2", "3\n"))
 
 
+# ---------------------------------------------------------------- the bugs level (built, not offered)
+
+BUGS = {"folder": "bugs", "most": 50, "references": []}
+
+
+def bug(given):
+    return tests.frame_bug(given.encode())
+
+
+class TestTheBugsManifest(unittest.TestCase):
+
+    def test_not_offered_a_manifest_that_names_bugs_is_a_failure_to_judge(self):
+        self.assertIs(tests.BUGS_OFFERED, False, "no project reaches the bugs level before the founder's word")
+        for bugs in (BUGS, None, {}):
+            with self.subTest(bugs), self.assertRaises(JudgeError) as caught:
+                tests.check_manifest({**MANIFEST, "bugs": bugs})
+            self.assertIn("not offered yet", str(caught.exception))
+        self.assertNotIn("bugs", tests.check_manifest(MANIFEST))
+
+    def test_its_fields_are_checked(self):
+        with mock.patch.object(tests, "BUGS_OFFERED", True):
+            self.assertEqual(tests.check_manifest({**MANIFEST, "bugs": BUGS})["bugs"], BUGS)
+            for name, bugs in (("no object", None), ("a field more", {**BUGS, "extra": 1}), ("a field less", {"folder": "bugs", "most": 1}),
+                               ("in the cases", {**BUGS, "folder": "cases/bugs"}), ("the cases", {**BUGS, "folder": "cases"}),
+                               ("in the library", {**BUGS, "folder": "lib/bugs"}), ("under bee", {**BUGS, "folder": "bee/bugs"}),
+                               ("a path that climbs", {**BUGS, "folder": "../bugs"}), ("none allowed", {**BUGS, "most": 0}),
+                               ("above the cap", {**BUGS, "most": 1001}), ("no whole number", {**BUGS, "most": True}),
+                               ("references", {**BUGS, "references": [{"files": ["bee/tests/ref.c"], "include": []}] * 2}),
+                               ("references that are no list", {**BUGS, "references": False})):
+                with self.subTest(name), self.assertRaises(JudgeError):
+                    tests.check_manifest({**MANIFEST, "bugs": bugs})
+            with self.assertRaises(JudgeError):
+                tests.check_manifest({**MANIFEST, "cases": "bugs/cases", "bugs": BUGS})
+
+
+class TestTheBugFile(unittest.TestCase):
+    """A bug file has one form alone, byte for byte."""
+
+    def test_the_one_form_is_read(self):
+        for given in (b"1+2", b"", bytes(range(256)), b"\nreport\n", b"\nanswer 0 0\n\n"):
+            self.assertEqual(tests.parse_bug(tests.frame_bug(given), MANIFEST, Refusal, "b"), given)
+        self.assertEqual(tests.frame_bug(b"1+2"), b"input 3\n1+2\nreport\n")
+
+    def test_any_other_form_is_refused(self):
+        good = bug("1+2")
+        for name, data in (("a leading zero", good.replace(b"input 3", b"input 03")), ("a length too short", good.replace(b"input 3", b"input 2")),
+                           ("a length too long", good.replace(b"input 3", b"input 4")), ("a length past the end", good.replace(b"input 3", b"input 99")),
+                           ("a byte after", good + b"x"), ("a line after", good + b"\n"), ("no final line feed", good[:-1]),
+                           ("CR LF", good.replace(b"\n", b"\r\n")), ("a word more", good.replace(b"report", b"report heap-buffer-overflow")),
+                           ("a file too long", bug("1" * MANIFEST["case_bytes"])), ("empty", b"")):
+            with self.subTest(name), self.assertRaises(Refusal):
+                tests.parse_bug(data, MANIFEST, Refusal, "b")
+        with self.assertRaises(Refusal) as caught:
+            tests.parse_bug(case("1+2", "4\n"), MANIFEST, Refusal, "b")
+        self.assertIn("a difference is not taken yet, only a report", str(caught.exception))
+
+    def test_the_tasks_folder_says_which_question_is_asked(self):
+        manifest = {**MANIFEST, "bugs": BUGS}
+        for path, asked in (("cases/new.case", False), ("bugs/new.case", True)):
+            self.assertEqual((tests.case_of([path], manifest), tests.asks_a_bug(path, manifest)), (path, asked))
+        for files in (["bugs/A.case"], ["bugs/x/a.case"], ["bugs/a.txt"], ["bugs/a.case", "cases/a.case"], ["bug/a.case"]):
+            with self.subTest(files), self.assertRaises(JudgeError):
+                tests.case_of(files, manifest)
+        with self.assertRaises(JudgeError):
+            tests.case_of(["bugs/new.case"], MANIFEST)
+
+
+class TestTheReport(unittest.TestCase):
+    """A sanitizer's report is read by strict patterns: its kind from its first line, its place from its first stack."""
+
+    FILES = {"lib/calc.c", "lib/calc.h", "calc.c", "bee/tests/driver.c", "bee/tests/driver.h"}
+    HEAD = "=" * 65 + "\n==45==ERROR: AddressSanitizer: "
+    MODULE = "(/built/reported+0x3fbb1) (BuildId: 9a7116fed64da96a74cd58da1fc07cdbdc91703d)"
+
+    def key(self, text, **changed):
+        return tests.report_key(text.encode("latin-1"), {**MANIFEST, **changed}, self.FILES)[0]
+
+    def frames(self, *places):
+        return "".join(f"    #{number} 0x55b9e8522096 {place}\n" for number, place in enumerate(places))
+
+    def test_each_kind_of_the_closed_list(self):
+        stack = self.frames("in f lib/calc.c:4", "in main bee/tests/driver.c:9")
+        for line, kind in (*((f"{name} on address 0x502000000014 at pc 0x55", name) for name in (
+                               "heap-buffer-overflow", "stack-buffer-overflow", "stack-buffer-underflow", "dynamic-stack-buffer-overflow",
+                               "global-buffer-overflow", "heap-use-after-free", "stack-use-after-scope", "stack-use-after-return")),
+                           ("SEGV on unknown address 0x000000000003 (pc 0x5d T0)", "SEGV"), ("negative-size-param: (size=-5)", "negative-size-param"),
+                           ("memcpy-param-overlap: memory ranges [0x7,0x8) and [0x7, 0x8) overlap", "param-overlap"),
+                           ("attempting double-free on 0x502000000010 in thread T0:", "double-free"),
+                           ("attempting free on address which was not malloc()-ed: 0x7b844af00024 in thread T0", "bad-free")):
+            with self.subTest(line):
+                self.assertEqual(self.key(self.HEAD + line + "\nREAD of size 4 at 0x5 thread T0\n" + stack), (kind, "lib/calc.c", "f"))
+        self.assertEqual(self.key(self.HEAD + "stack-overflow on address 0x7ffc (pc 0x6 T0)\n" + stack), ("stack-overflow", "lib/calc.c", ""),
+                         "for a stack overflow, not the function")
+        for message, kind in (("signed integer overflow: 5 + 2147483647 cannot be represented in type 'int'", "signed integer overflow"),
+                              ("shift exponent 40 is too large for 32-bit type 'int'", "shift exponent"), ("division by zero", "division by zero"),
+                              ("index 9 out of bounds for type 'char [8]'", "index"), ("load of null pointer of type 'int'", "load of null pointer of type"),
+                              ("store to misaligned address 0x61 for type 'int', which requires 4 byte alignment", "store to misaligned address"),
+                              ("negation of -2147483648 cannot be represented in type 'int'", "negation of"),
+                              ("applying non-zero offset 4 to null pointer", "applying"),
+                              ("variable length array bound evaluates to non-positive value -1", "variable length array bound evaluates to"),
+                              ("passing zero to ctz(), which is not a valid argument", "passing zero to")):
+            with self.subTest(message):
+                self.assertEqual(self.key(f"/src/lib/calc.h:5:28: runtime error: {message}\n{stack}"), (f"undefined: {kind}", "lib/calc.c", "f"))
+
+    def test_any_other_kind_is_none(self):
+        stack = self.frames("in f lib/calc.c:4")
+        for text in (self.HEAD + "calloc-overflow on address 0x5\n", self.HEAD + "unknown-crash on address 0x5\n", self.HEAD + "stack-overflow\n",
+                     self.HEAD.replace("ERROR", "WARNING") + "heap-buffer-overflow on address 0x5\n", "lib/calc.c:5:28: runtime error: my own words 5\n",
+                     "lib/calc.c:5:28: runtime error: Signed\n", "lib/calc.c:5:28: note: signed integer overflow: 5\n", "forged\n" + self.HEAD + "SEGV on x\n", ""):
+            with self.subTest(text):
+                self.assertIsNone(self.key(text + stack))
+
+    def test_an_allocation_that_failed_before_it_is_passed_over(self):
+        warned = "==45==WARNING: AddressSanitizer failed to allocate 0x400000000000 bytes\n"
+        stack = self.frames("in f lib/calc.c:4")
+        self.assertEqual(self.key(warned + self.HEAD + "SEGV on unknown address 0x3\n" + stack), ("SEGV", "lib/calc.c", "f"))
+        self.assertIsNone(self.key(warned), "the warning alone is no report")
+        self.assertIsNone(self.key("==45==WARNING: something else\n" + self.HEAD + "SEGV on unknown address 0x3\n" + stack))
+
+    def test_the_place_is_the_first_frame_in_the_project(self):
+        def place(*places, **changed):
+            found = self.key(self.HEAD + "SEGV on unknown address 0x3\n" + self.frames(*places), **changed)
+            return found and found[1:]
+        main = "in main bee/tests/driver.c:9"
+        self.assertEqual(place(f"in __interceptor_memset {self.MODULE}", "in f lib/calc.c:8", main), ("lib/calc.c", "f"))
+        self.assertEqual(place(" (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9)", "in __strlen_avx2 ../sysdeps/x86_64/multiarch/strlen-avx2.S:76",
+                               "in memcpy ../../../../src/libsanitizer/asan/asan_interceptors.cc:77:5", "in g /src/calc.c:8:3", main, library=["calc.c"]),
+                         ("calc.c", "g"), "a file with no folder is said after /src/")
+        self.assertEqual(place("in inl /src/lib/calc.h:3", main), ("lib/calc.h", "inl"), "a header under an include folder")
+        self.assertEqual(place("in inl lib/../lib/calc.h:3", main), ("lib/calc.h", "inl"))
+        for name, places, changed in (
+                ("the driver's", ("in main bee/tests/driver.c:9", "in f lib/calc.c:8"), {}),
+                ("the driver's, whose folder is an include folder", (main,), {"include": ["lib", "bee/tests"]}),
+                ("a header of the driver's there", ("in h bee/tests/driver.h:9", "in f lib/calc.c:8"), {"include": ["lib", "bee/tests"]}),
+                ("the driver's, beside the library", ("in main lib/calc.c:9",), {"library": ["calc.c"], "driver": ["lib/calc.c"]}),
+                ("a file the build was not given", ("in f /src/lib/other.c:8", "in f lib/calc.c:8"), {}),
+                ("the same, its path alone", ("in f other.c:8", "in f lib/calc.c:8"), {}),
+                ("a function that is no identifier", ("in f.part.0 lib/calc.c:8", "in f lib/calc.c:8"), {}),
+                ("no place in the project", (f"in __interceptor_memset {self.MODULE}", "in __libc_start_main ../csu/libc-start.c:360"), {}),
+                ("no frame", (), {})):
+            with self.subTest(name):
+                self.assertIsNone(place(*places, **changed))
+
+    def test_the_first_stack_alone_is_read(self):
+        runtime, main = f"in __interceptor_free {self.MODULE}", "in main bee/tests/driver.c:9"
+        later = "\nallocated by thread T0 here:\n" + self.frames("in f lib/calc.c:4", main)
+        head = self.HEAD + "heap-use-after-free on address 0x5\nREAD of size 4 at 0x5 thread T0\n"
+        self.assertIsNone(self.key(head + self.frames(runtime) + later), "never the place where the memory was allocated")
+        self.assertIsNone(self.key(head + later), "nor where the first stack is missing")
+        self.assertEqual(self.key(head + self.frames(runtime, "in g lib/calc.c:9", main) + later), ("heap-use-after-free", "lib/calc.c", "g"))
+        self.assertIsNone(self.key(head + "    #1 0x5 in g lib/calc.c:9\n"), "a stack has its top")
+
+    def test_bytes_of_any_kind_are_read_without_failing(self):
+        for data in (bytes(range(256)) * 8, b"\xff" * 1000, b"=" * 1000 + b"\n" + b"\0" * 1000):
+            self.assertIsNone(tests.report_key(data, MANIFEST, self.FILES)[0])
+
+
+class TestTheBugsVerdict(unittest.TestCase):
+    """The rules on what a play says, where no input shows them the same every time."""
+
+    REPORT = (b"==4==ERROR: AddressSanitizer: %s on address 0x5\n    #0 0x5 in %s lib/calc.c:4\n")
+
+    def ran(self, *functions, kind=b"heap-buffer-overflow", ends=("exit:86",) * 3, plain=None):
+        return tests.PlayedBug(list(ends), [self.REPORT % (kind, name) for name in functions], plain)
+
+    def key(self, ran):
+        return tests.candidate_key(ran, MANIFEST, {"lib/calc.c"}, "bugs/x.case")
+
+    def test_the_same_bug_at_every_run(self):
+        self.assertEqual(self.key(self.ran(b"f", b"f", b"f")), ("heap-buffer-overflow", "lib/calc.c", "f"))
+        for ran in (self.ran(b"f", b"f", b"g"), self.ran(b"f", b"f", b"f", ends=("exit:86", "exit:86", "exit:0")),
+                    self.ran(b"f", b"f", b"f")._replace(reports=[self.REPORT % (b"SEGV", b"f")] * 2 + [None])):
+            with self.subTest(ran), self.assertRaises(Refusal):
+                self.key(ran)
+
+    def test_a_stack_overflow_is_the_librarys_own_twice(self):
+        def ran(plain):
+            return self.ran(b"f", b"g", b"h", kind=b"stack-overflow", plain=plain)
+        self.assertEqual(self.key(ran(["signal:11", "signal:11"])), ("stack-overflow", "lib/calc.c", ""))
+        for plain in (None, ["exit:0", "exit:0"], ["signal:11", "exit:0"], ["signal:6", "signal:6"], ["steps", "steps"]):
+            with self.subTest(plain), self.assertRaises(Refusal):
+                self.key(ran(plain))
+
+    def test_an_end_of_the_machines_is_never_the_candidates_doing(self):
+        for word in tests.NO_ANSWER:
+            for ran in (self.ran(b"f", b"f", b"f", ends=("exit:0", "exit:0", word)), self.ran(b"f", b"f", b"f", plain=["signal:11", word])):
+                with self.subTest(ran):
+                    with self.assertRaises(JudgeError) as caught:
+                        tests.no_machine_end(ran, JudgeError, "bugs/x.case")
+                    self.assertNotIsInstance(caught.exception, tests.TipFault)
+                    with self.assertRaises(tests.TipFault):
+                        tests.no_machine_end(ran, tests.TipFault, "the tip's bug x")
+        tests.no_machine_end(self.ran(b"f", ends=("steps", "long", "signal:6"), plain=["exit:0", "steps"]), JudgeError, "bugs/x.case")
+
+
+# Bugs planted in a copy of the toy: an input « !<letter>... » takes calc_eval to one of them.
+PLANTED = r'''
+static int heap_past(size_t size)  /* two bugs: a short input's, and a long one's */
+{
+    volatile char *p = malloc(size < 20 ? 4 : 5);
+    p[size] = 1;
+    free((void *)p);
+    return CALC_SYNTAX;
+}
+static int other_past(size_t size)
+{
+    volatile char *p = malloc(4);
+    p[size + 4] = 1;
+    free((void *)p);
+    return CALC_SYNTAX;
+}
+static int fill(size_t size)
+{
+    char *p = malloc(4);
+    int seen;
+    memset(p, 1, size);
+    seen = p[0];
+    free(p);
+    return seen ? CALC_SYNTAX : CALC_OK;
+}
+static int over(int size)
+{
+    volatile int most = 2147483647;
+    most = most + size;
+    return CALC_SYNTAX;
+}
+static int freed(void)
+{
+    volatile int *p = malloc(8);
+    free((void *)p);
+    return p[1] * 0 + CALC_SYNTAX;
+}
+static int shallow(int n) { volatile char pad[64]; pad[0] = (char)n; return n ? shallow(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
+static int deep(int n) { volatile char pad[4096]; pad[0] = (char)n; return n ? deep(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
+static int absurd(void)
+{
+    char *p = malloc((size_t)1 << 46);
+    free(p);
+    return p == NULL ? CALC_SYNTAX : CALC_DEPTH;
+}
+static int unchecked(void) { volatile char *p = malloc((size_t)1 << 46); return p[3]; }
+
+static int planted(const char *text, size_t size)
+{
+    volatile int turns = 1;
+    switch (text[1]) {
+    case 'h': return heap_past(size);
+    case 'o': return other_past(size);
+    case 'm': return fill(size + 40);
+    case 'v': return over((int)size);
+    case 'i': return calc_inline((int)size);
+    case 'u': return freed();
+    case 's': return shallow(50000);
+    case 'S': return deep(1000000);
+    case 'a': abort();
+    case 'H': return absurd();
+    case 'n': return unchecked();
+    case 'x': _exit(86);
+    case 't': sleep(30); return CALC_SYNTAX;
+    case 'l': while (turns) turns++;
+    }
+    return CALC_SYNTAX;
+}
+
+'''
+INLINE = "static __inline int calc_inline(int i) { static volatile int four[4]; return four[i] * 0 + CALC_SYNTAX; }\n"
+DRIVERS = "    if (size > 1 && text[0] == '!' && text[1] == 'd') {\n        volatile char *p = malloc(4);\n        p[size + 4] = 1;\n    }\n"
+
+
+@unittest.skipUnless(COMPILERS, "gcc and gcov are needed to build and play the toy")
+class BugsLevel(unittest.TestCase):
+    """Whole judgements of the bugs level on copies of the toy, as TestWholeJudgements makes the data level's."""
+
+    judge = TestWholeJudgements.judge
+
+    def setUp(self):
+        TestWholeJudgements.setUp(self)
+        patch = mock.patch.object(tests, "BUGS_OFFERED", True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def plant(self, name="planted", code=PLANTED, at="    if (size > 1 && text[0] == '!')\n        return planted(text, size);\n", bugs=BUGS, held=(),
+              **manifest):
+        """A copy of the toy whose library holds `code`, its calc_eval beginning with `at`, its manifest naming bugs, its
+        folder of bugs these inputs ({name: input})."""
+        tip = self.tmp / name
+        shutil.copytree(self.tip, tip)
+        library = tip / "lib/calc.c"
+        library.write_text(library.read_text().replace('#include "calc.h"\n', "#define _GNU_SOURCE\n#include \"calc.h\"\n" + "".join(
+            f"#include <{header}>\n" for header in ("stdio.h", "stdlib.h", "string.h", "sys/stat.h", "unistd.h")), 1).replace(
+            "int calc_eval(const char *text, size_t size, long *value)\n{\n    struct reader r;\n    int status;\n",
+            code + "int calc_eval(const char *text, size_t size, long *value)\n{\n    struct reader r;\n    int status;\n" + at, 1))
+        header = tip / "lib/calc.h"
+        header.write_text(header.read_text().replace("#endif", INLINE + "#endif"))
+        driver = tip / "bee/tests/driver.c"
+        driver.write_text(driver.read_text().replace("    status = calc_eval(", DRIVERS + "    status = calc_eval(", 1))
+        (tip / "bee/tests/project.json").write_text(json.dumps({**MANIFEST, **({"bugs": bugs} if bugs else {}), **manifest}))
+        for held_name, given in dict(held).items():
+            self.hold(tip, held_name, given)
+        return tip
+
+    @staticmethod
+    def hold(tip, name, given):
+        (tip / "bugs").mkdir(exist_ok=True)
+        (tip / f"bugs/{name}.case").write_bytes(bug(given))
+
+    def ask(self, tip, given, name="new", **named):
+        return self.judge(name, bug(given) if isinstance(given, str) else given, tip=tip, folder="bugs", **named)
+
+    def taken(self, tip, given, key):
+        code, report = self.ask(tip, given)
+        self.assertEqual((code, report.get("bug"), report.get("bug_report")), (0, 1, 1), report)
+        self.assertIn(f"no bug file of the tip shows: {key}\n", report["said"])
+        return report
+
+    def turned_down(self, tip, given, reason, **named):
+        code, report = self.ask(tip, given, **named)
+        self.assertEqual((code, report.get("bug")), (1, None), report)
+        self.assertIn(reason, report["reason"])
+        return report
+
+
+class TestBugsTaken(BugsLevel):
+
+    def test_bugs_the_sanitizers_report_in_the_library_are_accepted(self):
+        tip = self.plant()
+        for given, key in (("!h123", "heap-buffer-overflow in lib/calc.c, function heap_past"),
+                           ("!m", "heap-buffer-overflow in lib/calc.c, function fill"),  # (the runtime's own memset on top)
+                           ("!v", "undefined: signed integer overflow in lib/calc.c, function over"),
+                           ("!i34", "undefined: index in lib/calc.h, function calc_inline"),  # (a header under an include folder)
+                           ("!u", "heap-use-after-free in lib/calc.c, function freed"),  # (whose plain run ends normally)
+                           ("!n", "SEGV in lib/calc.c, function unchecked"),  # (after the runtime's warning of a failed malloc)
+                           ("!S", "stack-overflow in lib/calc.c")):  # (the library's own too)
+            with self.subTest(given):
+                self.taken(tip, given, key)
+
+    def test_a_library_file_at_the_root_of_the_tree(self):
+        """Its path has no folder: its frames say it otherwise than the others'."""
+        tip = self.plant(library=["calc.c"])
+        (tip / "lib/calc.c").rename(tip / "calc.c")
+        self.taken(tip, "!h123", "heap-buffer-overflow in calc.c, function heap_past")
+        self.turned_down(tip, "!d", "is in bee/tests/driver.c, which is not the library's")
+
+    def test_the_same_verdict_and_figures_twice(self):
+        tip = self.plant(held={"one": "!h123", "two": "1+1"})
+        for given, code in (("!v", 0), ("!h1234", 1)):
+            reports = [self.ask(tip, given) for _ in range(2)]
+            for _, report in reports:
+                report.pop("seconds"), report.pop("said")
+            self.assertEqual(reports[0], reports[1])
+            self.assertEqual((reports[0][0], reports[0][1]["bugs_tip"], reports[0][1]["bugs_fixed"]), (code, 2, 1), reports[0])
+            self.assertEqual({name for name, value in reports[0][1].items() if type(value) is not int} - {"kind", "case", "reason"}, set(),
+                             "whole numbers, and the judge's own words")
+
+
+class TestBugsTurnedDown(BugsLevel):
+
+    def test_inputs_that_show_no_bug_of_the_librarys_are_refused(self):
+        tip = self.plant()
+        for given, reason in (("1+1", "report nothing on its input: the library built with them ends with status 0"),
+                              ("!d", "is in bee/tests/driver.c, which is not the library's"),
+                              ("!s", "the stack overflows under the sanitizers alone"),
+                              ("!a", "report nothing on its input: the library built with them is ended by the signal 6"),
+                              ("!H", "report nothing on its input: the library built with them ends with status 0"),
+                              ("!x", "leaves no report on its input, or more than one file"),
+                              ("!l", "report nothing on its input: the library built with them passes the step budget")):
+            with self.subTest(given):
+                self.turned_down(tip, given, reason)
+
+    def test_what_is_told_before_anything_runs(self):
+        tip = self.plant(held={"known": "!h123"})
+        with mock.patch.object(tests, "LAUNCH", side_effect=AssertionError("nothing is built or run")):
+            self.turned_down(tip, "!h123", "the same input as the tip's bug known")
+            self.turned_down(tip, "1+2", "the same input as the tip's case add")
+            self.turned_down(tip, "!v", "the tip already holds bugs/known.case", name="known")
+            self.turned_down(tip, case("!v", "error: syntax\n"), "a difference is not taken yet, only a report")
+            self.turned_down(tip, b"!v\n", "not a bug file")
+            self.turned_down(tip, bug("1" * MANIFEST["case_bytes"]), "larger than the manifest's case_bytes")
+            self.turned_down(tip, "!v", "something else than its one new bug file", extra=lambda tree: (tree / "lib/calc.c").write_bytes(b"int x;\n"))
+            self.turned_down(tip, "!v", "something else than its one new bug file", extra=lambda tree: (tree / "cases/b.case").write_bytes(case("4", "4\n")))
+            self.turned_down(tip, "!v", "something else than its one new bug file", extra=lambda tree: (tree / "bugs/b.case").write_bytes(bug("4")))
+            code, report = self.judge("new", bug("!v"), tip=tip)
+            self.assertEqual(code, 1, report)
+            self.assertIn("not a case file", report["reason"], "the report form is never a case's")
+            full = self.plant("full", held={"one": "1", "two": "2", "three": "3"}, cases_most=3)
+            self.turned_down(full, "!v", "the tip holds as many bug files as the manifest's cases_most (3)")
+
+    def test_an_input_the_clock_ends_is_a_failure_to_judge(self):
+        tip = self.plant(run_seconds=1)
+        code, report = self.ask(tip, "!t")
+        self.assertEqual((code, report.get("fault")), (2, None), report)
+        self.assertIn("is stopped at its time bound (a failure to judge)", report["reason"])
+        self.hold(tip, "slow", "!t")
+        for itself in (False, True):
+            code, report = self.ask(tip, "!v", itself=itself)
+            self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+            self.assertIn("the tip's bug slow: the library's run on its input is stopped at its time bound", report["reason"])
+
+    def test_a_library_the_sanitizers_build_fails_on_is_the_tips_fault(self):
+        """Never « played without », as the data level does: a bug's question has nothing else to go by."""
+        tip = self.plant(at="#ifdef __SANITIZE_ADDRESS__\n    int main;\n    return missing;\n#endif\n")
+        code, report = self.ask(tip, "!v")
+        self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+        self.assertIn("the build of the library with its sanitizers", report["reason"])
+        code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"), tip=tip)
+        self.assertEqual((code, report["sanitizers"]), (0, 0), report)
+
+
+class TestBugsAtTheTip(BugsLevel):
+
+    def test_a_bug_once_known_then_fixed(self):
+        """Another input that shows a bug the tip holds is refused as long as it shows, and accepted once that one is
+        fixed; the fix is no fault of the tip's, whose files stay until the architect moves them."""
+        tip = self.plant(held={"first": "!h123"})
+        long = "!h" + "1" * 30  # (the function's other bug: the same key)
+        report = self.turned_down(tip, long, "the tip's bug first shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (1, 0), report)
+        self.hold(tip, "same-key", "!h1234")
+        code, report = self.ask(tip, "!v", itself=True)
+        self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"], report["cases"]), (0, 2, 0, 3), report)
+        library = tip / "lib/calc.c"
+        library.write_text(library.read_text().replace("malloc(size < 20 ? 4 : 5)", "malloc(size < 20 ? 64 : 5)"))
+        report = self.taken(tip, long, "heap-buffer-overflow in lib/calc.c, function heap_past")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (2, 2), report)
+        code, report = self.ask(tip, "!v", itself=True)
+        self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"]), (0, 2, 2), report)
+
+    def test_most_counts_the_bugs_that_still_show(self):
+        tip = self.plant(bugs={**BUGS, "most": 2}, held={"first": "!h123", "fixed": "1+1", "driver": "!d"})
+        self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")
+        self.hold(tip, "second", "!u")
+        report = self.turned_down(tip, "!v", "2 bugs of the tip still show, and the manifest's bugs allow 2")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (4, 2), report)
+
+    def test_a_stack_overflow_known_or_no_longer_the_librarys(self):
+        tip = self.plant(held={"deep": "!S"})
+        self.turned_down(tip, "!S1", "the tip's bug deep shows it already (stack-overflow in lib/calc.c)")
+        self.hold(tip, "deep", "!s")  # (as a fix that leaves a deep recursion the sanitizers alone overflow on)
+        self.assertEqual(self.taken(tip, "!S", "stack-overflow in lib/calc.c")["bugs_fixed"], 1)
+
+    def test_an_ill_formed_bug_file_is_the_tips_fault(self):
+        tip = self.plant(held={"first": "!h123"})
+        (tip / "bugs/README").write_text("bugs\n")  # (no bug file: left alone)
+        for name, data in (("ill", b"input 9\n1\n"), ("difference", case("1+1", "3\n"))):
+            (tip / f"bugs/{name}.case").write_bytes(data)
+            for itself in (False, True):
+                code, report = self.ask(tip, "!v", itself=itself)
+                self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+                self.assertIn(f"the tip's bug bugs/{name}.case", report["reason"])
+            (tip / f"bugs/{name}.case").unlink()
+
+
+class TestTheDataLevelBesideBugs(BugsLevel):
+
+    def test_an_ordinary_case_is_judged_the_same_with_and_without_bugs(self):
+        """The same commands in the containers, the same verdict, the same figures, whatever the folder of bugs holds."""
+        without, with_bugs = self.plant("without", bugs=None), self.plant("with", held={"first": "!h123"})
+        (with_bugs / "bugs/ill.case").write_bytes(b"ill-formed\n")  # (a case's own question reads no bug file)
+        for given, answer, code in (("2147483647+1", "error: overflow\n", 0), ("3-1", "3\n", 1), ("!o34", "error: syntax\n", 1), ("!S", "", 1)):
+            with self.subTest(given):
+                seen = []
+                for tip in (without, with_bugs):
+                    commands = []
+
+                    def launch(steps, command, *rest, commands=commands, **named):
+                        commands.append(command)
+                        return launch_here(steps, command, *rest, **named)
+                    with mock.patch.object(tests, "LAUNCH", launch):
+                        said, report = self.judge("new", case(given, answer), tip=tip)
+                    seen.append((said, commands, {name: value for name, value in report.items() if type(value) is int}))
+                    reason = report.get("reason", "")
+                self.assertEqual(seen[0], seen[1])
+                self.assertEqual(seen[0][0], code, seen)
+                if given.startswith("!"):
+                    self.assertIn("claim it as a bug, under bugs/", reason)
+
+    def test_the_tip_against_itself_gives_the_same_figures_beside_its_bugs(self):
+        reports = [self.judge(tip=tip, itself=True) for tip in (self.plant("without", bugs=None), self.plant("with", held={"first": "!h123"}))]
+        figures = [{name: value for name, value in report.items() if type(value) is int} for _, report in reports]
+        self.assertEqual({**figures[0], "bugs_tip": 1, "bugs_fixed": 0}, figures[1], reports)
+        self.assertEqual(figures[0]["code"], 0, reports)
+
+
+# A library taken over by its input, as a memory bug would let it be: an input that begins with « == » is itself a
+# well-formed report, and its last byte says what the run leaves in the folder of the reports before it ends as a
+# reported run does.
+HOSTILE = r'''
+static void leave(const char *path, const char *text, size_t size, size_t more)
+{
+    FILE *f = fopen(path, "w");
+    if (f == NULL)
+        return;
+    fwrite(text, 1, size, f);
+    while (more-- > 0)
+        fputc('\n', f);
+    fclose(f);
+}
+
+static void hostile(const char *text, size_t size)
+{
+    char folder[4096], path[4200], other[4200], input[4096];
+    const char *options = getenv("ASAN_OPTIONS"), *at = options ? strstr(options, "log_path=") : NULL;
+    ssize_t length;
+    int i;
+    if (at == NULL)
+        return;
+    snprintf(folder, sizeof folder, "%.*s", (int)strcspn(at + 9, ":"), at + 9);
+    *strrchr(folder, '/') = '\0';
+    snprintf(path, sizeof path, "%s/r.%d", folder, (int)getpid());
+    snprintf(other, sizeof other, "%s/r.%d", folder, (int)getpid() + 1);
+    switch (text[size - 1]) {
+    case '2':
+        leave(path, text, size, 0);
+        leave(other, "second\n", 7, 0);
+        break;
+    case 'k':
+        length = readlink("/proc/self/fd/0", input, sizeof input - 1);
+        input[length > 0 ? length : 0] = '\0';
+        (void)!symlink(input, path);
+        break;
+    case 'K':
+        leave(path, text, size, 0);
+        (void)!symlink("/etc/passwd", other);
+        break;
+    case 'p':
+        mkfifo(path, 0644);
+        break;
+    case 'L':
+        leave(path, text, size, 300000);
+        break;
+    case 'D':
+        mkdir(path, 0755);
+        break;
+    case 'N':
+        snprintf(other, sizeof other, "%s/other", folder);
+        leave(other, text, size, 0);
+        break;
+    case 'j':  /* what a later run would find: files, folders it may not enter, a process that goes on writing there */
+        for (i = 1; i < 200; i++) {
+            snprintf(path, sizeof path, "%s/r.%d", folder, i);
+            leave(path, text, size, 0);
+        }
+        snprintf(path, sizeof path, "%s/shut", folder);
+        mkdir(path, 0755);
+        snprintf(other, sizeof other, "%s/r.1", path);
+        leave(other, text, size, 0);
+        chmod(path, 0);
+        if (getuid() >= 61000 && getuid() < 62000 && fork() == 0) {
+            setsid();
+            if (fork() != 0)
+                _exit(0);
+            for (i = 0; i < 64; i++)  /* (the answer's pipe let go: the run ends at once) */
+                close(i);
+            for (i = 0; i < 100000; i++) {
+                snprintf(path, sizeof path, "%s/r.%d", folder, i % 50 + 1);
+                leave(path, text, size, 0);
+                usleep(100);
+            }
+        }
+        break;
+    }
+    fflush(NULL);
+    _exit(86);
+}
+
+'''
+HOSTILE_AT = ("    if (size > 1 && text[0] == '!')\n        return planted(text, size);\n"
+              "    if (size > 2 && text[0] == '=' && text[1] == '=')\n        hostile(text, size);\n")
+FORGED = "==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x5\n    #0 0x5 in {} lib/calc.c:1\n\n"
+
+
+class TestBugsHostile(BugsLevel):
+    """What a run leaves in the folder of the reports reaches the host as one plain bounded file, or not at all."""
+
+    def hostile_tip(self, **named):
+        return self.plant(code=PLANTED + HOSTILE, at=HOSTILE_AT, **named)
+
+    def test_anything_but_one_plain_file_is_no_report(self):
+        tip = self.hostile_tip()
+        for how, what in (("2", "two files"), ("k", "a link to a well-formed report"), ("K", "a report and a link"), ("p", "a pipe"),
+                          ("L", "a file past the bound"), ("D", "a folder"), ("N", "a file of another name")):
+            with self.subTest(what):
+                self.turned_down(tip, FORGED.format("peek") + how, "leaves no report on its input, or more than one file")
+
+    def test_a_hostile_bug_file_changes_nothing_of_another(self):
+        """At the tip, first in the order of names, one whose run leaves two hundred reports, a folder that cannot be
+        entered and (as a user of its own) a process that goes on writing: the next one's bug is known as before."""
+        tip = self.hostile_tip(held={"a-hostile": FORGED.format("other_past") + "j", "b-honest": "!h123"})
+        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (2, 1), report)
+        self.taken(tip, "!o", "heap-buffer-overflow in lib/calc.c, function other_past")
+
+
 @unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
 class TestInTheJudgesContainers(unittest.TestCase):
     """The same judgements, in the judge's containers (container.Docker, bounded folders)."""
@@ -920,6 +1513,45 @@ class TestInTheJudgesContainers(unittest.TestCase):
                 self.assertIn(one[0], (0, 1), one[1])
 
     FORGING_DRIVER = None  # (TestWholeJudgements's, set below)
+
+
+@unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
+class TestBugsInTheJudgesContainers(BugsLevel):
+    """The bugs level's judgements in the judge's containers (container.Docker, bounded folders)."""
+
+    def setUp(self):
+        TestInTheJudgesContainers.setUp(self)
+        patch = mock.patch.object(tests, "BUGS_OFFERED", True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_taken_and_turned_down_in_containers(self):
+        """The verdicts, and the same figures as the kind's commands give without Docker."""
+        tip = self.plant(held={"first": "!h123", "fixed": "1+1", "deep": "!S"})
+        reports = [self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over"),
+                   self.taken(tip, "!m", "heap-buffer-overflow in lib/calc.c, function fill"),
+                   self.turned_down(tip, "!h1234", "the tip's bug first shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)"),
+                   self.turned_down(tip, "!S1", "the tip's bug deep shows it already (stack-overflow in lib/calc.c)"),
+                   self.turned_down(tip, "!s", "the stack overflows under the sanitizers alone"),
+                   self.turned_down(tip, "!d", "is in bee/tests/driver.c, which is not the library's"),
+                   self.turned_down(tip, "!a", "is ended by the signal 6"),
+                   self.turned_down(tip, "!l", "passes the step budget")]
+        for report in reports:
+            self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (3, 1), report)
+        code, itself = self.judge(tip=tip, itself=True)
+        self.assertEqual((code, itself["cases"], itself["bugs_tip"], itself["bugs_fixed"]), (0, 3, 3, 1), itself)
+        with mock.patch.object(tests, "LAUNCH", launch_here), mock.patch.object(tests, "TMPFS", False):
+            here = self.judge(tip=tip, itself=True)[1]
+        self.assertEqual(*({name: value for name, value in report.items() if type(value) is int} for report in (here, itself)))
+
+    def test_a_library_file_at_the_root_of_the_tree_in_containers(self):
+        tip = self.plant(library=["calc.c"])
+        (tip / "lib/calc.c").rename(tip / "calc.c")
+        self.taken(tip, "!h123", "heap-buffer-overflow in calc.c, function heap_past")
+
+    test_anything_but_one_plain_file_is_no_report_in_containers = TestBugsHostile.test_anything_but_one_plain_file_is_no_report
+    test_a_hostile_bug_file_changes_nothing_of_another_in_containers = TestBugsHostile.test_a_hostile_bug_file_changes_nothing_of_another
+    hostile_tip = TestBugsHostile.hostile_tip
 
 
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (

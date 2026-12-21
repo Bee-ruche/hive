@@ -25877,6 +25877,15 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
         self.assertIn("lib/missing.c is not in the tip", self.text(lines, "judge"))
 
+    def test_a_tests_manifest_that_names_bugs_is_refused_until_that_level_is_offered(self):
+        toy = REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json"
+        self.tests_project()
+        self.w.upstream_commit("bee/tests/project.json", json.dumps({**json.loads(toy.read_text()),
+                                                                     "bugs": {"folder": "bugs", "most": 50, "references": []}}))
+        code, lines = self.doctor()
+        self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
+        self.assertIn("the tests kind's bugs level is not offered yet", self.text(lines, "judge"))
+
     def test_a_reference_judges_manifest_held_to_the_kinds_own_check_and_to_the_time_a_judgement_is_given(self):
         manifest = json.loads((self.TOY / "bee/reference/project.json").read_text())
         self.reference_project()
