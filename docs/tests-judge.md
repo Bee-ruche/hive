@@ -341,7 +341,8 @@ Two bug files of the tip that show the same place are no fault.
 the memory bound or a kill the runner did not send ends, and that shows nothing at the other, is **unread**: no place is
 known from it, and it is no fault. It may still show its bug, so it counts towards `most`, and in `bugs_unread`, never
 in `bugs_fixed`. A run that could not be set up stays a failure to judge, the machine's. A run's user has at most 32
-processes at once: none takes those the runner needs to end it.
+processes at once: none takes those the runner needs to end it. The kernel counts them over the whole machine, so that
+user is one drawn for each play (30000 to 59999): no run of another judgement takes them either.
 
 **The bound on bug files.** One play holds all the tip's bug files, one after the other, and ends within `play_seconds`.
 A bug file takes two runs, and the judge counts each to its clock, however long it takes, and one second more for what it

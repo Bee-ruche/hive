@@ -1482,7 +1482,7 @@ static void hostile(const char *text, size_t size)
         leave(other, text, size, 0);
         break;
     case 'B':  /* every process it may have, to its clock (as a user of its own; else one alone) */
-        while (getuid() >= 61000 && getuid() < 62000)
+        while (getuid() >= 30000 && getuid() < 62000)
             if (fork() < 0)
                 usleep(100);
         for (;;)
@@ -1497,7 +1497,7 @@ static void hostile(const char *text, size_t size)
         snprintf(other, sizeof other, "%s/r.1", path);
         leave(other, text, size, 0);
         chmod(path, 0);
-        if (getuid() >= 61000 && getuid() < 62000 && fork() == 0) {
+        if (getuid() >= 30000 && getuid() < 62000 && fork() == 0) {
             setsid();
             if (fork() != 0)
                 _exit(0);
@@ -1547,6 +1547,18 @@ class TestBugsHostile(BugsLevel):
         tip = self.hostile_tip(held={"a-hostile": FORGED.format("other_past") + "B", "b-honest": "!h123"}, run_seconds=1)
         report = self.turned_down(tip, "!h1234", "the tip's bug b-honest still shows a bug")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (2, 0, 1), report)
+
+    @unittest.skipUnless(hasattr(os, "getuid") and os.getuid() == 0, "root is needed to run as another user")
+    def test_the_processes_of_another_judgements_runs_take_none_of_these(self):
+        """The kernel counts a user's processes over the whole machine: as many as a run may have, of the user the kind's
+        other plays run as, are nothing to a bug file's."""
+        others = [subprocess.Popen(["cat"], stdin=subprocess.PIPE, user=61000, group=61000, extra_groups=[]) for _ in range(33)]
+        try:
+            self.taken(self.plant(), "!h123", "heap-buffer-overflow in lib/calc.c, function heap_past")
+        finally:
+            for other in others:
+                other.stdin.close()
+                other.wait()
 
 
 @unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")

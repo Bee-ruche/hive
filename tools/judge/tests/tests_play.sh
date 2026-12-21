@@ -371,11 +371,16 @@ bugs() {
     FILE_BYTES=$((ANSWER_BYTES + 1024))
     CAT=$(command -v cat)
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
+    # A run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
+    # bug file would then stop every play. The kernel counts a user's processes over the whole machine, not by container:
+    # the user is one drawn for this play, or a run of another judgement beside it could take what this one's need. The
+    # limit never holds root; a stand-in, one user for all, has none.
+    if [ "$(id -u)" = 0 ]; then
+        ulimit -p "$RUN_PROCESSES"
+        PRISTINE=$((30000 + $(od -An -N4 -tu4 /dev/urandom) % 30000))
+    fi
     mkdir "$RESULTS/r"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports; their TMPDIR)
-    # (a run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
-    # bug file would then stop every play. The limit never holds root; a stand-in, one user for all, has none.)
-    [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
     : > "$WORK/tool.out"  # (made before any run: a run that fills WORK keeps the kind's tools from nothing)
     OPTIONS="exitcode=86:log_path=$WORK/g/r:halt_on_error=1:print_stacktrace=1"
     for c in $(cat "$PLAN/cases"); do
