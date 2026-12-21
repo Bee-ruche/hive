@@ -15,7 +15,10 @@
    is then its own way of ending, as any other. The registry's file, built by the kind's build container and mounted
    read-only.
 
-     tests_run UID SECONDS FILE_BYTES MEMORY_BYTES INPUT OUTPUT SCRATCH PROGRAM [NAME=VALUE ...]
+     tests_run UID SECONDS FILE_BYTES MEMORY_BYTES INPUT OUTPUT SCRATCH PROGRAM [NAME=VALUE ...] [-- ARGUMENT ...]
+
+   (ARGUMENTs, after « -- »: the program's own, for the kind's tools that the play runs as a user of their own, as it
+   runs a built program: gcov, gcov-tool, cat. A built program is given none.)
 
    Run as root (the play containers, which hold no capability but SETUID and SETGID), the program runs as UID, with no
    group, no capability, the umask 077, and no environment but the NAME=VALUE given and TMPDIR and HOME at SCRATCH (a
@@ -287,7 +290,7 @@ int main(int argc, char **argv)
     pid_t child;
 
     if (argc < 9) {
-        fprintf(stderr, "tests_run UID SECONDS FILE_BYTES MEMORY_BYTES INPUT OUTPUT SCRATCH PROGRAM [NAME=VALUE ...]\n");
+        fprintf(stderr, "tests_run UID SECONDS FILE_BYTES MEMORY_BYTES INPUT OUTPUT SCRATCH PROGRAM [NAME=VALUE ...] [-- ARGUMENT ...]\n");
         return 3;
     }
     uid = (uid_t)number(argv[1]);
@@ -346,11 +349,17 @@ int main(int argc, char **argv)
         snprintf(home, sizeof home, "HOME=%s", argv[7]);
         environment[count++] = tmpdir;
         environment[count++] = home;
-        for (at = 9; at < argc && count < 254; at++)
+        for (at = 9; at < argc && count < 254 && strcmp(argv[at], "--") != 0; at++)
             environment[count++] = argv[at];
         environment[count] = NULL;
         {
-            char *arguments[] = {argv[8], NULL};
+            char *arguments[256];
+            int given_count = 0;
+            arguments[given_count++] = argv[8];
+            if (at < argc && strcmp(argv[at], "--") == 0)
+                for (at++; at < argc && given_count < 255; at++)
+                    arguments[given_count++] = argv[at];
+            arguments[given_count] = NULL;
             execve(argv[8], arguments, environment);
         }
         failed_setup(report);

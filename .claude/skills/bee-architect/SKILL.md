@@ -722,7 +722,7 @@ tools, not yours. So the recipe carries what a bee needs to do the task, not onl
 
 ## 2. Choosing a judge
 
-The hive holds four kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the
+The hive holds five kinds of judge (`judge.kind` in `hive/project.json`). Choose with the architect, from the
 answer to the second question. Each kind's files sit at the tip of `<branch>`, where the judge reads them, under
 paths no candidate may change (`protected`).
 
@@ -732,9 +732,19 @@ paths no candidate may change (`protected`).
 | `reference` | the unit its task names answers exactly as the project's reference does, on cases drawn at each judgement | units that answer right: goals « correct » | a manifest `bee/reference/project.json`, the reference, the two drivers, the generator of cases, a blank for each unit's file, the build scripts | `docs/reference-judge.md` |
 | `relay` | run twice, the second run with the first's message alone, the program gives the project's data back, byte for byte | an exact total, the message's bytes plus the program's (`total_bytes`, and `gain_total_bytes` for a goal) | a manifest `bee/relay/project.json`, the build script and its skeleton, the data (a file of the tip, or an address and its SHA-256) | `docs/relay-judge.md` |
 | `proof` | its one file, `Proofs/<statement>.lean`, is a proof in Lean 4 of the statement its task names, which Lean's kernel accepts, with the statement's type and no axiom beyond the standard three | statements proved: goals « correct » | a manifest `bee/proof/project.json` (the Lean release, the statements' names, each step's bounds), the statements in one Lean module `bee/proof/Statements.lean` on Lean's own library alone, and a stub `Proofs/<statement>.lean` for each, which the judge refuses | `docs/proof-judge.md` |
+| `tests` | its one file, `<cases>/<name>.case`, is a new case of the project's C library (an input and the answer it expects): the answer is the library's, and the case covers, in one function, at least the manifest's floor of lines or of branches no case of the tip's covers, and kills a mutant of the library no case of the tip's kills, all measured in the same judgement | cases that pin more of the library: goals « correct » | a manifest `bee/tests/project.json` (the library's C files, its include folders, the driver, the folder of the cases, the floor, the bounds), the library and its protected driver (a case's input on its standard input, the library's answer on its standard output, a status from 0 to 63), the tip's cases, and a known failure for its judge check | `docs/tests-judge.md` |
 
 What to weigh:
 
+- **A library whose behaviour should be pinned by tests** (a C library and a driver that gives its answer to an
+  input): the `tests` kind. Each task asks for one new case; the judge builds the library with gcc (`-O0`), measures
+  gcov's coverage by function and plays every mutant it makes of the library's code, in the same judgement as the tip's
+  cases. `hive measure` tells whether the build and the plays fit a judgement (the manifest's `build_seconds` and
+  `play_seconds`); a library of a few thousand lines in one file, with many cases, is near the limit today
+  (`docs/tests-judge.md`, "The feasibility measured"). A new task's case is one the tip never holds, so it cannot be
+  shown to fail at the tip by a run of the judge: it rests on the architect's word (`--failing`, `docs/cutter.md`, "The
+  proof at the tip"). Its play containers start as root with no capability but `SETUID` and `SETGID`, so that each run
+  is a user of its own (`docs/tests-judge.md`, "Who writes what").
 - **A reference given as a published program**, whose source the project does not hold: its units are built as
   WebAssembly modules (the image `wasm`), or a candidate could call the original instead of answering as it does
   (`docs/reference-judge.md`, "Who holds what").
@@ -777,8 +787,8 @@ holds), say so: the project needs a new kind of judge. A kind is the hive's own 
 hardened by a judge's author, and the hive builds one only on its founder's decision. What you can do is write down
 with the architect what that judge would check, what it would measure, which paths a candidate would change, and
 why a stranger could not fool it: a proposal for the hive, as an issue of `Bee-ruche/hive` that the architect posts,
-or not. **Before you write it, read what the hive already says**: the four judges' own pages, the closest first
-(`docs/common-judge.md`, `docs/reference-judge.md`, `docs/relay-judge.md`, `docs/proof-judge.md`), `docs/practices.md`
+or not. **Before you write it, read what the hive already says**: the five judges' own pages, the closest first
+(`docs/common-judge.md`, `docs/reference-judge.md`, `docs/relay-judge.md`, `docs/proof-judge.md`, `docs/tests-judge.md`), `docs/practices.md`
 (the kinds K3 to K5 and their practices) and `docs/cutter.md` ("The pieces"), and cite in the proposal what they hold
 (seeded mutants, for one, are there already, P25 and the judge's author: a simulated trial of 19 December 2026 put them
 forward as new). Say plainly, in the person's words: a new kind is the founder's decision, asked by that issue; no
@@ -789,7 +799,7 @@ architect as a proposal, never as something the hive does. The hive does not hol
 that kind and no setting for it; the project waits for the founder's decision, or takes a part a machine can check
 (section 1).
 
-Never write a judge of your own outside the four, nor stretch a kind past what its doc says it closes (a plug-in's
+Never write a judge of your own outside the five, nor stretch a kind past what its doc says it closes (a plug-in's
 own `verify`, above, is what the common kind's doc gives the plug-in). A statement of a
 `proof` project is read against its source by the architect: no machine tells that a statement says what its source
 says (`docs/proof-judge.md`, section 6).

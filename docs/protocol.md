@@ -634,7 +634,7 @@ the hive runs those git commands with an empty attribute source.
   what may accept a candidate are the hive's, the same for every project; how a candidate is found right or wrong
   is a kind of judge's; what is asked of the judge's figures is the project's. A kind is code of the protocol's: a
   project's file can name one and never bring one, and a file that names a kind the tool does not hold is refused
-  when it is loaded, at every step. Four kinds exist. `common`, which a project that names none has, is the
+  when it is loaded, at every step. Five kinds exist. `common`, which a project that names none has, is the
   protocol's common judge (docs/common-judge.md): the candidate gives the same outputs as the project's tip, and
   is measured against it. `reference` (docs/reference-judge.md) is for a port or a rewrite: the unit a candidate
   writes answers exactly as the project's reference does, on cases drawn when it is judged. `relay`
@@ -644,7 +644,11 @@ the hive runs those git commands with an empty attribute source.
   compressor and its decompressor). `proof` (docs/proof-judge.md) is for a project that proves: the one
   file a task names is a proof, in Lean 4, of the statement of the project's it names, which the proof assistant's
   kernel accepts, with the statement's type, no axiom beyond the standard three, and nothing a proof file may not hold.
-  In all four, candidate code builds and runs only in a container without network, and the verdict is derived on the
+  `tests` (docs/tests-judge.md) is for a project that pins a C library with cases: the one file a task names is a
+  new case, an input and the answer it expects, which the project's own driver plays; the answer is the library's,
+  and the case covers what no case of the tip's covers and kills a mutant of the library no case of the tip's kills,
+  measured in the same judgement; nothing of the candidate's is built or run, only its input given to the tip's code.
+  In all five, candidate code builds and runs only in a container without network, and the verdict is derived on the
   host. Whatever the
   kind, code 0 is correct, 1 a refusal, 2 a failure to judge, and the project's tip judged against itself is
   answered 0. Another question is asked of the reference and proof kinds alone, in a quiet run (no candidate, no task held): the

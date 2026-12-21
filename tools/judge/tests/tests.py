@@ -46,6 +46,7 @@ import signal
 import stat
 import sys
 import tempfile
+import time
 import traceback
 
 # (the judges' folder, one up: the isolation, the safe reading and the reference kind this kind builds on)
@@ -661,10 +662,13 @@ def judge(args, work):
                                 "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
 
     STATE["step"] = 3
+    STATE["seconds"] = {}  # (each container's time on this machine, for hive.py measure: never a figure)
     with steps.bounded("built", manifest["output_mb"]) as built:
+        started = time.monotonic()
         steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
                    str(manifest["jobs"])], [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)],
                   manifest["build_seconds"], TipFault, "the build of the library and its mutants")
+        STATE["seconds"]["build"] = round(time.monotonic() - started, 1)
         try:
             if read_output(built, "built", 0) is None or read_output(built, "plain", manifest["output_mb"] << 20) is None \
                     or read_output(built, "runner", manifest["output_mb"] << 20) is None:
@@ -681,8 +685,10 @@ def judge(args, work):
 
         STATE["step"] = 4
         numbers = list(range(len(cases)))
+        started = time.monotonic()
         tip_answers, tip_cover, tip_outcomes = play(steps, sources, plan, built, kind, manifest, numbers,
                                                     [given for _, given, _, _ in cases], living, TipFault, "the tip's cases")
+        STATE["seconds"]["tip_play"] = round(time.monotonic() - started, 1)
         for number, (name, _, status, answer) in enumerate(cases):
             ran = tip_answers[number]
             how, said = ran.how, ran.answer
@@ -709,8 +715,10 @@ def judge(args, work):
 
         STATE["step"] = 5
         number = len(cases)
+        started = time.monotonic()
         new_answers, new_cover, new_outcomes = play(steps, sources, plan, built, kind, manifest, [number], [new[0]], survivors,
                                                     JudgeError, "the candidate's case", sanitize=True)
+        STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
     STATE["step"] = 6
     ran = new_answers[number]
     how, said, sanitized = ran.how, ran.answer, ran.sanitized

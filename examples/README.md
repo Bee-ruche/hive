@@ -18,9 +18,13 @@
   project's, with its own default branch. Beside it, `.github/workflows/judge-check.yml`: the reference for such a
   project's own check of its judge ([docs/reference-judge.md](../docs/reference-judge.md), "The project's judge check");
   `TestTheReferenceJudgeCheckExample` holds it.
+- `tests-project/`: the settings and tasks of a project whose judge is of the fifth kind ([docs/tests-judge.md](../docs/tests-judge.md)),
+  the kind's own toy (`tools/judge/tests/tests_toy/`, a small expression library in C) as its repository would hold it: each task one
+  new case file. Beside it, `.github/workflows/judge-check.yml`: the reference for such a project's own check of its judge
+  ([docs/tests-judge.md](../docs/tests-judge.md), "The project's judge check"); `TestTheTestsJudgeCheckExample` holds it.
 
 Each example folder holds a hidden `.github/workflows/` folder (`ls -a` shows it): the caller `hive.yml` in `project/`
-and `page/`, the judge check `judge-check.yml` in `project/` and `reference-project/`, the watchdog `watchdog.yml` in
+and `page/`, the judge check `judge-check.yml` in `project/`, `reference-project/` and `tests-project/`, the watchdog `watchdog.yml` in
 `project/`. The callers' guards name `refs/heads/main`: write your own
 published branch there if it is another (`hive.py doctor` checks the guard against it). The examples' settings are
 those of running projects, with the hive's default age floor of 90 days (`members.min_account_age_days` left out); a

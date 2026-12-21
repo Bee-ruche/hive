@@ -1,14 +1,13 @@
 # The judge's fifth kind: `tests`, its first level (data)
 
-**Status: built, not yet offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199,
-its last comment). This page is its **data** level, in two lots: the first built it, the second hardened it (who writes
-what the host reads, mutants left out, the runner's words, the sanitizers). The kind (`tools/judge/tests/tests.py`), its
+**Status: offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199, its last
+comment), and offered it on 21 December 2026. This page is its **data** level, in three lots: the first built it, the
+second hardened it (who writes what the host reads, mutants left out, the runner's words, the sanitizers), the third
+wired it into the hive (below, "The project's judge check, and the hive"). The kind (`tools/judge/tests/tests.py`), its
 commands in the judge's containers (`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its
 step budget (`tools/judge/tests/tests_steps.c`), its toy project
-(`tools/judge/tests/tests_toy/`) and its tests (`tools/judge/tests/test_tests.py`). No project can name it yet: the hive's table
-of kinds (`JUDGE_MODULES` in `tools/hive/hive.py`), the architect's skill and the settings' kinds do not list it, and a
-project file that says `"kind": "tests"` is refused as any unknown kind is. It is offered once it is proven, in a
-later lot.
+(`tools/judge/tests/tests_toy/`) and its tests (`tools/judge/tests/test_tests.py`). A project names it with
+`"kind": "tests"` under `judge` in its file; a project of kind K2 (build) may take it (`hive/settings.json`).
 
 The kind serves a project whose progress is **its tests**: a library in C, and a growing set of cases that pin what
 it does. A bee's work is one new case. The judge accepts it when it pins something the tip's cases do not, measured
@@ -282,10 +281,26 @@ or the mutants of a line played only on the cases that run that line (gcov says 
 
 ## The project's judge check, and the hive
 
-Not yet: the kind is not offered. Before it is, a later lot wires it as the reference kind is wired: its entry in
-`JUDGE_MODULES` and `JUDGE_MOUNTS`, its call (`the_tests_judge`), the doctor's and `hive.py measure`'s reading of its
-manifest, a task's shape (one case file, the goal « correct »), the architect's skill and the settings' kinds, its
-example project and its judge check.
+**A task** of such a project names one file, `<cases>/<name>.case`, which it creates (`creates`), and its goal is
+« correct » (the kind gives no figure a goal could ask; the figures it gives are kept where `judge.metrics` lists them:
+`cases`, `mutants`, `killed_tip`, `killed_new`, `new_lines`, `new_branches`, `left_out_new`, and the others of the
+report). The tip never holds a new task's case, so a run of the judge cannot show that the tip fails the task: the
+kind answers no question about the tip as a candidate, and a new task rests on the architect's word (`hive cut-check
+--failing`, `docs/cutter.md`, "The proof at the tip"). `hive doctor` reads the manifest (its library, driver and include
+folders in the tip, the folder of the cases not protected, its worst case within the time a judgement is given) and
+each open task (one case file the tip does not hold yet, its goal « correct »); `hive measure` judges the tip against
+itself and proposes `build_seconds` and `play_seconds` from what the build and the play of the tip's cases took, held
+with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 120).
+
+**The hive's call** (`tests_judge` in `tools/hive/hive.py`) runs `tools/judge/tests/tests.py`, which the hive loads by its
+path (`JUDGE_MODULES`: `tests/tests`), and keeps whole numbers of its report alone. The kind's own folder,
+`tools/judge/tests/`, is in this kind's judge version alone: a change there changes no other kind's.
+
+**The project's judge check.** `examples/tests-project/.github/workflows/judge-check.yml` is the one to copy: the judge
+at the commit the project's run names, the tip asked of itself as the run asks it, and a known failure refused: one
+new case file under `bee/judge/known-failure/`, at its path in the folder of the cases, whose expected answer is not the
+library's, and in `bee/judge/known-failure.reason` the words of the refusal (« its expected answer is not the
+library's »). The toy holds one (`tools/judge/tests/tests_toy/bee/judge/`).
 
 ## Tests
 

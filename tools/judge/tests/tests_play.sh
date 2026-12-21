@@ -128,6 +128,7 @@ PRISTINE=61000
 MUTANTS=61001
 TOOL=62000
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
+COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
 
 run() {
     # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
@@ -140,29 +141,22 @@ run() {
 }
 
 as_user() {
-    # as_user UID COMMAND...: the command as UID (as root; as anyone else, as that one), within the time of one run, and
-    # nothing of UID's left after it.
-    user=$1
-    shift
-    if [ "$(id -u)" = 0 ]; then
-        status=0
-        setpriv --reuid="$user" --regid="$user" --clear-groups -- timeout -s KILL "$BOUND" "$@" || status=$?
-        setpriv --reuid="$user" --regid="$user" --clear-groups -- /bin/sh -c 'kill -KILL -1' > /dev/null 2>&1 || true  # (itself too)
-        return "$status"
-    fi
-    timeout -s KILL "$BOUND" "$@"
-}
-
-tool() {
-    # A tool that reads what root copied of a run's (gcov, gcov-tool), as TOOL.
-    as_user "$TOOL" "$@"
+    # as_user UID BYTES OUTPUT PROGRAM ARGUMENT...: a tool of the kind's (gcov, gcov-tool, cat, sh), as UID, through the
+    # runner as a built program runs: no process of UID alive before it, every one killed after it and none left (else
+    # the runner fails, and the play with it), its standard output into OUTPUT, written by the runner (root's) and at most
+    # BYTES, nothing given but its arguments, within the time of one run. True when it ended with status 0.
+    user=$1 bytes=$2 output=$3 program=$4
+    shift 4
+    word=$("$BIN/runner" "$user" "$BOUND" "$bytes" 0 /dev/null "$output" "$WORK/t$user" "$program" -- "$@")
+    [ "$word" = "exit:0" ]
 }
 
 empty() {
     # Everything the library's runs left in the folder of its counters, gone before the next run: no run reads what
     # another wrote. What PRISTINE made there, PRISTINE removes (root holds no right over another user's folders); then
     # nothing must be left.
-    as_user "$PRISTINE" /bin/sh -c 'chmod -R u+rwx "$1" 2> /dev/null; find "$1" -mindepth 1 -delete 2> /dev/null' - "$1" || true
+    as_user "$PRISTINE" 65536 "$WORK/tool.out" /bin/sh -c 'chmod -R u+rwx "$1" 2> /dev/null; find "$1" -mindepth 1 -delete 2> /dev/null; exit 0' - "$1" \
+        || fault "the folder of the counters could not be emptied"
     find "$1" -mindepth 1 -delete
 }
 
@@ -170,37 +164,39 @@ fault() {
     [ -e "$RESULTS/coverage.fault" ] || echo "$1" > "$RESULTS/coverage.fault"
 }
 
+take() {
+    # take UID FOLDER NAME INTO: the file NAME of FOLDER (a folder UID writes), copied into INTO, root's: only where root
+    # sees there a plain file (no link, no pipe: `find -type f` follows none) within COUNTERS_BYTES, read by UID (whose
+    # file it is: no right of root's reads it, and a link put there since would lead UID nowhere it could not go already),
+    # the copy written by the runner. No process of UID is alive by then (the runner made sure of it). True when taken.
+    found=$(find "$2" -maxdepth 1 -name "$3" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
+    [ -n "$found" ] && as_user "$1" "$COUNTERS_BYTES" "$4" "$CAT" "$found"
+}
+
 counters() {
-    # The counters the library's run of case $1 left in WORK/g, added to those of the cases before it (WORK/acc, root's).
-    # Root takes from WORK/g only the files the library's build names (0.gcda, 1.gcda...), each a plain file (no link, no
-    # pipe: `find -type f` follows none) within COUNTERS_BYTES, copied into a folder of root's (PRISTINE reading them, as
-    # they are its own): the run that wrote them is gone by then (the runner killed every process of its user), so
-    # nothing changes them meanwhile. gcov-tool, as TOOL, reads those copies.
+    # The counters the library's run of case $1 left in WORK/g, added to those of the cases before it (WORK/acc, root's):
+    # the files the library's build names (0.gcda, 1.gcda...) taken (take) into WORK/c, added by gcov-tool as TOOL into
+    # WORK/m, and taken from there into WORK/acc.
     rm -rf "$WORK/c" "$WORK/m"
     mkdir -m 755 "$WORK/c"
     n=0
     while IFS= read -r _; do
-        found=$(find "$WORK/g" -maxdepth 1 -name "$n.gcda" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
-        if [ -z "$found" ]; then
+        if ! take "$PRISTINE" "$WORK/g" "$n.gcda" "$WORK/c/$n.gcda"; then
             fault "the counters of case $1 were not written, or are not a plain file within their bound"
             rm -rf "$WORK/c"
             return 0
         fi
-        # (read by PRISTINE, whose file it is, 0600 under the runs' umask; root writes the copy)
-        as_user "$PRISTINE" cat "$found" > "$WORK/c/$n.gcda"
-        chmod 644 "$WORK/c/$n.gcda"
         n=$((n + 1))
     done < "$PLAN/library"
     if ls "$WORK/acc"/*.gcda > /dev/null 2>&1; then
         mkdir -m 777 "$WORK/m"
-        if ! tool gcov-tool merge -o "$WORK/m" "$WORK/acc" "$WORK/c" > /dev/null 2>&1; then
+        if ! as_user "$TOOL" 65536 "$WORK/tool.out" "$GCOV_TOOL" merge -o "$WORK/m" "$WORK/acc" "$WORK/c"; then
             fault "the counters of case $1 could not be added"
         fi
         rm -f "$WORK/acc"/*.gcda
         n=0
         while IFS= read -r _; do
-            found=$(find "$WORK/m" -maxdepth 1 -name "$n.gcda" -type f -size "-$((COUNTERS_BYTES / 512 + 1))" 2> /dev/null)
-            if [ -n "$found" ]; then cp "$found" "$WORK/acc/$n.gcda"; else fault "the counters added up for case $1 are missing"; fi
+            take "$TOOL" "$WORK/m" "$n.gcda" "$WORK/acc/$n.gcda" || fault "the counters added up for case $1 are missing"
             n=$((n + 1))
         done < "$PLAN/library"
     else
@@ -259,7 +255,8 @@ play() {
     LIST=$(cat "$PLAN/cases")
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
-    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the library's runs write their counters, and their TMPDIR)
+    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE" "$WORK/t$TOOL"  # (where the library's runs write their counters; the TMPDIRs)
+    CAT=$(command -v cat) GCOV=$(command -v gcov) GCOV_TOOL=$(command -v gcov-tool)
     # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
     #    counters (of the first run). With SANITIZE, once more built with its sanitizers, and whether its answer is the
     #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words.
@@ -299,7 +296,9 @@ play() {
     n=0
     while IFS= read -r file; do
         if [ ! -e "$RESULTS/coverage.fault" ]; then
-            (cd "$SRC" && tool gcov -b --json-format --stdout -o "$WORK/final/$n.o" "$file" 2> /dev/null) > "$RESULTS/coverage$n.json"
+            # (gcov, as TOOL, from the tip's sources' folder; its JSON written by the runner, root's, within COVERAGE_BYTES)
+            as_user "$TOOL" "$COVERAGE_BYTES" "$RESULTS/coverage$n.json" /bin/sh -c 'cd "$1" && exec "$2" -b --json-format --stdout -o "$3" "$4"' \
+                - "$SRC" "$GCOV" "$WORK/final/$n.o" "$file" || fault "gcov could not read the counters of $file"
         fi
         n=$((n + 1))
     done < "$PLAN/library"

@@ -8446,6 +8446,63 @@ def the_proof_judge(registry_root, settings, workdir):
     return proof_judge(registry_root, workdir=workdir, timeout=settings.get("timeout_seconds", 3600))
 
 
+# The figures the tests kind's report holds, whole numbers it counts (docs/tests-judge.md): the tip's cases, the mutants
+# made, played, killed and left out, the lines and branches the tip's cases cover, and what the candidate's case adds.
+TESTS_FIGURES = ("cases", "mutants", "stillborn", "killed_tip", "killed_tip_by_steps", "left_out_tip", "lines_tip", "branches_tip",
+                 "new_lines", "new_branches", "killed_new", "killed_new_by_steps", "left_out_new", "sanitizers")
+
+
+def tests_judge(registry_root, workdir=None, timeout=3600):
+    """The judge of the fifth kind (tools/judge/tests/tests.py, docs/tests-judge.md) as a judge function: the one file a
+    task names, <cases>/<name>.case, is a new case of the project's library (an input and the answer it expects), whose
+    answer is the library's, which covers, in one function, the manifest's floor of new lines or of new branches, and
+    which kills a mutant of the library no case of the tip's kills, all measured in the same judgement as the tip's own
+    cases. Code 0 correct, 1 refused, 2 failure to judge; the report holds whole numbers only (TESTS_FIGURES). The tip
+    against itself is asked with --tip-itself (the library and its mutants built, the tip's cases played: the machine
+    works and the tip's cases are sound). The kind answers no question about the tip as a candidate (it is not of
+    TIP_KINDS: a case the tip does not hold is never one it passes): a new task's case rests on the architect's word.
+    Run by judge_process: at its time the judge is told to stop, and unmounts its memory file systems on the way."""
+    judge_py = Path(registry_root) / "tools/judge/tests/tests.py"
+
+    def run(base, candidate, task, tip, commit, question=False):
+        out = Path(base).parent / "tests.json"
+        command = [sys.executable, str(judge_py), "--tip", str(base), "--budget", str(max(1, timeout - REFERENCE_MARGIN)), "--json", str(out)]
+        for path in task.get("files") or ():
+            command += ["--task-file", str(path)]
+        if workdir:
+            command += ["--workdir", str(workdir)]
+        command += ["--tip-itself"] if commit == tip and not question else ["--candidate", str(candidate)]
+        try:
+            out.unlink()  # never an earlier judgement's report
+        except OSError:
+            pass
+        ran = judge_process(command, timeout)
+        if ran is None:
+            return {"code": 2}
+        try:
+            report = json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            report = None
+        # the judge's own word and its exit status must agree: anything else is a failure to judge
+        code = ran.returncode if isinstance(report, dict) and ran.returncode in (0, 1) and report.get("code") == ran.returncode else 2
+        said = {"code": code, "report": {name: report[name] for name in TESTS_FIGURES
+                                         if code == 0 and type(report.get(name)) is int and 0 <= report[name] < 10 ** 12}}
+        # The judge's own word that its failure is the tip's doing (the library, its mutants or the tip's cases, built and
+        # played before anything of the candidate's): in the report it wrote, which agrees with its exit status.
+        if code == 2 and ran.returncode == 2 and isinstance(report, dict) and report.get("code") == 2 and report.get("fault") == TIP_FAULT:
+            said["fault"] = TIP_FAULT
+        return said
+
+    return run
+
+
+TESTS_CALL = tests_judge  # (the hive's own call of the tests kind, as this file defines it: judge_identity)
+
+
+def the_tests_judge(registry_root, settings, workdir):
+    return tests_judge(registry_root, workdir=workdir, timeout=settings.get("timeout_seconds", 3600))
+
+
 # THE KINDS OF JUDGE. The hive is one and its projects are of several natures: what a verdict is, where the judged
 # code runs and what may accept a candidate are the base's (this file, the same for every project); HOW a candidate is
 # found right or wrong is a kind of judge's; what a project asks of the figures is the project's file. A project names
@@ -8457,7 +8514,8 @@ def the_proof_judge(registry_root, settings, workdir):
 # cannot judge (judging: machine_works), which ends the run's judging. A kind is code of the registry, trusted as this file is; a project's file can name one, never
 # bring one. A kind of TIP_KINDS also takes `question=True`: the tip's own tree is then the candidate's, judged as a
 # candidate's is, and the answer says whether the tip already does what a planned task asks (judging: about_the_tip).
-JUDGES = {"common": the_common_judge, "reference": the_reference_judge, "relay": the_relay_judge, "proof": the_proof_judge}
+JUDGES = {"common": the_common_judge, "reference": the_reference_judge, "relay": the_relay_judge, "proof": the_proof_judge,
+          "tests": the_tests_judge}
 
 
 def judge_of(registry_root, settings, workdir):
@@ -8471,7 +8529,8 @@ def judge_of(registry_root, settings, workdir):
 JUDGE_IMAGES = {"common": ("tools/judge/judge.py", "--tooling", "tree", "--image-only"),
                 "reference": ("tools/judge/reference.py", "--tip", "tree", "--image-only"),
                 "relay": ("tools/judge/relay.py", "--tip", "tree", "--image-only"),
-                "proof": ("tools/judge/proof.py", "--tip", "tree", "--image-only")}
+                "proof": ("tools/judge/proof.py", "--tip", "tree", "--image-only"),
+                "tests": ("tools/judge/tests/tests.py", "--tip", "tree", "--image-only")}  # (the common judge's image, with no package)
 
 
 def judge_image(registry_root, kind, tree, options=None):
@@ -10466,6 +10525,8 @@ TIP_CHANGES_BYTES = 1 << 20  # what the list of the paths that differ between tw
 TIP_COMMITS = 1000  # the most commits between two tips, for an answer to be carried across them
 TIP_JUDGE_FOLDER = "tools/judge"  # the protocol's judge programs, whose digest an answer records (judge_identity)
 TIP_PROOF_FOLDER = "tools/judge/proof"  # the proof kind's own programs, in its digest too (judge_identity)
+TIP_TESTS_FOLDER = "tools/judge/tests"  # the tests kind's own module, commands, runner and toy, in its digest alone (judge_identity)
+KIND_FOLDERS = {"proof": TIP_PROOF_FOLDER, "tests": TIP_TESTS_FOLDER}  # a kind's own folder, hashed into that kind's digest alone
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -10506,9 +10567,10 @@ def judge_identity(registry_root, config):
     (reference_judge, proof_judge, relay_judge or common_judge, as this file defines them), judge_process, which runs
     every kind's program, and what reads the kind's answer into codes and figures (JUDGE_READERS and the kind's
     KIND_READERS: the_<kind>_judge, judge_figures and what it reads for the common kind, the constants they use), as this
-    run holds them; for the proof kind, also every file of its own folder
-    (TIP_PROOF_FOLDER, at any depth, its tests aside, and what Python or Lake leave there aside, __pycache__ and .lake:
-    the runner, the two programs, the list of kinds, the image, the canary); settings: the project's judge settings
+    run holds them; for the proof and tests kinds, also every file of its own folder (KIND_FOLDERS: TIP_PROOF_FOLDER,
+    TIP_TESTS_FOLDER, at any depth, its tests aside, and what Python or Lake leave there aside, __pycache__ and .lake: the
+    proof kind's runner, two programs, list of kinds, image and canary; the tests kind's module, commands, runner, step
+    budget and toy); the other kinds' digests read neither folder; settings: the project's judge settings
     (settings_digest). An answer is carried to another run only under the same two: a judge changed since may answer
     otherwise."""
     return judge_code_digest(registry_root, config), settings_digest(config)
@@ -10521,7 +10583,8 @@ JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN", "JUDGE_STOP_SECONDS"
 KIND_READERS = {"common": ("the_common_judge", "judge_figures", "exact_values", "figure_key", "SUSPECT_KINDS", "EXACT_PREFIXES", "PROOF"),
                 "reference": ("the_reference_judge",),
                 "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST"),
-                "proof": ("the_proof_judge",)}
+                "proof": ("the_proof_judge",),
+                "tests": ("the_tests_judge", "TESTS_FIGURES")}
 # What the kinds' calls, judge_process, the readers above and the judging step's own reading of an answer (judging: ask)
 # name in this file and leave out of the digest, each for its reason: none of them reads a judge's answer. A test holds
 # every name they reach to the readers, the calls, or this list: a reader added later cannot be left out unseen. What
@@ -10541,8 +10604,7 @@ def judge_code_digest(registry_root, config):
     """judge_identity's first digest: the hive's judge code for the project's kind, as this run holds it (also a judge
     version's first part: judge_version)."""
     kind = config["judge"]["kind"]
-    proof = kind == "proof"
-    call = {"proof": PROOF_CALL, "relay": RELAY_CALL, "common": COMMON_CALL}.get(kind, REFERENCE_CALL)
+    call = {"proof": PROOF_CALL, "relay": RELAY_CALL, "common": COMMON_CALL, "tests": TESTS_CALL}.get(kind, REFERENCE_CALL)
     digest = hashlib.sha256(inspect.getsource(call).encode())
     digest.update(b"\0" + inspect.getsource(judge_process).encode())
     for name in JUDGE_READERS + KIND_READERS.get(kind, KIND_READERS["reference"]):
@@ -10553,8 +10615,8 @@ def judge_code_digest(registry_root, config):
     for path in sorted(folder.iterdir(), key=lambda p: p.name) if folder.is_dir() else ():
         if path.is_file() and not path.is_symlink() and not path.name.startswith("test_"):
             digest.update(b"\0" + path.name.encode("utf-8", "surrogateescape") + b"\0" + path.read_bytes())
-    folder = Path(registry_root) / TIP_PROOF_FOLDER
-    if proof and folder.is_dir() and not folder.is_symlink():
+    folder = Path(registry_root) / KIND_FOLDERS.get(kind, TIP_PROOF_FOLDER)
+    if kind in KIND_FOLDERS and folder.is_dir() and not folder.is_symlink():
         kept = (p for p in folder.rglob("*") if p.is_file() and not p.is_symlink() and not {"__pycache__", ".lake"} & set(p.relative_to(folder).parts))
         for path in sorted(kept, key=lambda p: p.relative_to(folder).as_posix()):
             if not path.name.startswith("test_"):
@@ -11926,7 +11988,9 @@ REPOSITORY_SETTINGS = (("default-branch", "Settings, General, \"Default branch\"
                        ("pull-requests", "Settings, Actions, General, \"Allow GitHub Actions to create and approve pull requests\""),
                        ("rulesets", "Settings, Rules, Rulesets"))
 HOLDS = "docs/hosting.md, \"What a project holds\""
-JUDGE_MODULES = {"common": "judge", "reference": "reference", "relay": "relay", "proof": "proof"}  # each kind's module in the hive's tools/judge
+# Each kind's module in the hive's tools/judge; a kind with a folder of its own names its module by its path there
+# (tests/tests: tools/judge/tests/tests.py), which judge_module loads by that path.
+JUDGE_MODULES = {"common": "judge", "reference": "reference", "relay": "relay", "proof": "proof", "tests": "tests/tests"}
 # What each kind's judge mounts for its containers (container.mount_point: as root, or through sudo -n), and so why measure
 # tries a mount before it starts (mount_trial); a kind whose judge mounts nothing is not named (TestTheMeasure reads the judges'
 # code for the calls).
@@ -11934,7 +11998,8 @@ JUDGE_MOUNTS = {"common": "a memory file system for each execution of the built 
                 "reference": "a memory file system for each container's output, cases and answers (reference.bounded_folder)",
                 "relay": "a memory file system for each phase (relay.Judgement, reference.bounded_folder)",
                 "proof": "a memory file system for each judgement's workspace, its statements and its first step (proof.scratch, proof.seal, "
-                         "proof/run.py)"}
+                         "proof/run.py)",
+                "tests": "a memory file system for each container's binaries, work and results (tests/tests.py: bounded_folder)"}
 ONLY_ON_LINUX_DOCTOR = ("the doctor runs on Linux only, as the hive's run does (each git it starts is bounded in a way other systems "
                         "do not offer): run it on a Linux machine, in a Linux container or in a cloud session")
 
@@ -12024,7 +12089,21 @@ def judge_module(registry, name):
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     sys.path.insert(0, folder)
     try:
-        return importlib.import_module(name)
+        if "/" not in name:
+            return importlib.import_module(name)
+        # A kind's module in a folder of its own (tests/tests): loaded by its path, under a name of its own, so that no
+        # folder of tools/judge is taken for it, nor it for another module.
+        key = "bee_judge_" + name.replace("/", "_")
+        if key not in sys.modules:
+            spec = importlib.util.spec_from_file_location(key, Path(folder) / f"{name}.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[key] = module
+            try:
+                spec.loader.exec_module(module)
+            except BaseException:
+                del sys.modules[key]
+                raise
+        return sys.modules[key]
     finally:
         sys.dont_write_bytecode = before
         sys.path[:] = saved
@@ -12662,7 +12741,7 @@ def first_task_lines(repo, commit, read_at, judge, units, unit_file, files, most
                      + (f", {skipped} row(s) skipped (a header, or a name other than letters, digits, - and _)" if skipped else "")
                      + ". Each TASK holds no id: write its id, title, context, size and tier before it goes into the tasks file.")
     if files:
-        if judge in ("reference", "proof"):
+        if judge in ("reference", "proof", "tests"):
             raise HiveError("--files lists functions for a goal on a figure, whose judge is of kind common or relay")
         if not 1 <= most <= FUNCTIONS_MOST:
             raise HiveError(f"--most: from 1 to {FUNCTIONS_MOST}")
@@ -15745,8 +15824,17 @@ def doctor_judge(out, seen):
                 problems.append(f"the tip holds a folder at {path}, where a proof file goes")
             elif entries.get(path, (None,))[0] not in ("100644", "100755"):
                 unwritten.append(name)
+    if kind == "tests":
+        # The library and the driver, plain files of the tip, and the include folders, folders of it (the judge copies them
+        # as the reference kind copies its paths); the folder of the cases holds no folder at a case's path.
+        problems += as_the_judge_copies(entries, manifest["library"] + manifest["driver"] + manifest["include"], "its library, driver and "
+                                        "include folders", reference)
+        problems += [f"its {what} {path} is not a plain file of the tip" for what in ("library", "driver") for path in manifest[what]
+                     if entries.get(path, (None,))[0] not in ("100644", "100755")]
+        problems += [f"its include folder {path} is not a folder of the tip" for path in manifest["include"] if not inside(entries, path + "/")]
     written = [*[path for unit in units.values() for path in unit["files"]], *manifest.get("program", []),
-               *(module.proof_file(name) for name in manifest.get("statements", []))]
+               *(module.proof_file(name) for name in manifest.get("statements", [])),
+               *([module.case_path(manifest, "a-new-case")] if kind == "tests" else [])]
     for path in written:
         if protected(path, config["protected"]) or any(protected(name, config["protected"]) for name, _, _ in inside(entries, path)):
             problems.append(f"{path} is protected: a candidate writes it, and a contribution that changes a protected path is refused")
@@ -16387,6 +16475,7 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
     if seen.tasks is None:
         out.say("CANNOT", "judge-tasks", "the tasks do not load")
         return
+    held = tree_entries(seen.repo, seen.tip) if kind == "tests" and seen.tip is not None else {}
     problems = []
     for task_id, task in seen.tasks.items():
         if task.get("closed"):
@@ -16403,13 +16492,24 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
             problems.append(f"{task_id} names a file that is not under the program")
         elif kind == "proof" and files not in [[module.proof_file(name)] for name in manifest["statements"]]:
             problems.append(f"{task_id}: its files are not exactly one, {module.PROOFS}/<statement>.lean, for a statement of the manifest")
+        elif kind == "tests":
+            try:
+                path = module.case_of(files, manifest)
+            except module.JudgeError:
+                problems.append(f"{task_id}: its files are not exactly one, {manifest['cases']}/<name>.case")
+                continue
+            if (task.get("goal") or {"kind": "correct"}).get("kind") != "correct":
+                problems.append(f"{task_id}: its goal is not « correct »: the tests judge gives no figure a goal could ask")
+            elif path in held:
+                problems.append(f"{task_id}: the tip holds {path} already, and the judge refuses a case the tip holds")
     for problem in problems[:8]:
         out.say("WRONG", "judge-tasks", f"{problem}: the judge refuses to judge it (docs/{kind}-judge.md)")
     if len(problems) > 8:
         out.say("WRONG", "judge-tasks", f"{len(problems) - 8} more open task(s) the judge refuses to judge")
     if not problems:
         out.say("OK", "judge-tasks", "each open task is one the judge takes" + {"reference": ": a unit of the manifest, with exactly its files",
-                                                                              "proof": ": the proof file of one statement of the manifest"}.get(kind, ": its files under the program"))
+                                                                              "proof": ": the proof file of one statement of the manifest",
+                                                                              "tests": ": one new case file, its goal « correct »"}.get(kind, ": its files under the program"))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -16458,7 +16558,7 @@ def judge_trees(repo, judge, folder, tip, tree, task, commit, history=(), read=N
         shutil.rmtree(folder, ignore_errors=True)
 
 
-JUDGE_REPORTS = ("judge.json", "reference.json", "relay.json", "proof.json")  # what each kind's judge writes beside the tip's tree (common_judge, reference_judge, relay_judge, proof_judge)
+JUDGE_REPORTS = ("judge.json", "reference.json", "relay.json", "proof.json", "tests.json")  # what each kind's judge writes beside the tip's tree (common_judge, reference_judge, relay_judge, proof_judge, tests_judge)
 
 
 def judges_reason(folder):
@@ -16478,13 +16578,18 @@ PROOF_STEPS = ("workspace", "statements", "compile", "verify", "kernel")  # the 
 PROOF_BOUNDED = ("statements", "compile", "verify", "kernel")  # those of them the manifest's seconds bound
 
 
+TESTS_STEPS = ("build", "tip_play", "new_play")  # the tests judge's containers, as its report times them
+
+
 def judges_seconds(folder):
     """The seconds each step took, as the proof judge's report says them in the folder of one judgement (« seconds »:
-    {step: seconds}, PROOF_STEPS alone, numbers alone); {} where it says none."""
-    status, report = read_untrusted(Path(folder) / "proof.json", STATE_BYTES)
-    seconds = report.get("seconds") if status == "ok" and isinstance(report, dict) else None
-    return {step: value for step, value in seconds.items() if step in PROOF_STEPS and number(value) and 0 <= value < 1e6} \
-        if isinstance(seconds, dict) else {}
+    {step: seconds}, PROOF_STEPS alone, numbers alone), or the tests judge's (TESTS_STEPS); {} where it says none."""
+    for name, steps in (("proof.json", PROOF_STEPS), ("tests.json", TESTS_STEPS)):
+        status, report = read_untrusted(Path(folder) / name, STATE_BYTES)
+        seconds = report.get("seconds") if status == "ok" and isinstance(report, dict) else None
+        if isinstance(seconds, dict):
+            return {step: value for step, value in seconds.items() if step in steps and number(value) and 0 <= value < 1e6}
+    return {}
 
 
 MEASURE_PROOFS = 20  # the most proofs of the project's own a proof project's measure judges as candidates, besides the canary
@@ -16671,6 +16776,8 @@ def measure_tasks(kind, manifest, config, tasks):
     name = f"{config['project']}-measure"
     if kind == "relay":
         return [{"id": name, "files": list(manifest["program"])}]
+    if kind == "tests":  # (the tip against itself: the library and its mutants built, the tip's cases played; no case is read)
+        return [{"id": name, "files": [f"{manifest['cases']}/{config['project']}-measure.case"]}]
     if kind == "proof":
         named = sorted({path for task in tasks.values() if not task.get("closed") for path in task.get("files") or ()}
                        & {f"Proofs/{statement}.lean" for statement in manifest["statements"]})
@@ -16971,6 +17078,24 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
                     + (": a step may be stopped by the machine before its own bound" if manifest["memory_mb"] > memory else "")
                     + ". The run judges on another machine, and the canary passes on any: bounds the run's machine cannot give stop honest "
                       "proofs at a limit, each a failure to judge counted against its deal (docs/hosting.md, \"Measuring a project\")")
+    elif kind == "tests":
+        timed = [said for said in (steps or ([], []))[0] if said]
+        if not timed or manifest is None:
+            out.say("CANNOT", "steps", "the tests judge's reports said the time of no container")
+        else:
+            for step, key in (("build", "build_seconds"), ("tip_play", "play_seconds")):
+                took = max((said.get(step, 0) for said in timed), default=0)
+                low, high = module.NUMBERS[key]
+                out.say("WRONG" if took > manifest[key] else "OK", f"step-{step}",
+                        f"the {step.replace('_', ' ')} took {took:g} s at most over {len(timed)} judgement(s); the manifest gives it {manifest[key]} s ({key})")
+                proposed[key] = min(high, max(low, math.ceil(factor * took)))
+                lines.append(f"judge.tests.{key}: propose {proposed[key]}. Rule: {factor} times the {took:g} s the {step.replace('_', ' ')} took on "
+                             f"this machine, within the kind's {low} to {high}; the manifest says {manifest[key]}. A candidate's play is one case on "
+                             "the mutants the tip's cases leave alive, far less than the tip's; more cases at the tip make the tip's play longer, "
+                             "and a runner may be slower than this machine. The architect decides.")
+        out.say("NOTE", "window", f"a judgement of this kind is its three containers at their bounds at worst (build_seconds + 2 x play_seconds "
+                                  f"+ {3 * 10} s), held to the hive's {JUDGEMENT_SECONDS_LEAST} to {JUDGEMENT_SECONDS_MOST} s less its "
+                                  f"{REFERENCE_MARGIN} s")
     elif kind == "common":
         out.say("CANNOT", "phases", "the common judge's plug-in measures the project's own figures; no bound of a phase is the hive's to propose")
     durations = [seconds for _, code, _, seconds, _, _ in runs if code in (0, 1)]
@@ -16981,7 +17106,7 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
                 f"of which the judge has {own} s (it keeps {REFERENCE_MARGIN} s for its own copies and checks)"
                 + (": a judgement as long runs out of time on the run, the tip's against itself too" if longest > own else ""))
         floor = 0
-        if manifest is not None and kind in ("relay", "reference", "proof"):
+        if manifest is not None and kind in ("relay", "reference", "proof", "tests"):
             now_floor, floor = module.budget(manifest) + REFERENCE_MARGIN, module.budget(proposed) + REFERENCE_MARGIN
             lines.append(f"judge.{kind}: the manifest's worst case (the kind's own budget) is {module.budget(manifest)} s with its bounds as they "
                          f"are, and {module.budget(proposed)} s with the bounds proposed; the judge gives it the time of a judgement less its "
@@ -17124,6 +17249,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
                          "itself, at the tip's own bound",
                 "reference": "as a candidate (its unit not written yet, for instance): a refusal gives no figure",
                 "proof": "against itself (the kind's canary)",
+                "tests": "against itself (a tip's case answered otherwise than it says, for instance)",
                 "common": "against itself"}[kind] + f", after {seconds:.0f} s (a refusal stops sooner than a whole judgement){said}")
     if getattr(args, "fakes", False):
         def ask_fake(task, path, content):

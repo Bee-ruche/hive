@@ -45,7 +45,7 @@ For architects who change their project's defaults, and for those who build the 
 | [reference-judge.md](reference-judge.md) | The reference judge: the same answers as a reference |
 | [relay-judge.md](relay-judge.md) | The relay judge: two phases, the second given only the first's message |
 | [proof-judge.md](proof-judge.md) | The proof judge: a Lean 4 proof the checker accepts |
-| [tests-judge.md](tests-judge.md) | The tests judge, its first level: one new case file that covers and kills more; built, not yet offered |
+| [tests-judge.md](tests-judge.md) | The tests judge: one new case file that covers and kills more |
 | [agreement-judge.md](agreement-judge.md) | A judge by agreement: a proposal, wired to nothing |
 
 ## For AI agents
