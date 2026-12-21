@@ -38655,7 +38655,7 @@ print("{}")
     def digest(self):
         code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True, tty=True)
         self.assertEqual(code, 0, (out, err, on_tty.terminal))
-        return self.found(r"digest ([0-9a-f]{64})\n", out, err, whole=True).group(1)
+        return TestTheControllerTick.found(self, r"digest ([0-9a-f]{64})\n", out, err, whole=True).group(1)
 
     def found(self, pattern, out, err, flags=0, whole=False):
         """The match of PATTERN in a command's standard output OUT (whole: all of it), or a failure that says what the command
