@@ -1050,11 +1050,39 @@ class TestTheBugsVerdict(unittest.TestCase):
             for ran in (self.ran(b"f", b"f", b"f", ends=("exit:0", "exit:0", word)), self.ran(b"f", b"f", b"f", plain=["signal:11", word])):
                 with self.subTest(ran):
                     with self.assertRaises(JudgeError) as caught:
-                        tests.no_machine_end(ran, JudgeError, "bugs/x.case")
+                        tests.no_machine_end(ran, "bugs/x.case")
                     self.assertNotIsInstance(caught.exception, tests.TipFault)
-                    with self.assertRaises(tests.TipFault):
-                        tests.no_machine_end(ran, tests.TipFault, "the tip's bug x")
-        tests.no_machine_end(self.ran(b"f", ends=("steps", "long", "signal:6"), plain=["exit:0", "steps"]), JudgeError, "bugs/x.case")
+        tests.no_machine_end(self.ran(b"f", ends=("steps", "long", "signal:6"), plain=["exit:0", "steps"]), "bugs/x.case")
+
+    def test_a_tips_bug_the_machine_ended_is_unread_never_a_fault(self):
+        """The clock, the memory bound or a kill on the reported library, or on the library itself beside a stack overflow:
+        no key, not fixed, counted apart; a run that could not be set up is the machine's failure, never the tip's fault."""
+        def shown(*ran):
+            manifest, bugs = {**MANIFEST, "bugs": BUGS}, [(f"b{number}", b"") for number in range(len(ran))]
+            with mock.patch.object(tests, "play_bugs", lambda *_: list(ran)), mock.patch.dict(tests.STATE, {"seconds": {}}), \
+                    mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
+                return tests.still_shown(None, None, None, manifest, bugs, {"lib/calc.c"}), dict(tests.FIGURES)
+        over = {"kind": b"stack-overflow", "ends": ("exit:86",)}
+        read = self.ran(b"f", ends=("exit:86",))
+        for word in ("clock", "oom", "killed"):
+            for unread in (self.ran(b"g", ends=(word,)), self.ran(b"g", plain=["signal:11", word], **over), self.ran(b"g", plain=[word, "signal:11"], **over)):
+                with self.subTest(unread):
+                    self.assertEqual(shown(read, unread, self.ran(b"g", ends=("exit:0",))), (
+                        {"b0": ("heap-buffer-overflow", "lib/calc.c", "f")}, {"bugs_tip": 3, "bugs_fixed": 1, "bugs_unread": 1}))
+        for failed in (self.ran(b"g", ends=("setup",)), self.ran(b"g", plain=["clock", "setup"], **over)):
+            with self.subTest(failed), self.assertRaises(JudgeError) as caught:
+                shown(read, failed)
+            self.assertNotIsInstance(caught.exception, tests.TipFault)
+
+    def test_the_tips_bug_files_fit_one_play_at_their_worst(self):
+        """Bounds of the manifest alone: three runs a file, each to its clock and a second more."""
+        manifest = {**MANIFEST, "run_seconds": 9, "play_seconds": 600}
+        self.assertEqual((tests.bug_seconds(manifest), tests.bugs_fit(20, manifest), tests.bugs_fit(21, manifest)), (30, True, False))
+        self.assertFalse(tests.bugs_fit(20, {**manifest, "play_seconds": 599}))
+        with mock.patch.object(tests, "BUGS_OFFERED", True):
+            tests.check_manifest({**manifest, "play_seconds": 30, "bugs": BUGS})
+            with self.assertRaises(JudgeError):
+                tests.check_manifest({**manifest, "play_seconds": 29, "bugs": BUGS})
 
 
 # Bugs planted in a copy of the toy: an input « !<letter>... » takes calc_eval to one of them.
@@ -1254,11 +1282,6 @@ class TestBugsTurnedDown(BugsLevel):
         code, report = self.ask(tip, "!t")
         self.assertEqual((code, report.get("fault")), (2, None), report)
         self.assertIn("is stopped at its time bound (a failure to judge)", report["reason"])
-        self.hold(tip, "slow", "!t")
-        for itself in (False, True):
-            code, report = self.ask(tip, "!v", itself=itself)
-            self.assertEqual((code, report.get("fault")), (2, "tip"), report)
-            self.assertIn("the tip's bug slow: the library's run on its input is stopped at its time bound", report["reason"])
 
     def test_a_library_the_sanitizers_build_fails_on_is_the_tips_fault(self):
         """Never « played without », as the data level does: a bug's question has nothing else to go by."""
@@ -1295,6 +1318,30 @@ class TestBugsAtTheTip(BugsLevel):
         self.hold(tip, "second", "!u")
         report = self.turned_down(tip, "!v", "2 bugs of the tip still show, and the manifest's bugs allow 2")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (4, 2), report)
+
+    def test_a_bug_file_that_runs_to_the_clock_stops_nothing(self):
+        """At the tip, it is unread: no fault, neither for a candidate beside it nor for the tip against itself; it may
+        still show its bug, so it counts towards « most »."""
+        tip = self.plant(held={"slow": "!t", "first": "!h123"}, run_seconds=1, bugs={**BUGS, "most": 3})
+        report = self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (2, 0, 1), report)
+        code, report = self.ask(tip, "!v", itself=True)
+        self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (0, 2, 0, 1), report)
+        self.hold(tip, "second", "!u")
+        self.turned_down(tip, "!v", "3 bugs of the tip still show (1 of them unread, their runs ended by the clock or the memory bound)")
+
+    def test_no_more_bug_files_than_one_play_holds_at_their_worst(self):
+        """Told before anything runs, at the exact edge: three files of 6 seconds fit 18, not 17. The tip against itself is
+        no fault for it."""
+        fits = self.plant("fits", held={"one": "!h123", "two": "1+1"}, run_seconds=1, play_seconds=18)
+        self.taken(fits, "!v", "undefined: signed integer overflow in lib/calc.c, function over")
+        short = self.plant("short", held={"one": "!h123", "two": "1+1", "three": "2+2"}, run_seconds=1, play_seconds=23)
+        with mock.patch.object(tests, "LAUNCH", side_effect=AssertionError("nothing is built or run")):
+            self.turned_down(short, "!v", "the tip holds 3 bug files, and one more would not fit play_seconds (23), at up to 6 s each: the project "
+                                          "must take its fixed bugs out of bugs/, or raise play_seconds")
+        over = self.plant("over", held={name: f"!h{name}" for name in ("one", "two", "three", "four")}, run_seconds=1, play_seconds=23)
+        code, report = self.ask(over, "!v", itself=True)
+        self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"]), (0, 4, 0), report)
 
     def test_a_stack_overflow_known_or_no_longer_the_librarys(self):
         tip = self.plant(held={"deep": "!S"})
@@ -1357,7 +1404,7 @@ class TestTheDataLevelBesideBugs(BugsLevel):
     def test_the_tip_against_itself_gives_the_same_figures_beside_its_bugs(self):
         reports = [self.judge(tip=tip, itself=True) for tip in self.two_tips(held={"first": "!h123"})]
         figures = [{name: value for name, value in report.items() if type(value) is int} for _, report in reports]
-        self.assertEqual({**figures[0], "bugs_tip": 1, "bugs_fixed": 0}, figures[1], reports)
+        self.assertEqual({**figures[0], "bugs_tip": 1, "bugs_fixed": 0, "bugs_unread": 0}, figures[1], reports)
         self.assertEqual(figures[0]["code"], 0, reports)
 
 
@@ -1415,6 +1462,12 @@ static void hostile(const char *text, size_t size)
         snprintf(other, sizeof other, "%s/other", folder);
         leave(other, text, size, 0);
         break;
+    case 'B':  /* every process it may have, to its clock (as a user of its own; else one alone) */
+        while (getuid() >= 61000 && getuid() < 62000)
+            if (fork() < 0)
+                usleep(100);
+        for (;;)
+            pause();
     case 'j':  /* what a later run would find: files, folders it may not enter, a process that goes on writing there */
         for (i = 1; i < 200; i++) {
             snprintf(path, sizeof path, "%s/r.%d", folder, i);
@@ -1469,6 +1522,12 @@ class TestBugsHostile(BugsLevel):
         report = self.turned_down(tip, "!h1234", "the tip's bug b-honest shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (2, 1), report)
         self.taken(tip, "!o", "heap-buffer-overflow in lib/calc.c, function other_past")
+
+    def test_a_bug_file_that_takes_every_process_it_may_stops_nothing(self):
+        """The runner that ends such a run needs processes of its own: a tip's bug file never takes them all."""
+        tip = self.hostile_tip(held={"a-hostile": FORGED.format("other_past") + "B", "b-honest": "!h123"}, run_seconds=1)
+        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest shows it already")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (2, 0, 1), report)
 
 
 @unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
@@ -1567,6 +1626,8 @@ class TestBugsInTheJudgesContainers(BugsLevel):
 
     test_anything_but_one_plain_file_is_no_report_in_containers = TestBugsHostile.test_anything_but_one_plain_file_is_no_report
     test_a_hostile_bug_file_changes_nothing_of_another_in_containers = TestBugsHostile.test_a_hostile_bug_file_changes_nothing_of_another
+    test_a_bug_file_that_takes_every_process_it_may_stops_nothing_in_containers = \
+        TestBugsHostile.test_a_bug_file_that_takes_every_process_it_may_stops_nothing
     hostile_tip = TestBugsHostile.hostile_tip
 
 

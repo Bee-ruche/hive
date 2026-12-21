@@ -156,6 +156,7 @@ TOOL=62000
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
 REPORT_BYTES=262144  # the most a sanitizer's report may weigh (tests.REPORT_BYTES)
+RUN_PROCESSES=32  # the most processes a run of a bug file may have at once
 
 run() {
     # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
@@ -371,6 +372,9 @@ bugs() {
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     mkdir "$RESULTS/r"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports, or their counters; their TMPDIR)
+    # (a run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
+    # bug file would then stop every play. The limit never holds root; a stand-in, one user for all, has none.)
+    [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
     : > "$WORK/tool.out"  # (made before any run: a run that fills WORK keeps the kind's tools from nothing)
     OPTIONS="exitcode=86:log_path=$WORK/g/r:halt_on_error=1:print_stacktrace=1"
     for c in $(cat "$PLAN/cases"); do

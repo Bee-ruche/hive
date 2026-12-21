@@ -289,10 +289,11 @@ that is `input <n>\n`, the input, `\nreport\n`, and nothing after. It says nothi
 case file's form (`answer`) is refused there, and this one is refused under the folder of the cases.
 
 **What is accepted.** Before anything runs: the candidate's tree is the tip's plus that one new file; the file has the
-form; its input is that of no case and of no bug file of the tip; the tip holds fewer than `cases_most` bug files. Then, on
-the library and driver built with both sanitizers (`reported`), all of these:
+form; its input is that of no case and of no bug file of the tip; the tip holds fewer than `cases_most` bug files; and the
+tip's bug files with this one more fit one play ("The bound on bug files", below). Then, on the library and driver built
+with both sanitizers (`reported`), all of these:
 
-1. Fewer than `most` of the tip's bug files still show their bug.
+1. Fewer than `most` of the tip's bug files still show their bug, or are unread (below).
 2. The input is played three times; each run ends with status 86 and leaves one report, of a kind of the list below.
 3. The report's place is in the library. Its first stack is read from the top (a later one, where the memory was
    allocated or freed, never is); frames that name no file, or a file that is not the project's (the C library's, the
@@ -318,22 +319,37 @@ the second once the first is fixed. The kinds are a closed list:
 driver, or at a place the judge cannot read; a bug the tip already shows, by the same input or by another; `most` reached;
 an input past the step budget (the sanitized library's, four times `steps`), past its answer's bound, or ended by a
 signal the sanitizers do not report (`abort()`, for one); a stack overflow under the sanitizers alone. An allocation of an
-absurd size that fails is no report by itself: a null pointer then read is one. An input whose run the clock or the memory
-bound ends, a run ended by a kill the runner did not send, and one that could not be set up, are failures to judge (2), as
-everywhere in the kind.
+absurd size that fails is no report by itself: a null pointer then read is one. A candidate's input whose run the clock or
+the memory bound ends, a run ended by a kill the runner did not send, and one that could not be set up, are failures to
+judge (2), as everywhere in the kind.
 
 **The life of a bug.** An accepted bug file is at the tip, and its key is taken as long as it shows: each bug question,
 and the tip against itself, plays the tip's bug files again, once each. Once the library is fixed, its report no longer
 comes: the file is then counted as fixed (`bugs_fixed`), its key is free, it no longer counts towards `most`, and nothing is
 at fault. The architect moves its input to the folder of the cases, as an ordinary case with the answer it now has, or
-removes the file. A bug file of the tip that is ill-formed, or whose run the clock or the memory bound ends, is the tip's
-fault, as is a library that cannot be built with both sanitizers: a bug question is never played without them. Two bug files
-of the tip that show the same key are no fault.
+removes the file. A bug file of the tip that is ill-formed is the tip's fault, as is a library that cannot be built with both
+sanitizers: a bug question is never played without them. Two bug files of the tip that show the same key are no fault.
+
+**A bug file never stops the project**, whatever its input makes the library do. One of the tip's whose run the clock, the
+memory bound or a kill the runner did not send ends (or a run of the library itself, played beside a stack overflow) is
+**unread**: no key is known from it, and it is no fault. It may still show its bug, so it counts towards `most`, and in
+`bugs_unread`, never in `bugs_fixed`. A run that could not be set up stays a failure to judge, the machine's. A run's user
+has at most 32 processes at once: none takes those the runner needs to end it.
+
+**The bound on bug files.** One play holds all the tip's bug files, one after the other, and ends within `play_seconds`.
+At its worst a bug file takes three runs (one with the sanitizers, two of the library itself), each to its clock, and the
+judge counts one second more a run for what it does around it. So a bug candidate is refused, before anything runs, unless
+
+`(bug files at the tip + 1) × 3 × (run_seconds + 1) ≤ play_seconds`
+
+With `run_seconds` 10 and `play_seconds` 600, that is 18 bug files in the folder, the fixed ones included: the refusal
+says that the project must take its fixed bugs out of the folder, or raise `play_seconds`. A manifest under which not even one
+fits is a failure to judge. For the tip against itself the same sum is no fault by itself.
 
 **One judgement.** Three containers at most, within the same budget. A candidate's: the build (the library, the library with
 both sanitizers, no mutant), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's cases,
 the tip's bug files. The figures, in whole numbers: `bugs_tip` (the bug files the tip holds), `bugs_fixed` (those that show
-no bug any more) and, on acceptance, `bug` and `bug_report` (1).
+no bug any more), `bugs_unread` and, on acceptance, `bug` and `bug_report` (1).
 
 **Who writes what.** The runs are the library's user's, through the runner, as in "Who writes what". The sanitizers write
 their report in a folder that user can write, emptied before every run. Once no process of that user is left, the shell

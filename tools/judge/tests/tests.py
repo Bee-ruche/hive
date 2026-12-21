@@ -89,6 +89,10 @@ BUGS_FIELDS = {"folder", "most", "references"}
 BUGS_MOST = (1, 1000)      # the bounds of the manifest's bugs.most
 REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
 REPORT_RUNS = 3            # a candidate's input on the reported library; a tip's bug file is played once
+# The most a tip's bug file may take of its play (bugs_fit): one run on the reported library, two of the library itself, each
+# to its clock, and beside each what the kind does around it (0.15 s at most measured, whatever the run left behind).
+BUG_RUNS = 3
+RUN_OVERHEAD = 1
 STATE = {}            # what the report says of a judgement that stops: the step, the case
 FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
 TMPFS = True          # bounded folders as memory file systems (False only in the tests' own copy, test_tests.py)
@@ -128,11 +132,22 @@ def check_manifest(raw):
     if set(manifest["library"]) & set(manifest["driver"]):
         raise JudgeError("the manifest: a file is both the library's and the driver's")
     if "bugs" in raw:
-        manifest["bugs"] = check_bugs(raw["bugs"], sources + ["bee", manifest["cases"]])
+        manifest["bugs"] = check_bugs(raw["bugs"], manifest, sources + ["bee", manifest["cases"]])
     return manifest
 
 
-def check_bugs(raw, others):
+def bug_seconds(manifest):
+    """The most one bug file of the tip may take, in seconds: BUG_RUNS runs, each to its clock."""
+    return BUG_RUNS * (manifest["run_seconds"] + RUN_OVERHEAD)
+
+
+def bugs_fit(count, manifest):
+    """Whether so many bug files at the tip fit one play, each at its worst: bounds of the manifest alone, no clock read. So
+    no bug files, whatever their runs do, can add up to a play that never ends in time."""
+    return count * bug_seconds(manifest) <= manifest["play_seconds"]
+
+
+def check_bugs(raw, manifest, others):
     """The manifest's `bugs`: {"folder": where the bug files are, apart from every path of `others`, "most": how many
     bugs may still show at the tip, "references": [], the one value this lot takes}."""
     if not isinstance(raw, dict) or set(raw) != BUGS_FIELDS:
@@ -143,6 +158,9 @@ def check_bugs(raw, others):
         raise JudgeError("the manifest's bugs: a folder of its own, apart from the cases, the library, its headers, the driver and bee/")
     if raw["references"] != []:
         raise JudgeError("the manifest's bugs: references: [] alone (a bug shown by references is not built yet)")
+    if not bugs_fit(1, manifest):
+        raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) holds not one bug file, which may take "
+                         f"{bug_seconds(manifest)} s")
     return {"folder": raw["folder"], "most": reference.whole(raw["most"], BUGS_MOST, "bugs: most"), "references": []}
 
 
@@ -976,6 +994,9 @@ def judge_bug(args, manifest, path, cases, work):
         raise Refusal(f"{path}: the same input as the tip's {same}: it adds nothing")
     if len(bugs) + 1 > manifest["cases_most"]:
         raise Refusal(f"the tip holds as many bug files as the manifest's cases_most ({manifest['cases_most']}): no bug more is taken")
+    if not bugs_fit(len(bugs) + 1, manifest):
+        raise Refusal(f"the tip holds {len(bugs)} bug files, and one more would not fit play_seconds ({manifest['play_seconds']}), at up to "
+                      f"{bug_seconds(manifest)} s each: the project must take its fixed bugs out of {manifest['bugs']['folder']}/, or raise play_seconds")
 
     STATE["step"] = 2
     steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
@@ -993,15 +1014,17 @@ def judge_bug(args, manifest, path, cases, work):
             raise TipFault(f"the build: {clean(str(error), 200)}") from None
         STATE["step"] = 4
         shown = still_shown(steps, built, kind, manifest, bugs, files)
-        if len(shown) >= manifest["bugs"]["most"]:
-            raise Refusal(f"{len(shown)} bugs of the tip still show, and the manifest's bugs allow {manifest['bugs']['most']}: they are fixed "
-                          "before another is taken")
+        unread = FIGURES["bugs_unread"]
+        if len(shown) + unread >= manifest["bugs"]["most"]:
+            raise Refusal(f"{len(shown) + unread} bugs of the tip still show" + (f" ({unread} of them unread, their runs ended by the clock or the "
+                          "memory bound)" if unread else "") + f", and the manifest's bugs allow {manifest['bugs']['most']}: they are fixed before "
+                          "another is taken")
         STATE["step"] = 5
         started = time.monotonic()
         (ran,) = play_bugs(steps, built, kind, manifest, [given], REPORT_RUNS, JudgeError, "the candidate's bug")
         STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
     STATE["step"] = 6
-    no_machine_end(ran, JudgeError, path)
+    no_machine_end(ran, path)
     key = candidate_key(ran, manifest, files, path)
     known = next((name for name, theirs in shown.items() if theirs == key), None)
     if known is not None:
@@ -1016,12 +1039,12 @@ def judge_bug(args, manifest, path, cases, work):
 PlayedBug = collections.namedtuple("PlayedBug", "ends reports plain")
 
 
-def no_machine_end(ran, machine, what):
-    """A bug file's run ended by the clock, the memory bound, a kill the runner did not send, or that could not be set up:
-    `machine`'s (a failure to judge; the tip's fault on a tip's bug)."""
+def no_machine_end(ran, what, words=NO_ANSWER):
+    """A failure to judge where one of a bug file's runs ended in one of `words`: by the clock, the memory bound or a kill
+    the runner did not send, or could not be set up."""
     for word in (*ran.ends, *(ran.plain or ())):
-        if word in NO_ANSWER:
-            raise machine(f"{what}: the library's run on its input {end_words(word)}" + (" (a failure to judge)" if machine is JudgeError else ""))
+        if word in words:
+            raise JudgeError(f"{what}: the library's run on its input {end_words(word)} (a failure to judge)")
 
 
 def overflows(ran):
@@ -1051,22 +1074,27 @@ def candidate_key(ran, manifest, files, path):
 
 def still_shown(steps, built, kind, manifest, bugs, files):
     """{name: key} of the tip's bug files that still show a bug of the library's, each played once. One that shows none
-    any more is fixed: counted, known to nobody, never a fault."""
+    any more is fixed: counted, known to nobody, never a fault. One with a run ended by the clock, the memory bound or a
+    kill is unread: counted, with no key, and never a fault either, whatever its input does (it was accepted: it must not
+    stop the project). A run that could not be set up is the machine's alone."""
     ran = []
     if bugs:
         started = time.monotonic()
         ran = play_bugs(steps, built, kind, manifest, [given for _, given in bugs], 1, TipFault, "the tip's bugs")
         STATE["seconds"]["tip_bugs"] = round(time.monotonic() - started, 1)
-    shown = {}
+    shown, unread = {}, 0
     for (name, _), one in zip(bugs, ran):
-        no_machine_end(one, TipFault, f"the tip's bug {name}")
+        no_machine_end(one, f"the tip's bug {name}", ("setup",))
+        if any(word in NO_ANSWER for word in (*one.ends, *(one.plain or ()))):
+            unread += 1
+            continue
         if one.ends[0] != f"exit:{SANITIZERS_STATUS}" or one.reports[0] is None:
             continue
         key, _ = report_key(one.reports[0], manifest, files)
         if key is not None and (key[0] != STACK_OVERFLOW or overflows(one)):
             shown[name] = key
-    FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": len(bugs) - len(shown)})
-    log(f"{len(bugs)} bug files at the tip, {len(shown)} of which still show their bug")
+    FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": len(bugs) - len(shown) - unread, "bugs_unread": unread})
+    log(f"{len(bugs)} bug files at the tip, {len(shown)} of which still show their bug, {unread} unread")
     return shown
 
 
