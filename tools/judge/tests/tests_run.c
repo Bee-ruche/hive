@@ -88,6 +88,19 @@ static unsigned long long number(const char *text)
     return value;
 }
 
+static int bound(int resource, unsigned long long wanted)
+{
+    /* A limit lowered to `wanted`, never raised above what the container gives (its own hard limits: no capability
+       here raises one). */
+    struct rlimit now;
+    if (getrlimit(resource, &now) != 0)
+        return -1;
+    if (now.rlim_max != RLIM_INFINITY && (unsigned long long)now.rlim_max < wanted)
+        wanted = now.rlim_max;
+    now.rlim_cur = now.rlim_max = (rlim_t)wanted;
+    return setrlimit(resource, &now);
+}
+
 static int above(int descriptor)
 {
     /* The descriptor moved to 16 or above, out of the way of 0 to 3. */
@@ -133,9 +146,8 @@ int main(int argc, char **argv)
         return 2;
     }
     if (child == 0) {
-        /* Its files: the bound of what it writes itself (gcov's counters, for one) is far above an answer's; its
-           answer goes through the runner, which keeps FILE_BYTES of it. */
-        struct rlimit none = {0, 0}, files = {1ULL << 30, 1ULL << 30}, memory = {memory_bytes, memory_bytes};
+        /* Its files: the bound of what it writes itself (gcov's counters, for one) is far above an answer's, and at most
+           the container's own; its answer goes through the runner, which keeps FILE_BYTES of it. */
         int given = above(open(argv[5], O_RDONLY)), nothing = above(open("/dev/null", O_WRONLY)), descriptor;
         int answer_end = above(answer[1]), marker_end = above(marker[1]);
         setpgid(0, 0);
@@ -143,8 +155,7 @@ int main(int argc, char **argv)
             _exit(126);
         for (descriptor = 4; descriptor < 1024; descriptor++)
             close(descriptor);
-        if (setrlimit(RLIMIT_FSIZE, &files) != 0 || setrlimit(RLIMIT_CORE, &none) != 0
-            || (memory_bytes != 0 && setrlimit(RLIMIT_AS, &memory) != 0))
+        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
             _exit(126);
         if (getuid() == 0 && (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid
                               || geteuid() != uid))

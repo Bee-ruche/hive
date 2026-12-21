@@ -301,6 +301,15 @@ class TestTheRunner(unittest.TestCase):
         self.assertEqual(self.ran("file\n")[0], "exit:0", "a file it writes itself (gcov's counters) is not an answer")
         self.assertEqual(self.ran("env\n", 5, "ONLY=given"), ("exit:0", b"given"), "no environment but the one given")
 
+    def test_the_containers_own_hard_limits_are_kept(self):
+        """The judges' containers give a hard bound of 256 MB on a file (container.Docker.BOUNDS): the runner keeps to it."""
+        import resource
+        (self.tmp / "in").write_text("hello\n")
+        said = subprocess.run([str(self.runner), "61000", "5", "4096", str(256 << 20), str(self.tmp / "in"), str(self.tmp / "out"), str(self.program)],
+                              capture_output=True, text=True, timeout=60,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (256 << 20, 256 << 20)))
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
+
     def test_the_clock_ends_the_run_and_what_it_started(self):
         start = time.monotonic()
         self.assertEqual(self.ran("sleep\n", 1)[0], "clock")
