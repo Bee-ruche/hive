@@ -1316,11 +1316,27 @@ class TestBugsAtTheTip(BugsLevel):
 
 class TestTheDataLevelBesideBugs(BugsLevel):
 
+    # (two bugs alone, for few mutants more than the toy's: each judgement here plays them all)
+    CODE = '''static int planted(const char *text)
+{
+    volatile char *p = malloc(4);
+    if (text[1] == 'a')
+        abort();
+    p[4] = 1;
+    free((void *)p);
+    return CALC_SYNTAX;
+}
+'''
+
+    def two_tips(self, **with_bugs):
+        planted = {"code": self.CODE, "at": "    if (size > 1 && text[0] == '!')\n        return planted(text);\n"}
+        return self.plant("without", bugs=None, **planted), self.plant("with", **planted, **with_bugs)
+
     def test_an_ordinary_case_is_judged_the_same_with_and_without_bugs(self):
         """The same commands in the containers, the same verdict, the same figures, whatever the folder of bugs holds."""
-        without, with_bugs = self.plant("without", bugs=None), self.plant("with", held={"first": "!h123"})
+        without, with_bugs = self.two_tips(held={"first": "!h123"})
         (with_bugs / "bugs/ill.case").write_bytes(b"ill-formed\n")  # (a case's own question reads no bug file)
-        for given, answer, code in (("2147483647+1", "error: overflow\n", 0), ("3-1", "3\n", 1), ("!o34", "error: syntax\n", 1), ("!S", "", 1)):
+        for given, answer, code in (("2147483647+1", "error: overflow\n", 0), ("3-1", "3\n", 1), ("!h", "error: syntax\n", 1), ("!a", "", 1)):
             with self.subTest(given):
                 seen = []
                 for tip in (without, with_bugs):
@@ -1339,7 +1355,7 @@ class TestTheDataLevelBesideBugs(BugsLevel):
                     self.assertIn("claim it as a bug, under bugs/", reason)
 
     def test_the_tip_against_itself_gives_the_same_figures_beside_its_bugs(self):
-        reports = [self.judge(tip=tip, itself=True) for tip in (self.plant("without", bugs=None), self.plant("with", held={"first": "!h123"}))]
+        reports = [self.judge(tip=tip, itself=True) for tip in self.two_tips(held={"first": "!h123"})]
         figures = [{name: value for name, value in report.items() if type(value) is int} for _, report in reports]
         self.assertEqual({**figures[0], "bugs_tip": 1, "bugs_fixed": 0}, figures[1], reports)
         self.assertEqual(figures[0]["code"], 0, reports)
