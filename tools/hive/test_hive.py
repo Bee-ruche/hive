@@ -141,8 +141,9 @@ os.execvp(sys.argv[3], sys.argv[3:])
 def on_tty(argv, env, answer="", timeout=180):
     """(exit code, standard output, standard error) of a command run with a terminal of its own as its controlling one
     (/dev/tty), `answer` typed there: as a person at their terminal runs it. This end of the terminal is held open until the
-    command ends (macOS takes the terminal away from a session once no one holds it open)."""
-    import pty
+    command ends (macOS takes the terminal away from a session once no one holds it open). What the command wrote to its
+    terminal is kept in on_tty.terminal, for a failure's message."""
+    import pty, select, threading
     master, slave = pty.openpty()
     name = os.ttyname(slave)
     ready, said_ready = os.pipe()  # (the answer typed once the command holds the terminal: macOS drops what was typed before)
@@ -152,23 +153,50 @@ def on_tty(argv, env, answer="", timeout=180):
     os.read(ready, 1)
     os.close(ready)
     os.write(master, answer.encode())
+    os.set_blocking(master, False)
+    done, shown = threading.Event(), []
 
-    def drain():  # (what the command writes to its terminal, read as it comes: macOS's is small, and a full one stops it)
+    # What the command writes to its terminal, read as it comes (macOS's is small, and a full one stops it), and only until
+    # on_tty is done with it: each wait a tenth of a second at most, so that the reader sees when it is told to stop, reads
+    # what is left there then, and ends; the terminal is closed only after. (A reader left running reads once more, after
+    # the close, by the same number, whatever the test opened next: a config whose bytes it takes, read then as an empty
+    # file; the next command's output.)
+    def drain():
+        stopping = False
         while True:
+            stopping = stopping or done.is_set()
             try:
-                if not os.read(master, 4096):
+                if not select.select([master], [], [], 0 if stopping else 0.1)[0]:
+                    if stopping:
+                        return
+                    continue
+                said = os.read(master, 4096)
+            except BlockingIOError:
+                if stopping:
                     return
-            except OSError:
+                continue
+            except (OSError, ValueError):
                 return
-    import threading
-    reading = threading.Thread(target=drain, daemon=True)
+            if not said:
+                return
+            shown.append(said)
+    reading = threading.Thread(target=drain, name="on_tty-reader", daemon=True)
     reading.start()
     try:
         out, err = ran.communicate(timeout=timeout)
     finally:
         os.close(slave)
+        done.set()
+        reading.join(timeout=30)
+        if reading.is_alive():  # (never closed under a reader that still runs: its number would go to the next file opened)
+            raise RuntimeError(f"on_tty: the terminal's reader did not stop: {argv}")
         os.close(master)
+        on_tty.terminal = b"".join(shown).decode(errors="replace")
     return ran.returncode, out, err
+
+
+on_tty.terminal = ""
+
 
 def hive_pauses(waits, real=time.sleep):
     """A time.sleep that records the pauses the hive's own code takes and lets any other caller sleep for real: patching
@@ -38626,8 +38654,15 @@ print("{}")
 
     def digest(self):
         code, out, err = self.run_tick(self.P, "--print-digest", keep_fails=True, tty=True)
-        self.assertEqual(code, 0, (out, err))
-        return re.fullmatch(r"digest ([0-9a-f]{64})\n", out).group(1)
+        self.assertEqual(code, 0, (out, err, on_tty.terminal))
+        return self.found(r"digest ([0-9a-f]{64})\n", out, err, whole=True).group(1)
+
+    def found(self, pattern, out, err, flags=0, whole=False):
+        """The match of PATTERN in a command's standard output OUT (whole: all of it), or a failure that says what the command
+        said: its standard output, its standard error (ERR), and what the last command run on a terminal wrote there."""
+        match = (re.fullmatch if whole else re.search)(pattern, out, flags)
+        self.assertIsNotNone(match, (pattern, out, err, on_tty.terminal))
+        return match
 
     def tick(self, more=None, keep_fails=False):
         return self.run_tick(self.P, "--digest", self.digest(), more=more, keep_fails=keep_fails)
@@ -42256,6 +42291,7 @@ EOF
     prove = False  # (install's own self-test writes the record here: the tick's tests' stand-in record stays out of its way)
     SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
     file, docker_calls = TestTheControllerTick.file, TestTheControllerTick.docker_calls
+    found = TestTheControllerTick.found
 
     def test_set_changes_one_key_and_the_old_entry_is_refused_until_the_new_one(self):
         old = self.digest()
@@ -42266,7 +42302,7 @@ EOF
         code, out, err = self.tool("set", self.P, "pace_minutes=30")
         self.assertEqual(code, 0, (out, err))
         self.assertIn("  - pace_minutes=20\n  + pace_minutes=30\n", out)
-        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        new = self.found(r"new digest ([0-9a-f]{64})", out, err).group(1)
         self.assertNotEqual(new, old)
         self.assertIn(f"--digest {new}", out)
         self.assertIn("pace_minutes=30\n", self.file("conf"))
@@ -42283,19 +42319,19 @@ EOF
         system = subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip()
         code, out, err = self.tool("set", self.P, "pace_minutes=30")
         self.assertEqual(code, 0, (out, err))
-        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        new = self.found(r"new digest ([0-9a-f]{64})", out, err).group(1)
         if system not in ("Linux", "Darwin"):
             self.assertIn("the entry: a task of Windows' Task Scheduler that runs the os-scheduler command above", out)
             return
         run = f"bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"
-        entry = re.search(r"\nthe entry for cron \(os-scheduler\), every 30 minutes:\n  (\S.*)\n", out).group(1)
+        entry = self.found(r"\nthe entry for cron \(os-scheduler\), every 30 minutes:\n  (\S.*)\n", out, err).group(1)
         self.assertRegex(entry, r"^\*/30 \* \* \* \* " + re.escape(run) + r"( --path \S+)?$", "every 30 minutes; the AI's folder too, where one is found")
         self.assertIn(f"\n  (crontab -l 2>/dev/null | grep -v -i -F 'controller-run.sh {self.P} '; echo '{entry}') | crontab -\n", out,
                       "installed with no editor, in place of the project's earlier entry, written in whatever case")
         self.assertNotIn("HIVE_IN_WSL", out)
         code, out, err = self.tool("set", self.P, "pace_minutes=120", more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertEqual(code, 0, (out, err))
-        new = re.search(r"new digest ([0-9a-f]{64})", out).group(1)
+        new = self.found(r"new digest ([0-9a-f]{64})", out, err).group(1)
         self.assertRegex(out, r"\n  0 \*/2 \* \* \* HIVE_IN_WSL=yes bash " + re.escape(f"{os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"))
         self.assertIn("in WSL, cron ticks only while the distribution is awake", out)
         code, out, err = self.tool("digest", self.P)
@@ -42335,8 +42371,8 @@ EOF
         starts = "2026-12-18T02:20:16Z 2026-12-18T02:00:09Z 2026-12-18T01:40:01Z 2026-12-18T01:19:58Z"
         code, out, err = self.tool("digest", self.P, more={"FAKE_RUN_STARTS": starts, "TZ": "UTC", "GH_TOKEN": "a-token-of-the-shell"})
         self.assertEqual(code, 0, (out, err))
-        digest = re.search(r"^digest ([0-9a-f]{64})$", out, re.M).group(1)
-        entry = re.search(r"\nthe entry for cron \(os-scheduler\), every 20 minutes:\n  (\S.*)\n", out).group(1)
+        digest = self.found(r"^digest ([0-9a-f]{64})$", out, err, re.M).group(1)
+        entry = self.found(r"\nthe entry for cron \(os-scheduler\), every 20 minutes:\n  (\S.*)\n", out, err).group(1)
         self.assertTrue(entry.startswith("9,29,49 * * * * bash "), "the runs start at minutes 0 and 19 to 20 of every 20: half-way is 9")
         self.assertIn(f"--digest {digest}", entry)
         self.assertIn("\n(its minutes, 9,29,49: half-way between the project's runs, whose latest starts on GitHub were at minutes 00,19,20,40 "
@@ -42368,12 +42404,12 @@ EOF
         code, out, err = self.run_tick(self.P, "--digest", self.digest())
         self.assertEqual(code, 10, (out, err))
         code, out, err = self.tool("show", self.P)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, (out, err))
         self.assertNotIn("NOT SIGNED IN", out)
         with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
             journal.write(f"2026-12-17T00:00:00Z {said}: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\")\n")
         code, out, err = self.tool("show", self.P)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, (out, err))
         self.assertIn("That tick found work, and woke the session.\nBut the session's AI is NOT SIGNED IN where the scheduler runs it", out.replace("\r", ""))
         # (and while controller-run.sh holds the sessions back, its count read, whatever the journal's last line: a run held
         # back writes its own, and a tick with nothing to do none of controller-run.sh's)
@@ -42382,7 +42418,7 @@ EOF
         with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
             journal.write("2026-12-17T00:20:00Z run (not woken: its AI was not signed in where the scheduler runs it, the last 2 sessions; ...)\n")
         code, out, err = self.tool("show", self.P)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, (out, err))
         self.assertIn("But the session's AI was NOT SIGNED IN where the scheduler runs it at the last 2 sessions", out)
         self.assertIn(f"rm {state} wakes it at the next tick", out)
         # (a count of another digest than the last tick's holds nothing back, as controller-run.sh reads it: not said)
@@ -42414,7 +42450,7 @@ EOF
         code, out, err = self.run_tick(self.P, "--digest", self.digest(), more={"FAKE_RUNNING": "3"})
         self.assertEqual(code, 11, (out, err))
         code, out, err = self.tool("show", self.P)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, (out, err))
         self.assertIn("(every 8 minutes): on time.", out)
         self.assertIn("That tick only WAITED", out)
         self.assertNotIn("found nothing for it to do", out)
@@ -42433,17 +42469,32 @@ EOF
         before = self.file("conf")
         code, out, err = self.tool("set", self.P, "pace_minutes=30", tty=False)
         self.assertEqual(code, 2, (out, err))
-        self.assertIn("typed at their terminal, and there is none here", err)
-        self.assertEqual(self.file("conf"), before, "no terminal (an AI's shell): nothing changed")
+        self.assertIn("typed at their terminal, and there is none here", err, (out, err))
+        self.assertEqual(self.file("conf"), before, ("no terminal (an AI's shell): nothing changed", out, err))
         code, out, err = self.tool("set", self.P, "pace_minutes=30", answer="y\n")
-        self.assertEqual((code, self.file("conf")), (2, before), "anything but yes: nothing changed")
-        self.assertIn("not confirmed", err)
+        self.assertEqual((code, self.file("conf")), (2, before), ("anything but yes: nothing changed", out, err, on_tty.terminal))
+        self.assertIn("not confirmed", err, (out, err, on_tty.terminal))
         code, out, err = self.tool("digest", self.P, tty=False)
-        self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), "no digest printed to a shell with no terminal")
+        self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), ("no digest printed to a shell with no terminal", out, err))
+
+    def test_the_terminal_is_closed_with_no_reader_left_on_it(self):
+        """(21 December 2026: on macOS a config read back empty after a refused set, on Windows a digest printed to no output,
+        each once.) on_tty's reader of the terminal has ended when on_tty returns: none is left to read, by the terminal's old
+        number, the file or the pipe opened next; and what the command wrote there is kept, for a failure's message."""
+        import threading
+        kept = self.tmp / "kept"
+        for _ in range(20):
+            kept.write_text("project=Bee-ruche/toy\n" * 20)
+            asked = "printf 'asked: ' > /dev/tty; read -r said < /dev/tty; echo \"$said\""
+            code, out, err = on_tty([shutil.which("bash"), "-c", asked], {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, "y\n")
+            self.assertEqual((code, out), (0, "y\n"), (out, err, on_tty.terminal))
+            self.assertIn("asked: ", on_tty.terminal)
+            self.assertEqual([thread for thread in threading.enumerate() if thread.name == "on_tty-reader"], [], "no reader left")
+            self.assertEqual(kept.read_text(), "project=Bee-ruche/toy\n" * 20, "the file opened next, read whole")
 
     def test_retry_lets_the_session_try_an_item_told_again(self):
         code, out, err = self.tool("retry", self.P, "accept:b5e06b132096", tty=False)
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, (out, err))
         self.assertIn("the next tick takes accept:b5e06b132096 out of what is told", out)
         self.assertEqual((self.dir / "bee-ruche__toy.told-new").read_text(), "retry accept:b5e06b132096\n", "no yes asked: it only lets the session try again")
         (self.dir / "bee-ruche__toy.unjournaled").write_text(f"3 1700000000 {'e' * 40} {'0' * 64} 123 4\n")
