@@ -159,8 +159,8 @@ def on_tty(argv, env, answer="", timeout=180):
     # What the command writes to its terminal, read as it comes (macOS's is small, and a full one stops it), and only until
     # on_tty is done with it: each wait a tenth of a second at most, so that the reader sees when it is told to stop, reads
     # what is left there then, and ends; the terminal is closed only after. (A reader left running reads once more, after
-    # the close, by the same number, whatever the test opened next: a config whose bytes it takes, read then as an empty
-    # file; the next command's output.)
+    # the close, by the same number, whatever the test opened next: a config, its bytes taken, then read as an empty file;
+    # a pipe of the next command's, its output taken.)
     def drain():
         stopping = False
         while True:
@@ -42335,7 +42335,7 @@ EOF
         self.assertRegex(out, r"\n  0 \*/2 \* \* \* HIVE_IN_WSL=yes bash " + re.escape(f"{os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest {new} --path {self.bin}"))
         self.assertIn("in WSL, cron ticks only while the distribution is awake", out)
         code, out, err = self.tool("digest", self.P)
-        self.assertEqual((code, out.splitlines()[0]), (0, f"digest {new}"), err)
+        self.assertEqual((code, out.splitlines()[:1]), (0, [f"digest {new}"]), (out, err, on_tty.terminal))
         self.assertRegex(out, r"\n  0 \*/2 \* \* \* bash \S+/controller-run\.sh " + re.escape(f"{self.P} --digest {new}"), "digest prints it too")
         code, out, err = self.tool("set", self.P, "pace_minutes=45")
         self.assertEqual(code, 0, (out, err))
@@ -42354,7 +42354,7 @@ EOF
         self.conf(ai="named-ai", pace_minutes="30")
         code, out, err = self.tool("digest", self.P, more={"PATH": f"{folder}:{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}"})
         self.assertEqual(code, 0, (out, err))
-        self.assertIn(f" --path {folder}", out.split("the entry for cron (os-scheduler), every 30 minutes:\n", 1)[1].splitlines()[0])
+        self.assertIn(f" --path {folder}", self.found(r"the entry for cron \(os-scheduler\), every 30 minutes:\n(.*)", out, err).group(1))
         self.assertNotIn("is not on this PATH", out)
         self.conf(mode="ai-scheduler")
         code, out, err = self.tool("digest", self.P)
@@ -42454,6 +42454,7 @@ EOF
         self.assertIn("(every 8 minutes): on time.", out)
         self.assertIn("That tick only WAITED", out)
         self.assertNotIn("found nothing for it to do", out)
+        self.assertIn("== what is due now", out, (out, err))
         self.assertIn("WAIT docker", out.split("== what is due now")[1])
         self.assertNotIn("told nothing: it is woken for them less often", out)
         hive_, digest_ = "f" * 40, self.digest()  # (a tick that only waited read no hive commit: the heartbeat of one that did)
@@ -42478,9 +42479,10 @@ EOF
         self.assertEqual((code, re.search(r"[0-9a-f]{64}", out)), (2, None), ("no digest printed to a shell with no terminal", out, err))
 
     def test_the_terminal_is_closed_with_no_reader_left_on_it(self):
-        """(21 December 2026: on macOS a config read back empty after a refused set, on Windows a digest printed to no output,
-        each once.) on_tty's reader of the terminal has ended when on_tty returns: none is left to read, by the terminal's old
-        number, the file or the pipe opened next; and what the command wrote there is kept, for a failure's message."""
+        """(21 December 2026, each once: on macOS a config read back empty after a refused set; on Windows a digest asked with
+        status 0 and no digest line in its output.) on_tty's reader of the terminal has ended when on_tty returns: none is
+        left to read, by the terminal's old number, the file or the pipe opened next; and what the command wrote there is
+        kept, for a failure's message."""
         import threading
         kept = self.tmp / "kept"
         for _ in range(20):
@@ -42882,7 +42884,7 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         for part in ("== the config", "account=architect", "== its digest now", "== the last tick", "code=10", "== what is due now", "DUE backlog"):
             self.assertIn(part, out)
         code, out, err = self.tool("digest", self.P)
-        self.assertEqual((code, out.splitlines()[0]), (0, f"digest {self.digest()}"))
+        self.assertEqual((code, out.splitlines()[:1]), (0, [f"digest {self.digest()}"]), (out, err))
         code, out, err = self.tool("show", self.P, tty=False)  # (an AI's shell: no terminal, which says nothing of the config)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("== its digest now\nshown at your own terminal alone", out)
