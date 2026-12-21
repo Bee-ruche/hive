@@ -1902,7 +1902,19 @@ class TestDifferences(Referred):
             code, report = self.judge("new", case("5%3", answer), tip=tip)
             self.assertEqual(code, 1, report)
             self.assertIn("the two references give another answer than the library, and the same", report["reason"])
-            self.assertIn("claim it as a bug, under bugs/", report["reason"])
+            self.assertIn("claim it as a bug, under bugs/, with their answer", report["reason"])
+        # Where the sanitizers report on it too, it is a report that is claimed; where their build gives no answer, nothing is.
+        library = tip / "lib/calc.c"
+        text = library.read_text()
+        for more, reason, claimed in (("static volatile int top = 2147483647; if (right == 7) top++;", "the library's sanitizers report on its input (claim it as a bug, under bugs/)", "claim it as a report"),
+                                      ("\n#ifdef __SANITIZE_ADDRESS__\nif (right == 7) __builtin_abort();\n#endif\n",
+                                       "a case would pin what looks like a bug", "is ended by the signal 6")):
+            library.write_text(text.replace(WRONG[1], "{ *value = *value % right + (right == 7); " + more + " }"))
+            with self.subTest(more):
+                code, report = self.judge("new", case("9%7", "3\n"), tip=tip)
+                self.assertEqual(code, 1, report)
+                self.assertTrue(report["reason"].endswith(reason), report["reason"])
+                self.turned_down(tip, case("9%7", "2\n"), claimed)
 
     def test_a_case_the_references_say_nothing_against_has_the_verdict_it_had(self):
         """They agree with the library, disagree, leave it open or give no answer: the verdict, its reason and the figures are
@@ -2044,6 +2056,8 @@ class TestBugsInTheJudgesContainers(BugsLevel):
     def test_the_processes_of_another_container_take_none_of_a_bugs_runs(self):
         """The kernel counts a user's processes over the whole machine: beside a container that holds as many processes as a
         run may have, of the user the kind's other plays run as, a bug file's runs are set up as ever."""
+        if shutil.which("docker") is None:
+            self.skipTest("a container beside needs Docker itself")
         beside = subprocess.run(["docker", "run", "-d", "--rm", "--network", "none", "--user", "61000:61000", "--pids-limit", "64", "--entrypoint", "sh",
                                  tests.image_of(), "-c", "i=0; while [ $i -lt 40 ]; do sleep 120 & i=$((i + 1)); done; echo ready; wait"],
                                 capture_output=True, text=True, check=True).stdout.strip()

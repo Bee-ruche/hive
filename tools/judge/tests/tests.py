@@ -1066,8 +1066,9 @@ def judge(args, work):
     outcome, what = references_say(ran.references, manifest) if ran.references else (None, None)
     # (where the sanitizers report on it, that is said below: it is claimed so)
     if outcome == "agree" and what != answer_of(how, said) and sanitized != f"exit:{SANITIZERS_STATUS}":
-        raise Refusal(f"{path}: the two references give another answer than the library, and the same: a case would pin what looks like a bug "
-                      f"(claim it as a bug, under {manifest['bugs']['folder']}/, with their answer)")
+        taken = sanitized is not None and driver_status(sanitized) is not None  # (else no difference is taken there: difference_shown)
+        raise Refusal(f"{path}: the two references give another answer than the library, and the same: a case would pin what looks like a bug"
+                      + (f" (claim it as a bug, under {manifest['bugs']['folder']}/, with their answer)" if taken else ""))
     if (driver_status(how), said) != new[1:]:
         raise Refusal(f"{path}: its expected answer is not the library's")
     if outcome == "machine":
