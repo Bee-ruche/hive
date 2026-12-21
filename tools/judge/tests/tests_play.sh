@@ -6,10 +6,11 @@
 #
 #   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS [and-reported | bugs]
 #   sh tests_play.sh play  SRC PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB JOBS SANITIZE
-#   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB TIMES
+#   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES TIMES
 #
-# (The bugs level: « and-reported » builds the reported library too, « bugs » that one, the library and the runner, and
-# nothing of the data level's; the command « bugs » plays bug files on it.)
+# (The bugs level: « and-reported » builds the reported library too, « bugs » that one and the runner, and nothing of the
+# data level's; the command « bugs » plays bug files on it.)
+#
 # SRC: the tip's library, headers and driver, read-only. PLAN: the host's lists, read-only: `library`, `driver`,
 # `include` (one path a line), `mutants` (« id file offset length replacement » a line), `play` (the mutants to play,
 # one id a line), `cases` (the cases' numbers, one a line, in their order). KIND: the folder of this file and of
@@ -101,6 +102,11 @@ build() {
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
     gcc -O2 -Wall -o "$OUT/runner" "$KIND/tests_run.c"
+    [ -z "$LEVEL" ] || reported
+    if [ "$LEVEL" = bugs ]; then
+        : > "$OUT/built"
+        return 0
+    fi
     gcc -O0 -DBEE_STEPS="$STEPS" -c "$KIND/tests_steps.c" -o "$OUT/steps.o"
     n=0
     while IFS= read -r file; do
@@ -117,8 +123,7 @@ build() {
     done < "$PLAN/library"
     gcc -s --coverage "$OUT"/d/*.o "$OUT"/p/*.o "$OUT/steps.o" -o "$OUT/plain"
     echo "$OUT/p" | awk -F/ '{ print NF - 1 }' > "$OUT/p/strip"  # (GCOV_PREFIX_STRIP: the counters' own folder taken off their path)
-    [ -z "$LEVEL" ] || reported
-    if [ "$LEVEL" != bugs ] && ! sanitized > /dev/null 2>&1; then
+    if ! sanitized > /dev/null 2>&1; then
         rm -f "$OUT/sanitized"
         : > "$OUT/sanitized.none"
     fi
@@ -360,18 +365,14 @@ one_report() {
 
 bugs() {
     # The bug files' inputs on the reported library, each TIMES times: how each run ended (r/b<number>.<time>.st) and the
-    # report it left, where it left one (r/b<number>.<time>.report). Where one of them speaks of a stack overflow, the
-    # library as the cases play it twice too, how each ended (r/b<number>.plain): the host says what it means. Nothing
-    # here reads a report but for that word, in root's own copy.
-    PLAN=$1 BIN=$2 CASES=$3 WORK=$4 RESULTS=$5 BOUND=$6 ANSWER_BYTES=$7 MEMORY_KB=$8 TIMES=$9
+    # report it left, where it left one (r/b<number>.<time>.report). Nothing here reads a report.
+    PLAN=$1 BIN=$2 CASES=$3 WORK=$4 RESULTS=$5 BOUND=$6 ANSWER_BYTES=$7 TIMES=$8
     chmod 755 "$WORK" "$RESULTS"
     FILE_BYTES=$((ANSWER_BYTES + 1024))
-    MEMORY_BYTES=$((MEMORY_KB * 1024))
-    STRIP=$(cat "$BIN/p/strip")
     CAT=$(command -v cat)
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     mkdir "$RESULTS/r"
-    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports, or their counters; their TMPDIR)
+    mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports; their TMPDIR)
     # (a run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
     # bug file would then stop every play. The limit never holds root; a stand-in, one user for all, has none.)
     [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
@@ -388,12 +389,6 @@ bugs() {
             one_report "$RESULTS/r/b$c.$time.report"
             time=$((time + 1))
         done
-        if cat "$RESULTS/r/b$c".*.report 2> /dev/null | grep -qaF "AddressSanitizer: stack-overflow on"; then
-            for _ in 1 2; do
-                empty "$WORK/g"
-                run "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "$RESULTS/answer" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP"
-            done > "$RESULTS/r/b$c.plain"
-        fi
     done
     empty "$WORK/g"
     rm -f "$RESULTS/answer"

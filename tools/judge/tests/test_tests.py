@@ -937,7 +937,7 @@ class TestTheReport(unittest.TestCase):
     MODULE = "(/built/reported+0x3fbb1) (BuildId: 9a7116fed64da96a74cd58da1fc07cdbdc91703d)"
 
     def key(self, text, **changed):
-        return tests.report_key(text.encode("latin-1"), {**MANIFEST, **changed}, self.FILES)[0]
+        return tests.report_place(text.encode("latin-1"), {**MANIFEST, **changed}, self.FILES)[0]
 
     def frames(self, *places):
         return "".join(f"    #{number} 0x55b9e8522096 {place}\n" for number, place in enumerate(places))
@@ -953,8 +953,6 @@ class TestTheReport(unittest.TestCase):
                            ("attempting free on address which was not malloc()-ed: 0x7b844af00024 in thread T0", "bad-free")):
             with self.subTest(line):
                 self.assertEqual(self.key(self.HEAD + line + "\nREAD of size 4 at 0x5 thread T0\n" + stack), (kind, "lib/calc.c", "f"))
-        self.assertEqual(self.key(self.HEAD + "stack-overflow on address 0x7ffc (pc 0x6 T0)\n" + stack), ("stack-overflow", "lib/calc.c", ""),
-                         "for a stack overflow, not the function")
         for message, kind in (("signed integer overflow: 5 + 2147483647 cannot be represented in type 'int'", "signed integer overflow"),
                               ("shift exponent 40 is too large for 32-bit type 'int'", "shift exponent"), ("division by zero", "division by zero"),
                               ("index 9 out of bounds for type 'char [8]'", "index"), ("load of null pointer of type 'int'", "load of null pointer of type"),
@@ -968,6 +966,9 @@ class TestTheReport(unittest.TestCase):
 
     def test_any_other_kind_is_none(self):
         stack = self.frames("in f lib/calc.c:4")
+        report = f"{self.HEAD}stack-overflow on address 0x7ffc (pc 0x6 T0)\n{stack}".encode()
+        self.assertEqual(tests.report_place(report, MANIFEST, self.FILES), (
+            None, "the sanitizers report a stack overflow, which is not taken at this level"))
         for text in (self.HEAD + "calloc-overflow on address 0x5\n", self.HEAD + "unknown-crash on address 0x5\n", self.HEAD + "stack-overflow\n",
                      self.HEAD.replace("ERROR", "WARNING") + "heap-buffer-overflow on address 0x5\n", "lib/calc.c:5:28: runtime error: my own words 5\n",
                      "lib/calc.c:5:28: runtime error: Signed\n", "lib/calc.c:5:28: note: signed integer overflow: 5\n", "forged\n" + self.HEAD + "SEGV on x\n", ""):
@@ -1016,7 +1017,7 @@ class TestTheReport(unittest.TestCase):
 
     def test_bytes_of_any_kind_are_read_without_failing(self):
         for data in (bytes(range(256)) * 8, b"\xff" * 1000, b"=" * 1000 + b"\n" + b"\0" * 1000):
-            self.assertIsNone(tests.report_key(data, MANIFEST, self.FILES)[0])
+            self.assertIsNone(tests.report_place(data, MANIFEST, self.FILES)[0])
 
 
 class TestTheBugsVerdict(unittest.TestCase):
@@ -1024,62 +1025,62 @@ class TestTheBugsVerdict(unittest.TestCase):
 
     REPORT = (b"==4==ERROR: AddressSanitizer: %s on address 0x5\n    #0 0x5 in %s lib/calc.c:4\n")
 
-    def ran(self, *functions, kind=b"heap-buffer-overflow", ends=("exit:86",) * 3, plain=None):
-        return tests.PlayedBug(list(ends), [self.REPORT % (kind, name) for name in functions], plain)
+    def ran(self, *functions, kind=b"heap-buffer-overflow", ends=("exit:86",) * 3):
+        return tests.PlayedBug(list(ends), [name and self.REPORT % (kind, name) for name in functions])
 
-    def key(self, ran):
-        return tests.candidate_key(ran, MANIFEST, {"lib/calc.c"}, "bugs/x.case")
+    def place(self, ran):
+        return tests.candidate_place(ran, MANIFEST, {"lib/calc.c"}, "bugs/x.case")
 
     def test_the_same_bug_at_every_run(self):
-        self.assertEqual(self.key(self.ran(b"f", b"f", b"f")), ("heap-buffer-overflow", "lib/calc.c", "f"))
-        for ran in (self.ran(b"f", b"f", b"g"), self.ran(b"f", b"f", b"f", ends=("exit:86", "exit:86", "exit:0")),
-                    self.ran(b"f", b"f", b"f")._replace(reports=[self.REPORT % (b"SEGV", b"f")] * 2 + [None])):
+        self.assertEqual(self.place(self.ran(b"f", b"f", b"f")), ("heap-buffer-overflow", "lib/calc.c", "f"))
+        for ran in (self.ran(b"f", b"f", b"g"), self.ran(b"f", b"f", b"f", ends=("exit:86", "exit:86", "exit:0")), self.ran(b"f", b"f", None),
+                    self.ran(b"f", b"f", b"f")._replace(reports=[self.REPORT % (b"SEGV", b"f")] * 2 + [self.REPORT % (b"heap-buffer-overflow", b"f")])):
             with self.subTest(ran), self.assertRaises(Refusal):
-                self.key(ran)
-
-    def test_a_stack_overflow_is_the_librarys_own_twice(self):
-        def ran(plain):
-            return self.ran(b"f", b"g", b"h", kind=b"stack-overflow", plain=plain)
-        self.assertEqual(self.key(ran(["signal:11", "signal:11"])), ("stack-overflow", "lib/calc.c", ""))
-        for plain in (None, ["exit:0", "exit:0"], ["signal:11", "exit:0"], ["signal:6", "signal:6"], ["steps", "steps"]):
-            with self.subTest(plain), self.assertRaises(Refusal):
-                self.key(ran(plain))
+                self.place(ran)
 
     def test_an_end_of_the_machines_is_never_the_candidates_doing(self):
         for word in tests.NO_ANSWER:
-            for ran in (self.ran(b"f", b"f", b"f", ends=("exit:0", "exit:0", word)), self.ran(b"f", b"f", b"f", plain=["signal:11", word])):
-                with self.subTest(ran):
-                    with self.assertRaises(JudgeError) as caught:
-                        tests.no_machine_end(ran, "bugs/x.case")
-                    self.assertNotIsInstance(caught.exception, tests.TipFault)
-        tests.no_machine_end(self.ran(b"f", ends=("steps", "long", "signal:6"), plain=["exit:0", "steps"]), "bugs/x.case")
+            with self.subTest(word), self.assertRaises(JudgeError) as caught:
+                tests.no_machine_end(self.ran(b"f", b"f", b"f", ends=("exit:0", "exit:0", word)), "bugs/x.case")
+            self.assertNotIsInstance(caught.exception, tests.TipFault)
+        tests.no_machine_end(self.ran(b"f", b"f", b"f", ends=("steps", "long", "signal:6")), "bugs/x.case")
+
+    def shown(self, *ran):
+        """What the tip's bug files b0, b1, ... are found to be, each having run so."""
+        manifest, bugs = {**MANIFEST, "bugs": BUGS}, [(f"b{number}", b"") for number in range(len(ran))]
+        with mock.patch.object(tests, "play_bugs", return_value=list(ran)) as play, mock.patch.dict(tests.STATE, {"seconds": {}}), \
+                mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
+            found = tests.still_shown(None, None, None, manifest, bugs, {"lib/calc.c"}), dict(tests.FIGURES)
+        self.assertEqual(play.call_args.args[5:7], (2, tests.TipFault), "each is played twice")
+        return found
+
+    def test_a_tips_bug_is_fixed_when_every_run_is_silent(self):
+        """One that shows at one of its runs alone still shows; one that shows two places holds both."""
+        both, silent = ("exit:86", "exit:86"), ("exit:0", "exit:0")
+        self.assertEqual(self.shown(self.ran(None, None, ends=silent), self.ran(None, b"f", ends=("exit:0", "exit:86")), self.ran(b"g", b"h", ends=both),
+                                    self.ran(b"k", None, ends=("exit:86", "clock"))), (
+            {"b1": {("lib/calc.c", "f")}, "b2": {("lib/calc.c", "g"), ("lib/calc.c", "h")}, "b3": {("lib/calc.c", "k")}},
+            {"bugs_tip": 4, "bugs_fixed": 1, "bugs_unread": 0}))
 
     def test_a_tips_bug_the_machine_ended_is_unread_never_a_fault(self):
-        """The clock, the memory bound or a kill on the reported library, or on the library itself beside a stack overflow:
-        no key, not fixed, counted apart; a run that could not be set up is the machine's failure, never the tip's fault."""
-        def shown(*ran):
-            manifest, bugs = {**MANIFEST, "bugs": BUGS}, [(f"b{number}", b"") for number in range(len(ran))]
-            with mock.patch.object(tests, "play_bugs", lambda *_: list(ran)), mock.patch.dict(tests.STATE, {"seconds": {}}), \
-                    mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
-                return tests.still_shown(None, None, None, manifest, bugs, {"lib/calc.c"}), dict(tests.FIGURES)
-        over = {"kind": b"stack-overflow", "ends": ("exit:86",)}
-        read = self.ran(b"f", ends=("exit:86",))
+        """The clock, the memory bound or a kill: no place, not fixed, counted apart; a run that could not be set up is the
+        machine's failure, never the tip's fault."""
+        read = self.ran(b"f", b"f", ends=("exit:86", "exit:86"))
         for word in ("clock", "oom", "killed"):
-            for unread in (self.ran(b"g", ends=(word,)), self.ran(b"g", plain=["signal:11", word], **over), self.ran(b"g", plain=[word, "signal:11"], **over)):
-                with self.subTest(unread):
-                    self.assertEqual(shown(read, unread, self.ran(b"g", ends=("exit:0",))), (
-                        {"b0": ("heap-buffer-overflow", "lib/calc.c", "f")}, {"bugs_tip": 3, "bugs_fixed": 1, "bugs_unread": 1}))
-        for failed in (self.ran(b"g", ends=("setup",)), self.ran(b"g", plain=["clock", "setup"], **over)):
-            with self.subTest(failed), self.assertRaises(JudgeError) as caught:
-                shown(read, failed)
-            self.assertNotIsInstance(caught.exception, tests.TipFault)
+            for ends in ((word, word), (word, "exit:0"), ("exit:0", word)):
+                with self.subTest(ends):
+                    self.assertEqual(self.shown(read, self.ran(None, None, ends=ends), self.ran(None, None, ends=("exit:0", "exit:0"))), (
+                        {"b0": {("lib/calc.c", "f")}}, {"bugs_tip": 3, "bugs_fixed": 1, "bugs_unread": 1}))
+        with self.assertRaises(JudgeError) as caught:
+            self.shown(read, self.ran(b"g", None, ends=("exit:86", "setup")))
+        self.assertNotIsInstance(caught.exception, tests.TipFault)
 
     def test_the_tips_bug_files_fit_one_play_at_their_worst(self):
-        """Bounds of the manifest alone: three runs a file, each to its clock and a second more."""
+        """Bounds of the manifest alone: two runs a file, each counted to its clock and a second more, however long it takes."""
         manifest = {**MANIFEST, "run_seconds": 9, "play_seconds": 600}
-        self.assertEqual((tests.bug_seconds(manifest), tests.bugs_fit(20, manifest), tests.bugs_fit(21, manifest)), (30, True, False))
-        self.assertFalse(tests.bugs_fit(20, {**manifest, "play_seconds": 599}))
-        with mock.patch.object(tests, "BUGS_OFFERED", True):
+        self.assertEqual((tests.bugs_fit(30, manifest), tests.bugs_fit(31, manifest)), (True, False))
+        self.assertFalse(tests.bugs_fit(30, {**manifest, "play_seconds": 599}))
+        with mock.patch.object(tests, "BUGS_OFFERED", True):  # (a candidate's own three runs, held to it too)
             tests.check_manifest({**manifest, "play_seconds": 30, "bugs": BUGS})
             with self.assertRaises(JudgeError):
                 tests.check_manifest({**manifest, "play_seconds": 29, "bugs": BUGS})
@@ -1131,6 +1132,13 @@ static int absurd(void)
     return p == NULL ? CALC_SYNTAX : CALC_DEPTH;
 }
 static int unchecked(void) { volatile char *p = malloc((size_t)1 << 46); return p[3]; }
+static int past_a_check(size_t at)  /* (one check that is missing: a report of another kind by how far it reads) */
+{
+    volatile char *p = malloc(4);
+    int seen = p[at < 40 ? at : (size_t)1 << 45];
+    free((void *)p);
+    return seen * 0 + CALC_SYNTAX;
+}
 
 static int planted(const char *text, size_t size)
 {
@@ -1144,6 +1152,8 @@ static int planted(const char *text, size_t size)
     case 'u': return freed();
     case 's': return shallow(50000);
     case 'S': return deep(1000000);
+    case 'r': shallow(50000); return *(volatile int *)NULL;  /* (the sanitizers' stack overflows; the library's own run dies of the null read) */
+    case 'c': return past_a_check(size);
     case 'a': abort();
     case 'H': return absurd();
     case 'n': return unchecked();
@@ -1156,6 +1166,7 @@ static int planted(const char *text, size_t size)
 
 '''
 INLINE = "static __inline int calc_inline(int i) { static volatile int four[4]; return four[i] * 0 + CALC_SYNTAX; }\n"
+OVERFLOW = "the sanitizers report a stack overflow, which is not taken at this level"
 DRIVERS = "    if (size > 1 && text[0] == '!' && text[1] == 'd') {\n        volatile char *p = malloc(4);\n        p[size + 4] = 1;\n    }\n"
 
 
@@ -1202,7 +1213,7 @@ class BugsLevel(unittest.TestCase):
     def taken(self, tip, given, key):
         code, report = self.ask(tip, given)
         self.assertEqual((code, report.get("bug"), report.get("bug_report")), (0, 1, 1), report)
-        self.assertIn(f"no bug file of the tip shows: {key}\n", report["said"])
+        self.assertIn(f"where no bug file of the tip shows one: {key}\n", report["said"])
         return report
 
     def turned_down(self, tip, given, reason, **named):
@@ -1221,8 +1232,7 @@ class TestBugsTaken(BugsLevel):
                            ("!v", "undefined: signed integer overflow in lib/calc.c, function over"),
                            ("!i34", "undefined: index in lib/calc.h, function calc_inline"),  # (a header under an include folder)
                            ("!u", "heap-use-after-free in lib/calc.c, function freed"),  # (whose plain run ends normally)
-                           ("!n", "SEGV in lib/calc.c, function unchecked"),  # (after the runtime's warning of a failed malloc)
-                           ("!S", "stack-overflow in lib/calc.c")):  # (the library's own too)
+                           ("!n", "SEGV in lib/calc.c, function unchecked")):  # (after the runtime's warning of a failed malloc)
             with self.subTest(given):
                 self.taken(tip, given, key)
 
@@ -1251,7 +1261,8 @@ class TestBugsTurnedDown(BugsLevel):
         tip = self.plant()
         for given, reason in (("1+1", "report nothing on its input: the library built with them ends with status 0"),
                               ("!d", "is in bee/tests/driver.c, which is not the library's"),
-                              ("!s", "the stack overflows under the sanitizers alone"),
+                              ("!s", OVERFLOW), ("!S", OVERFLOW),  # (under the sanitizers alone; the library's own too)
+                              ("!r", OVERFLOW),  # (a known bug the library's own run reaches past it: no proof of an overflow)
                               ("!a", "report nothing on its input: the library built with them is ended by the signal 6"),
                               ("!H", "report nothing on its input: the library built with them ends with status 0"),
                               ("!x", "leaves no report on its input, or more than one file"),
@@ -1299,10 +1310,10 @@ class TestBugsAtTheTip(BugsLevel):
         """Another input that shows a bug the tip holds is refused as long as it shows, and accepted once that one is
         fixed; the fix is no fault of the tip's, whose files stay until the architect moves them."""
         tip = self.plant(held={"first": "!h123"})
-        long = "!h" + "1" * 30  # (the function's other bug: the same key)
-        report = self.turned_down(tip, long, "the tip's bug first shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)")
+        long = "!h" + "1" * 30  # (the function's other bug: the same place)
+        report = self.turned_down(tip, long, "the tip's bug first still shows a bug in lib/calc.c, function heap_past")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (1, 0), report)
-        self.hold(tip, "same-key", "!h1234")
+        self.hold(tip, "same-place", "!h1234")
         code, report = self.ask(tip, "!v", itself=True)
         self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"], report["cases"]), (0, 2, 0, 3), report)
         library = tip / "lib/calc.c"
@@ -1331,23 +1342,30 @@ class TestBugsAtTheTip(BugsLevel):
         self.turned_down(tip, "!v", "3 bugs of the tip still show (1 of them unread, their runs ended by the clock or the memory bound)")
 
     def test_no_more_bug_files_than_one_play_holds_at_their_worst(self):
-        """Told before anything runs, at the exact edge: three files of 6 seconds fit 18, not 17. The tip against itself is
-        no fault for it."""
-        fits = self.plant("fits", held={"one": "!h123", "two": "1+1"}, run_seconds=1, play_seconds=18)
-        self.taken(fits, "!v", "undefined: signed integer overflow in lib/calc.c, function over")
-        short = self.plant("short", held={"one": "!h123", "two": "1+1", "three": "2+2"}, run_seconds=1, play_seconds=23)
+        """Told before anything runs, at the exact edge: three files of 4 seconds fit 12, though both of the tip's run to
+        their clock; four do not fit 15. The tip against itself is no fault for it."""
+        fits = self.plant("fits", held={"one": "!t1", "two": "!t2"}, run_seconds=1, play_seconds=12)
+        self.assertEqual(self.taken(fits, "!v", "undefined: signed integer overflow in lib/calc.c, function over")["bugs_unread"], 2)
+        short = self.plant("short", held={"one": "!h123", "two": "1+1", "three": "2+2"}, run_seconds=1, play_seconds=15)
         with mock.patch.object(tests, "LAUNCH", side_effect=AssertionError("nothing is built or run")):
-            self.turned_down(short, "!v", "the tip holds 3 bug files, and one more would not fit play_seconds (23), at up to 6 s each: the project "
+            self.turned_down(short, "!v", "the tip holds 3 bug files, and one more would not fit play_seconds (15), at up to 4 s each: the project "
                                           "must take its fixed bugs out of bugs/, or raise play_seconds")
-        over = self.plant("over", held={name: f"!h{name}" for name in ("one", "two", "three", "four")}, run_seconds=1, play_seconds=23)
+        over = self.plant("over", held={name: f"!h{name}" for name in ("one", "two", "three", "four")}, run_seconds=1, play_seconds=15)
         code, report = self.ask(over, "!v", itself=True)
         self.assertEqual((code, report["bugs_tip"], report["bugs_fixed"]), (0, 4, 0), report)
 
-    def test_a_stack_overflow_known_or_no_longer_the_librarys(self):
+    def test_one_bug_of_a_function_at_a_time_whatever_its_kind(self):
+        """One missing check, two inputs, reports of two kinds: paid once."""
+        near, far, words = "!c", "!c" + "1" * 40, "in lib/calc.c, function past_a_check"
+        tip = self.plant()
+        self.taken(tip, near + "1234", f"heap-buffer-overflow {words}")
+        self.taken(tip, far, f"SEGV {words}")
+        self.hold(tip, "near", near + "1234")
+        self.turned_down(tip, far, f"the tip's bug near still shows a bug {words}: one is taken there at a time, and this one (SEGV) waits for its fix")
+
+    def test_a_stack_overflow_at_the_tip_is_no_bug_that_shows(self):
         tip = self.plant(held={"deep": "!S"})
-        self.turned_down(tip, "!S1", "the tip's bug deep shows it already (stack-overflow in lib/calc.c)")
-        self.hold(tip, "deep", "!s")  # (as a fix that leaves a deep recursion the sanitizers alone overflow on)
-        self.assertEqual(self.taken(tip, "!S", "stack-overflow in lib/calc.c")["bugs_fixed"], 1)
+        self.assertEqual(self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")["bugs_fixed"], 1)
 
     def test_an_ill_formed_bug_file_is_the_tips_fault(self):
         tip = self.plant(held={"first": "!h123"})
@@ -1438,6 +1456,7 @@ static void hostile(const char *text, size_t size)
     switch (text[size - 1]) {
     case '2':
         leave(path, text, size, 0);
+        snprintf(other, sizeof other, "%s/other", folder);
         leave(other, "second\n", 7, 0);
         break;
     case 'k':
@@ -1510,7 +1529,7 @@ class TestBugsHostile(BugsLevel):
 
     def test_anything_but_one_plain_file_is_no_report(self):
         tip = self.hostile_tip()
-        for how, what in (("2", "two files"), ("k", "a link to a well-formed report"), ("K", "a report and a link"), ("p", "a pipe"),
+        for how, what in (("2", "a well-formed report and a file of another name"), ("k", "a link to a well-formed report"), ("K", "a report and a link"), ("p", "a pipe"),
                           ("L", "a file past the bound"), ("D", "a folder"), ("N", "a file of another name")):
             with self.subTest(what):
                 self.turned_down(tip, FORGED.format("peek") + how, "leaves no report on its input, or more than one file")
@@ -1519,14 +1538,14 @@ class TestBugsHostile(BugsLevel):
         """At the tip, first in the order of names, one whose run leaves two hundred reports, a folder that cannot be
         entered and (as a user of its own) a process that goes on writing: the next one's bug is known as before."""
         tip = self.hostile_tip(held={"a-hostile": FORGED.format("other_past") + "j", "b-honest": "!h123"})
-        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)")
+        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest still shows a bug in lib/calc.c, function heap_past")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (2, 1), report)
         self.taken(tip, "!o", "heap-buffer-overflow in lib/calc.c, function other_past")
 
     def test_a_bug_file_that_takes_every_process_it_may_stops_nothing(self):
         """The runner that ends such a run needs processes of its own: a tip's bug file never takes them all."""
         tip = self.hostile_tip(held={"a-hostile": FORGED.format("other_past") + "B", "b-honest": "!h123"}, run_seconds=1)
-        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest shows it already")
+        report = self.turned_down(tip, "!h1234", "the tip's bug b-honest still shows a bug")
         self.assertEqual((report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (2, 0, 1), report)
 
 
@@ -1602,12 +1621,13 @@ class TestBugsInTheJudgesContainers(BugsLevel):
 
     def test_taken_and_turned_down_in_containers(self):
         """The verdicts, and the same figures as the kind's commands give without Docker."""
-        tip = self.plant(held={"first": "!h123", "fixed": "1+1", "deep": "!S"})
+        tip = self.plant(held={"first": "!h123", "fixed": "1+1", "third": "!u"})
         reports = [self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over"),
                    self.taken(tip, "!m", "heap-buffer-overflow in lib/calc.c, function fill"),
-                   self.turned_down(tip, "!h1234", "the tip's bug first shows it already (heap-buffer-overflow in lib/calc.c, function heap_past)"),
-                   self.turned_down(tip, "!S1", "the tip's bug deep shows it already (stack-overflow in lib/calc.c)"),
-                   self.turned_down(tip, "!s", "the stack overflows under the sanitizers alone"),
+                   self.turned_down(tip, "!h1234", "the tip's bug first still shows a bug in lib/calc.c, function heap_past"),
+                   self.turned_down(tip, "!u1", "the tip's bug third still shows a bug in lib/calc.c, function freed"),
+                   self.turned_down(tip, "!S", OVERFLOW),
+                   self.turned_down(tip, "!r", OVERFLOW),
                    self.turned_down(tip, "!d", "is in bee/tests/driver.c, which is not the library's"),
                    self.turned_down(tip, "!a", "is ended by the signal 6"),
                    self.turned_down(tip, "!l", "passes the step budget")]

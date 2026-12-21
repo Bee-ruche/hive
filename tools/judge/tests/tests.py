@@ -35,7 +35,7 @@ One judgement (the tip's side first, as the reference kind does):
 Steps 3 and 4 run the tip's own code on the tip's own cases: a failure there is on the tip's side (`"fault": "tip"`).
 
 At the bugs level the one new file is under the manifest's folder of bugs, and holds an input alone: it is taken when the
-sanitizers report on that input, in the library, a bug that no bug file of the tip still shows (judge_bug).
+sanitizers report on that input, in the library, a bug where no bug file of the tip still shows one (judge_bug).
 """
 
 import argparse
@@ -88,11 +88,9 @@ BUGS_OFFERED = False       # the bugs level: False until the founder's word (Tru
 BUGS_FIELDS = {"folder", "most", "references"}
 BUGS_MOST = (1, 1000)      # the bounds of the manifest's bugs.most
 REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
-REPORT_RUNS = 3            # a candidate's input on the reported library; a tip's bug file is played once
-# The most a tip's bug file may take of its play (bugs_fit): one run on the reported library, two of the library itself, each
-# to its clock, and beside each what the kind does around it (0.15 s at most measured, whatever the run left behind).
-BUG_RUNS = 3
-RUN_OVERHEAD = 1
+REPORT_RUNS = 3            # a candidate's input on the reported library
+TIP_RUNS = 2               # a tip's bug file on it: silent both times, it is fixed
+RUN_OVERHEAD = 1           # seconds counted beside each run for what the kind does around it (0.15 at most measured, whatever it left)
 STATE = {}            # what the report says of a judgement that stops: the step, the case
 FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
 TMPFS = True          # bounded folders as memory file systems (False only in the tests' own copy, test_tests.py)
@@ -136,15 +134,16 @@ def check_manifest(raw):
     return manifest
 
 
-def bug_seconds(manifest):
-    """The most one bug file of the tip may take, in seconds: BUG_RUNS runs, each to its clock."""
-    return BUG_RUNS * (manifest["run_seconds"] + RUN_OVERHEAD)
+def runs_seconds(runs, manifest):
+    """The most so many runs of bug files may take, one after the other, in seconds: each counted to its clock, however
+    long it takes."""
+    return runs * (manifest["run_seconds"] + RUN_OVERHEAD)
 
 
 def bugs_fit(count, manifest):
     """Whether so many bug files at the tip fit one play, each at its worst: bounds of the manifest alone, no clock read. So
     no bug files, whatever their runs do, can add up to a play that never ends in time."""
-    return count * bug_seconds(manifest) <= manifest["play_seconds"]
+    return runs_seconds(count * TIP_RUNS, manifest) <= manifest["play_seconds"]
 
 
 def check_bugs(raw, manifest, others):
@@ -158,9 +157,9 @@ def check_bugs(raw, manifest, others):
         raise JudgeError("the manifest's bugs: a folder of its own, apart from the cases, the library, its headers, the driver and bee/")
     if raw["references"] != []:
         raise JudgeError("the manifest's bugs: references: [] alone (a bug shown by references is not built yet)")
-    if not bugs_fit(1, manifest):
-        raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) holds not one bug file, which may take "
-                         f"{bug_seconds(manifest)} s")
+    if runs_seconds(REPORT_RUNS, manifest) > manifest["play_seconds"]:
+        raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) does not hold a candidate's {REPORT_RUNS} runs, "
+                         f"{runs_seconds(REPORT_RUNS, manifest)} s at the most")
     return {"folder": raw["folder"], "most": reference.whole(raw["most"], BUGS_MOST, "bugs: most"), "references": []}
 
 
@@ -495,7 +494,7 @@ SOURCES_AT = "/src/"  # where a report's frames see the project's files (tests_p
 # overlap is one kind whatever the function, a double and a bad free have names of their own.
 ADDRESS = re.compile(r"==[0-9]+==ERROR: AddressSanitizer: (?:"
                      r"(?P<named>heap-buffer-overflow|stack-buffer-overflow|stack-buffer-underflow|dynamic-stack-buffer-overflow|"
-                     r"global-buffer-overflow|heap-use-after-free|stack-use-after-scope|stack-use-after-return|stack-overflow|SEGV) on "
+                     r"global-buffer-overflow|heap-use-after-free|stack-use-after-scope|stack-use-after-return|SEGV) on "
                      r"|(?P<negative>negative-size-param): |[a-z0-9_]+-(?P<overlap>param-overlap): "
                      r"|attempting (?P<double>double-free) on |attempting (?P<bad>free) on address )")
 # UndefinedBehaviorSanitizer's, by the words its message starts with, up to the first value it quotes: every message
@@ -509,7 +508,9 @@ UNDEFINED_KINDS = {
     "null pointer passed as argument", "null pointer returned from function declared to never return null",
     "applying zero offset to null pointer", "applying", "addition of unsigned offset to", "subtraction of unsigned offset from",
     "pointer index expression with base", "passing zero to", "execution reached an unreachable program point"}
-STACK_OVERFLOW = "stack-overflow"
+# Known, and not taken: the sanitizers' frames are larger, and that the library itself ends by a signal on the same input
+# does not prove that it overflows.
+STACK_OVERFLOW = re.compile(r"==[0-9]+==ERROR: AddressSanitizer: stack-overflow on ")
 # What may stand before AddressSanitizer's first line: its rule, and its warning that an allocation far too large failed.
 BEFORE = re.compile(r"=+|==[0-9]+==WARNING: AddressSanitizer failed to allocate 0x[0-9a-f]+ bytes")
 FRAME = re.compile(r" {4}#(0|[1-9][0-9]{0,3}) 0x[0-9a-f]+ (.*)")
@@ -555,14 +556,15 @@ def project_file(printed, files):
     return None if printed.startswith((".", "/")) and not printed.startswith(SOURCES_AT) else ""
 
 
-def report_key(data, manifest, files):
-    """(key, why there is none) of a report's bytes: key = (kind, file, function), the kind one of the closed list, the
-    file one of the project's (`files`: what the build was given), the function a C identifier; for a stack overflow
-    (kind, file, ""), since the function where the stack ends depends on its size. The place is the first frame of the
+def report_place(data, manifest, files):
+    """((kind, file, function), why there is none) of a report's bytes: the kind one of the closed list, the file one of
+    the project's (`files`: what the build was given), the function a C identifier. The place is the first frame of the
     first stack that is in a file of the project's, and must be the library's: a library file, or one under an include
     folder that is neither the driver nor under bee/."""
     lines = data.decode("latin-1").split("\n")
     kind, first = report_kind(lines)
+    if first < len(lines) and STACK_OVERFLOW.match(lines[first]):
+        return None, "the sanitizers report a stack overflow, which is not taken at this level"
     if kind is None:
         return None, "the sanitizers' report is of no kind this level takes"
     for frame in first_stack(lines[first + 1:]):
@@ -577,12 +579,12 @@ def report_key(data, manifest, files):
         if path not in manifest["library"] and (path in manifest["driver"] or reference.within(path, ["bee"])
                                                 or not any(path.startswith(folder + "/") for folder in manifest["include"])):
             return None, f"the sanitizers' report is in {path}, which is not the library's"
-        return (kind, path, "" if kind == STACK_OVERFLOW else place[1]), None
+        return (kind, path, place[1]), None
     return None, "the sanitizers' report names no place in the project"
 
 
-def key_words(key):
-    return f"{key[0]} in {key[1]}" + (f", function {clean(key[2][:200])}" if key[2] else "")
+def place_words(place):
+    return f"{place[1]}, function {clean(place[2][:200])}"
 
 
 # ---------------------------------------------------------------- containers
@@ -814,7 +816,7 @@ def plan_folder(steps, manifest, made):
 
 def build(steps, sources, plan, kind, built, manifest, what, level=None):
     """The build container. `level`: None for the data level's own build; « and-reported » for it and the reported
-    library; « bugs » for the reported library alone, beside the library as the tip holds it."""
+    library; « bugs » for the reported library alone."""
     started = time.monotonic()
     steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
                str(manifest["jobs"])] + ([level] if level else []),
@@ -996,7 +998,7 @@ def judge_bug(args, manifest, path, cases, work):
         raise Refusal(f"the tip holds as many bug files as the manifest's cases_most ({manifest['cases_most']}): no bug more is taken")
     if not bugs_fit(len(bugs) + 1, manifest):
         raise Refusal(f"the tip holds {len(bugs)} bug files, and one more would not fit play_seconds ({manifest['play_seconds']}), at up to "
-                      f"{bug_seconds(manifest)} s each: the project must take its fixed bugs out of {manifest['bugs']['folder']}/, or raise play_seconds")
+                      f"{runs_seconds(TIP_RUNS, manifest)} s each: the project must take its fixed bugs out of {manifest['bugs']['folder']}/, or raise play_seconds")
 
     STATE["step"] = 2
     steps = Steps(None if LAUNCH is not launch_in_docker else image_of(), manifest, work)
@@ -1009,7 +1011,7 @@ def judge_bug(args, manifest, path, cases, work):
     with steps.bounded("built", manifest["output_mb"]) as built:
         build(steps, sources, plan, kind, built, manifest, "the build of the library with its sanitizers", "bugs")
         try:
-            binaries(built, manifest, ("plain", "runner", "reported"))
+            binaries(built, manifest, ("runner", "reported"))
         except Refusal as error:
             raise TipFault(f"the build: {clean(str(error), 200)}") from None
         STATE["step"] = 4
@@ -1025,74 +1027,66 @@ def judge_bug(args, manifest, path, cases, work):
         STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
     STATE["step"] = 6
     no_machine_end(ran, path)
-    key = candidate_key(ran, manifest, files, path)
-    known = next((name for name, theirs in shown.items() if theirs == key), None)
+    found = candidate_place(ran, manifest, files, path)
+    known = next((name for name, places in shown.items() if found[1:] in places), None)
     if known is not None:
-        raise Refusal(f"{path}: the tip's bug {known} shows it already ({key_words(key)}): another is taken there once it is fixed")
-    log(f"its input shows a bug no bug file of the tip shows: {key_words(key)}")
+        raise Refusal(f"{path}: the tip's bug {known} still shows a bug in {place_words(found)}: one is taken there at a time, and this one "
+                      f"({found[0]}) waits for its fix")
+    log(f"its input shows a bug where no bug file of the tip shows one: {found[0]} in {place_words(found)}")
     FIGURES.update({"bug": 1, "bug_report": 1})
     return FIGURES
 
 
-# What a play says of one bug file: how each of its runs on the reported library ended, the report each left (None where
-# it left no one report), and how the library's own two runs ended (None where no report spoke of a stack overflow).
-PlayedBug = collections.namedtuple("PlayedBug", "ends reports plain")
+# What a play says of one bug file: how each of its runs on the reported library ended, and the report each left (None
+# where it left no one report).
+PlayedBug = collections.namedtuple("PlayedBug", "ends reports")
 
 
 def no_machine_end(ran, what, words=NO_ANSWER):
     """A failure to judge where one of a bug file's runs ended in one of `words`: by the clock, the memory bound or a kill
     the runner did not send, or could not be set up."""
-    for word in (*ran.ends, *(ran.plain or ())):
+    for word in ran.ends:
         if word in words:
             raise JudgeError(f"{what}: the library's run on its input {end_words(word)} (a failure to judge)")
 
 
-def overflows(ran):
-    """Whether the library itself, built without the sanitizers, overflows its stack too: ended by SIGSEGV, twice. The
-    sanitizers' frames are larger: a recursion that overflows under them alone is no bug."""
-    return ran.plain is not None and all(word == f"signal:{int(signal.SIGSEGV)}" for word in ran.plain)
-
-
-def candidate_key(ran, manifest, files, path):
-    """The key of the bug a candidate's input shows, the same at each of its runs. Refusal where it shows none."""
-    keys = []
+def candidate_place(ran, manifest, files, path):
+    """(kind, file, function) of the bug a candidate's input shows, the same at each of its runs, the kind too: an input that
+    shows now one, now another depends on what no case file holds. Refusal where it shows none."""
+    found = []
     for word, data in zip(ran.ends, ran.reports):
         if word != f"exit:{SANITIZERS_STATUS}":
             raise Refusal(f"{path}: the sanitizers report nothing on its input: the library built with them {end_words(word)}")
         if data is None:
             raise Refusal(f"{path}: the library built with its sanitizers leaves no report on its input, or more than one file")
-        key, why = report_key(data, manifest, files)
-        if key is None:
+        place, why = report_place(data, manifest, files)
+        if place is None:
             raise Refusal(f"{path}: {why}")
-        keys.append(key)
-    if len(set(keys)) != 1:
+        found.append(place)
+    if len(set(found)) != 1:
         raise Refusal(f"{path}: the sanitizers do not report the same bug every time on its input")
-    if keys[0][0] == STACK_OVERFLOW and not overflows(ran):
-        raise Refusal(f"{path}: the stack overflows under the sanitizers alone, whose frames are larger, not in the library itself")
-    return keys[0]
+    return found[0]
 
 
 def still_shown(steps, built, kind, manifest, bugs, files):
-    """{name: key} of the tip's bug files that still show a bug of the library's, each played once. One that shows none
-    any more is fixed: counted, known to nobody, never a fault. One with a run ended by the clock, the memory bound or a
-    kill is unread: counted, with no key, and never a fault either, whatever its input does (it was accepted: it must not
-    stop the project). A run that could not be set up is the machine's alone."""
+    """{name: {(file, function)}} of the tip's bug files that still show a bug of the library's, each played TIP_RUNS times.
+    One that shows none at any run is fixed: counted, known to nobody, never a fault. One that shows none, with a run ended by
+    the clock, the memory bound or a kill, is unread: counted, with no place, and never a fault either, whatever its input
+    does (it was accepted: it must not stop the project). A run that could not be set up is the machine's alone."""
     ran = []
     if bugs:
         started = time.monotonic()
-        ran = play_bugs(steps, built, kind, manifest, [given for _, given in bugs], 1, TipFault, "the tip's bugs")
+        ran = play_bugs(steps, built, kind, manifest, [given for _, given in bugs], TIP_RUNS, TipFault, "the tip's bugs")
         STATE["seconds"]["tip_bugs"] = round(time.monotonic() - started, 1)
     shown, unread = {}, 0
     for (name, _), one in zip(bugs, ran):
         no_machine_end(one, f"the tip's bug {name}", ("setup",))
-        if any(word in NO_ANSWER for word in (*one.ends, *(one.plain or ()))):
+        places = {place[1:] for word, data in zip(one.ends, one.reports) if word == f"exit:{SANITIZERS_STATUS}" and data is not None
+                  for place in [report_place(data, manifest, files)[0]] if place is not None}
+        if places:
+            shown[name] = places
+        elif any(word in NO_ANSWER for word in one.ends):
             unread += 1
-            continue
-        if one.ends[0] != f"exit:{SANITIZERS_STATUS}" or one.reports[0] is None:
-            continue
-        key, _ = report_key(one.reports[0], manifest, files)
-        if key is not None and (key[0] != STACK_OVERFLOW or overflows(one)):
-            shown[name] = key
     FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": len(bugs) - len(shown) - unread, "bugs_unread": unread})
     log(f"{len(bugs)} bug files at the tip, {len(shown)} of which still show their bug, {unread} unread")
     return shown
@@ -1160,10 +1154,9 @@ def play_bugs(steps, built, kind, manifest, given, times, blame, what):
     lists = steps.lists("play", {"cases": range(len(given))})
     megabytes = (len(given) * times * (REPORT_BYTES + 4096) + manifest["answer_bytes"]) // (1 << 20) + 16
     with steps.bounded("work", manifest["output_mb"]) as work, \
-            steps.bounded("results", megabytes, len(given) * (2 * times + 1) + 256) as results:
-        # (one run at a time: the library's own runs have half the container's memory for their address space)
+            steps.bounded("results", megabytes, len(given) * 2 * times + 256) as results:
         steps.run(["sh", "/kind/tests_play.sh", "bugs", "/plan", "/built", "/cases", "/work", "/results", str(manifest["run_seconds"]),
-                   str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 512), str(times)],
+                   str(manifest["answer_bytes"]), str(times)],
                   [(lists, "/plan", True), (built, "/built", True), (cases, "/cases", True), (kind, "/kind", True),
                    (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}", play=True)
         return read_bugs(results, len(given), times, blame)
@@ -1186,12 +1179,7 @@ def read_bugs(results, count, times, blame):
     for number in range(count):
         ends = [ended(left(f"r/b{number}.{turn}.st", 64) or b"", blame, f"bug {number}") for turn in range(1, times + 1)]
         reports = [left(f"r/b{number}.{turn}.report", REPORT_BYTES) for turn in range(1, times + 1)]
-        words = left(f"r/b{number}.plain", 128)
-        if words is not None:
-            words = [ended(line, blame, f"bug {number}, in the library itself") for line in words.splitlines()]
-            if len(words) != 2:
-                raise blame(f"the play left no well-formed ends for bug {number}")
-        ran.append(PlayedBug(ends, reports, words))
+        ran.append(PlayedBug(ends, reports))
     return ran
 
 

@@ -299,64 +299,72 @@ with both sanitizers (`reported`), all of these:
    allocated or freed, never is); frames that name no file, or a file that is not the project's (the C library's, the
    sanitizers' own), are passed over; the first that names one of the project's must name a file of `library`, or one
    under a folder of `include` that is neither the driver nor under `bee/`.
-4. The three reports have the same **key**, and none of the tip's bug files that still show has it.
-5. For a stack overflow, the library itself, built without the sanitizers, ends by a segmentation fault on the input too,
-   twice: the sanitizers' frames are larger, and a recursion that overflows under them alone is no bug. Any other kind
-   stands by itself, whatever the library's own run gives (a use after free is a bug, though that run ends normally).
+4. The three reports are the same: their kind, their file and their function.
+5. None of the tip's bug files that still show a bug shows one at that **place**, the file and the function.
 
-**The key** is the report's kind, the file and the function; for a stack overflow, the kind and the file, since the function
-where the stack ends depends on its size. Not the line: two bugs of one kind in one function are taken one after the other,
-the second once the first is fixed. The kinds are a closed list:
+**One bug of a function at a time.** The kind is read, held to the list below and said in the judge's words, but it does
+not tell two bugs apart: one check that is missing shows as a `heap-buffer-overflow`, a `SEGV`, a `negative-size-param`
+or an undefined behaviour according to the input, and is taken once. The price: another bug in the same function, truly
+another, is refused until the first is fixed. The kinds are a closed list:
 
 - AddressSanitizer's `heap-buffer-overflow`, `stack-buffer-overflow`, `stack-buffer-underflow`,
   `dynamic-stack-buffer-overflow`, `global-buffer-overflow`, `heap-use-after-free`, `stack-use-after-scope`,
-  `stack-use-after-return`, `stack-overflow`, `SEGV`, `negative-size-param`, `param-overlap` (whatever the function called),
-  `double-free` and `bad-free`;
+  `stack-use-after-return`, `SEGV`, `negative-size-param`, `param-overlap` (whatever the function called), `double-free`
+  and `bad-free`;
 - UndefinedBehaviorSanitizer's messages for C, each by the words it starts with, up to the first value it quotes
   (`undefined: signed integer overflow`; the list is `tests.UNDEFINED_KINDS`).
 
+**A library with `#line` directives** that name another file: a frame there names no file the build was given, and its bug
+is refused, as at a place the judge cannot read. Where the directive's path is absolute or goes up (`..`), the frame cannot
+be told from the C library's: it is passed over, and the bug is placed in the library's function that called.
+
+**A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge sees
+proves that the library overflows without them, since its own run may end by the same signal for another bug.
+
 **What is refused**, with a reason that says which: no report, more than one, or one of another kind; a report in the
-driver, or at a place the judge cannot read; a bug the tip already shows, by the same input or by another; `most` reached;
-an input past the step budget (the sanitized library's, four times `steps`), past its answer's bound, or ended by a
-signal the sanitizers do not report (`abort()`, for one); a stack overflow under the sanitizers alone. An allocation of an
-absurd size that fails is no report by itself: a null pointer then read is one. A candidate's input whose run the clock or
-the memory bound ends, a run ended by a kill the runner did not send, and one that could not be set up, are failures to
+driver, or at a place the judge cannot read; a bug where the tip already shows one, by the same input or by another;
+`most` reached; an input past the step budget (the sanitized library's, four times `steps`), past its answer's bound, or
+ended by a signal the sanitizers do not report (`abort()`, for one); a stack overflow. An allocation of an absurd size
+that fails is no report by itself: a null pointer then read is one. A candidate's input whose run the clock or the
+memory bound ends, a run ended by a kill the runner did not send, and one that could not be set up, are failures to
 judge (2), as everywhere in the kind.
 
-**The life of a bug.** An accepted bug file is at the tip, and its key is taken as long as it shows: each bug question,
-and the tip against itself, plays the tip's bug files again, once each. Once the library is fixed, its report no longer
-comes: the file is then counted as fixed (`bugs_fixed`), its key is free, it no longer counts towards `most`, and nothing is
-at fault. The architect moves its input to the folder of the cases, as an ordinary case with the answer it now has, or
-removes the file. A bug file of the tip that is ill-formed is the tip's fault, as is a library that cannot be built with both
-sanitizers: a bug question is never played without them. Two bug files of the tip that show the same key are no fault.
+**The life of a bug.** An accepted bug file is at the tip, and its place is taken as long as it shows: each bug
+question, and the tip against itself, plays the tip's bug files again, twice each. One that shows at either run still
+shows. Once the library is fixed, no report comes at either: the file is then counted as fixed (`bugs_fixed`), its place
+is free, it no longer counts towards `most`, and nothing is at fault. The architect moves its input to the folder of the
+cases, as an ordinary case with the answer it now has, or removes the file. A bug file of the tip that is ill-formed is
+the tip's fault, as is a library that cannot be built with both sanitizers: a bug question is never played without them.
+Two bug files of the tip that show the same place are no fault.
 
-**A bug file never stops the project**, whatever its input makes the library do. One of the tip's whose run the clock, the
-memory bound or a kill the runner did not send ends (or a run of the library itself, played beside a stack overflow) is
-**unread**: no key is known from it, and it is no fault. It may still show its bug, so it counts towards `most`, and in
-`bugs_unread`, never in `bugs_fixed`. A run that could not be set up stays a failure to judge, the machine's. A run's user
-has at most 32 processes at once: none takes those the runner needs to end it.
+**A bug file never stops the project**, whatever its input makes the library do. One of the tip's whose run the clock,
+the memory bound or a kill the runner did not send ends, and that shows nothing at the other, is **unread**: no place is
+known from it, and it is no fault. It may still show its bug, so it counts towards `most`, and in `bugs_unread`, never
+in `bugs_fixed`. A run that could not be set up stays a failure to judge, the machine's. A run's user has at most 32
+processes at once: none takes those the runner needs to end it.
 
 **The bound on bug files.** One play holds all the tip's bug files, one after the other, and ends within `play_seconds`.
-At its worst a bug file takes three runs (one with the sanitizers, two of the library itself), each to its clock, and the
-judge counts one second more a run for what it does around it. So a bug candidate is refused, before anything runs, unless
+A bug file takes two runs, and the judge counts each to its clock, however long it takes, and one second more for what it
+does around it. So a bug candidate is refused, before anything runs, unless
 
-`(bug files at the tip + 1) × 3 × (run_seconds + 1) ≤ play_seconds`
+`(bug files at the tip + 1) × 2 × (run_seconds + 1) ≤ play_seconds`
 
-With `run_seconds` 10 and `play_seconds` 600, that is 18 bug files in the folder, the fixed ones included: the refusal
-says that the project must take its fixed bugs out of the folder, or raise `play_seconds`. A manifest under which not even one
-fits is a failure to judge. For the tip against itself the same sum is no fault by itself.
+With `run_seconds` 10 and `play_seconds` 600, that is 27 bug files in the folder, the fixed ones included: the refusal
+says that the project must take its fixed bugs out of the folder, or raise `play_seconds`. A manifest under which a
+candidate's own three runs do not fit (`3 × (run_seconds + 1)`) is a failure to judge. For the tip against itself the
+first sum is no fault by itself.
 
-**One judgement.** Three containers at most, within the same budget. A candidate's: the build (the library, the library with
-both sanitizers, no mutant), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's cases,
+**One judgement.** Three containers at most, within the same budget. A candidate's: the build (the library with both
+sanitizers, nothing else), the tip's bug files, the candidate's input. The tip against itself: the build, the tip's cases,
 the tip's bug files. The figures, in whole numbers: `bugs_tip` (the bug files the tip holds), `bugs_fixed` (those that show
 no bug any more), `bugs_unread` and, on acceptance, `bug` and `bug_report` (1).
 
-**Who writes what.** The runs are the library's user's, through the runner, as in "Who writes what". The sanitizers write
-their report in a folder that user can write, emptied before every run. Once no process of that user is left, the shell
-takes from it one plain file and only where the folder holds nothing else, within 256 KB, read out by that user: a second
-entry, a link, a pipe, a folder, a larger file is no report. The shell reads nothing of a report but whether it speaks of a
-stack overflow, to run the library itself too; the host reads it through the safe reader, by strict patterns, and
-nothing of it reaches the judge's report but the figures and, in a refusal's reason, a key.
+**Who writes what.** The runs are the library's user's, through the runner, as in "Who writes what". The sanitizers
+write their report in a folder that user can write, emptied before every run. Once no process of that user is left, the
+shell takes from it one plain file and only where the folder holds nothing else, within 256 KB, read out by that user: a
+second entry, a link, a pipe, a folder, a larger file is no report. The shell reads nothing of a report; the host reads
+it through the safe reader, by strict patterns, and nothing of it reaches the judge's report but the figures and, in a
+refusal's reason, a kind and a place.
 
 ## The feasibility measured
 
