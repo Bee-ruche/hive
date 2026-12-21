@@ -4,13 +4,14 @@
 # POSIX shell, and no full Python: this file builds and plays, and writes files of plain lines and gcov's own JSON;
 # every decision is taken on the host, by tests.py, from what it reads back (bounded, through reading.read_output).
 #
-#   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS [and-reported | bugs]
+#   sh tests_play.sh build SRC PLAN KIND OUT STD STEPS JOBS [data | and-reported | bugs [REFERENCES]]
 #   sh tests_play.sh play  SRC PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES MEMORY_KB JOBS SANITIZE
-#   (SANITIZE: 0, 1, or « bugs »: 1, and a report asked of the build that reported)
-#   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES TIMES
+#   (SANITIZE: 0, 1, or « bugs »: 1, a report asked of the build that reported, and the references where there are)
+#   sh tests_play.sh bugs  PLAN BIN CASES WORK RESULTS BOUND ANSWER_BYTES TIMES MEMORY_KB
 #
 # (The bugs level: « and-reported » builds the reported library too, « bugs » that one and the runner, and nothing of the
-# data level's; the command « bugs » plays bug files on it.)
+# data level's; the command « bugs » plays bug files on it. REFERENCES: the two references' own files, each in a folder of
+# its own, 0 and 1, read-only: their programs are then built too, and with « bugs » the library as the cases play it.)
 #
 # SRC: the tip's library, headers and driver, read-only. PLAN: the host's lists, read-only: `library`, `driver`,
 # `include` (one path a line), `mutants` (« id file offset length replacement » a line), `play` (the mutants to play,
@@ -100,17 +101,37 @@ reported() {
     rm -rf "$OUT/r"
 }
 
+references_built() {
+    # The two references, each a whole program: its own files alone, its own include folders, the kind's step budget. Its
+    # folder holds nothing of the library's: what it would include or link of it is not there, and the build fails.
+    for k in 0 1; do
+        theirs="-std=$STD -O0 -w" name=$(head -n 1 "$PLAN/reference$k")
+        while IFS= read -r folder; do
+            theirs="$theirs -I$REFERENCES/$k/$folder"
+        done < "$PLAN/reference$k.include"
+        mkdir -p "$OUT/f"
+        n=0
+        while IFS= read -r file; do
+            (cd "$REFERENCES/$k" && gcc $theirs -fsanitize-coverage=trace-pc -c "$file" -o "$OUT/f/$n.o") || { echo "the reference $name cannot be built" >&2; exit 3; }
+            n=$((n + 1))
+        done < "$PLAN/reference$k"
+        gcc -s "$OUT"/f/*.o "$OUT/steps.o" -o "$OUT/reference$k" || { echo "the reference $name cannot be built" >&2; exit 3; }
+        rm -rf "$OUT/f"
+    done
+}
+
 build() {
-    SRC=$1 PLAN=$2 KIND=$3 OUT=$4 STD=$5 STEPS=$6 JOBS=$7 LEVEL=${8:-}
+    SRC=$1 PLAN=$2 KIND=$3 OUT=$4 STD=$5 STEPS=$6 JOBS=$7 LEVEL=${8:-data} REFERENCES=${9:-}
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
     gcc -O2 -Wall -o "$OUT/runner" "$KIND/tests_run.c"
-    [ -z "$LEVEL" ] || reported
-    if [ "$LEVEL" = bugs ]; then
+    [ "$LEVEL" = data ] || reported
+    if [ "$LEVEL" = bugs ] && [ -z "$REFERENCES" ]; then
         : > "$OUT/built"
         return 0
     fi
     gcc -O0 -DBEE_STEPS="$STEPS" -c "$KIND/tests_steps.c" -o "$OUT/steps.o"
+    [ -z "$REFERENCES" ] || references_built
     n=0
     while IFS= read -r file; do
         (cd "$SRC" && gcc $FLAGS -c "$file" -o "$OUT/d/$n.o")
@@ -126,6 +147,10 @@ build() {
     done < "$PLAN/library"
     gcc -s --coverage "$OUT"/d/*.o "$OUT"/p/*.o "$OUT/steps.o" -o "$OUT/plain"
     echo "$OUT/p" | awk -F/ '{ print NF - 1 }' > "$OUT/p/strip"  # (GCOV_PREFIX_STRIP: the counters' own folder taken off their path)
+    if [ "$LEVEL" = bugs ]; then
+        : > "$OUT/built"
+        return 0
+    fi
     if ! sanitized > /dev/null 2>&1; then
         rm -f "$OUT/sanitized"
         : > "$OUT/sanitized.none"
@@ -160,6 +185,7 @@ build() {
 # that user (the tests' own stand-in).
 PRISTINE=61000
 MUTANTS=61001
+REFEREE=61100  # (the first reference, the second one above; as the bug files' runs, users drawn for the play: drawn)
 TOOL=62000
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
@@ -174,6 +200,35 @@ run() {
     uid=$1 program=$2 given=$3 output=$4
     shift 4
     "$BIN/runner" "$uid" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
+}
+
+drawn() {
+    # The first of three users in a row, drawn for one play: the kernel counts a user's processes over the whole machine,
+    # not by container, and a run held to RUN_PROCESSES must not share them with a run of another judgement beside it.
+    echo $((30000 + $(od -An -N4 -tu4 /dev/urandom) % 29998))
+}
+
+answered() {
+    # answered UID PROGRAM INPUT [NAME=VALUE ...]: one run (run), in one line: the runner's word and its answer's SHA-256. No
+    # answer is kept: the host compares the sums, with each other and with the answer a file expects.
+    who=$1 what=$2 asked=$3
+    shift 3
+    word=$(run "$who" "$what" "$asked" "$RESULTS/answer" "$@")
+    sum=$(sha256sum < "$RESULTS/answer")
+    echo "$word ${sum%% *}"
+}
+
+references() {
+    # references INPUT INTO: the two references on one input, twice each, each as a user of its own and with RUN_PROCESSES
+    # processes at most: the first's two runs, then the second's, a line each (answered).
+    (
+        [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
+        for k in 0 1; do
+            answered "$((REFEREE + k))" "$BIN/reference$k" "$1"
+            answered "$((REFEREE + k))" "$BIN/reference$k" "$1"
+        done
+    ) > "$2"
+    rm -f "$RESULTS/answer"
 }
 
 as_user() {
@@ -294,6 +349,10 @@ play() {
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE" "$WORK/t$TOOL"  # (where the library's runs write their counters; the TMPDIRs)
     CAT=$(command -v cat) GCOV=$(command -v gcov) GCOV_TOOL=$(command -v gcov-tool)
+    if [ "$SANITIZE" = bugs ] && [ -e "$BIN/reference0" ]; then
+        [ "$(id -u)" != 0 ] || REFEREE=$(drawn)
+        mkdir -m 777 "$WORK/t$REFEREE" "$WORK/t$((REFEREE + 1))"
+    fi
     # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
     #    counters (of the first run). With SANITIZE, once more built with its sanitizers, and whether its answer is the
     #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words. With SANITIZE
@@ -330,6 +389,9 @@ play() {
                     "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0" > "$WORK/s/word"
                 one_report "$RESULTS/p/c$c.report"
             fi
+        fi
+        if [ "$SANITIZE" = bugs ] && [ -e "$BIN/reference0" ]; then
+            references "$CASES/c$c.in" "$RESULTS/p/c$c.references"
         fi
     done
     empty "$WORK/g"
@@ -377,19 +439,21 @@ one_report() {
 
 bugs() {
     # The bug files' inputs on the reported library, each TIMES times: how each run ended (r/b<number>.<time>.st) and the
-    # report it left, where it left one (r/b<number>.<time>.report). Nothing here reads a report.
-    PLAN=$1 BIN=$2 CASES=$3 WORK=$4 RESULTS=$5 BOUND=$6 ANSWER_BYTES=$7 TIMES=$8
+    # report it left, where it left one (r/b<number>.<time>.report). Nothing here reads a report. PLAN says which play what:
+    # `cases` this; where there are references, `differences` the library as the cases play it, twice (r/b<number>.library),
+    # and `referred` the references (r/b<number>.references).
+    PLAN=$1 BIN=$2 CASES=$3 WORK=$4 RESULTS=$5 BOUND=$6 ANSWER_BYTES=$7 TIMES=$8 MEMORY_BYTES=$(($9 * 1024))
     chmod 755 "$WORK" "$RESULTS"
     FILE_BYTES=$((ANSWER_BYTES + 1024))
     CAT=$(command -v cat)
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     # A run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
-    # bug file would then stop every play. The kernel counts a user's processes over the whole machine, not by container:
-    # the user is one drawn for this play, or a run of another judgement beside it could take what this one's need. The
-    # limit never holds root; a stand-in, one user for all, has none.
+    # bug file would then stop every play. The user is one drawn for this play (drawn). The limit never holds root; a
+    # stand-in, one user for all, has none.
     if [ "$(id -u)" = 0 ]; then
         ulimit -p "$RUN_PROCESSES"
-        PRISTINE=$((30000 + $(od -An -N4 -tu4 /dev/urandom) % 30000))
+        PRISTINE=$(drawn)
+        REFEREE=$((PRISTINE + 1))
     fi
     mkdir "$RESULTS/r"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE"  # (where the runs write their reports; their TMPDIR)
@@ -407,6 +471,19 @@ bugs() {
             time=$((time + 1))
         done
     done
+    if [ -e "$PLAN/differences" ]; then
+        STRIP=$(cat "$BIN/p/strip")
+        mkdir -m 777 "$WORK/t$REFEREE" "$WORK/t$((REFEREE + 1))"
+        for c in $(cat "$PLAN/differences"); do
+            for _ in 1 2; do
+                empty "$WORK/g"
+                answered "$PRISTINE" "$BIN/plain" "$CASES/c$c.in" "GCOV_PREFIX=$WORK/g" "GCOV_PREFIX_STRIP=$STRIP"
+            done > "$RESULTS/r/b$c.library"
+        done
+        for c in $(cat "$PLAN/referred"); do
+            references "$CASES/c$c.in" "$RESULTS/r/b$c.references"
+        done
+    fi
     empty "$WORK/g"
     rm -f "$RESULTS/answer"
     : > "$RESULTS/played"

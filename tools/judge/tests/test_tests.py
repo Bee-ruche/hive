@@ -111,7 +111,7 @@ class TestTheManifest(unittest.TestCase):
         """Each folder the kind gives a container is at a point of its own, never over the image's /bin, /usr, /tmp..."""
         import re
         targets = set(re.findall(r', "/([a-z]+)", (?:True|False)\)', (HERE / "tests.py").read_text(encoding="utf-8")))
-        self.assertEqual(targets, {"src", "plan", "kind", "out", "built", "cases", "work", "results"})
+        self.assertEqual(targets, {"src", "plan", "kind", "out", "built", "cases", "work", "results", "references"})
         system = {"bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "media", "mnt", "opt", "proc", "root",
                   "run", "sbin", "srv", "sys", "tmp", "usr", "var"}
         self.assertEqual(targets & system, set())
@@ -884,7 +884,7 @@ int main(void)
 
 # ---------------------------------------------------------------- the bugs level (built, not offered)
 
-BUGS = {"folder": "bugs", "most": 50, "references": []}
+BUGS = {"folder": "bugs", "most": 50, "references": [], "differences": 0}
 
 
 def bug(given):
@@ -904,25 +904,46 @@ class TestTheBugsManifest(unittest.TestCase):
     def test_its_fields_are_checked(self):
         with mock.patch.object(tests, "BUGS_OFFERED", True):
             self.assertEqual(tests.check_manifest({**MANIFEST, "bugs": BUGS})["bugs"], BUGS)
-            for name, bugs in (("no object", None), ("a field more", {**BUGS, "extra": 1}), ("a field less", {"folder": "bugs", "most": 1}),
+            for name, bugs in (("no object", None), ("a field more", {**BUGS, "extra": 1}), ("a field less", {"folder": "bugs", "most": 1, "references": []}),
                                ("in the cases", {**BUGS, "folder": "cases/bugs"}), ("the cases", {**BUGS, "folder": "cases"}),
                                ("in the library", {**BUGS, "folder": "lib/bugs"}), ("under bee", {**BUGS, "folder": "bee/bugs"}),
                                ("a path that climbs", {**BUGS, "folder": "../bugs"}), ("none allowed", {**BUGS, "most": 0}),
                                ("above the cap", {**BUGS, "most": 1001}), ("no whole number", {**BUGS, "most": True}),
-                               ("references", {**BUGS, "references": [{"files": ["bee/tests/ref.c"], "include": []}] * 2}),
+                               ("differences without references", {**BUGS, "differences": 1}),
                                ("references that are no list", {**BUGS, "references": False})):
                 with self.subTest(name), self.assertRaises(JudgeError):
                     tests.check_manifest({**MANIFEST, "bugs": bugs})
             with self.assertRaises(JudgeError):
                 tests.check_manifest({**MANIFEST, "cases": "bugs/cases", "bugs": BUGS})
 
+    def test_its_references_are_two_whole_programs_apart_from_everything(self):
+        def with_them(*references, **changed):
+            return {**MANIFEST, "bugs": {**REFERRED, "references": list(references), **changed}}
+        a, b = REFERENCES
+        with mock.patch.object(tests, "BUGS_OFFERED", True):
+            self.assertEqual(tests.check_manifest(with_them(a, b))["bugs"], REFERRED)
+            tests.check_manifest(with_them(a, b, most=3, differences=3))
+            tests.check_manifest({**with_them(a, b), "run_seconds": 9, "play_seconds": 70})  # (a candidate's seven runs)
+            for name, manifest in (("one alone", with_them(a)), ("three", with_them(a, b, {"files": ["bee/c.c"], "include": []})), ("the same twice", with_them(a, a)),
+                                   ("a field more", with_them(a, {**b, "std": "c99"})), ("a field less", with_them(a, {"files": b["files"]})),
+                                   ("no file", with_them(a, {**b, "files": []})), ("no C file", with_them(a, {**b, "files": ["bee/ref_b/calc.h"]})),
+                                   ("a library's file", with_them(a, {**b, "files": ["lib/calc.c"]})), ("the library's headers", with_them(a, {**b, "include": ["lib"]})),
+                                   ("the driver", with_them(a, {**b, "files": ["bee/tests/driver.c"]})), ("the driver's folder", with_them(a, {**b, "include": ["bee/tests"]})),
+                                   ("under the cases", with_them(a, {**b, "files": ["cases/ref.c"]})), ("under the bugs", with_them(a, {**b, "files": ["bugs/ref.c"]})),
+                                   ("the other's headers", with_them(a, {**b, "include": ["bee/ref_a"]})), ("a path that climbs", with_them(a, {**b, "include": ["../x"]})),
+                                   ("no difference allowed", with_them(a, b, differences=0)), ("more than most", with_them(a, b, most=3, differences=4)),
+                                   ("no room for seven runs", {**with_them(a, b), "run_seconds": 9, "play_seconds": 69})):
+                with self.subTest(name), self.assertRaises(JudgeError):
+                    tests.check_manifest(manifest)
+
 
 class TestTheBugFile(unittest.TestCase):
-    """A bug file has one form alone, byte for byte."""
+    """A bug file has one of two forms, byte for byte: a report's, and a case's where the manifest has references."""
 
     def test_the_one_form_is_read(self):
         for given in (b"1+2", b"", bytes(range(256)), b"\nreport\n", b"\nanswer 0 0\n\n"):
-            self.assertEqual(tests.parse_bug(tests.frame_bug(given), MANIFEST, Refusal, "b"), given)
+            for manifest in (MANIFEST, {**MANIFEST, "bugs": REFERRED}):
+                self.assertEqual(tests.parse_bug(tests.frame_bug(given), manifest, Refusal, "b"), (given, None))
         self.assertEqual(tests.frame_bug(b"1+2"), b"input 3\n1+2\nreport\n")
 
     def test_any_other_form_is_refused(self):
@@ -935,8 +956,15 @@ class TestTheBugFile(unittest.TestCase):
             with self.subTest(name), self.assertRaises(Refusal):
                 tests.parse_bug(data, MANIFEST, Refusal, "b")
         with self.assertRaises(Refusal) as caught:
-            tests.parse_bug(case("1+2", "4\n"), MANIFEST, Refusal, "b")
-        self.assertIn("a difference is not taken yet, only a report", str(caught.exception))
+            tests.parse_bug(case("1+2", "4\n"), {**MANIFEST, "bugs": BUGS}, Refusal, "b")
+        self.assertIn("a difference is shown by two references, and the manifest's bugs name none", str(caught.exception))
+
+    def test_a_difference_has_a_cases_form(self):
+        manifest = {**MANIFEST, "bugs": REFERRED}
+        self.assertEqual(tests.parse_bug(case("1+2", "4\n", 7), manifest, Refusal, "b"), (b"1+2", tests.answer_of("exit:7", b"4\n")))
+        for data in (case("1+2", "4\n") + b"x", case("1+2", "4\n", 64), case("1+2", "4\n")[:-1], case("1+2", "4\n").replace(b"answer 0", b"answer 00")):
+            with self.subTest(data), self.assertRaises(Refusal):
+                tests.parse_bug(data, manifest, Refusal, "b")
 
     def test_the_tasks_folder_says_which_question_is_asked(self):
         manifest = {**MANIFEST, "bugs": BUGS}
@@ -1067,12 +1095,13 @@ class TestTheBugsVerdict(unittest.TestCase):
 
     def shown(self, *ran):
         """What the tip's bug files b0, b1, ... are found to be, each having run so."""
-        manifest, bugs = {**MANIFEST, "bugs": BUGS}, [(f"b{number}", b"") for number in range(len(ran))]
+        manifest, bugs = {**MANIFEST, "bugs": BUGS}, [(f"b{number}", b"", None) for number in range(len(ran))]
         with mock.patch.object(tests, "play_bugs", return_value=list(ran)) as play, mock.patch.dict(tests.STATE, {"seconds": {}}), \
                 mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
-            found = tests.still_shown(None, None, None, manifest, bugs, {"lib/calc.c"}), dict(tests.FIGURES)
+            (found, differences), figures = tests.still_shown(None, None, None, manifest, bugs, {"lib/calc.c"}), dict(tests.FIGURES)
         self.assertEqual(play.call_args.args[5:7], (2, tests.TipFault), "each is played twice")
-        return found
+        self.assertEqual(differences, 0)
+        return found, figures
 
     def test_a_tips_bug_is_fixed_when_every_run_is_silent(self):
         """One that shows at one of its runs alone still shows; one that shows two places holds both."""
@@ -1304,7 +1333,7 @@ class TestBugsTurnedDown(BugsLevel):
             self.turned_down(tip, "!h123", "the same input as the tip's bug known")
             self.turned_down(tip, "1+2", "the same input as the tip's case add")
             self.turned_down(tip, "!v", "the tip already holds bugs/known.case", name="known")
-            self.turned_down(tip, case("!v", "error: syntax\n"), "a difference is not taken yet, only a report")
+            self.turned_down(tip, case("!v", "error: syntax\n"), "the manifest's bugs name none: only a report is taken")
             self.turned_down(tip, b"!v\n", "not a bug file")
             self.turned_down(tip, bug("1" * MANIFEST["case_bytes"]), "larger than the manifest's case_bytes")
             self.turned_down(tip, "!v", "something else than its one new bug file", extra=lambda tree: (tree / "lib/calc.c").write_bytes(b"int x;\n"))
@@ -1622,6 +1651,301 @@ class TestBugsHostile(BugsLevel):
                 other.wait()
 
 
+# Two references of the toy's, each a whole program: the toy's own library and driver as they are, copied into a folder of
+# the reference's (nothing planted there), the driver reading « ?<letter><which> » first, <which> being the reference that
+# does it (a, b, or * for both). The library answers such an input « error: syntax ».
+REFERENCES = [{"files": [f"bee/ref_{which}/calc.c", f"bee/ref_{which}/main.c"], "include": [f"bee/ref_{which}"]} for which in "ab"]
+REFERRED = {"folder": "bugs", "most": 50, "references": REFERENCES, "differences": 1}
+ASKED_FIRST = r'''    if (size > 2 && text[0] == '?' && (text[2] == WHICH || text[2] == '*')) {
+        volatile int turns = 1;
+        switch (text[1]) {
+        case 'x': printf("another answer\n"); return 0;
+        case 'q': printf("error: syntax\n"); return 3;
+        case 'o': printf("%c\n", WHICH); return 64;
+        case 'c': abort();
+        case 'u': return 65;
+        case 'l': while (turns) turns++;
+        case 'L': for (;;) printf("0123456789");
+        case '2': printf("%d\n", (int)getpid()); return 0;
+        case 's': sleep(30); return 0;
+        case 'f':  /* every process it may have, to its clock (as a user of its own; else one alone) */
+            while (getuid() >= 30000 && getuid() < 62000)
+                if (fork() < 0)
+                    usleep(100);
+            for (;;)
+                pause();
+        }
+    }
+'''
+OUTCOMES = (("?xa", "apart", "do not give the same answer"), ("?qb", "apart", "do not give the same answer"),
+            ("?oa", "open", "leaves the answer to the input open"), ("?o*", "open", "leaves the answer to the input open"),
+            ("?ca", "none", "is ended by the signal 6"), ("?ub", "none", "ends with status 65"), ("?la", "none", "passes the step budget"),
+            ("?Lb", "none", "writes more than its answer's bound"), ("?2a", "none", "does not answer the input the same way twice"))
+WRONG = ("*value = *value % right;", "*value = *value % right + (right == 3);")  # a wrong rule: any remainder by three
+THREES = (("5%3", "2\n"), ("8%3", "2\n"), ("7%3", "1\n"))
+
+
+class TestWhatTheReferencesSay(unittest.TestCase):
+    """The rules on what two references and the library say of one input, where no input shows them the same every time."""
+
+    BUGS = {**MANIFEST, "bugs": REFERRED}
+    ONE, OTHER = tests.answer_of("exit:0", b"1\n"), tests.answer_of("exit:0", b"2\n")
+
+    @staticmethod
+    def end(how):
+        return tests.answer_of(how, b"")
+
+    def say(self, *four):
+        return tests.references_say((list(four[:2]), list(four[2:])), self.BUGS)
+
+    def test_they_agree_or_not(self):
+        one, other = self.ONE, self.OTHER
+        self.assertEqual(self.say(one, one, one, one), ("agree", one))
+        self.assertEqual(self.say(self.end("exit:63"), self.end("exit:63"), self.end("exit:63"), self.end("exit:63")), ("agree", self.end("exit:63")))
+        open_, crash = self.end("exit:64"), self.end("signal:11")
+        for four, outcome in (((one, one, other, other), "apart"), ((one, one, one._replace(how="exit:1"), one._replace(how="exit:1")), "apart"),
+                              ((one, other, one, one), "none"), ((one, one, one, one._replace(how="exit:1")), "none"),
+                              ((crash,) * 4, "none"), ((self.end("steps"),) * 4, "none"), ((self.end("long"),) * 4, "none"),
+                              ((self.end("exit:65"),) * 4, "none"), ((open_, open_, one, one), "open"), ((one, one, open_, open_), "open"),
+                              ((open_, tests.answer_of("exit:64", b"x"), one, one), "open"), ((open_, one, one, one), "none"),
+                              ((open_, open_, crash, crash), "none")):
+            with self.subTest(four):
+                self.assertEqual(self.say(*four)[0], outcome)
+        for word in tests.NO_ANSWER:
+            for at in range(4):
+                four = [crash if at != 3 else one] * 4
+                four[at] = self.end(word)
+                with self.subTest((word, at)):
+                    self.assertEqual(self.say(*four)[0], "machine", "whatever the others say: that depends on the machine")
+
+    def test_a_difference_is_one_when_every_rule_holds(self):
+        one, other = self.ONE, self.OTHER
+        good = tests.PlayedBug(["exit:0"], [None], [other] * 2, ([one] * 2, [one] * 2))
+        report = b"==4==ERROR: AddressSanitizer: %s on address 0x5\n    #0 0x5 in f %s:4\n"
+
+        def shown(ran, expected=one):
+            tests.no_machine_end(ran, "bugs/x.case")
+            tests.difference_shown(ran, expected, self.BUGS, {"lib/calc.c", "bee/tests/driver.c"}, "bugs/x.case")
+        shown(good)
+        shown(good._replace(ends=["exit:1"]))  # (what the sanitizers' build answers is no matter: it ends as a driver, and reports nothing)
+        shown(good._replace(library=[one._replace(how="exit:1")] * 2))
+        for ran, reason in ((good._replace(library=[one] * 2), "the library gives the references' answer"),
+                            (good._replace(library=[other, one]), "the library does not answer its input the same way twice"),
+                            (good._replace(library=[one, other]), "the library does not answer its input the same way twice"),
+                            (good._replace(library=[self.end("signal:11")] * 2), "is ended by the signal 11: that is no answer"),
+                            (good._replace(library=[self.end("steps")] * 2), "passes the step budget: that is no answer"),
+                            (good._replace(library=[self.end("exit:64")] * 2), "ends with status 64"),
+                            (good._replace(references=([other] * 2, [other] * 2)), "its expected answer is not the references'"),
+                            (good._replace(references=([one] * 2, [other] * 2)), "do not give the same answer"),
+                            (good._replace(ends=["steps"]), "no difference is taken where the library built with its sanitizers passes the step budget"),
+                            (good._replace(ends=["signal:6"]), "no difference is taken where the library built with its sanitizers is ended by the signal 6"),
+                            (good._replace(ends=["exit:86"], reports=[report % (b"SEGV", b"lib/calc.c")]), "claim it as a report"),
+                            (good._replace(ends=["exit:86"], reports=[report % (b"SEGV", b"bee/tests/driver.c")]), "no difference is taken there (the sanitizers' report is in"),
+                            (good._replace(ends=["exit:86"], reports=[report % (b"stack-overflow", b"lib/calc.c")]), f"no difference is taken there ({OVERFLOW})"),
+                            (good._replace(ends=["exit:86"]), "no difference is taken there (they leave no report")):
+            with self.subTest(reason), self.assertRaises(Refusal) as caught:
+                shown(ran)
+            self.assertIn(reason, str(caught.exception))
+        for word in tests.NO_ANSWER:
+            for ran in (good._replace(ends=[word]), good._replace(library=[other, self.end(word)]), good._replace(references=([one] * 2, [one, self.end(word)]))):
+                with self.subTest(ran), self.assertRaises(JudgeError) as caught:
+                    shown(ran)
+                self.assertNotIsInstance(caught.exception, tests.TipFault)
+
+    def test_a_tips_difference_is_open_until_the_library_gives_its_answer_twice(self):
+        """However else its runs end; ended by the machine it is unread, and open all the same."""
+        one, other = self.ONE, self.OTHER
+        runs = [([one, one], 0, 0), ([one, other], 1, 0), ([other, one], 1, 0), ([other, other], 1, 0), ([self.end("signal:11")] * 2, 1, 0),
+                ([self.end("steps")] * 2, 1, 0), ([one, self.end("clock")], 1, 1), ([self.end("oom")] * 2, 1, 1), ([self.end("killed"), other], 1, 1)]
+        for library, differences, unread in runs:
+            with self.subTest(library), mock.patch.object(tests, "play_bugs", return_value=[tests.PlayedBug([], [], library)]), \
+                    mock.patch.dict(tests.STATE, {"seconds": {}}), mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(tests.still_shown(None, None, None, self.BUGS, [("d", b"", one)], set()), ({}, differences))
+                self.assertEqual(tests.FIGURES, {"bugs_tip": 1, "bugs_fixed": 1 - differences, "bugs_unread": unread, "bugs_not_taken": 0})
+        with mock.patch.object(tests, "play_bugs", return_value=[tests.PlayedBug([], [], [one, self.end("setup")])]), \
+                mock.patch.dict(tests.STATE, {"seconds": {}}), self.assertRaises(JudgeError):
+            tests.still_shown(None, None, None, self.BUGS, [("d", b"", one)], set())
+
+    def test_the_references_are_asked_as_many_cases_as_fit(self):
+        """What the bug files leave of the play they share, each run at its worst; none is an answer too."""
+        manifest = {**self.BUGS, "run_seconds": 9, "play_seconds": 100}  # (40 s a case, 20 s a bug file)
+        self.assertEqual([tests.cases_referred(manifest, 9, bugs) for bugs in range(6)], [2, 2, 1, 1, 0, 0])
+        self.assertEqual((tests.cases_referred(manifest, 1, 0), tests.cases_referred({**manifest, "play_seconds": 119}, 9, 0),
+                          tests.cases_referred({**manifest, "play_seconds": 120}, 9, 0)), (1, 2, 3))
+        self.assertEqual(tests.cases_referred({**manifest, "play_seconds": 30}, 9, 9), 0, "never less than none")
+        self.assertEqual(tests.cases_referred({**manifest, "bugs": BUGS}, 9, 0), 0)
+
+
+class Referred(BugsLevel):
+    """Whole judgements where the manifest names two references."""
+
+    def referred(self, name="referred", wrong=True, planted=False, bugs=REFERRED, held=(), cases=(), **manifest):
+        """A copy of the toy with its references, its library given a wrong rule, and the planted bugs (planted); its folder of
+        bugs these differences ({name: (input, answer)}) and reports ({name: input}), these cases more ((name, input, answer))."""
+        tip = self.plant(name, bugs=bugs, **({} if planted else {"code": "", "at": ""}), **manifest)
+        for which in "ab":
+            folder = tip / f"bee/ref_{which}"
+            folder.mkdir()
+            for source in ("lib/calc.c", "lib/calc.h"):
+                shutil.copyfile(TOY / source, folder / Path(source).name)
+            driver = (TOY / "bee/tests/driver.c").read_text()
+            (folder / "main.c").write_text(f"#define _GNU_SOURCE\n#define WHICH '{which}'\n#include <unistd.h>\n"
+                                           + driver.replace("    status = calc_eval(", ASKED_FIRST + "    status = calc_eval("))
+        if wrong:
+            library = tip / "lib/calc.c"
+            self.assertIn(WRONG[0], library.read_text())
+            library.write_text(library.read_text().replace(*WRONG))
+        for held_name, given in dict(held).items():
+            self.hold(tip, held_name, given)
+        for case_name, given, answer in cases:
+            (tip / f"cases/{case_name}.case").write_bytes(case(given, answer))
+        return tip
+
+    @staticmethod
+    def hold(tip, name, given):
+        (tip / "bugs").mkdir(exist_ok=True)
+        (tip / f"bugs/{name}.case").write_bytes(bug(given) if isinstance(given, str) else case(*given))
+
+    def differs(self, tip, given, answer, **named):
+        code, report = self.ask(tip, case(given, answer), **named)
+        self.assertEqual((code, report.get("bug"), report.get("bug_report")), (0, 1, 0), report)
+        return report
+
+    def figures(self, tip):
+        code, report = self.ask(tip, "none", itself=True)
+        self.assertEqual(code, 0, report)
+        return report
+
+
+class TestDifferences(Referred):
+
+    def test_an_answer_the_references_give_and_the_library_does_not_is_taken(self):
+        tip = self.referred()
+        report = self.differs(tip, *THREES[0])
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (0, 0), report)
+        self.differs(tip, "?x*", "another answer\n")
+        code, again = self.ask(tip, case(*THREES[0]))
+        for one in (report, again):
+            one.pop("seconds"), one.pop("said")
+        self.assertEqual((code, again), (0, report), "the same verdict and figures twice")
+
+    def test_what_is_no_difference_is_refused(self):
+        tip = self.referred(planted=True)
+        for given, answer, reason in (("5%3", "3\n", "its expected answer is not the references'"),
+                                      ("5%4", "1\n", "the library gives the references' answer"),
+                                      ("!h123", "error: syntax\n", "claim it as a report"),
+                                      ("!S", "error: syntax\n", f"no difference is taken there ({OVERFLOW})"),
+                                      ("!d", "error: syntax\n", "no difference is taken there (the sanitizers' report is in bee/tests/driver.c"),
+                                      ("!a", "error: syntax\n", "the library built with its sanitizers is ended by the signal 6"),
+                                      ("!l", "error: syntax\n", "the library built with its sanitizers passes the step budget"),
+                                      *((given, "error: syntax\n", reason) for given, _, reason in OUTCOMES)):
+            with self.subTest(given):
+                self.turned_down(tip, case(given, answer), reason)
+        self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")  # (a report, as ever)
+
+    def test_a_run_the_machine_ends_is_a_failure_to_judge(self):
+        """The library's, or a reference's: nobody's fault, whatever the others say."""
+        tip = self.referred(planted=True, run_seconds=1)
+        for given, whose in (("!t", "the library's run"), ("?sb", "the reference bee/ref_b/calc.c: its run")):
+            with self.subTest(given):
+                code, report = self.ask(tip, case(given, "error: syntax\n"))
+                self.assertEqual((code, report.get("fault")), (2, None), report)
+                self.assertIn(f"{whose} on ", report["reason"])
+                self.assertIn("is stopped at its time bound (a failure to judge)", report["reason"])
+
+    def test_without_references_a_difference_is_refused_before_anything_runs(self):
+        with mock.patch.object(tests, "LAUNCH", side_effect=AssertionError("nothing is built or run")):
+            self.turned_down(self.plant(), case(*THREES[0]), "a difference is shown by two references, and the manifest's bugs name none")
+
+    def test_no_more_differences_open_than_the_manifest_allows(self):
+        """One wrong rule, any number of inputs that show it: one is paid, and the next once it is fixed."""
+        tip = self.referred(planted=True, held={"three": THREES[0]})
+        report = self.turned_down(tip, case(*THREES[1]), "1 differences of the tip are still open, and the manifest's bugs allow 1")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"]), (1, 0), report)
+        self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")  # (a report is no difference)
+        more = self.referred("more", held={"three": THREES[0]}, bugs={**REFERRED, "differences": 2})
+        self.differs(more, *THREES[1])
+        self.hold(more, "again", THREES[1])
+        self.turned_down(more, case(*THREES[2]), "2 differences of the tip are still open, and the manifest's bugs allow 2")
+        library = tip / "lib/calc.c"
+        library.write_text(library.read_text().replace(*reversed(WRONG)))
+        self.assertEqual(self.differs(tip, "?x*", "another answer\n")["bugs_fixed"], 1)
+        self.assertEqual((self.figures(tip)["bugs_fixed"], self.figures(more)["bugs_fixed"]), (1, 0))
+
+    def test_open_differences_count_with_the_reports(self):
+        tip = self.referred(planted=True, held={"three": THREES[0], "past": "!h123"}, bugs={**REFERRED, "most": 2})
+        for given in ("!v", case(*THREES[1])):
+            self.turned_down(tip, given, "2 bugs of the tip still show, and the manifest's bugs allow 2")
+
+    def test_a_difference_that_runs_to_the_clock_is_unread_and_open(self):
+        tip = self.referred(planted=True, held={"slow": ("!t", "1\n")}, run_seconds=1)
+        report = self.turned_down(tip, case(*THREES[0]), "1 differences of the tip are still open")
+        self.assertEqual((report["bugs_tip"], report["bugs_fixed"], report["bugs_unread"]), (1, 0, 1), report)
+        self.assertEqual(self.figures(tip)["bugs_unread"], 1)
+
+    def test_a_reference_that_cannot_be_built_is_the_tips_fault(self):
+        """It holds a whole program, and nothing of the library's is where it is built."""
+        for number, text in enumerate(("int main(void) { return missing; }\n", "int helper(void) { return 0; }\n",
+                                       '#include "../../lib/calc.h"\nint main(void) { return 0; }\n')):
+            tip = self.referred(f"broken{number}")
+            (tip / "bee/ref_b/main.c").write_text(text)
+            for named in ({}, {"itself": True}, {"folder": "cases"}):
+                with self.subTest(text, **named):
+                    code, report = self.judge("new", case(*THREES[0]), tip=tip, **{"folder": "bugs", **named})
+                    self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+                    self.assertIn("the reference bee/ref_b/calc.c cannot be built", report["reason"])
+
+    def test_a_case_both_references_contradict_is_refused(self):
+        """Whatever answer it expects: with the library's it would pin what looks like a bug, with theirs it is one."""
+        tip = self.referred()
+        for answer in ("3\n", "2\n", "7\n"):
+            code, report = self.judge("new", case("5%3", answer), tip=tip)
+            self.assertEqual(code, 1, report)
+            self.assertIn("the two references give another answer than the library, and the same", report["reason"])
+            self.assertIn("claim it as a bug, under bugs/", report["reason"])
+
+    def test_a_case_the_references_say_nothing_against_has_the_verdict_it_had(self):
+        """They agree with the library, disagree, leave it open or give no answer: the verdict, its reason and the figures are
+        those of the same tip without references. Ended by the machine: a failure to judge, nobody's fault."""
+        tip = self.referred(run_seconds=1)
+        without = self.referred("without", bugs=BUGS, run_seconds=1)
+        for given, answer in (("2147483647+1", "error: overflow\n"), ("2147483647+1", "1\n"), *((given, "error: syntax\n") for given, _, _ in OUTCOMES)):
+            with self.subTest(given, answer=answer):
+                seen = []
+                for one in (tip, without):
+                    code, report = self.judge("new", case(given, answer), tip=one)
+                    seen.append((code, report.get("reason"), {name: value for name, value in report.items() if type(value) is int}))
+                self.assertEqual(seen[0], seen[1])
+                self.assertEqual(seen[0][0], 0 if answer == "error: overflow\n" else 1, seen)
+        code, report = self.judge("new", case("?sa", "error: syntax\n"), tip=tip)
+        self.assertEqual((code, report.get("fault")), (2, None), report)
+        self.assertIn("the reference bee/ref_a/calc.c: its run on the input is stopped at its time bound (a failure to judge)", report["reason"])
+
+    def test_the_references_on_the_tips_cases_are_figures_alone(self):
+        """Apart, contradicted, or in neither where one says nothing or is ended by the clock: nothing is refused. They
+        speak of the first cases in the order of their names, as many as fit."""
+        cases = (("a-three", "5%3", "3\n"), ("b-apart", "?xa", "error: syntax\n"), ("c-open", "?oa", "error: syntax\n"),
+                 ("d-crash", "?cb", "error: syntax\n"), ("e-slow", "?sa", "error: syntax\n"), ("z-three", "8%3", "3\n"))
+        tip = self.referred(cases=cases, held={"three": THREES[2]}, run_seconds=1)
+        report = self.figures(tip)
+        self.assertEqual([report[name] for name in ("cases", "references_cases", "references_apart", "cases_contradicted", "bugs_tip")], [9, 9, 1, 2, 1], report)
+        for play_seconds, asked in ((44, 5), (43, 4), (14, 1)):  # (2 runs of 2 s for the bug file, 4 for each case)
+            project = tip / "bee/tests/project.json"
+            project.write_text(json.dumps({**json.loads(project.read_text()), "play_seconds": play_seconds}))
+            report = self.figures(tip)
+            self.assertEqual([report[name] for name in ("references_cases", "references_apart", "cases_contradicted")], [asked, 1 if asked > 1 else 0, 1], report)
+
+    def test_a_reference_that_takes_every_process_it_may_stops_nothing(self):
+        """A bound of processes of its own, on a case of the tip's as on a candidate's input: its run ends at its clock."""
+        tip = self.referred(cases=(("a-forks", "?fa", "error: syntax\n"), ("b-three", "5%3", "3\n")), run_seconds=1)
+        report = self.figures(tip)
+        self.assertEqual((report["references_cases"], report["cases_contradicted"]), (5, 1), report)
+        for folder in ("bugs", "cases"):
+            code, report = self.judge("new", case("?fb", "error: syntax\n"), tip=tip, folder=folder)
+            self.assertEqual((code, report.get("fault")), (2, None), report)
+            self.assertIn("the reference bee/ref_b/calc.c: its run on the input is stopped at its time bound", report["reason"])
+
+
 @unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
 class TestInTheJudgesContainers(unittest.TestCase):
     """The same judgements, in the judge's containers (container.Docker, bounded folders)."""
@@ -1739,6 +2063,19 @@ class TestBugsInTheJudgesContainers(BugsLevel):
     test_a_bug_file_that_takes_every_process_it_may_stops_nothing_in_containers = \
         TestBugsHostile.test_a_bug_file_that_takes_every_process_it_may_stops_nothing
     hostile_tip = TestBugsHostile.hostile_tip
+
+
+@unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
+class TestDifferencesInTheJudgesContainers(Referred):
+    """The references and the differences in the judge's containers (container.Docker, bounded folders)."""
+
+    setUp = TestBugsInTheJudgesContainers.setUp
+    test_a_difference_is_taken_in_containers = TestDifferences.test_an_answer_the_references_give_and_the_library_does_not_is_taken
+    test_what_is_no_difference_is_refused_in_containers = TestDifferences.test_what_is_no_difference_is_refused
+    test_a_case_both_references_contradict_is_refused_in_containers = TestDifferences.test_a_case_both_references_contradict_is_refused
+    test_the_references_on_the_tips_cases_are_figures_alone_in_containers = TestDifferences.test_the_references_on_the_tips_cases_are_figures_alone
+    test_a_reference_that_takes_every_process_it_may_stops_nothing_in_containers = \
+        TestDifferences.test_a_reference_that_takes_every_process_it_may_stops_nothing
 
 
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (

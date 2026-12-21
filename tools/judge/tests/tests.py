@@ -35,12 +35,15 @@ One judgement (the tip's side first, as the reference kind does):
 Steps 3 and 4 run the tip's own code on the tip's own cases: a failure there is on the tip's side (`"fault": "tip"`).
 
 At the bugs level the one new file is under the manifest's folder of bugs, and holds an input alone: it is taken when the
-sanitizers report on that input, in the library, a bug where no bug file of the tip still shows one (judge_bug).
+sanitizers report on that input, in the library, a bug where no bug file of the tip still shows one (judge_bug). Where the
+manifest names two references, it may also be in the case file's form: a difference, an answer both references give and the
+library does not (difference_shown).
 """
 
 import argparse
 import collections
 import contextlib
+import hashlib
 import json
 import os
 import posixpath
@@ -85,11 +88,14 @@ SANITIZERS_STATUS = 86  # the status the sanitizers' build ends with where they 
 OVERHEAD = reference.OVERHEAD
 COVERAGE_BYTES = 32 << 20  # gcov's JSON for one file of the library
 BUGS_OFFERED = False       # the bugs level: False until the founder's word (True only in the tests' own copy, test_tests.py)
-BUGS_FIELDS = {"folder", "most", "references"}
+BUGS_FIELDS = {"folder", "most", "references", "differences"}
 BUGS_MOST = (1, 1000)      # the bounds of the manifest's bugs.most
 REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
 REPORT_RUNS = 3            # a candidate's input on the reported library
 TIP_RUNS = 2               # a tip's bug file on it: silent both times, it is fixed
+REFERENCES_RUNS = 4        # the two references on one input, twice each
+DIFFERENCE_RUNS = 7        # a candidate's difference: the library twice, the reported library once, the references
+LEFT_OPEN = "exit:64"      # a reference's own end: the specification leaves this input's answer open
 RUN_OVERHEAD = 1           # seconds counted beside each run for what the kind does around it (0.15 at most measured, whatever it left)
 STATE = {}            # what the report says of a judgement that stops: the step, the case
 FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
@@ -146,6 +152,13 @@ def bugs_fit(count, manifest):
     return runs_seconds(count * TIP_RUNS, manifest) <= manifest["play_seconds"]
 
 
+def cases_referred(manifest, cases, bugs):
+    """How many of the tip's cases its references are asked, in the order of their names: as many as fit, each run counted to
+    its clock, in what the tip's bug files leave of the play they share. Bounds alone, no clock read; none is an answer too."""
+    left = manifest["play_seconds"] - runs_seconds(bugs * TIP_RUNS, manifest)
+    return min(cases, max(0, left // runs_seconds(REFERENCES_RUNS, manifest))) if references_of(manifest) else 0
+
+
 def too_many_bugs(count, manifest):
     """What is said of so many bug files where they do not fit (bugs_fit)."""
     return (f"{count} bug files, which do not fit play_seconds ({manifest['play_seconds']}) at up to {runs_seconds(TIP_RUNS, manifest)} s each: "
@@ -154,19 +167,47 @@ def too_many_bugs(count, manifest):
 
 def check_bugs(raw, manifest, others):
     """The manifest's `bugs`: {"folder": where the bug files are, apart from every path of `others`, "most": how many
-    bugs may still show at the tip, "references": [], the one value this lot takes}."""
+    bugs may still show at the tip, "references": [] or two (check_references), "differences": how many differences may
+    still be open at the tip, 0 without references}."""
     if not isinstance(raw, dict) or set(raw) != BUGS_FIELDS:
         raise JudgeError("the manifest's bugs: exactly the fields " + ", ".join(sorted(BUGS_FIELDS)))
     if not isinstance(raw["folder"], str) or not PATH.fullmatch(raw["folder"]):
         raise JudgeError("the manifest's bugs: folder: a plain relative path")
     if reference.within(raw["folder"], others):
         raise JudgeError("the manifest's bugs: a folder of its own, apart from the cases, the library, its headers, the driver and bee/")
-    if raw["references"] != []:
-        raise JudgeError("the manifest's bugs: references: [] alone (a bug shown by references is not built yet)")
-    if runs_seconds(REPORT_RUNS, manifest) > manifest["play_seconds"]:
-        raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) does not hold a candidate's {REPORT_RUNS} runs, "
-                         f"{runs_seconds(REPORT_RUNS, manifest)} s at the most")
-    return {"folder": raw["folder"], "most": reference.whole(raw["most"], BUGS_MOST, "bugs: most"), "references": []}
+    references = check_references(raw["references"], [path for path in others if path != "bee"] + [raw["folder"]])
+    most = reference.whole(raw["most"], BUGS_MOST, "bugs: most")
+    differences = reference.whole(raw["differences"], (1, most) if references else (0, 0), "bugs: differences")
+    runs = DIFFERENCE_RUNS if references else REPORT_RUNS
+    if runs_seconds(runs, manifest) > manifest["play_seconds"]:
+        raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) does not hold a candidate's {runs} runs, "
+                         f"{runs_seconds(runs, manifest)} s at the most")
+    return {"folder": raw["folder"], "most": most, "references": references, "differences": differences}
+
+
+def check_references(raw, others):
+    """The manifest's bugs.references: none, or two whole programs, each {"files": its C files, "include": its own folders
+    of headers}, none of whose paths is one of `others` (the library's, the driver's, the cases', the bugs') nor the other's."""
+    if raw == []:
+        return []
+    if not isinstance(raw, list) or len(raw) != 2 or not all(isinstance(one, dict) and set(one) == {"files", "include"} for one in raw):
+        raise JudgeError("the manifest's bugs: references: [], or two, each exactly the fields files, include")
+    checked = []
+    for one in raw:
+        files, include = reference.paths(one["files"], "bugs: a reference's files"), reference.paths(one["include"], "bugs: a reference's include", 0)
+        if not all(path.endswith(".c") for path in files):
+            raise JudgeError("the manifest's bugs: a reference's files: C files (.c)")
+        if any(reference.within(path, others) for path in files + include):
+            raise JudgeError("the manifest's bugs: a reference shares a path with the library, its headers, the driver, the cases, the bugs or "
+                             "the other reference")
+        others = others + files + include
+        checked.append({"files": files, "include": include})
+    return checked
+
+
+def references_of(manifest):
+    """The manifest's two references, or none."""
+    return manifest.get("bugs", {}).get("references", [])
 
 
 def read_manifest(tip):
@@ -225,10 +266,21 @@ def frame_case(given, status, answer):
 BUG_END = b"\nreport\n"
 
 
+# An answer as a play leaves it and as a file expects it: how the run ended, and the SHA-256 of its bytes.
+Answer = collections.namedtuple("Answer", "how digest")
+
+
+def answer_of(how, data):
+    return Answer(how, hashlib.sha256(data).hexdigest())
+
+
 def parse_bug(data, manifest, blame, name):
-    """The input of a bug file, which has one form alone, byte for byte:
-        input <n>\\n<the n bytes of the input>\\nreport\\n
-    It claims that the sanitizers report on this input, and nothing of what they say. Anything else is `blame`'s."""
+    """(input, Answer or None) of a bug file, which has one of two forms, byte for byte:
+        input <n>\\n<the n bytes of the input>\\nreport\\n     a report: the sanitizers report on this input, and nothing
+                                                         is said of what they say (None);
+        a case file's (parse_case)                       a difference: the answer the two references give, and the
+                                                         library does not. Only where the manifest has references.
+    Anything else is `blame`'s."""
     if len(data) > manifest["case_bytes"]:
         raise blame(f"{name}: larger than the manifest's case_bytes ({manifest['case_bytes']})")
     first = CASE_INPUT.match(data)
@@ -236,14 +288,18 @@ def parse_bug(data, manifest, blame, name):
         raise blame(f"{name}: not a bug file (its first line is « input <length> »)")
     at = first.end() + int(first.group(1))
     if at <= len(data) and CASE_ANSWER.match(data, at):
-        raise blame(f"{name}: a difference is not taken yet, only a report (its input is followed by « report », and nothing after)")
+        if not references_of(manifest):
+            raise blame(f"{name}: a difference is shown by two references, and the manifest's bugs name none: only a report is taken (its "
+                        "input is followed by « report », and nothing after)")
+        given, status, answer = parse_case(data, manifest, blame, name)
+        return given, answer_of(f"exit:{status}", answer)
     if at > len(data) or data[at:] != BUG_END:
         raise blame(f"{name}: not a bug file (its input is not followed by « report », and nothing after)")
-    return data[first.end():at]
+    return data[first.end():at], None
 
 
 def frame_bug(given):
-    """A bug file's bytes (parse_bug's one form)."""
+    """A report's bytes (parse_bug's first form)."""
     return b"input %d\n%s" % (len(given), given) + BUG_END
 
 
@@ -312,9 +368,9 @@ def tip_cases(tip, manifest):
 
 
 def tip_bugs(tip, manifest):
-    """[(name, input)] of the tip's bug files, each in the bug file's form: an ill-formed one is the tip's fault. Two of
+    """[(name, input, Answer or None)] of the tip's bug files, each in a bug file's form: an ill-formed one is the tip's fault. Two of
     the same input, or that show the same bug, are none."""
-    return [(name, parse_bug(data, manifest, TipFault, f"the tip's bug {path}"))
+    return [(name, *parse_bug(data, manifest, TipFault, f"the tip's bug {path}"))
             for name, path, data in tip_files(tip, manifest, manifest["bugs"]["folder"], TipFault, "bug")]
 
 
@@ -739,8 +795,8 @@ def results_megabytes(manifest, cases, mutants):
 
 # What the play says of the library's runs on one case: how its first and its second run ended, whether their answers
 # are the same, the first's answer; the sanitizers' build's end and whether its answer is the first's (None, False where
-# it did not play), and the report it left where it was asked for one (None where not, or where it left none).
-Played = collections.namedtuple("Played", "how again same answer sanitized sanitized_same report", defaults=(None,))
+# it did not play), and the report it left where it was asked for one (None where not, or where it left none); each reference's two Answers, where they were asked.
+Played = collections.namedtuple("Played", "how again same answer sanitized sanitized_same report references", defaults=(None, ()))
 
 NUMBER_TEXT = r"(0|[1-9][0-9]{0,9})"
 ENDED_TEXT = r"(exit:[0-9]{1,3}|signal:[0-9]{1,2}|steps|long)"
@@ -757,6 +813,21 @@ def ended(words, blame, what):
     if not ENDED.fullmatch(text):
         raise blame(f"the play left no well-formed end for {what}")
     return text
+
+
+ANSWERED = re.compile(r"([a-z]+(?::[0-9]{1,3})?) ([0-9a-f]{64})")  # one run's line (tests_play.sh, answered)
+
+
+def answers_left(data, count, blame, what):
+    """The Answers of `count` runs, a line each; anything else is `blame`'s."""
+    lines = [ANSWERED.fullmatch(line) for line in (data or b"").decode("ascii", "replace").splitlines()]
+    if len(lines) != count or None in lines:
+        raise blame(f"the play left no well-formed answers for {what}")
+    return [Answer(ended(line[1].encode(), blame, what), line[2]) for line in lines]
+
+
+def by_reference(answers):
+    return answers[:2], answers[2:]
 
 
 def read_play(results, numbers, played, library, manifest, blame, sanitize=False):
@@ -788,7 +859,9 @@ def read_play(results, numbers, played, library, manifest, blame, sanitize=False
         again = ended(words["again"].encode(), blame, f"case {number}, its second run")
         sanitized = ended(words["sanitized"].encode(), blame, f"case {number} under the sanitizers") if "sanitized" in words else None
         answers[number] = Played(how, again, words["same"] == "1", need(f"p/c{number}.out", manifest["answer_bytes"] + 1024),
-                                 sanitized, words.get("sanitized_same") == "1", left(f"p/c{number}.report", REPORT_BYTES))
+                                 sanitized, words.get("sanitized_same") == "1", left(f"p/c{number}.report", REPORT_BYTES),
+                                 by_reference(answers_left(left(f"p/c{number}.references", 1024), 4, blame, f"case {number}, the references"))
+                                 if sanitize and references_of(manifest) else ())
     lines, branches = set(), set()
     fault = left("coverage.fault", 4096)
     for index, path in enumerate(library if fault is None else ()):
@@ -834,20 +907,39 @@ def no_line_directive(sources, files):
                 raise TipFault(f"{relative} holds a #line directive: the bugs level cannot tell where a bug of such a library is")
 
 
+def references_sources(tip, manifest, steps):
+    """The folder the build reads the references from, each in a folder of its own that holds nothing else; None without."""
+    if not references_of(manifest):
+        return None
+    folder = steps.folder("references")
+    for number, one in enumerate(references_of(manifest)):
+        listed = one["files"] + one["include"]
+        reference.copy_paths(tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), os.path.join(folder, str(number)), JudgeError)
+    os.chmod(folder, 0o755)
+    return folder
+
+
 def plan_folder(steps, manifest, made):
-    return steps.lists("plan", {"library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
+    theirs = {f"reference{number}{suffix}": one[field] for number, one in enumerate(references_of(manifest))
+              for suffix, field in (("", "files"), (".include", "include"))}
+    return steps.lists("plan", {**theirs, "library": manifest["library"], "driver": manifest["driver"], "include": manifest["include"],
                                 "mutants": [f"{n} {k} {offset} {length} {choice}" for n, (k, offset, length, choice, _) in enumerate(made)]})
 
 
-def build(steps, sources, plan, kind, built, manifest, what, level=None):
+def build(steps, sources, plan, kind, built, manifest, what, level=None, references=None):
     """The build container. `level`: None for the data level's own build; « and-reported » for it and the reported
-    library; « bugs » for the reported library alone."""
+    library; « bugs » for the reported library alone. `references` (references_sources): the two references are built too,
+    and with « bugs » the library as the cases play it."""
     started = time.monotonic()
     steps.run(["sh", "/kind/tests_play.sh", "build", "/src", "/plan", "/kind", "/out", manifest["std"], str(manifest["steps"]),
-               str(manifest["jobs"])] + ([level] if level else []),
-              [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)],
+               str(manifest["jobs"])] + ([level or "data", "/references"] if references else [level] if level else []),
+              [(sources, "/src", True), (plan, "/plan", True), (kind, "/kind", True), (built, "/out", False)]
+              + ([(references, "/references", True)] if references else []),
               manifest["build_seconds"], TipFault, what)
     STATE["seconds"]["build"] = round(time.monotonic() - started, 1)
+
+
+REFERENCES = ("reference0", "reference1")  # the two references' binaries
 
 
 def binaries(built, manifest, names):
@@ -907,14 +999,15 @@ def judge(args, work):
                          "every mutant is played, so the manifest allows them all, or the library is cut into fewer files")
     kind = kind_folder(steps)
     plan = plan_folder(steps, manifest, made)
+    references = references_sources(args.tip, manifest, steps)
 
     STATE["step"] = 3
     STATE["seconds"] = {}  # (each container's time on this machine, for hive.py measure: never a figure)
     with steps.bounded("built", manifest["output_mb"]) as built:
         build(steps, sources, plan, kind, built, manifest, "the build of the library and its mutants",
-              None if bugs is None else "and-reported")
+              None if bugs is None else "and-reported", references)
         try:
-            binaries(built, manifest, ("plain", "runner") + (() if bugs is None else ("reported",)))
+            binaries(built, manifest, ("plain", "runner") + (() if bugs is None else ("reported",)) + (REFERENCES if references else ()))
             stillborn = {n for n in range(len(made)) if read_output(built, f"m/{n}.stillborn", 0) is not None}
             living = [n for n in range(len(made)) if n not in stillborn]
             if any(not os.path.isfile(os.path.join(built, "m", str(n))) for n in living):
@@ -953,7 +1046,7 @@ def judge(args, work):
             f"{len(tip_cover[0])} lines and {len(tip_cover[1])} branches")
         if args.tip_itself:
             if bugs is not None:
-                still_shown(steps, built, kind, manifest, bugs, files)
+                still_shown(steps, built, kind, manifest, bugs, files, cases)
             STATE["step"] = 6
             return {**figures, "killed_new": 0, "killed_new_by_steps": 0, "left_out_new": 0, "new_lines": 0, "new_branches": 0}
 
@@ -970,8 +1063,15 @@ def judge(args, work):
     if driver_status(how) is None:
         raise Refusal(f"{path}: the library's run on its input {end_words(how)}" + (f" ({manifest['steps']})" if how == "steps" else
                       f" (a crash is a bug: {not_a_case(manifest, ran)})" if how.startswith("signal:") else ""))
+    outcome, what = references_say(ran.references, manifest) if ran.references else (None, None)
+    # (where the sanitizers report on it, that is said below: it is claimed so)
+    if outcome == "agree" and what != answer_of(how, said) and sanitized != f"exit:{SANITIZERS_STATUS}":
+        raise Refusal(f"{path}: the two references give another answer than the library, and the same: a case would pin what looks like a bug "
+                      f"(claim it as a bug, under {manifest['bugs']['folder']}/, with their answer)")
     if (driver_status(how), said) != new[1:]:
         raise Refusal(f"{path}: its expected answer is not the library's")
+    if outcome == "machine":
+        raise JudgeError(f"{path}: {what} (a failure to judge)")
     figures["sanitizers"] = int(sanitized is not None)
     # The sanitizers' build has a step budget four times the library's (its checks may add blocks): past it, or ended
     # by the machine, it says nothing either way, which is a failure to judge, never a refusal nor a pass.
@@ -1018,7 +1118,7 @@ def not_a_case(manifest, ran):
 
 def judge_bug(args, manifest, path, cases, work):
     """One judgement of the bugs level: the candidate's one new file under the manifest's folder of bugs, an input on which
-    the sanitizers report. No mutant is made, and the tip's cases are not played. Returns the figures, as judge does."""
+    the sanitizers report, or an answer the references give and the library does not. No mutant is made, and the tip's cases are not played. Returns the figures, as judge does."""
     bugs = tip_bugs(args.tip, manifest)
     only_the_case_is_new(args.tip, args.candidate, path, "bug file")
     try:
@@ -1026,7 +1126,7 @@ def judge_bug(args, manifest, path, cases, work):
     except Refusal as error:
         raise Refusal(f"{path}: larger than the manifest's case_bytes ({manifest['case_bytes']}), or not a plain file: "
                       f"{clean(str(error), 200)}") from None
-    given = parse_bug(data, manifest, Refusal, path)
+    given, expected = parse_bug(data, manifest, Refusal, path)
     same = next((f"{what} {name}" for what, held in (("case", cases), ("bug", bugs)) for name, theirs, *_ in held if theirs == given), None)
     if same is not None:
         raise Refusal(f"{path}: the same input as the tip's {same}: it adds nothing")
@@ -1041,28 +1141,39 @@ def judge_bug(args, manifest, path, cases, work):
     no_line_directive(sources, files)
     kind = kind_folder(steps)
     plan = plan_folder(steps, manifest, [])
+    references = references_sources(args.tip, manifest, steps)
 
     STATE["step"] = 3
     STATE["seconds"] = {}
     with steps.bounded("built", manifest["output_mb"]) as built:
-        build(steps, sources, plan, kind, built, manifest, "the build of the library with its sanitizers", "bugs")
+        build(steps, sources, plan, kind, built, manifest, "the build of the library with its sanitizers", "bugs", references)
         try:
-            binaries(built, manifest, ("runner", "reported"))
+            binaries(built, manifest, ("runner", "reported") + (("plain", *REFERENCES) if references else ()))
         except Refusal as error:
             raise TipFault(f"the build: {clean(str(error), 200)}") from None
         STATE["step"] = 4
-        shown = still_shown(steps, built, kind, manifest, bugs, files)
+        shown, differences = still_shown(steps, built, kind, manifest, bugs, files)
         unread = FIGURES["bugs_unread"]
-        if len(shown) + unread >= manifest["bugs"]["most"]:
-            raise Refusal(f"{len(shown) + unread} bugs of the tip still show" + (f" ({unread} of them unread, their runs ended by the clock or the "
+        showing = len(bugs) - FIGURES["bugs_fixed"] - FIGURES["bugs_not_taken"]
+        if showing >= manifest["bugs"]["most"]:
+            raise Refusal(f"{showing} bugs of the tip still show" + (f" ({unread} of them unread, their runs ended by the clock or the "
                           "memory bound)" if unread else "") + f", and the manifest's bugs allow {manifest['bugs']['most']}: they are fixed before "
                           "another is taken")
+        if expected is not None and differences >= manifest["bugs"]["differences"]:
+            raise Refusal(f"{path}: {differences} differences of the tip are still open, and the manifest's bugs allow {manifest['bugs']['differences']}: "
+                          "nothing the judge measures tells whether two wrong answers are one bug, so another waits for a fix")
         STATE["step"] = 5
         started = time.monotonic()
-        (ran,) = play_bugs(steps, built, kind, manifest, [given], REPORT_RUNS, JudgeError, "the candidate's bug")
+        (ran,) = play_bugs(steps, built, kind, manifest, [Asked(given, True, expected is not None, expected is not None)],
+                            REPORT_RUNS if expected is None else 1, JudgeError, "the candidate's bug")
         STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
     STATE["step"] = 6
     no_machine_end(ran, path)
+    if expected is not None:
+        difference_shown(ran, expected, manifest, files, path)
+        log("its input is answered otherwise by the library than by the two references, which agree")
+        FIGURES.update({"bug": 1, "bug_report": 0})
+        return FIGURES
     found = candidate_place(ran, manifest, files, path)
     known = next((name for name, places in shown.items() if found[1:] in places), None)
     if known is not None:
@@ -1073,15 +1184,18 @@ def judge_bug(args, manifest, path, cases, work):
     return FIGURES
 
 
-# What a play says of one bug file: how each of its runs on the reported library ended, and the report each left (None
-# where it left no one report).
-PlayedBug = collections.namedtuple("PlayedBug", "ends reports")
+# What a play is asked of one input: whether the reported library plays it, the library as the cases play it (twice), the
+# two references (twice each).
+Asked = collections.namedtuple("Asked", "given reported library references")
+# What it says of it: how each run on the reported library ended, and the report each left (None where it left no one
+# report); the library's two Answers; each reference's two.
+PlayedBug = collections.namedtuple("PlayedBug", "ends reports library references", defaults=((), ()))
 
 
 def no_machine_end(ran, what, words=NO_ANSWER):
-    """A failure to judge where one of a bug file's runs ended in one of `words`: by the clock, the memory bound or a kill
+    """A failure to judge where one of the library's runs on a bug file ended in one of `words`: by the clock, the memory bound or a kill
     the runner did not send, or could not be set up."""
-    for word in ran.ends:
+    for word in (*ran.ends, *(answer.how for answer in ran.library)):
         if word in words:
             raise JudgeError(f"{what}: the library's run on its input {end_words(word)} (a failure to judge)")
 
@@ -1104,21 +1218,85 @@ def candidate_place(ran, manifest, files, path):
     return found[0]
 
 
-def still_shown(steps, built, kind, manifest, bugs, files):
-    """{name: {(file, function)}} of the tip's bug files that still show a bug of the library's, each played TIP_RUNS times.
+def references_say(references, manifest):
+    """What the two references say of one input, each asked twice: ("agree", their Answer), the same status and bytes; or why
+    they say none, in words: ("machine", ...) where a run was ended by the clock, the memory bound or a kill, or could not
+    be set up; ("none", ...) where one ends otherwise than a driver, or answers two ways; ("open", ...) where one says that
+    the specification leaves the answer open; ("apart", ...) where they answer otherwise than each other."""
+    said = [("the reference " + one["files"][0], *answers) for one, answers in zip(references_of(manifest), references)]
+    for name, *answers in said:
+        for answer in answers:
+            if answer.how in NO_ANSWER:
+                return "machine", f"{name}: its run on the input {end_words(answer.how)}"
+    for name, first, again in said:
+        if first != again and not first.how == again.how == LEFT_OPEN:
+            return "none", f"{name} does not answer the input the same way twice"
+        if first.how != LEFT_OPEN and driver_status(first.how) is None:
+            return "none", f"{name} gives no answer: its run on the input {end_words(first.how)}"
+    for name, first, _ in said:
+        if first.how == LEFT_OPEN:
+            return "open", f"{name} says that the specification leaves the answer to the input open"
+    if said[0][1] != said[1][1]:
+        return "apart", "the two references do not give the same answer to the input"
+    return "agree", said[0][1]
+
+
+def difference_shown(ran, expected, manifest, files, path):
+    """Refusal unless a candidate's difference is one: the two references give the answer its file expects, the library
+    ends as a driver ends and gives another, each the same way twice, and the sanitizers do not report."""
+    outcome, what = references_say(ran.references, manifest)
+    if outcome == "machine":
+        raise JudgeError(f"{path}: {what} (a failure to judge)")
+    (word,), (data,) = ran.ends, ran.reports
+    if word == f"exit:{SANITIZERS_STATUS}":
+        place, why = report_place(data, manifest, files) if data is not None else (None, "they leave no report, or more than one file")
+        raise Refusal(f"{path}: the sanitizers report on its input: " + (f"no difference is taken there ({why})" if place is None else
+                      "claim it as a report (its input followed by « report », and nothing after)"))
+    if driver_status(word) is None:
+        raise Refusal(f"{path}: no difference is taken where the library built with its sanitizers {end_words(word)}")
+    first, again = ran.library
+    if first != again:
+        raise Refusal(f"{path}: the library does not answer its input the same way twice")
+    if driver_status(first.how) is None:
+        raise Refusal(f"{path}: the library's run on its input {end_words(first.how)}: that is no answer, and no difference")
+    if outcome != "agree":
+        raise Refusal(f"{path}: {what}")
+    if what != expected:
+        raise Refusal(f"{path}: its expected answer is not the references'")
+    if first == expected:
+        raise Refusal(f"{path}: the library gives the references' answer: there is no difference")
+
+
+def still_shown(steps, built, kind, manifest, bugs, files, cases=None):
+    """({name: {(file, function)}}, how many differences are open) of the tip's bug files, each played TIP_RUNS times. The
+    first: its reports that still show a bug of the library's, by their places.
     One whose every run ends as a driver ends is fixed: counted, known to nobody, never a fault. One that shows none, with a
     run ended by the clock, the memory bound or a kill, is unread: counted, with no place, and never a fault either, whatever
     its input does (it was accepted: it must not stop the project). Any other (a crash with no report, a stack overflow, the
     step budget, a report outside the library) shows what this level takes no bug for: counted by itself, never said fixed.
-    A run that could not be set up is the machine's alone."""
+    A run that could not be set up is the machine's alone.
+    A difference is open unless the library now gives its answer at both runs (it is then fixed), however else they end;
+    one ended by the machine is unread, and open all the same.
+    `cases` (the tip against itself): the references play the first of them in the same play (cases_referred), for two
+    figures that stop nothing."""
+    asked = [Asked(given, expected is None, expected is not None, False) for _, given, expected in bugs]
+    referred = (cases or [])[:cases_referred(manifest, len(cases or []), len(bugs))]
+    asked += [Asked(given, False, False, True) for _, given, _, _ in referred]
     ran = []
-    if bugs:
+    if asked:
         started = time.monotonic()
-        ran = play_bugs(steps, built, kind, manifest, [given for _, given in bugs], TIP_RUNS, TipFault, "the tip's bugs")
+        ran = play_bugs(steps, built, kind, manifest, asked, TIP_RUNS, TipFault, "the tip's bugs")
         STATE["seconds"]["tip_bugs"] = round(time.monotonic() - started, 1)
-    shown, unread, other = {}, 0, 0
-    for (name, _), one in zip(bugs, ran):
+    shown, unread, other, fixed, differences = {}, 0, 0, 0, 0
+    for (name, _, expected), one in zip(bugs, ran):
         no_machine_end(one, f"the tip's bug {name}", ("setup",))
+        if expected is not None:
+            if all(answer == expected for answer in one.library):
+                fixed += 1
+            else:
+                differences += 1
+                unread += any(answer.how in NO_ANSWER for answer in one.library)
+            continue
         places = {place[1:] for word, data in zip(one.ends, one.reports) if word == f"exit:{SANITIZERS_STATUS}" and data is not None
                   for place in [report_place(data, manifest, files)[0]] if place is not None}
         if places:
@@ -1127,9 +1305,30 @@ def still_shown(steps, built, kind, manifest, bugs, files):
             unread += 1
         elif any(driver_status(word) is None for word in one.ends):
             other += 1
-    FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": len(bugs) - len(shown) - unread - other, "bugs_unread": unread, "bugs_not_taken": other})
-    log(f"{len(bugs)} bug files at the tip, {len(shown)} of which still show their bug, {unread} unread, {other} that show what is not taken")
-    return shown
+        else:
+            fixed += 1
+    FIGURES.update({"bugs_tip": len(bugs), "bugs_fixed": fixed, "bugs_unread": unread, "bugs_not_taken": other})
+    log(f"{len(bugs)} bug files at the tip, {len(bugs) - fixed - other} of which still show their bug ({unread} unread, {differences} differences), "
+        f"{other} that show what is not taken")
+    if cases is not None and references_of(manifest):
+        figures_of_the_references(referred, ran[len(bugs):], manifest)
+    return shown, differences
+
+
+def figures_of_the_references(cases, ran, manifest):
+    """What the references say of these cases of the tip's, in figures alone: how many were asked, on how many they give two
+    answers, and on how many the same one, which is not the library's (the case's). A case on which one gives none, leaves
+    it open or was ended by the machine is in neither."""
+    outcomes = []
+    for (name, _, status, answer), one in zip(cases, ran):
+        if any(said.how == "setup" for answers in one.references for said in answers):
+            raise JudgeError(f"the tip's case {name}: a reference's run on its input could not be set up (the machine's)")
+        outcome, what = references_say(one.references, manifest)
+        outcomes.append("contradicted" if outcome == "agree" and what != answer_of(f"exit:{status}", answer) else outcome)
+        if outcomes[-1] in ("apart", "contradicted"):
+            log(f"the tip's case {name}: " + ("the two references do not give the same answer" if outcome == "apart" else
+                                              "the two references give the same answer, which is not the library's"))
+    FIGURES.update({"references_cases": len(cases), "references_apart": outcomes.count("apart"), "cases_contradicted": outcomes.count("contradicted")})
 
 
 def library_ran(ran, machine, unstable, what):
@@ -1170,6 +1369,12 @@ def end_words(how):
             "killed": "is ended by a kill the runner did not send", "setup": "could not be set up (the machine's)"}[found.group(3)]
 
 
+def memory_kilobytes(manifest):
+    """The address space of one run of the library, a mutant or a reference: the same in every play, or the library could
+    answer a bug file otherwise than a case."""
+    return manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1)
+
+
 def play(steps, sources, plan, built, kind, manifest, numbers, given, played, blame, what, sanitize=False):
     """One play container: the cases numbered `numbers` (their inputs `given`), the mutants `played` on them; with
     `sanitize`, the library built with its sanitizers on them too."""
@@ -1181,28 +1386,32 @@ def play(steps, sources, plan, built, kind, manifest, numbers, given, played, bl
     with steps.bounded("work", manifest["output_mb"]) as work, \
             steps.bounded("results", results_megabytes(manifest, len(numbers), len(played)), results_files(manifest, len(numbers))) as results:
         steps.run(["sh", "/kind/tests_play.sh", "play", "/src", "/plan", "/built", "/cases", "/work", "/results",
-                   str(manifest["run_seconds"]), str(manifest["answer_bytes"]), str(manifest["memory_mb"] * 1024 // (manifest["jobs"] + 1)),
+                   str(manifest["run_seconds"]), str(manifest["answer_bytes"]), str(memory_kilobytes(manifest)),
                    str(manifest["jobs"]), "0" if not sanitize else "bugs" if "bugs" in manifest else "1"],
                   [(sources, "/src", True), (lists, "/plan", True), (built, "/built", True), (cases, "/cases", True), (kind, "/kind", True),
                    (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}", play=True)
         return read_play(results, numbers, played, manifest["library"], manifest, blame, sanitize)
 
 
-def play_bugs(steps, built, kind, manifest, given, times, blame, what):
-    """One play container: these inputs on the reported library, `times` times each. [PlayedBug]."""
-    cases = inputs_folder(steps, enumerate(given))
-    lists = steps.lists("play", {"cases": range(len(given))})
-    megabytes = (len(given) * times * (REPORT_BYTES + 4096) + manifest["answer_bytes"]) // (1 << 20) + 16
+def play_bugs(steps, built, kind, manifest, asked, times, blame, what):
+    """One play container: these inputs (Asked), the reported library `times` times on each it plays. [PlayedBug]."""
+    cases = inputs_folder(steps, enumerate(one.given for one in asked))
+    lists = {"cases": [number for number, one in enumerate(asked) if one.reported]}
+    megabytes = (len(lists["cases"]) * times * (REPORT_BYTES + 4096) + len(asked) * 4096 + manifest["answer_bytes"]) // (1 << 20) + 16
+    if references_of(manifest):
+        lists.update({"differences": [number for number, one in enumerate(asked) if one.library],
+                      "referred": [number for number, one in enumerate(asked) if one.references]})
+    lists = steps.lists("play", lists)
     with steps.bounded("work", manifest["output_mb"]) as work, \
-            steps.bounded("results", megabytes, len(given) * 2 * times + 256) as results:
+            steps.bounded("results", megabytes, len(asked) * (2 * times + 2) + 256) as results:
         steps.run(["sh", "/kind/tests_play.sh", "bugs", "/plan", "/built", "/cases", "/work", "/results", str(manifest["run_seconds"]),
-                   str(manifest["answer_bytes"]), str(times)],
+                   str(manifest["answer_bytes"]), str(times), str(memory_kilobytes(manifest))],
                   [(lists, "/plan", True), (built, "/built", True), (cases, "/cases", True), (kind, "/kind", True),
                    (work, "/work", False), (results, "/results", False)], manifest["play_seconds"], blame, f"the play of {what}", play=True)
-        return read_bugs(results, len(given), times, blame)
+        return read_bugs(results, asked, times, blame)
 
 
-def read_bugs(results, count, times, blame):
+def read_bugs(results, asked, times, blame):
     """What a play of bug files left, read through the safe reader: [PlayedBug]. A report is there or not; anything else
     missing or ill-formed is `blame`'s: the container is the kind's own commands."""
     def left(relative, most):
@@ -1216,10 +1425,13 @@ def read_bugs(results, count, times, blame):
     if note:
         log("the play: " + plain(note, 300))
     ran = []
-    for number in range(count):
-        ends = [ended(left(f"r/b{number}.{turn}.st", 64) or b"", blame, f"bug {number}") for turn in range(1, times + 1)]
-        reports = [left(f"r/b{number}.{turn}.report", REPORT_BYTES) for turn in range(1, times + 1)]
-        ran.append(PlayedBug(ends, reports))
+    for number, one in enumerate(asked):
+        turns = range(1, times + 1) if one.reported else ()
+        ends = [ended(left(f"r/b{number}.{turn}.st", 64) or b"", blame, f"bug {number}") for turn in turns]
+        reports = [left(f"r/b{number}.{turn}.report", REPORT_BYTES) for turn in turns]
+        library = answers_left(left(f"r/b{number}.library", 1024), 2, blame, f"bug {number}") if one.library else ()
+        references = by_reference(answers_left(left(f"r/b{number}.references", 1024), 4, blame, f"input {number}, the references")) if one.references else ()
+        ran.append(PlayedBug(ends, reports, library, references))
     return ran
 
 
