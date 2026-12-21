@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Tests of Bee's judge of the tests kind, data level (tools/judge/tests.py, docs/tests-judge.md).
+"""Tests of Bee's judge of the tests kind, data level (tools/judge/tests/tests.py, docs/tests-judge.md).
 
-  python3 tools/judge/test_tests.py                          the reading, the mutants, and whole judgements on the toy
-                                                             project (tools/judge/tests_toy/) with the kind's own commands
+  python3 tools/judge/tests/test_tests.py                        the reading, the mutants, and whole judgements on the toy
+                                                             project (tools/judge/tests/tests_toy/) with the kind's own commands
                                                              run here, without Docker (gcc and gcov needed: skipped without)
-  BEE_JUDGE_INTEGRATION=1 python3 tools/judge/test_tests.py   + whole judgements in the judge's containers (Docker, and root
+  BEE_JUDGE_INTEGRATION=1 python3 tools/judge/tests/test_tests.py + whole judgements in the judge's containers (Docker, and root
                                                              or sudo -n for the bounded folders)
 
 What the cases here hold is data: the toy's driver reads it. Nothing of a candidate's is built or run.
@@ -23,7 +23,8 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))  # (the judges' folder: reading)
+sys.path.insert(0, str(HERE))  # (this kind's folder first: its module tests.py, not the folder tools/judge/tests)
 
 import tests  # noqa: E402
 from reading import JudgeError, Refusal  # noqa: E402

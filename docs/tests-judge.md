@@ -1,9 +1,9 @@
 # The judge's fifth kind: `tests`, its first level (data)
 
 **Status: built, not yet offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199,
-its last comment). This page is its first lot, the **data** level: the kind (`tools/judge/tests.py`), its commands in
-the judge's containers (`tools/judge/tests_play.sh`), its step budget (`tools/judge/tests_steps.c`), its toy project
-(`tools/judge/tests_toy/`) and its tests (`tools/judge/test_tests.py`). No project can name it yet: the hive's table
+its last comment). This page is its first lot, the **data** level: the kind (`tools/judge/tests/tests.py`), its commands in
+the judge's containers (`tools/judge/tests/tests_play.sh`), its step budget (`tools/judge/tests/tests_steps.c`), its toy project
+(`tools/judge/tests/tests_toy/`) and its tests (`tools/judge/tests/test_tests.py`). No project can name it yet: the hive's table
 of kinds (`JUDGE_MODULES` in `tools/hive/hive.py`), the architect's skill and the settings' kinds do not list it, and a
 project file that says `"kind": "tests"` is refused as any unknown kind is. It is offered once it is proven, in a
 later lot.
@@ -232,8 +232,8 @@ example project and its judge check.
 ## Tests
 
 ```
-python3 tools/judge/test_tests.py                          # the reading, the mutants, whole judgements on the toy (gcc and gcov)
-BEE_JUDGE_INTEGRATION=1 python3 tools/judge/test_tests.py   # + whole judgements in the judge's containers
+python3 tools/judge/tests/test_tests.py                          # the reading, the mutants, whole judgements on the toy (gcc and gcov)
+BEE_JUDGE_INTEGRATION=1 python3 tools/judge/tests/test_tests.py   # + whole judgements in the judge's containers
 ```
 
 The first runs anywhere gcc and gcov are (the kind's commands run there without Docker: `launch_here`, the tests' own

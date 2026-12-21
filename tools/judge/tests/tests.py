@@ -47,13 +47,14 @@ import sys
 import tempfile
 import traceback
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# (the judges' folder, one up: the isolation, the safe reading and the reference kind this kind builds on)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import container  # noqa: E402
 import reference  # noqa: E402  (the second kind's reading of trees, its containers and its bounded folders)
 from reading import JudgeError, MachineFailure, Refusal, clean, log, plain, read_output  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))  # this kind's own folder, tools/judge/tests: its commands beside it
 MANIFEST = "bee/tests/project.json"
 MANIFEST_BYTES = 64 * 1024
 KIND_FILES = ("tests_play.sh", "tests_steps.c")  # the registry's, mounted read-only in the kind's containers

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The tests kind's own commands, run in the judge's containers (docs/tests-judge.md, tools/judge/tests.py). The
+# The tests kind's own commands, run in the judge's containers (docs/tests-judge.md, tools/judge/tests/tests.py). The
 # registry's file, mounted read-only: never the project's, never a candidate's. The judge image holds gcc, gcov and a
 # POSIX shell, and no full Python: this file builds and plays, and writes files of plain lines and gcov's own JSON;
 # every decision is taken on the host, by tests.py, from what it reads back (bounded, through reading.read_output).
