@@ -1408,7 +1408,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone), or, on
    Windows (in Git Bash) and macOS, in a container of the hive's tool image, with no network, on the hive and on the
    commits of `<CLONE>`'s branches alone (put the launch's own `--published` or `--check`, where it needs one, at the
-   end of the `docker run`):
+   end of the `docker run`; a path with an apostrophe needs its own quoting):
 
    ```bash
    (
@@ -1425,10 +1425,10 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    ```
 
    Rehearse on the machine itself too: it asks GitHub about the pin and the repository, which the container does not.
-   The launch line may then be given on both: the container's last line `REHEARSAL green`, and in the machine's own run no
+   The launch line may then be given on all of these: the container's last line `REHEARSAL green`, and in the machine's own run no
    WRONG but the one that says the project's files were not all read. Where neither built the sandbox's image (their
    `sandbox` lines say so, or there is none), build it yourself from the committed files and run the project's check in it,
-   with no network. For the judge, the sentence
+   with no network, before the launch line: both must pass. For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
    section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. Said plainly:
