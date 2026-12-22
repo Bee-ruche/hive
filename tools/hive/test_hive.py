@@ -44651,16 +44651,17 @@ if bare == repo and method == "GET":''')
                                                input="protocol=https\nhost=github.com\n\n").stdout
         self.assertIn("password=other", ask(), "the person's own helper answers where it is not taken out")
         self.assertIn("password=from-gh", ask("-c", "credential.helper=", "-c", f'credential.helper=!"{spaced}" auth git-credential'))
-        # a gh git could not call by its path: said before the list and the yes
-        odd = self.tmp / "o$dd"
-        odd.mkdir()
-        shutil.copy(self.bin / "gh", odd / "gh")
-        (self.bin / "gh").unlink()
-        shutil.copy(self.bin / "git", odd / "git")
-        self.bin = odd
-        code, out, err = self.launch(answer="")
-        self.assertEqual(code, 2, (out, err))
-        self.assertIn("git could not call it as its credential helper", out + err)
+        # a gh git could not call by its path: said before the list and the yes, nothing written
+        plain, written = self.bin, len(self.writes())
+        for mark in ("$", '"', "`", "\\"):
+            odd = self.tmp / f"o{mark}dd"
+            shutil.copytree(plain, odd)
+            self.bin = odd
+            code, out, err = self.launch()
+            self.assertEqual(code, 2, (mark, out, err))
+            self.assertIn("git could not call it as its credential helper", out + err)
+            self.assertNotIn("1. make the repository", out)
+            self.assertEqual((len(self.pushes()), len(self.writes())), (3, written), mark)
 
     def test_the_launch_ends_with_the_fork_an_organizations_project_needs(self):
         fork = "made first: gh repo fork Owner/toyBee --clone=false --default-branch-only"

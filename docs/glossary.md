@@ -88,11 +88,12 @@ reader: [README.md](README.md).
   - record writes the project's branch `hive-state` (the deals);
   - judge runs the candidates' code, in containers with no network, and writes nothing;
   - apply pushes what the judge accepted to the hive branch, and writes the state.
-- **Judge kinds**: the four kinds a project can name.
+- **Judge kinds**: the five kinds a project can name.
   - **common**: same outputs as the tip, measured beside it (faster or smaller).
   - **reference**: answers exactly as a reference does (a port, a rewrite).
   - **relay**: two phases, the second given only the first's message (a compressor and its decompressor).
   - **proof**: a Lean 4 proof the checker accepts.
+  - **tests**: a new test case of a C library, that covers and pins what no case did; or, where asked, a bug shown.
   - **agreement** is a proposal, not wired in.
 
 ## Trust and review

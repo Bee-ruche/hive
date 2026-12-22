@@ -271,12 +271,13 @@ nothing. Your AI runs it and reads it with you; what each of its lines is: "The 
 | `reference` | the unit its task names answers exactly as a reference does | units that answer right | [reference-judge.md](reference-judge.md) |
 | `relay` | run twice, the second run with the first's message alone, it gives the data back | an exact total: the message's bytes plus the program's | [relay-judge.md](relay-judge.md) |
 | `proof` | its one file is a proof, in Lean 4, of the statement its task names, which Lean's kernel accepts | statements proved | [proof-judge.md](proof-judge.md) |
+| `tests` | its one file is a new case the C library answers as it says, that covers and pins what no case did (or, where the project asks, shows a bug) | cases, the code they cover, the seeded faults they catch, bugs shown | [tests-judge.md](tests-judge.md) |
 
 A reference given as a published program needs its units built as WebAssembly, or a candidate could call the
 original. Every kind mounts memory file systems for its containers, as root or through `sudo` without a password
 (as GitHub's default hosted runners allow), and the relay judge's gate and the common judge's instruction analysis are for
 x86-64. A project that proves holds its statements in one Lean module, on Lean's own library alone for now, and a stub
-for each statement's proof, which the judge refuses until a proof replaces it. When none of the four fits (a tolerance,
+for each statement's proof, which the judge refuses until a proof replaces it. When none of the five fits (a tolerance,
 a score, a library the proof judge's image does not hold, the network, particular hardware), the
 project needs a new kind of judge: that is the hive's own code, built on its founder's decision. Your AI can write the
 proposal with you.

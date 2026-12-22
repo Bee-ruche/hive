@@ -141,7 +141,7 @@ and that a project opened to any account reads no work of its owner's own bee (i
 **Sitting 2**, whenever they want, even straight away (30 minutes to an hour of their own):
 
 4. **The controller** (advised, not required to open). You write its configuration and the private check; its orders
-   (publishing alone, yes by default: section 11, step 3) and its watchdog went with the launch's push already. Their
+   (publishing alone, yes by default: section 11, step 3) and its watchdog went with the launch's push already, unless they had said no to a controller. Their
    hands: **one typed `yes`**, in a terminal of theirs, to one command, `controller.sh install`, which records the
    config, finds minutes away from the project's runs, checks that their AI is signed in where the scheduler runs it,
    installs the scheduler's entry and proves the private check by its self-test (right on an accepted commit, wrong on a
@@ -1406,26 +1406,35 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    `common` plug-in not yet read); say each in one sentence to the architect and go on. **Only a green with the project's files read
    counts**: with no Python 3 (Windows outside WSL, say), or a part of the files it could not read, it ends not green,
    saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone), or, on
-   Windows (in Git Bash) and macOS, in a container of the hive's tool image (`docs/architect.md`, "On Windows or
-   macOS", whose block builds it), with no network, on copies of the hive and of `<CLONE>`:
+   Windows (in Git Bash) and macOS, in a container of the hive's tool image, with no network, on the hive and on the
+   commits of `<CLONE>`'s branches alone (put the launch's own `--published` or `--check`, where it needs one, at the
+   end of the `docker run`):
 
    ```bash
-   clone=<CLONE>
-   tar -cf - -C ~/.hive architect -C "$(dirname "$clone")" "$(basename "$clone")" | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i \
-     --init --network none --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 --cpus 2 --memory 2g --cap-drop ALL \
-     --security-opt no-new-privileges -e HOME=/tmp -w /tmp "hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)" \
-     bash -c 'tar -xf - --no-same-owner && bash architect/tools/hive/launch.sh --rehearse "$1" --clone "/tmp/$2"' - <PROJECT> "$(basename "$clone")"
+   (
+   clone='<CLONE>' project='<PROJECT>' published='<published>'
+   image="hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)"
+   docker image inspect "$image" > /dev/null 2>&1 || docker build --tag "$image" - < ~/.hive/architect/tools/hive/Dockerfile || exit 1
+   work="$(mktemp -d)" && trap 'rm -rf "$work"' EXIT && git -C "$clone" bundle create --quiet "$work/clone.bundle" --branches || exit 1
+   tar -cf - -C ~/.hive architect -C "$work" clone.bundle | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --network none \
+     --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges \
+     -e HOME=/tmp -w /tmp "$image" bash -c 'tar -xf - --no-same-owner && git init --quiet clone \
+       && git -C clone fetch --quiet --update-head-ok ../clone.bundle "refs/heads/*:refs/heads/*" && git -C clone checkout --quiet "$2" \
+       && bash architect/tools/hive/launch.sh --rehearse "$1" --clone clone "${@:3}"' - "$project" "$published"
+   )
    ```
 
-   Rehearse on the machine itself too: it asks GitHub about the pin and the repository, which the container does not. Neither
-   builds the sandbox's image then: build it yourself (`docker build <CLONE>/bee/sandbox`) and run the project's check
-   in it, with no network. For the judge, the sentence
+   Rehearse on the machine itself too: it asks GitHub about the pin and the repository, which the container does not.
+   The launch line may then be given on both: the container's last line `REHEARSAL green`, and in the machine's own run no
+   WRONG but the one that says the project's files were not all read. Where neither built the sandbox's image (their
+   `sandbox` lines say so, or there is none), build it yourself from the committed files and run the project's check in it,
+   with no network. For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
    section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. Said plainly:
    `measure` may use a `sudo` that already asks no password, for the mount and unmount of its memory file systems
    alone; the rehearsal writes no rule of `sudo`, asks for none, and runs nothing else as root. **Never
-   give the launch line while the last line reads `REHEARSAL not green`.** What it does not do: the known failure is not
+   give the launch line while the last line reads `REHEARSAL not green`.** (On Windows and macOS: the container's last line, as just said.) What it does not do: the known failure is not
    laid over the tip (the judge check does it, on GitHub), and a `reference` judge is asked the units the open tasks
    name, where the check asks every unit of the manifest; so hold `bee/judge/known-failure.reason` to the reason that
    judge really gives (section 4), and say both to the architect. Its `DECIDE` lines are section 5's, not a fault.
