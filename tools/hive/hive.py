@@ -15843,6 +15843,8 @@ def doctor_judge(out, seen):
         problems += [f"its include folder {path} is not a folder of the tip" for path in
                      manifest["include"] + [path for one in module.references_of(manifest) for path in one["include"]] if not inside(entries, path + "/")]
         bugs = tests_bug_files(entries, manifest, module)
+        problems += [f"the folder of its bugs, {folder}, is a file of the tip, or a link" for folder in [manifest.get("bugs", {}).get("folder")]
+                     if folder in entries]
         problems += [f"the tip's bug file {path} is not a plain file" for path in bugs if entries.get(path, (None,))[0] not in ("100644", "100755")]
         if len(bugs) > manifest["cases_most"]:
             problems.append(f"the tip holds {len(bugs)} bug files, above cases_most ({manifest['cases_most']})")

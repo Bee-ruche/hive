@@ -491,9 +491,12 @@ files, and says where no `play_seconds` it could propose leaves room for one mor
 promise that there is one: such a task may never be done.
 
 - Its context says where to look (one function, one kind of input, one rule of the specification), what is already known
-  there, and how to try an input in the sandbox: `bee/check.sh` must run the library as the judge builds it for this
-  question (`-g -fsanitize=address,undefined -fno-sanitize-recover=all`, then `ASAN_OPTIONS=detect_leaks=0`: a leak is no
-  report here), and the references where there are any, or the bee works blind.
+  there, and how to try an input in the sandbox: `bee/check.sh` must run the library and the driver built as the judge
+  builds them for this question, and the references where there are any, or the bee works blind. The build: `gcc
+  -std=<std> -O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all` (`-O2` may take a bug away). The run:
+  `ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1` and `UBSAN_OPTIONS=print_stacktrace=1` (a leak, or an
+  allocation too large, is no report here). A report the bee sees is not always one the judge takes: "What is refused as
+  a report", above, says which are not.
 - Where to look is advice: the judge takes a bug anywhere in the library, whatever the task's words say.
 - Keep few of them open at once, each on a part of its own: two bees that find the same bug are one acceptance and one
   refusal, and the refused one's work is lost.

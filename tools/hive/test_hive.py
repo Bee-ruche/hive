@@ -25964,6 +25964,10 @@ class TestTheDoctor(Base):
         code, word, text, _ = said("judge", alone, tasks=[case])
         self.assertEqual((code, word), (1, "WRONG"))
         self.assertIn("the tip's bug file bugs/folder.case is not a plain file", text)
+        self.w.upstream_commit("hunted", "a file\n")
+        code, word, text, _ = said("judge", {**alone, "folder": "hunted"}, tasks=[case])
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the folder of its bugs, hunted, is a file of the tip, or a link", text)
 
     def test_a_reference_judges_manifest_held_to_the_kinds_own_check_and_to_the_time_a_judgement_is_given(self):
         manifest = json.loads((self.TOY / "bee/reference/project.json").read_text())
