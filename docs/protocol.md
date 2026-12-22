@@ -647,7 +647,8 @@ the hive runs those git commands with an empty attribute source.
   `tests` (docs/tests-judge.md) is for a project that pins a C library with cases: the one file a task names is a
   new case, an input and the answer it expects, which the project's own driver plays; the answer is the library's,
   and the case covers what no case of the tip's covers and kills a mutant of the library no case of the tip's kills,
-  measured in the same judgement; nothing of the candidate's is built or run, only its input given to the tip's code.
+  measured in the same judgement; or, where the project takes the kind's bugs level, an input that shows a bug of the
+  library no bug file of the tip shows; nothing of the candidate's is built or run, only its input given to the tip's code.
   In all five, candidate code builds and runs only in a container without network, and the verdict is derived on the
   host. Whatever the
   kind, code 0 is correct, 1 a refusal, 2 a failure to judge, and the project's tip judged against itself is

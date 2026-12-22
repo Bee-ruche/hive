@@ -732,7 +732,7 @@ paths no candidate may change (`protected`).
 | `reference` | the unit its task names answers exactly as the project's reference does, on cases drawn at each judgement | units that answer right: goals « correct » | a manifest `bee/reference/project.json`, the reference, the two drivers, the generator of cases, a blank for each unit's file, the build scripts | `docs/reference-judge.md` |
 | `relay` | run twice, the second run with the first's message alone, the program gives the project's data back, byte for byte | an exact total, the message's bytes plus the program's (`total_bytes`, and `gain_total_bytes` for a goal) | a manifest `bee/relay/project.json`, the build script and its skeleton, the data (a file of the tip, or an address and its SHA-256) | `docs/relay-judge.md` |
 | `proof` | its one file, `Proofs/<statement>.lean`, is a proof in Lean 4 of the statement its task names, which Lean's kernel accepts, with the statement's type and no axiom beyond the standard three | statements proved: goals « correct » | a manifest `bee/proof/project.json` (the Lean release, the statements' names, each step's bounds), the statements in one Lean module `bee/proof/Statements.lean` on Lean's own library alone, and a stub `Proofs/<statement>.lean` for each, which the judge refuses | `docs/proof-judge.md` |
-| `tests` | its one file, `<cases>/<name>.case`, is a new case of the project's C library (an input and the answer it expects): the answer is the library's, and the case covers, in one function, at least the manifest's floor of lines or of branches no case of the tip's covers, and kills a mutant of the library no case of the tip's kills, all measured in the same judgement | cases that pin more of the library: goals « correct » | a manifest `bee/tests/project.json` (the library's C files, its include folders, the driver, the folder of the cases, the floor, the bounds), the library and its protected driver (a case's input on its standard input, the library's answer on its standard output, a status from 0 to 63), the tip's cases, and a known failure for its judge check | `docs/tests-judge.md` |
+| `tests` | its one file, `<cases>/<name>.case`, is a new case of the project's C library (an input and the answer it expects): the answer is the library's, and the case covers, in one function, at least the manifest's floor of lines or of branches no case of the tip's covers, and kills a mutant of the library no case of the tip's kills, all measured in the same judgement; or, where the manifest names `bugs`, `<bugs>/<name>.case`, an input that shows a bug of the library no bug file of the tip shows | cases that pin more of the library, bugs shown: goals « correct » | a manifest `bee/tests/project.json` (the library's C files, its include folders, the driver, the folder of the cases, the floor, the bounds), the library and its protected driver (a case's input on its standard input, the library's answer on its standard output, a status from 0 to 63), the tip's cases, and a known failure for its judge check | `docs/tests-judge.md` |
 
 What to weigh:
 
@@ -749,6 +749,15 @@ What to weigh:
   project's `check`, which runs the library on an input in the sandbox as the example's tasks ask
   (`examples/tests-project/`), and `AGENTS.md`, which tells the bees how, meant for every volunteer (above, « Write no
   file for an agent »); both protected, before the first run.
+- **A library whose bugs should be found** (the same library and driver): the `tests` kind with `bugs` in its manifest
+  (`docs/tests-judge.md`, "The bugs level"). A bee's input is accepted where gcc's sanitizers report a memory error or an
+  undefined behaviour in the library, or, with two references the architect writes apart from the library, where both give
+  one answer and the library another. Here `bee/check.sh` must run the library built with the sanitizers, and the
+  references: without them a bee works blind (its flags, and how to write such a task: the same page, "A task that asks
+  for a bug"). **Ask the person before you propose it**: an accepted bug file is a public
+  reproduction of a bug nobody has fixed yet. It is for a library of theirs, or whose maintainers said yes; if neither is
+  so, do not take this level. Tell them too that the fixes are theirs to make, with you, and that nobody knows how many
+  bugs there are: a task that asks for one may never be done.
 - **A reference given as a published program**, whose source the project does not hold: its units are built as
   WebAssembly modules (the image `wasm`), or a candidate could call the original instead of answering as it does
   (`docs/reference-judge.md`, "Who holds what").

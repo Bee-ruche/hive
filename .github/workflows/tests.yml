@@ -5,8 +5,8 @@
 # network; the local bee's network gate (test_egress.py), on the loopback, the network beyond stood in for; and the local
 # bee's launcher (test_local.sh), in the hive's tool image, without network. The judges' (tools/judge/): the common judge's unit tests and meta-tests against the honest toy project and
 # its malicious variants (test_judge.py), and the judge's second kind on its own toy project, alone and through the
-# hive's own judging (test_reference.py). The fifth kind's first level (tests, not yet offered), on its own toy project (tests/test_tests.py: gcc and gcov on the
-# runner, then the judge's containers). The third kind's, on its own toy project (test_relay.py). The proof judge's checker and its suite, its runner
+# hive's own judging (test_reference.py). The fifth kind's (tests), on its own toy project (tests/test_tests.py: gcc and gcov on the
+# runner, then the judge's containers, and through the hive's own judging). The third kind's, on its own toy project (test_relay.py). The proof judge's checker and its suite, its runner
 # (proof/test_run.py) and its judge kind on its own toy project, through the hive's judging (test_proof.py). The variants' code
 # runs only in the judge's containers (without network, read-only). No secret, nothing of a pull request runs with more than
 # a read token, and the only write is the images' cache, by runs on main.
@@ -258,7 +258,7 @@ jobs:
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/test_reference.py
-      - name: The fifth kind (tests, its data level, not yet offered), its unit tests and whole judgements on its own toy project
+      - name: The fifth kind (tests), its unit tests and whole judgements on its own toy project
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/tests/test_tests.py -v  # (a line a test: the log dates each, and says which was slow)

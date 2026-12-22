@@ -12736,6 +12736,10 @@ class TestTheTestsKind(unittest.TestCase):
         judge = hive.judge_of("/registry", {"kind": "tests", "timeout_seconds": 1800}, "/judging")
         right = {"code": 0, "case": "cases/overflow.case", "step": 6, "cases": 3, "mutants": 111, "killed_tip": 62, "killed_new": 4,
                  "new_lines": 2, "new_branches": 1, "left_out_new": 0, "seconds": {"build": 1.5}, "reason": "x"}
+        found = {"bugs_tip": 4, "bugs_fixed": 1, "bugs_unread": 0, "bugs_not_taken": 0, "bug": 1, "bug_report": 0}
+        said = {"references_cases": 3, "references_apart": 0, "cases_contradicted": 1}
+        for figures in (found, said):  # (the bugs level's: a bug taken, and what the tip against itself says)
+            self.assertEqual(self.asked(judge, "C" * 40, 0, {"code": 0, **figures, "step": 6}), {"code": 0, "report": figures})
         self.assertEqual(self.asked(judge, "C" * 40, 0, right),
                          {"code": 0, "report": {"cases": 3, "mutants": 111, "killed_tip": 62, "killed_new": 4, "new_lines": 2, "new_branches": 1,
                                                 "left_out_new": 0}}, "whole numbers of its figures alone")
@@ -12758,6 +12762,10 @@ class TestTheTestsKind(unittest.TestCase):
         self.assertNotIn("tests", hive.TIP_KINDS, "a case the tip never holds: no question about the tip as a candidate")
 
     def test_the_hive_loads_the_module_by_its_path(self):
+        kept = mock.patch.dict(sys.modules)  # (another test of this process may have loaded it from a hive of its own)
+        kept.start()
+        self.addCleanup(kept.stop)
+        sys.modules.pop("bee_judge_tests_tests", None)
         module = hive.judge_module(REGISTRY, hive.JUDGE_MODULES["tests"])
         self.assertEqual((hive.JUDGE_MODULES["tests"], module.MANIFEST, Path(module.__file__).resolve()),
                          ("tests/tests", "bee/tests/project.json", (REGISTRY / "tools/judge/tests/tests.py").resolve()))
@@ -12817,6 +12825,21 @@ class TestTheTestsKind(unittest.TestCase):
         self.assertTrue(any(line.startswith("judge.tests.play_seconds: propose 40.") for line in lines), lines)
         self.assertIn(("OK", "step-build"), [words[:2] for words in said])
         self.assertTrue(any("judge.tests: the manifest's worst case (the kind's own budget) is 1530 s" in line for line in lines), lines)
+        # The bugs level: the play of the tip's bug files is timed beside the cases', and no proposal of play_seconds is one
+        # the judge would refuse, or under which it takes no bug more.
+        (folder / "tests.json").write_text(json.dumps({"code": 0, "seconds": {"build": 1, "tip_play": 2, "tip_bugs": 90.5}}))
+        self.assertEqual(hive.judges_seconds(folder), {"build": 1, "tip_play": 2, "tip_bugs": 90.5})
+        manifest = module.check_manifest({**manifest, "bugs": {"folder": "bugs", "most": 50, "references": [], "differences": 0}})
+        # (run_seconds 10: 11 s a run, two runs a bug file, four a candidate's; at 81 bug files, no play_seconds holds one more)
+        for held, played, proposed in ((0, 90.5, 181), (0, 3, 44), (9, 3, 220), (80, 3, 1782), (81, 3, 1800)):
+            with self.subTest(held=held, played=played):
+                del said[:]
+                lines = hive.measure_bounds(out, "tests", module, manifest, {"timeout_seconds": 1800},
+                                            [("calc-measure", 0, {"bugs_tip": held}, 40.0, None, None)], 2,
+                                            ([{"build": 12.5, "tip_play": 2.0, "tip_bugs": played}], []))
+                self.assertTrue(any(line.startswith(f"judge.tests.play_seconds: propose {proposed}.") for line in lines), lines)
+                self.assertEqual([words[:2] for words in said][:3], [("OK", "step-build"), ("OK", "step-tip_play"), ("OK", "step-tip_bugs")])
+                self.assertEqual(any("the judge takes no bug more" in line for line in lines), held == 81, lines)
 
 
 class TestTheTestsJudgeCheckExample(unittest.TestCase):
@@ -25877,14 +25900,74 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
         self.assertIn("lib/missing.c is not in the tip", self.text(lines, "judge"))
 
-    def test_a_tests_manifest_that_names_bugs_is_refused_until_that_level_is_offered(self):
-        toy = REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json"
-        self.tests_project()
-        self.w.upstream_commit("bee/tests/project.json", json.dumps({**json.loads(toy.read_text()),
-                                                                     "bugs": {"folder": "bugs", "most": 50, "references": [], "differences": 0}}))
-        code, lines = self.doctor()
-        self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
-        self.assertIn("the tests kind's bugs level is not offered yet", self.text(lines, "judge"))
+    def test_a_tests_manifest_that_names_bugs_its_references_and_its_hunts(self):
+        """The bugs level: its folder not protected, its references in the tip, an open task that asks for a bug held to
+        what the judge takes, and told of where the tip's bug files leave no room."""
+        toy = json.loads((REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json").read_text())
+        hunt = {"id": "toy-0001", "title": "A bug of the parser", "files": ["bugs/parser.case"], "creates": ["bugs/parser.case"]}
+
+        held = []
+
+        def said(check, bugs, tasks=(hunt,), protected=("tests/**", "bee/**", "lib/**"), **changed):
+            self.tests_project(protected=protected, tasks=list(tasks))
+            manifest = json.dumps({**toy, **changed, "bugs": bugs})
+            if held != [manifest]:  # (a commit that changes nothing is none)
+                held[:] = [manifest]
+                self.w.upstream_commit("bee/tests/project.json", manifest)
+            code, lines = self.doctor()
+            if not self.said(lines, check):
+                return code, None, None, lines
+            return code, self.word(lines, check), self.text(lines, check), lines
+
+        alone = {"folder": "bugs", "most": 2, "references": [], "differences": 0}
+        code, word, text, lines = said("judge-tasks", alone)
+        self.assertEqual((code, word, self.word(lines, "judge")), (0, "OK", "OK"), lines)
+        self.assertIn("one new case file or bug file", text)
+        self.assertTrue([line for line in self.decided(lines) if line.startswith("judge.tests.bugs.most: 2 (the kind takes 1 to 1000)")], lines)
+        code, word, text, _ = said("judge", alone, protected=("tests/**", "bee/**", "lib/**", "bugs/**"))
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("bugs/a-new-bug.case is protected: a candidate writes it", text)
+        code, word, text, _ = said("judge-tasks", alone, tasks=[{**hunt, "files": ["other/x.case"], "creates": ["other/x.case"]}])
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("its files are not exactly one, cases/<name>.case or bugs/<name>.case", text)
+        two = {**alone, "differences": 1, "references": [{"files": ["bee/ref_a/main.c"], "include": ["bee/ref_a/inc"]},
+                                                         {"files": ["bee/ref_b/main.c"], "include": []}]}
+        code, word, text, _ = said("judge", two)
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("its bugs' reference 1: bee/ref_a/main.c is not in the tip", text)
+        for path in ("bee/ref_a/main.c", "bee/ref_a/inc/a.h", "bee/ref_b/main.c"):
+            self.w.upstream_commit(path, "/* a reference */\n")
+        self.assertEqual(said("judge", two)[:2], (0, "OK"))
+        for name in ("one", "two"):
+            self.w.upstream_commit(f"bugs/{name}.case", "input 1\n1\nreport\n")
+        self.w.upstream_commit("bugs/README.md", "no bug file\n")
+        code, word, text, lines = said("judge-bugs", alone)
+        self.assertEqual((code, word, self.word(lines, "judge-tasks")), (0, "NOTE", "OK"), lines)
+        self.assertIn("the tip holds 2 bug files and its manifest lets 2 still show", text)
+        self.assertEqual(said("judge-bugs", {**alone, "most": 3})[1], None)
+        # (run_seconds 10: 22 s a bug file at its worst, so three do not fit 65 s, though a candidate's own runs do)
+        code, word, text, _ = said("judge-tasks", alone, play_seconds=65)
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the tip's 2 bug files leave room for none more", text)
+        code, word, text, _ = said("judge-tasks", alone, cases_most=2)
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the tip's 2 bug files leave room for none more", text)
+        # What makes the tip against itself fail is said whether or not a task asks for a bug.
+        case = {**hunt, "files": ["cases/parser.case"], "creates": ["cases/parser.case"]}
+        for name in ("three", "four"):
+            self.w.upstream_commit(f"bugs/{name}.case", "input 1\n1\nreport\n")
+        code, word, text, _ = said("judge", alone, tasks=[case], play_seconds=87)
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the tip holds 4 bug files, which do not fit play_seconds (87)", text)
+        self.assertEqual(said("judge", alone, tasks=[case], play_seconds=88)[:2], (0, "OK"))
+        self.w.upstream_commit("bugs/folder.case/inside", "x\n")
+        code, word, text, _ = said("judge", alone, tasks=[case])
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the tip's bug file bugs/folder.case is not a plain file", text)
+        self.w.upstream_commit("hunted", "a file\n")
+        code, word, text, _ = said("judge", {**alone, "folder": "hunted"}, tasks=[case])
+        self.assertEqual((code, word), (1, "WRONG"))
+        self.assertIn("the folder of its bugs, hunted, is a file of the tip, or a link", text)
 
     def test_a_reference_judges_manifest_held_to_the_kinds_own_check_and_to_the_time_a_judgement_is_given(self):
         manifest = json.loads((self.TOY / "bee/reference/project.json").read_text())

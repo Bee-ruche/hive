@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bee's judge of a fifth kind, « tests »: its first level, data, and its second, bugs, which is built and NOT YET
-OFFERED: a manifest that names `bugs` is a failure to judge (BUGS_OFFERED; docs/tests-judge.md, "The bugs level").
+"""Bee's judge of a fifth kind, « tests »: its first level, data, and its second, bugs, for a project whose manifest names
+`bugs` (docs/tests-judge.md, "The bugs level").
 
 A candidate is ONE new case file, an input and the answer it expects, which the project's protected driver plays.
 Nothing the candidate sends is built or run: its file is read as bytes on the host, and only its input reaches the
@@ -87,7 +87,6 @@ NO_ANSWER = ("clock", "oom", "killed", "setup")
 SANITIZERS_STATUS = 86  # the status the sanitizers' build ends with where they report (tests_play.sh, ASAN_OPTIONS)
 OVERHEAD = reference.OVERHEAD
 COVERAGE_BYTES = 32 << 20  # gcov's JSON for one file of the library
-BUGS_OFFERED = False       # the bugs level: False until the founder's word (True only in the tests' own copy, test_tests.py)
 BUGS_FIELDS = {"folder", "most", "references", "differences"}
 BUGS_MOST = (1, 1000)      # the bounds of the manifest's bugs.most
 REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
@@ -114,8 +113,6 @@ class TipFault(reference.TipFault):
 
 def check_manifest(raw):
     """The manifest as the kind uses it. Anything else than the fields below, in the shapes below: a failure to judge."""
-    if isinstance(raw, dict) and "bugs" in raw and not BUGS_OFFERED:
-        raise JudgeError("the manifest names bugs: the tests kind's bugs level is not offered yet")
     if not isinstance(raw, dict) or set(raw) - {"bugs"} != FIELDS:
         raise JudgeError("the manifest: exactly the fields " + ", ".join(sorted(FIELDS)))
     manifest = {"library": reference.paths(raw["library"], "library"), "include": reference.paths(raw["include"], "include", 0),
@@ -160,6 +157,14 @@ def cases_referred(manifest, cases, bugs):
     its clock, in what the tip's bug files leave of the play they share. Bounds alone, no clock read; none is an answer too."""
     left = manifest["play_seconds"] - runs_seconds(bugs * TIP_RUNS, manifest)
     return min(cases, max(0, left // runs_seconds(REFERENCES_RUNS, manifest))) if references_of(manifest) else 0
+
+
+def play_seconds_least(manifest, held):
+    """The least play_seconds the manifest's bugs take with so many bug files at the tip (0 without bugs): a candidate's own
+    runs (check_bugs) and one bug file more (bugs_fit), each run counted to its clock."""
+    if "bugs" not in manifest:
+        return 0
+    return runs_seconds(max(REFERRED_RUNS if references_of(manifest) else CASE_RUNS, (held + 1) * TIP_RUNS), manifest)
 
 
 def too_many_bugs(count, manifest):
