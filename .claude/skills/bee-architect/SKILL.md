@@ -653,7 +653,9 @@ files, a measure, the repository's settings, the reading of what it accepts).
   (section 1, "When nothing a machine can check exists"; see "3. An open goal": tests the tip fails are the
   `reference` kind's route, held to a reference program).
 - **Work whose result is tests themselves** (volunteers writing tests, judged by the coverage they add or the mutants
-  they kill), a score within a tolerance, a matter of taste, the network or particular hardware: no judge kind of the
+  they kill): the `tests` kind holds it for a library in C, each test one case, an input and the answer expected
+  (section 2, "A library whose behaviour should be pinned by tests"). Tests written as code, or for another language, a
+  score within a tolerance, a matter of taste, the network or particular hardware: no judge kind of the
   hive holds it yet (section 2, "When none fits"). Say it at once, before any file, in plain words: a simulated trial
   of December 2026 learnt it only once the files were written. The tests the architect writes are another matter: they
   can be the specification the volunteers' code is held to (the bullet above), a way for a goal of mending or porting
@@ -1013,7 +1015,9 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    `examples/project/.github/workflows/judge-check.yml` (`docs/common-judge.md`, "The project's judge check"); for a
    `reference` judge, `examples/reference-project/.github/workflows/judge-check.yml` (`docs/reference-judge.md`, "The
    project's judge check"), whose known failure is the files of one unit; for `relay` and `proof`, the same shape,
-   with the judge's command line as the run gives it (`tools/judge/relay.py`, `tools/judge/proof.py`). To write in the
+   with the judge's command line as the run gives it (`tools/judge/relay.py`, `tools/judge/proof.py`); for a `tests`
+   judge, `examples/tests-project/.github/workflows/judge-check.yml` (`docs/tests-judge.md`, "The project's judge
+   check"), whose known failure is one case file. To write in the
    copy: `<published>` and `<branch>` under `push`, and a known failure, the files of a candidate the judge must refuse
    under `bee/judge/known-failure/` with words of its refusal's reason in `bee/judge/known-failure.reason` (the reason
    the judge really gives: a `reference` answer longer than the reference's is `output too large`, not `its answers
@@ -1176,7 +1180,10 @@ instead, in December 2026: a Linux container of the architect's own, privileged,
 (Docker in Docker), on their machine's Docker. In it, the hive taken afresh, a fresh clone of the project (never
 `<CLONE>` itself: rule 2), and `hive measure` as above, as root of that container, which gives the judge its mounts.
 The judge's own containers run inside it as anywhere: with `--network none`. The network is for the image's build
-alone, as on Linux. The hive gives no script for it.
+alone, as on Linux. The hive gives no script for it. Without such a container, or without the
+person's yes to it, a `tests` project keeps the example's `build_seconds` 300 and `play_seconds` 600
+(`docs/tests-judge.md`, "The manifest"), and its charter says that they are not measured: the judge check on GitHub is
+then the first to time them.
 
 - **It is the architect's own tool, trusted as they are, never a bee's.** A privileged container holds Docker's
   whole Linux machine: it is no sandbox, and it can reach what that machine reaches (on Docker Desktop, a virtual
@@ -1348,7 +1355,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    `<published>` holding every file of section 4, **the pin already written** (the advised commit you took from `hive/pins.json`, in place of
    the forty zeros), `"paused": true` on a line of its own in `hive/project.json`, and the controller's two files that
    ride in the same push (section 11): `hive/controller.json`, its orders with `publish` yes unless the person chose no (step 3 there), and
-   `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there); `<branch>` made from
+   `.github/workflows/watchdog.yml`, its `COMMIT:` line the same commit as the pin (step 6 there), neither of them where the
+   person wants no controller: the launch asks for none, and each comes later by a pull request; `<branch>` made from
    it; `hive-state` as section 4 says. Then rehearse the launch yourself (**The rehearsal**,
    below), and give the architect, for their own terminal, the launch line below only once the rehearsal's last line
    reads `REHEARSAL green`. A rehearsal, as the doctor's throwaway clone, carries only what `<CLONE>` has committed,
@@ -1397,7 +1405,21 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    machine cannot read (no Python here, no Docker, no root nor `sudo` that asks no password for the judge's mounts, a
    `common` plug-in not yet read); say each in one sentence to the architect and go on. **Only a green with the project's files read
    counts**: with no Python 3 (Windows outside WSL, say), or a part of the files it could not read, it ends not green,
-   saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone). For the judge, the sentence
+   saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone), or, on
+   Windows (in Git Bash) and macOS, in a container of the hive's tool image (`docs/architect.md`, "On Windows or
+   macOS", whose block builds it), with no network, on copies of the hive and of `<CLONE>`:
+
+   ```bash
+   clone=<CLONE>
+   tar -cf - -C ~/.hive architect -C "$(dirname "$clone")" "$(basename "$clone")" | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i \
+     --init --network none --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 --cpus 2 --memory 2g --cap-drop ALL \
+     --security-opt no-new-privileges -e HOME=/tmp -w /tmp "hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)" \
+     bash -c 'tar -xf - --no-same-owner && bash architect/tools/hive/launch.sh --rehearse "$1" --clone "/tmp/$2"' - <PROJECT> "$(basename "$clone")"
+   ```
+
+   Rehearse on the machine itself too: it asks GitHub about the pin and the repository, which the container does not. Neither
+   builds the sandbox's image then: build it yourself (`docker build <CLONE>/bee/sandbox`) and run the project's check
+   in it, with no network. For the judge, the sentence
    says that the judge is not run before the launch on this machine, that the launch's own wait is then the judge's
    first run, and that a failure there is mended by a pull request and the same launch line again. Never propose
    section 5's `sudo` rule for this check: that rule is for a real measurement (section 5), asked for there. Said plainly:

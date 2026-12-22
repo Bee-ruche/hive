@@ -109,9 +109,10 @@ add the line the installer prints, `echo 'export PATH="$HOME/.local/bin:$PATH"' 
 1. Can a machine say alone, with no person, whether a change is right or better: the same answers as a reference, a
    figure measured beside the project's own, a total counted, a statement proved?
 2. Is the work many pieces, each one judged on its own?
-3. Is the goal one the hive's judges hold (section 2)? **Not yet:** work whose result is tests themselves (the
-   coverage they add, the mutants they kill), a score within a tolerance, a matter of taste, anything that needs the
-   network or particular hardware: such a project needs a new kind of judge first.
+3. Is the goal one the hive's judges hold (section 2)? Tests themselves are one, for a library in C: cases a driver
+   plays, held by the coverage they add and the mutants they kill ([tests-judge.md](tests-judge.md)). **Not yet:**
+   tests written as code, or for another language, a score within a tolerance, a matter of taste, anything that needs
+   the network or particular hardware: such a project needs a new kind of judge first.
 4. May everything the repository holds be public, under a licence you choose?
 
 Four yeses: go on. A no is said before any file is written, and the points below say what can be done instead.

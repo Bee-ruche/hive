@@ -12,8 +12,9 @@
 # file, the workflows and the judge check, the doctor, the sandbox's image, the judge on the tip and fake candidates) and
 # ends with « REHEARSAL green » or « REHEARSAL not green: N to mend » (tools/hive/rehearse.sh says how).
 #
-# Run by the person, in their own terminal, with their own gh signed in (gh auth login --scopes workflow) and git pushing
-# through it (gh auth setup-git). The architect's AI prepares the project's three branches in the clone, the pin written
+# Run by the person, in their own terminal, with their own gh signed in (gh auth login --scopes workflow); its pushes go
+# with that gh's own credential helper, whatever helper the machine's git has. The architect's AI prepares the project's
+# three branches in the clone, the pin written
 # and the project paused; it never runs this. This script reads what GitHub and the clone hold, prints the whole list of
 # what it will do (each branch's commits and files, the workflows and the reusable workflows they call), asks one yes
 # typed at the terminal (/dev/tty: no schedule and no plain shell of an AI has one, and a yes an AI relays is not the
@@ -119,6 +120,8 @@ named='^[A-Za-z0-9][A-Za-z0-9 ._/()-]{0,99}$'
 
 gh="$(command -v gh 2>/dev/null)" || gh=""
 case "$gh" in /*) ;; *) [ -n "$rehearse" ] && gh="" || stop "no gh on this machine's PATH: install GitHub's gh, then gh auth login --scopes workflow" ;; esac
+# (git runs gh by this path, in quotes, as its credential helper: below, "the pushes")
+[ -n "$rehearse" ] || case "$gh" in *[\"\\\$\`]*) stop "gh's path holds a quote, a backslash, a dollar or a backquote: git could not call it as its credential helper" ;; esac
 git="$(command -v git 2>/dev/null)" || git=""
 case "$git" in /*) ;; *) stop "no git on this machine's PATH" ;; esac
 scratch="$(mktemp -d)" || stop "no scratch folder"
@@ -466,10 +469,12 @@ if [ -n "$push_P$push_B$push_S" ]; then
   "$git" -C "$scratch/out.git" fetch --quiet --no-tags "$scratch/branches.bundle" \
     "refs/heads/$published:refs/heads/$published" "refs/heads/$branch:refs/heads/$branch" refs/heads/hive-state:refs/heads/hive-state 2>"$scratch/said" \
     || halt "the clone's branches could not be copied: $(said_gh)"
+  # (Pushed with gh's own credential, the account of every other step: this machine's git may keep another helper, in its
+  # system settings, which this script does not read (Git for Windows: credential.helper=manager), or another account's.)
   for role in P B S; do  # (the published branch first: GitHub makes the first branch it receives the default one)
     [ -n "$(of push $role)" ] || continue
     name="$(of name $role)"
-    if ! "$git" -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said"; then
+    if ! "$git" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said"; then
       refused="$(said_gh)" rules=""
       [ "$role" != P ] || [ -z "$(of remote P)" ] || rules="$(by_pull_request)"
       [ -z "$rules" ] || halt "the push of $name was refused (GitHub's words: $refused): the ruleset $rules takes every change of $name by pull request alone (an earlier launch set it). Your AI makes its mend on a branch hive-pr/<one word> from GitHub's $name, never on the clone's, and opens its pull request; you merge it; then run this same line again"
@@ -645,4 +650,6 @@ done
 readback
 [ "$wrongs" -eq 0 ] || exit 1
 echo "Done: the project runs. Next, your own bee (a new session of your AI, in an empty folder, where you paste the trusted line of docs/join.md)."
+[ "$(api --method GET "repos/$project" --jq .owner.type)" != Organization ] \
+  || echo "The repository is an organization's: your bee works from a fork of your account's, made first: gh repo fork $project --clone=false --default-branch-only"
 exit 0

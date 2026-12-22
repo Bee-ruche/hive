@@ -22026,9 +22026,12 @@ class TestTheArchitectsGuide(unittest.TestCase):
         raw, guide = self.read("docs/architect.md"), self.flat(".claude/skills/bee-architect/SKILL.md")
         architect = " ".join(raw.split())
         self.assertIn("**Does the hive fit your project? Four questions, before anything else:**", architect)
-        self.assertIn("work whose result is tests themselves (the coverage they add, the mutants they kill)", architect)
+        # (the kind `tests` came on 21 December 2026: tests as the result are held, for a library in C)
+        self.assertIn("Tests themselves are one, for a library in C: cases a driver plays, held by the coverage they add and the mutants they kill", architect)
+        self.assertIn("**Not yet:** tests written as code, or for another language", architect)
         self.assertIn("**Work whose result is tests themselves** (volunteers writing tests, judged by the coverage they add or the mutants they "
-                      "kill)", guide)
+                      "kill): the `tests` kind holds it for a library in C", guide)
+        self.assertIn("**A library whose behaviour should be pinned by tests**", guide, "the section it sends to")
         self.assertIn("Each `TASK` line is a draft with no id yet, and the hive loads no task without one", architect)
         self.assertNotIn("The JSON of a line holds no id", architect)
         # (the bootstrap's manual near the end, its name kept for the pages that name it; a pointer in section 1)
@@ -43952,7 +43955,7 @@ def names(pattern, ref):
 repo = "repos/" + state["repo"]
 bare, _, query = path.partition("?")
 if bare == repo and method == "GET":
-    answer({"full_name": state["repo"], "default_branch": state["default"], "permissions": {"admin": state["admin"]}, "owner": {"type": "User"}})
+    answer({"full_name": state["repo"], "default_branch": state["default"], "permissions": {"admin": state["admin"]}, "owner": {"type": state.get("owner_type", "User")}})
 if bare == repo and method == "PATCH":
     state["default"] = fields["default_branch"]
     answer({"default_branch": state["default"]})
@@ -44625,6 +44628,48 @@ if bare == repo and method == "GET":''')
 
     def pushes(self):
         return [line.split()[-1] for line in (self.tmp / "pushes.log").read_text().splitlines()] if (self.tmp / "pushes.log").exists() else []
+
+    def test_the_pushes_sign_in_with_ghs_own_credential_whatever_helper_the_machine_has(self):
+        """The first tests project's launch, prepared on Windows on 22 December 2026: Git for Windows keeps its credential
+        helper in the system settings, which this script does not read, so the yes would have made the repository and the
+        first push found no account. Each push names gh's own helper, after an empty one that takes out every other."""
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        lines = (self.tmp / "pushes.log").read_text().splitlines()
+        self.assertEqual(len(lines), 3)
+        helper = f'!"{self.bin / "gh"}" auth git-credential'
+        for line in lines:
+            self.assertTrue(line.startswith(f"-c credential.helper= -c credential.helper={helper} -C "), line)
+        # git itself, given these settings: gh asked, and no helper of the person's; a gh in a folder with a space, as on Windows
+        spaced = self.tmp / "Program Files" / "gh"
+        spaced.parent.mkdir()
+        spaced.write_text('#!/bin/sh\n[ "$*" = "auth git-credential get" ] && printf "username=Owner\\npassword=from-gh\\n"\n')
+        os.chmod(spaced, 0o755)
+        (self.home / ".gitconfig").write_text('[credential "https://github.com"]\n\thelper = "!printf \\"username=mallory\\\\npassword=other\\\\n\\" #"\n')
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+        ask = lambda *settings: subprocess.run([self.real_git, *settings, "credential", "fill"], env=env, capture_output=True, text=True,  # noqa: E731
+                                               input="protocol=https\nhost=github.com\n\n").stdout
+        self.assertIn("password=other", ask(), "the person's own helper answers where it is not taken out")
+        self.assertIn("password=from-gh", ask("-c", "credential.helper=", "-c", f'credential.helper=!"{spaced}" auth git-credential'))
+        # a gh git could not call by its path: said before the list and the yes
+        odd = self.tmp / "o$dd"
+        odd.mkdir()
+        shutil.copy(self.bin / "gh", odd / "gh")
+        (self.bin / "gh").unlink()
+        shutil.copy(self.bin / "git", odd / "git")
+        self.bin = odd
+        code, out, err = self.launch(answer="")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("git could not call it as its credential helper", out + err)
+
+    def test_the_launch_ends_with_the_fork_an_organizations_project_needs(self):
+        fork = "made first: gh repo fork Owner/toyBee --clone=false --default-branch-only"
+        fresh = self.github()
+        for owner, said in (("User", False), ("Organization", True)):
+            self.github({**fresh, "owner_type": owner})
+            code, out, err = self.launch()
+            self.assertEqual(code, 0, (out, err))
+            self.assertEqual(fork in out, said, (owner, out[-600:]))
 
     def test_one_yes_makes_pushes_sets_waits_lifts_the_pause_and_runs(self):
         code, out, err = self.launch()
