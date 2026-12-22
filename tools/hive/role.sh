@@ -34,13 +34,18 @@ failed_line() {  # failed_line CANNOT|FAILED REASON: role.sh's own line for the 
   [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ] || return 0
   printf '%s role %s %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${role:-?}" "$1" "$2" >> "$base.role-errors"
 }
-ai_failed() {  # ai_failed WHY: the AI itself failed, as against an answer this script refuses. Run by hand, a CANNOT as any
-  # other; under the controller's session, a mark for controller-run.sh (.role-ai-failed: the item's, a line) and a WAIT,
-  # which the session gives no word for; the person told where no spell of failures was told yet (controller-run.sh's word)
-  local mark_
-  [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] || cannot "$1"
-  case "$role" in reviewer) mark_="accept:${commit:0:12}" ;; pin-reader) mark_=pin ;; *) mark_=cutter ;; esac
-  [ ! -L "$base.role-ai-failed" ] && printf '%s\n' "$mark_" >> "$base.role-ai-failed" || cannot "$1"
+item_mark() {  # the mark of what this role works on, as controller-run.sh reads it
+  case "$role" in reviewer) printf 'accept:%s' "${commit:0:12}" ;; pin-reader) printf pin ;; *) printf cutter ;; esac
+}
+stuck() {  # this item's role failed in two sessions whose own AI did not (controller-run.sh's word): the item's doing
+  [[ " ${HIVE_CONTROLLER_STUCK:-} " == *" $(item_mark) "* ]]
+}
+ai_failed() {  # ai_failed WHY: the AI itself failed, as against an answer this script refuses. Run by hand, or for an item
+  # already stuck, a CANNOT as any other; else, under the controller's session, a mark for controller-run.sh
+  # (.role-ai-failed: the item's, a line) and a WAIT, which the session gives no word for; the person told where no spell of
+  # failures was told yet (controller-run.sh's word)
+  [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] && ! stuck || cannot "$1"
+  [ ! -L "$base.role-ai-failed" ] && printf '%s\n' "$(item_mark)" >> "$base.role-ai-failed" || cannot "$1"
   [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] || failed_line CANNOT "$1"
   printf 'WAIT role %s: its AI failed: nothing more for its item, no word for it; the controller takes it up again by itself\n' "$role"
   exit 11
@@ -572,7 +577,7 @@ if [ "$ran" != 0 ] || [ "$is_error" = true ]; then
     # and controller.sh show read)
     { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300 | sed 's/^/   | /'
   } > "$work/role-error"
-  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] && [ "$denials" = 0 ] || keep_for_the_person "$work/role-error"
+  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] && [ "$denials" = 0 ] && ! stuck || keep_for_the_person "$work/role-error"
   # (one whose calls were refused is the refusal's, told above: a CANNOT as before, whatever it ended with)
   [ "$denials" = 0 ] || cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
   ai_failed "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
@@ -640,3 +645,7 @@ case "$role" in
       failed_line FAILED "it answered cannot (codes: ${codes:-none}); it ran cutter.sh check ${checks:-0} time(s) and publish ${publishes:-0} time(s); its AI was refused $denials call(s) its rights do not allow; what it was given and the end of what it said: $base.roles/last-cutter/"
     fi ;;
 esac
+# (an answer of the AI's read whole under the controller's session: its item's count of failures is forgotten there)
+if [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] && [ -z "$decided" ] && [ ! -L "$base.role-ai-failed" ]; then
+  printf 'ok %s\n' "$(item_mark)" >> "$base.role-ai-failed"
+fi

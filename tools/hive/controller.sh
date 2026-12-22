@@ -606,6 +606,7 @@ case "$command" in
     printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
     rm -f "$base.unjournaled"  # (and the sessions that queued no key forgotten: the next tick wakes it at once)
     rm -f "$base.signedout"    # (and those whose AI failed: the person has mended it, or will be told again)
+    rm -f "$base.role-failures"  # (and each item's role failures: its role may wait and try again twice more)
     echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"

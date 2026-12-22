@@ -65,12 +65,16 @@ let_go() {  # (the trap's) the lock let go, unless something its session started
   [ "$RUN_KEEP" = 1 ] || [ -z "$RUN_LOCK" ] || [ "$(head -n 1 "$RUN_LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$RUN_LOCK"
 }
 RUN_LOCK="" RUN_KEEP=0
+role_counts() {  # role_counts FILE DIGEST: the lines of .role-failures that read, of this digest (read as untrusted)
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  head -c 8000 "$1" | grep -a -E "^[1-9] (accept:[0-9a-f]{12}|pin|cutter) $2\$" | tail -n 32
+}
 
 main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell ended now_ gone told_roles
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell ended stuck role_said counts now_ gone told_roles
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -304,6 +308,11 @@ main() {
   # and none of the words that would change what they ask or bound (docs/controller.md, "The session's rights"). Its
   # rules let the session neither set nor change it: a « VAR= » before a command, or any command but those scripts, is refused)
   export HIVE_CONTROLLER_PROJECT="$project"
+  # (the items whose role failed in two sessions whose own AI did not: role.sh answers CANNOT for them, as for any other
+  # failure, and the item is failed: what fails every time holds the others back no more)
+  builtin unset HIVE_CONTROLLER_STUCK
+  stuck="$(role_counts "$base.role-failures" "$digest" | sed -n -E 's/^[2-9] ([^ ]*) .*$/\1/p' | tr '\n' ' ')"
+  [ -z "$stuck" ] || export HIVE_CONTROLLER_STUCK="$stuck"
   # (a spell of failures already told: role.sh adds nothing more of its AI's error for the person)
   builtin unset HIVE_CONTROLLER_AI_SPELL
   [ "$out_count" = 0 ] || export HIVE_CONTROLLER_AI_SPELL=1
@@ -364,6 +373,25 @@ main() {
   # (told to the person once a spell, and once more if it turns into an AI not signed in, which only they can mend)
   tell=0
   if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ "$out_kind" = error ]; }; then tell=1; fi
+  # (the count of each item's role failures, in sessions whose own AI did not fail: one more for a mark that failed here,
+  # none left for one that answered and did not fail; a session whose AI failed neither adds nor forgets. .role-failures: a
+  # line <count> <mark> <digest>, the newest 32; another digest's lines forgotten)
+  if [ "$ai_failed" = 0 ]; then
+    role_said=""
+    [ ! -f "$base.role-ai-failed" ] || [ -L "$base.role-ai-failed" ] \
+      || role_said="$(head -c 4000 "$base.role-ai-failed" | grep -a -E '^(ok )?(accept:[0-9a-f]{12}|pin|cutter)$')"
+    if [ -n "$role_said" ]; then
+      counts="$(role_counts "$base.role-failures" "$digest")"
+      for item in $(printf '%s\n' "$role_said" | sed 's/^ok //' | sort -u); do
+        n="$(printf '%s\n' "$counts" | awk -v mark="$item" '$2 == mark { n = $1 } END { print n + 0 }')"
+        counts="$(printf '%s\n' "$counts" | awk -v mark="$item" 'NF && $2 != mark')"
+        [[ $'\n'"$role_said"$'\n' != *$'\n'"$item"$'\n'* ]] || counts="$counts${counts:+$'\n'}$((n < 9 ? n + 1 : 9)) $item $digest"
+      done
+      rm -f "$base.role-failures.new"
+      printf '%s\n' "$counts" | grep . | tail -n 32 > "$base.role-failures.new"
+      if [ -s "$base.role-failures.new" ]; then mv -f "$base.role-failures.new" "$base.role-failures"; else rm -f "$base.role-failures.new" "$base.role-failures"; fi
+    fi
+  fi
   # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
   # shape item by item: the journal's line written here, with the time, from the items as read (never the line's own
   # bytes), and each key it gives the word told or failed queued in .told-new, which the tick, under its own mark, adds to

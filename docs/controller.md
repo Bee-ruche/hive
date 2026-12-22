@@ -174,7 +174,7 @@ as failed, with the hive's commit it failed at), `.daily` (the day the daily ite
 `.orders-last` (the orders the last tick read, kept to see them change), `.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
 session's output and errors), `.unjournaled` (the sessions in a row that queued no key), `.signedout` (the sessions in a
 row whose AI failed: "The AI signed in, for the scheduler"), `.role-ai-failed` (what `role.sh` leaves when its AI failed
-in the session at work).
+in the session at work), `.role-failures` (each item's role failures in sessions whose own AI did not fail).
 
 **Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
 <key> <word>; …` (its prompt, step 7); `controller-run.sh` holds that line to its shape, writes the journal's line from
@@ -368,6 +368,9 @@ with its code (2 for no reply). A role's AI failed so when it ends in error or g
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
 spell of failures (once more if the AI turns out not signed in), the journal at each, and once more, in `.replies` and the
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
+An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third: `role.sh`
+answers `CANNOT`, the item is failed and no wait is counted. An answer of that role for it, another digest or
+`controller.sh retry` forgets its count (`.role-failures`; the pin's items share one count, the cutter's another).
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
