@@ -250,8 +250,24 @@ class TestThePlayContainers(unittest.TestCase):
                 tests.play_isolation(changed)
 
     def test_a_play_containers_crashes_start_nothing_whatever_the_daemon_gives(self):
+        """The command each container is started with, as Docker is given it: the limit and the two capabilities on a play's,
+        neither on a build's."""
         import container
-        self.assertEqual(tests.PlayDocker.BOUNDS, container.Docker.BOUNDS + ["--ulimit", "core=1:1"])
+
+        class Asked(Exception):
+            pass
+
+        steps = tests.Steps("an-image", MANIFEST, None)
+        for play in (True, False):
+            with self.subTest(play=play), mock.patch.object(tests, "LAUNCH", tests.launch_in_docker), \
+                    mock.patch.object(container.subprocess, "Popen", side_effect=Asked) as popen:
+                with self.assertRaises(Asked):
+                    steps.run(["true"], [], 1, JudgeError, "a container", play=play)
+                command = popen.call_args.args[0]
+                words = list(zip(command, command[1:]))
+                self.assertEqual(command[:2], ["docker", "run"])
+                self.assertEqual([value for word, value in words if word == "--ulimit" and value.startswith("core=")], ["core=1:1"] if play else [])
+                self.assertEqual([value for word, value in words if word == "--cap-add"], ["SETUID", "SETGID"] if play else [])
 
     def test_the_library_ended_by_the_machine_on_either_run_is_never_the_cases_doing(self):
         """The clock, the memory bound, a kill the runner did not send or a run that could not be set up, on the library's

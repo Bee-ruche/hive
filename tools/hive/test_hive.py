@@ -25881,7 +25881,7 @@ class TestTheDoctor(Base):
         toy = REGISTRY / "tools/judge/tests/tests_toy/bee/tests/project.json"
         self.tests_project()
         self.w.upstream_commit("bee/tests/project.json", json.dumps({**json.loads(toy.read_text()),
-                                                                     "bugs": {"folder": "bugs", "most": 50, "references": []}}))
+                                                                     "bugs": {"folder": "bugs", "most": 50, "references": [], "differences": 0}}))
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)
         self.assertIn("the tests kind's bugs level is not offered yet", self.text(lines, "judge"))

@@ -338,9 +338,9 @@ is a failure to judge (2).
 
 **One difference at a time.** Nothing the judge measures says where the cause of a wrong answer is, so it cannot tell
 whether two differences are one bug. It counts them: at most `differences` are open at the tip, and another waits for a
-fix. At 1, no bug is paid twice as a difference while it is open. An architect who raises it accepts that some may be. A **report** and a
-difference may still be: a check that is missing can overflow on one input and only give a wrong answer on another, and
-nothing measured links the two. Both may then be taken, once each.
+fix. At 1, no bug is paid twice as a difference while it is open. An architect who raises it accepts that some may be. A
+**report** and a difference may still be one bug: a check that is missing can overflow on one input and only give a wrong
+answer on another, and nothing measured links the two. Both may then be taken, once each.
 
 **An ordinary case, where there are references.** They play the candidate's input too, twice each. Where they give one
 same answer and the library another, the case is refused, whatever answer it expects: it would pin what looks like a bug,
@@ -362,8 +362,8 @@ same function, truly another, is refused until the first is fixed. The kinds are
 **A library with `#line` directives** has no bugs level: its reports would name other files than its own, and the judge
 could not tell where a bug is. Where a file of the library's, of its folders of headers or of the driver's holds one, a bug
 question and the tip against itself are a failure to judge, the tip's fault; an ordinary case is judged as ever. In a
-file that is no `.c`, `.h`, `.inc` or `.def`, only a directive with its number written out, then a name in quotes or
-nothing, is taken for one.
+file that is no `.c`, `.h`, `.inc` or `.def`, only a directive with its number written out is taken for one: `#line 12`,
+alone or with a name in quotes, and `# 12` with a name in quotes.
 
 **A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge
 sees proves that the library overflows without them, since its own run may end by the same signal for another bug. An
