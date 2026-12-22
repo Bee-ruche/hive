@@ -8447,9 +8447,13 @@ def the_proof_judge(registry_root, settings, workdir):
 
 
 # The figures the tests kind's report holds, whole numbers it counts (docs/tests-judge.md): the tip's cases, the mutants
-# made, played, killed and left out, the lines and branches the tip's cases cover, and what the candidate's case adds.
+# made, played, killed and left out, the lines and branches the tip's cases cover, and what the candidate's case adds; at the
+# bugs level, the tip's bug files and what became of them, the bug taken (a report, or a difference: bug_report 0), and what
+# the references say of the tip's cases.
 TESTS_FIGURES = ("cases", "mutants", "stillborn", "killed_tip", "killed_tip_by_steps", "left_out_tip", "lines_tip", "branches_tip",
-                 "new_lines", "new_branches", "killed_new", "killed_new_by_steps", "left_out_new", "sanitizers")
+                 "new_lines", "new_branches", "killed_new", "killed_new_by_steps", "left_out_new", "sanitizers",
+                 "bugs_tip", "bugs_fixed", "bugs_unread", "bugs_not_taken", "bug", "bug_report",
+                 "references_cases", "references_apart", "cases_contradicted")
 
 
 def tests_judge(registry_root, workdir=None, timeout=3600):
@@ -8457,9 +8461,10 @@ def tests_judge(registry_root, workdir=None, timeout=3600):
     task names, <cases>/<name>.case, is a new case of the project's library (an input and the answer it expects), whose
     answer is the library's, which covers, in one function, the manifest's floor of new lines or of new branches, and
     which kills a mutant of the library no case of the tip's kills, all measured in the same judgement as the tip's own
-    cases. Code 0 correct, 1 refused, 2 failure to judge; the report holds whole numbers only (TESTS_FIGURES). The tip
-    against itself is asked with --tip-itself (the library and its mutants built, the tip's cases played: the machine
-    works and the tip's cases are sound). The kind answers no question about the tip as a candidate (it is not of
+    cases; or, where the manifest names bugs, <bugs>/<name>.case, a new bug of the library: an input on which its sanitizers
+    report, or an answer two references give and the library does not. Code 0 correct, 1 refused, 2 failure to judge; the report holds whole numbers only (TESTS_FIGURES). The tip
+    against itself is asked with --tip-itself (the library and its mutants built, the tip's cases played, and its bug files:
+    the machine works and the tip's cases are sound). The kind answers no question about the tip as a candidate (it is not of
     TIP_KINDS: a case the tip does not hold is never one it passes): a new task's case rests on the architect's word.
     Run by judge_process: at its time the judge is told to stop, and unmounts its memory file systems on the way."""
     judge_py = Path(registry_root) / "tools/judge/tests/tests.py"
@@ -15831,10 +15836,16 @@ def doctor_judge(out, seen):
                                         "include folders", reference)
         problems += [f"its {what} {path} is not a plain file of the tip" for what in ("library", "driver") for path in manifest[what]
                      if entries.get(path, (None,))[0] not in ("100644", "100755")]
-        problems += [f"its include folder {path} is not a folder of the tip" for path in manifest["include"] if not inside(entries, path + "/")]
+        for number, one in enumerate(module.references_of(manifest), 1):  # (each copied by itself: references_sources)
+            problems += as_the_judge_copies(entries, one["files"] + one["include"], f"its bugs' reference {number}", reference)
+            problems += [f"its bugs' reference {number}: {path} is not a plain file of the tip" for path in one["files"]
+                         if entries.get(path, (None,))[0] not in ("100644", "100755")]
+        problems += [f"its include folder {path} is not a folder of the tip" for path in
+                     manifest["include"] + [path for one in module.references_of(manifest) for path in one["include"]] if not inside(entries, path + "/")]
     written = [*[path for unit in units.values() for path in unit["files"]], *manifest.get("program", []),
                *(module.proof_file(name) for name in manifest.get("statements", [])),
-               *([module.case_path(manifest, "a-new-case")] if kind == "tests" else [])]
+               *([module.case_path(manifest, "a-new-case")] if kind == "tests" else []),
+               *([f"{manifest['bugs']['folder']}/a-new-bug{module.SUFFIX}"] if kind == "tests" and "bugs" in manifest else [])]
     for path in written:
         if protected(path, config["protected"]) or any(protected(name, config["protected"]) for name, _, _ in inside(entries, path)):
             problems.append(f"{path} is protected: a candidate writes it, and a contribution that changes a protected path is refused")
@@ -15867,6 +15878,10 @@ def doctor_judge(out, seen):
         doctor_witnesses(out, entries, module)
     doctor_judge_tasks(out, seen, kind, manifest, module)
     seen.bounds = [f"judge.{kind}.{name}: {manifest[name]} (the kind takes {low} to {high})" for name, (low, high) in module.NUMBERS.items()] \
+        + ([f"judge.tests.bugs.most: {manifest['bugs']['most']} (the kind takes {module.BUGS_MOST[0]} to {module.BUGS_MOST[1]}): how many bugs may "
+            "still show at the tip before the judge refuses another",
+            f"judge.tests.bugs.differences: {manifest['bugs']['differences']} (0 without references; else 1 to most): how many differences may be "
+            "open at the tip; above 1, one bug may be paid twice"] if kind == "tests" and "bugs" in manifest else []) \
         + [f"judge.timeout_seconds: {given_seconds} s for one judgement, of which the judge gives the manifest's bounds {room} s (it keeps "
            f"{REFERENCE_MARGIN} s for its own copies and checks); they add up to {needed} s."]
 
@@ -16476,7 +16491,11 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
         out.say("CANNOT", "judge-tasks", "the tasks do not load")
         return
     held = tree_entries(seen.repo, seen.tip) if kind == "tests" and seen.tip is not None else {}
-    problems = []
+    bugs = manifest.get("bugs") if kind == "tests" else None
+    # (the bug files of the tip, as the judge counts them: tests.tip_files)
+    known = sum(1 for path in held if path.endswith(module.SUFFIX) and path.rpartition("/")[0] == bugs["folder"]
+                and module.NAME.fullmatch(path.rpartition("/")[2][:-len(module.SUFFIX)])) if bugs else 0
+    problems, hunts = [], 0
     for task_id, task in seen.tasks.items():
         if task.get("closed"):
             continue
@@ -16496,12 +16515,18 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
             try:
                 path = module.case_of(files, manifest)
             except module.JudgeError:
-                problems.append(f"{task_id}: its files are not exactly one, {manifest['cases']}/<name>.case")
+                problems.append(f"{task_id}: its files are not exactly one, {manifest['cases']}/<name>.case"
+                                + (f" or {bugs['folder']}/<name>.case" if bugs else ""))
                 continue
+            asks_a_bug = module.asks_a_bug(path, manifest)
+            hunts += asks_a_bug
             if (task.get("goal") or {"kind": "correct"}).get("kind") != "correct":
                 problems.append(f"{task_id}: its goal is not « correct »: the tests judge gives no figure a goal could ask")
             elif path in held:
                 problems.append(f"{task_id}: the tip holds {path} already, and the judge refuses a case the tip holds")
+            elif asks_a_bug and (known + 1 > manifest["cases_most"] or not module.bugs_fit(known + 1, manifest)):
+                problems.append(f"{task_id} asks for a bug, and the tip's {known} bug files leave room for none more (cases_most, or "
+                                "play_seconds): take the fixed ones out of their folder, or raise the bound")
     for problem in problems[:8]:
         out.say("WRONG", "judge-tasks", f"{problem}: the judge refuses to judge it (docs/{kind}-judge.md)")
     if len(problems) > 8:
@@ -16509,7 +16534,11 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
     if not problems:
         out.say("OK", "judge-tasks", "each open task is one the judge takes" + {"reference": ": a unit of the manifest, with exactly its files",
                                                                               "proof": ": the proof file of one statement of the manifest",
-                                                                              "tests": ": one new case file, its goal « correct »"}.get(kind, ": its files under the program"))
+                                                                              "tests": ": one new case file" + (" or bug file" if bugs else "")
+                                                                                       + ", its goal « correct »"}.get(kind, ": its files under the program"))
+    if hunts and known >= bugs["most"]:
+        out.say("NOTE", "judge-bugs", f"the tip holds {known} bug files and its manifest lets {bugs['most']} still show (bugs.most): where none "
+                                      f"of them is fixed, the judge refuses the {hunts} open task(s) that ask for a bug until one is")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -16578,7 +16607,7 @@ PROOF_STEPS = ("workspace", "statements", "compile", "verify", "kernel")  # the 
 PROOF_BOUNDED = ("statements", "compile", "verify", "kernel")  # those of them the manifest's seconds bound
 
 
-TESTS_STEPS = ("build", "tip_play", "new_play")  # the tests judge's containers, as its report times them
+TESTS_STEPS = ("build", "tip_play", "tip_bugs", "new_play")  # the tests judge's containers, as its report times them
 
 
 def judges_seconds(folder):
@@ -17084,14 +17113,23 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
         if not timed or manifest is None:
             out.say("CANNOT", "steps", "the tests judge's reports said the time of no container")
         else:
-            for step, key in (("build", "build_seconds"), ("tip_play", "play_seconds")):
-                took = max((said.get(step, 0) for said in timed), default=0)
+            for key, played in (("build_seconds", ("build",)), ("play_seconds", ("tip_play", "tip_bugs"))):
+                took = {step: max(said[step] for said in timed if step in said) for step in played if any(step in said for said in timed)}
                 low, high = module.NUMBERS[key]
-                out.say("WRONG" if took > manifest[key] else "OK", f"step-{step}",
-                        f"the {step.replace('_', ' ')} took {took:g} s at most over {len(timed)} judgement(s); the manifest gives it {manifest[key]} s ({key})")
-                proposed[key] = min(high, max(low, math.ceil(factor * took)))
-                lines.append(f"judge.tests.{key}: propose {proposed[key]}. Rule: {factor} times the {took:g} s the {step.replace('_', ' ')} took on "
-                             f"this machine, within the kind's {low} to {high}; the manifest says {manifest[key]}. A candidate's play is one case on "
+                for step, seconds in took.items():
+                    out.say("WRONG" if seconds > manifest[key] else "OK", f"step-{step}",
+                            f"the {step.replace('_', ' ')} took {seconds:g} s at most over {len(timed)} judgement(s); the manifest gives it {manifest[key]} s ({key})")
+                step = max(took, key=took.get, default=played[0])
+                longest = took.get(step, 0)
+                # (at the bugs level, play_seconds also holds the runs a bug file may take at their clock, counted before anything
+                # runs: a proposal below them would be a manifest the judge refuses, or one that takes no bug)
+                held = max((figures.get("bugs_tip", 0) for _, _, figures, _, _, _ in runs if figures), default=0)
+                least = module.play_seconds_least(manifest, held) if key == "play_seconds" else 0
+                proposed[key] = min(high, max(low, least, math.ceil(factor * longest)))
+                lines.append(f"judge.tests.{key}: propose {proposed[key]}. Rule: {factor} times the {longest:g} s the {step.replace('_', ' ')} took on "
+                             f"this machine, within the kind's {low} to {high}"
+                             + (f", and no less than the {least} s the runs of one bug file more may take at run_seconds (bugs)" if least else "")
+                             + f"; the manifest says {manifest[key]}. A candidate's play is one case on "
                              "the mutants the tip's cases leave alive, far less than the tip's; more cases at the tip make the tip's play longer, "
                              "and a runner may be slower than this machine. The architect decides.")
         out.say("NOTE", "window", f"a judgement of this kind is its three containers at their bounds at worst (build_seconds + 2 x play_seconds "

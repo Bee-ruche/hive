@@ -911,7 +911,7 @@ int main(void)
         self.accepted("first", case("1+2", "3\n"))
 
 
-# ---------------------------------------------------------------- the bugs level (built, not offered)
+# ---------------------------------------------------------------- the bugs level
 
 BUGS = {"folder": "bugs", "most": 50, "references": [], "differences": 0}
 
@@ -922,48 +922,42 @@ def bug(given):
 
 class TestTheBugsManifest(unittest.TestCase):
 
-    def test_not_offered_a_manifest_that_names_bugs_is_a_failure_to_judge(self):
-        self.assertIs(tests.BUGS_OFFERED, False, "no project reaches the bugs level before the founder's word")
-        for bugs in (BUGS, None, {}):
-            with self.subTest(bugs), self.assertRaises(JudgeError) as caught:
-                tests.check_manifest({**MANIFEST, "bugs": bugs})
-            self.assertIn("not offered yet", str(caught.exception))
+    def test_without_bugs_the_manifest_is_what_it_was(self):
         self.assertNotIn("bugs", tests.check_manifest(MANIFEST))
+        self.assertEqual(tests.play_seconds_least(MANIFEST, 9), 0)
 
     def test_its_fields_are_checked(self):
-        with mock.patch.object(tests, "BUGS_OFFERED", True):
-            self.assertEqual(tests.check_manifest({**MANIFEST, "bugs": BUGS})["bugs"], BUGS)
-            for name, bugs in (("no object", None), ("a field more", {**BUGS, "extra": 1}), ("a field less", {"folder": "bugs", "most": 1, "references": []}),
-                               ("in the cases", {**BUGS, "folder": "cases/bugs"}), ("the cases", {**BUGS, "folder": "cases"}),
-                               ("in the library", {**BUGS, "folder": "lib/bugs"}), ("under bee", {**BUGS, "folder": "bee/bugs"}),
-                               ("a path that climbs", {**BUGS, "folder": "../bugs"}), ("none allowed", {**BUGS, "most": 0}),
-                               ("above the cap", {**BUGS, "most": 1001}), ("no whole number", {**BUGS, "most": True}),
-                               ("differences without references", {**BUGS, "differences": 1}),
-                               ("references that are no list", {**BUGS, "references": False})):
-                with self.subTest(name), self.assertRaises(JudgeError):
-                    tests.check_manifest({**MANIFEST, "bugs": bugs})
-            with self.assertRaises(JudgeError):
-                tests.check_manifest({**MANIFEST, "cases": "bugs/cases", "bugs": BUGS})
+        self.assertEqual(tests.check_manifest({**MANIFEST, "bugs": BUGS})["bugs"], BUGS)
+        for name, bugs in (("no object", None), ("a field more", {**BUGS, "extra": 1}), ("a field less", {"folder": "bugs", "most": 1, "references": []}),
+                           ("in the cases", {**BUGS, "folder": "cases/bugs"}), ("the cases", {**BUGS, "folder": "cases"}),
+                           ("in the library", {**BUGS, "folder": "lib/bugs"}), ("under bee", {**BUGS, "folder": "bee/bugs"}),
+                           ("a path that climbs", {**BUGS, "folder": "../bugs"}), ("none allowed", {**BUGS, "most": 0}),
+                           ("above the cap", {**BUGS, "most": 1001}), ("no whole number", {**BUGS, "most": True}),
+                           ("differences without references", {**BUGS, "differences": 1}),
+                           ("references that are no list", {**BUGS, "references": False})):
+            with self.subTest(name), self.assertRaises(JudgeError):
+                tests.check_manifest({**MANIFEST, "bugs": bugs})
+        with self.assertRaises(JudgeError):
+            tests.check_manifest({**MANIFEST, "cases": "bugs/cases", "bugs": BUGS})
 
     def test_its_references_are_two_whole_programs_apart_from_everything(self):
         def with_them(*references, **changed):
             return {**MANIFEST, "bugs": {**REFERRED, "references": list(references), **changed}}
         a, b = REFERENCES
-        with mock.patch.object(tests, "BUGS_OFFERED", True):
-            self.assertEqual(tests.check_manifest(with_them(a, b))["bugs"], REFERRED)
-            tests.check_manifest(with_them(a, b, most=3, differences=3))
-            tests.check_manifest({**with_them(a, b), "run_seconds": 9, "play_seconds": 80})  # (a candidate's eight runs)
-            for name, manifest in (("one alone", with_them(a)), ("three", with_them(a, b, {"files": ["bee/c.c"], "include": []})), ("the same twice", with_them(a, a)),
-                                   ("a field more", with_them(a, {**b, "std": "c99"})), ("a field less", with_them(a, {"files": b["files"]})),
-                                   ("no file", with_them(a, {**b, "files": []})), ("no C file", with_them(a, {**b, "files": ["bee/ref_b/calc.h"]})),
-                                   ("a library's file", with_them(a, {**b, "files": ["lib/calc.c"]})), ("the library's headers", with_them(a, {**b, "include": ["lib"]})),
-                                   ("the driver", with_them(a, {**b, "files": ["bee/tests/driver.c"]})), ("the driver's folder", with_them(a, {**b, "include": ["bee/tests"]})),
-                                   ("under the cases", with_them(a, {**b, "files": ["cases/ref.c"]})), ("under the bugs", with_them(a, {**b, "files": ["bugs/ref.c"]})),
-                                   ("the other's headers", with_them(a, {**b, "include": ["bee/ref_a"]})), ("a path that climbs", with_them(a, {**b, "include": ["../x"]})),
-                                   ("no difference allowed", with_them(a, b, differences=0)), ("more than most", with_them(a, b, most=3, differences=4)),
-                                   ("no room for eight runs", {**with_them(a, b), "run_seconds": 9, "play_seconds": 79})):
-                with self.subTest(name), self.assertRaises(JudgeError):
-                    tests.check_manifest(manifest)
+        self.assertEqual(tests.check_manifest(with_them(a, b))["bugs"], REFERRED)
+        tests.check_manifest(with_them(a, b, most=3, differences=3))
+        tests.check_manifest({**with_them(a, b), "run_seconds": 9, "play_seconds": 80})  # (a candidate's eight runs)
+        for name, manifest in (("one alone", with_them(a)), ("three", with_them(a, b, {"files": ["bee/c.c"], "include": []})), ("the same twice", with_them(a, a)),
+                               ("a field more", with_them(a, {**b, "std": "c99"})), ("a field less", with_them(a, {"files": b["files"]})),
+                               ("no file", with_them(a, {**b, "files": []})), ("no C file", with_them(a, {**b, "files": ["bee/ref_b/calc.h"]})),
+                               ("a library's file", with_them(a, {**b, "files": ["lib/calc.c"]})), ("the library's headers", with_them(a, {**b, "include": ["lib"]})),
+                               ("the driver", with_them(a, {**b, "files": ["bee/tests/driver.c"]})), ("the driver's folder", with_them(a, {**b, "include": ["bee/tests"]})),
+                               ("under the cases", with_them(a, {**b, "files": ["cases/ref.c"]})), ("under the bugs", with_them(a, {**b, "files": ["bugs/ref.c"]})),
+                               ("the other's headers", with_them(a, {**b, "include": ["bee/ref_a"]})), ("a path that climbs", with_them(a, {**b, "include": ["../x"]})),
+                               ("no difference allowed", with_them(a, b, differences=0)), ("more than most", with_them(a, b, most=3, differences=4)),
+                               ("no room for eight runs", {**with_them(a, b), "run_seconds": 9, "play_seconds": 79})):
+            with self.subTest(name), self.assertRaises(JudgeError):
+                tests.check_manifest(manifest)
 
 
 class TestTheBugFile(unittest.TestCase):
@@ -1158,10 +1152,20 @@ class TestTheBugsVerdict(unittest.TestCase):
         manifest = {**MANIFEST, "run_seconds": 9, "play_seconds": 600}
         self.assertEqual((tests.bugs_fit(30, manifest), tests.bugs_fit(31, manifest)), (True, False))
         self.assertFalse(tests.bugs_fit(30, {**manifest, "play_seconds": 599}))
-        with mock.patch.object(tests, "BUGS_OFFERED", True):  # (a candidate's own four runs, held to it too)
-            tests.check_manifest({**manifest, "play_seconds": 40, "bugs": BUGS})
-            with self.assertRaises(JudgeError):
-                tests.check_manifest({**manifest, "play_seconds": 39, "bugs": BUGS})
+        tests.check_manifest({**manifest, "play_seconds": 40, "bugs": BUGS})  # (a candidate's own four runs, held to it too)
+        with self.assertRaises(JudgeError):
+            tests.check_manifest({**manifest, "play_seconds": 39, "bugs": BUGS})
+        for bugs, runs in ((BUGS, 4), (REFERRED, 8)):  # (what hive measure holds a proposal of play_seconds to)
+            for held in (0, 1, 3, 30):
+                with self.subTest(runs=runs, held=held):
+                    least = tests.play_seconds_least({**manifest, "bugs": bugs}, held)
+                    self.assertEqual(least, 10 * max(runs, 2 * (held + 1)))
+                    checked = tests.check_manifest({**manifest, "play_seconds": least, "bugs": bugs})
+                    self.assertTrue(tests.bugs_fit(held + 1, checked))
+                    with self.assertRaises(JudgeError):
+                        checked = tests.check_manifest({**manifest, "play_seconds": least - 1, "bugs": bugs})
+                        if not tests.bugs_fit(held + 1, checked):
+                            raise JudgeError("no room for one more")
 
 
 # Bugs planted in a copy of the toy: an input « !<letter>... » takes calc_eval to one of them.
@@ -1256,11 +1260,7 @@ class BugsLevel(unittest.TestCase):
 
     judge = TestWholeJudgements.judge
 
-    def setUp(self):
-        TestWholeJudgements.setUp(self)
-        patch = mock.patch.object(tests, "BUGS_OFFERED", True)
-        patch.start()
-        self.addCleanup(patch.stop)
+    setUp = TestWholeJudgements.setUp
 
     def plant(self, name="planted", code=PLANTED, at="    if (size > 1 && text[0] == '!')\n        return planted(text, size);\n", bugs=BUGS, held=(),
               **manifest):
@@ -2095,11 +2095,7 @@ class TestInTheJudgesContainers(unittest.TestCase):
 class TestBugsInTheJudgesContainers(BugsLevel):
     """The bugs level's judgements in the judge's containers (container.Docker, bounded folders)."""
 
-    def setUp(self):
-        TestInTheJudgesContainers.setUp(self)
-        patch = mock.patch.object(tests, "BUGS_OFFERED", True)
-        patch.start()
-        self.addCleanup(patch.stop)
+    setUp = TestInTheJudgesContainers.setUp
 
     def test_taken_and_turned_down_in_containers(self):
         """The verdicts, and the same figures as the kind's commands give without Docker."""
@@ -2163,6 +2159,65 @@ class TestDifferencesInTheJudgesContainers(Referred):
                 self.assertIn("the two references give another answer than the library, and the same", report["reason"])
 
 
+class ThroughTheHive(Referred):
+    """The bugs level as a project reaches it: the hive's own call of the kind (hive.py: judge_of, tests_judge), its command
+    line, its report on the disk and the figures the hive keeps of it."""
+
+    def verdict(self, tip, name=None, data=None, folder="bugs"):
+        """The hive's answer for a candidate that adds <folder>/<name>.case, or for the tip against itself."""
+        sys.path.insert(0, str(HERE.parent.parent / "hive"))
+        self.addCleanup(sys.path.remove, str(HERE.parent.parent / "hive"))
+        import hive
+        trees = Path(tempfile.mkdtemp(dir=self.tmp))
+        os.chmod(trees, 0o755)
+        shutil.copytree(tip, trees / "base")
+        shutil.copytree(tip, trees / "candidate")
+        if name:
+            (trees / f"candidate/{folder}").mkdir(exist_ok=True)
+            (trees / f"candidate/{folder}/{name}.case").write_bytes(data)
+        judge = hive.judge_of(HERE.parents[2], {"kind": "tests", "timeout_seconds": 3600}, str(self.tmp / "work"))
+        with self.launched(hive):
+            return judge(trees / "base", trees / "candidate", {"id": "toy-0001", "files": [f"{folder}/{name or 'none'}.case"]}, "T" * 40,
+                         "C" * 40 if name else "T" * 40)
+
+    def test_a_projects_bugs_through_the_hives_own_call(self):
+        tip = self.referred(planted=True, held={"known": "!h123", "fixed": "1+1"}, bugs={**REFERRED, "most": 3})
+        held = {"bugs_tip": 2, "bugs_fixed": 1, "bugs_unread": 0, "bugs_not_taken": 0}
+        self.assertEqual(self.verdict(tip, "new", bug("!v")), {"code": 0, "report": {**held, "bug": 1, "bug_report": 1}})
+        self.assertEqual(self.verdict(tip, "new", case(*THREES[0])), {"code": 0, "report": {**held, "bug": 1, "bug_report": 0}})
+        self.assertEqual(self.verdict(tip, "new", bug("!h1234")), {"code": 1, "report": {}}, "known already")
+        self.assertEqual(self.verdict(tip, "new", bug("1+2")), {"code": 1, "report": {}}, "no bug")
+        self.assertEqual(self.verdict(tip, "new", case("5%3", "3\n"), folder="cases"), {"code": 1, "report": {}}, "contradicted")
+        itself = self.verdict(tip)
+        self.assertEqual((itself["code"], {name: itself["report"].get(name) for name in (*held, "cases", "references_cases", "references_apart",
+                                                                                         "cases_contradicted")}),
+                         (0, {**held, "cases": 3, "references_cases": 3, "references_apart": 0, "cases_contradicted": 0}), itself)
+        (tip / "bugs/ill-formed.case").write_bytes(b"input 1\n")
+        self.assertEqual(self.verdict(tip), {"code": 2, "report": {}, "fault": "tip"})
+
+
+class TestThroughTheHive(ThroughTheHive):
+    """The kind's program called in this process, its commands run on this machine."""
+
+    def launched(self, hive):
+        def program(command, timeout):
+            self.assertEqual(command[:2], [sys.executable, str(HERE / "tests.py")])
+            with contextlib.redirect_stderr(io.StringIO()):
+                return subprocess.CompletedProcess(command, tests.outcome_of(command[2:]), "", "")
+        return mock.patch.object(hive, "judge_process", side_effect=program)
+
+
+@unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
+class TestThroughTheHiveInTheJudgesContainers(ThroughTheHive):
+    """The kind's program run as the hive runs it, in the judge's containers: nothing stands in for anything."""
+
+    setUp = TestInTheJudgesContainers.setUp
+
+    def launched(self, hive):
+        return contextlib.nullcontext()
+
+
+del ThroughTheHive  # (its tests run in the two classes above, not by themselves)
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (
     "cases", "mutants", "stillborn", "killed_tip", "lines_tip", "branches_tip", "new_lines", "new_branches", "killed_new", "left_out_tip",
     "left_out_new")})

@@ -858,7 +858,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   a candidate with the tip, which always passes against itself: a project of that kind (miniz) is asked nothing, its
   goals on figures hold their own proof, and a goal « correct » there is published on the architect's word alone.
   The tests kind is asked nothing either: a new task's case is a file the tip never holds, so every new task of a
-  tests project is published on the architect's word (`--failing`), as its page says (`docs/tests-judge.md`).
+  tests project is published on the architect's word (`--failing`), as its page says (`docs/tests-judge.md`). For a task
+  that asks for a bug, that word says only that the tip does not hold the file: nobody knows yet that there is a bug.
 - **Projects on an older pin.** A project whose caller names a commit of the hive older than this (the two test
   projects name 64615af) runs as before: its judging job asks nothing, its state holds no `tip.json`, and the
   cutter's `hive cut` (the hive's latest) reads that state as it is: nothing is shown failing by the judge, and the

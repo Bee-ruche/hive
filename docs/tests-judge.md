@@ -1,11 +1,11 @@
-# The judge's fifth kind: `tests`, its first level (data)
+# The judge's fifth kind: `tests`
 
 **Status: offered.** The founder decided on a fifth kind of judge, `tests`, built in lots (issue 199, its last
 comment), and offered it on 21 December 2026. This page is its **data** level, in three lots: the first built it, the
 second hardened it (who writes what the host reads, mutants left out, the runner's words, the sanitizers), the third
-wired it into the hive (below, "The project's judge check, and the hive"). Its second level, **bugs**, is built and
-not offered: no project can name it (below, "The bugs level (built, not offered)"). The rest of this page is the data
-level's. The kind (`tools/judge/tests/tests.py`), its commands in the judge's containers
+wired it into the hive (below, "The project's judge check, and the hive"). Its second level, **bugs**, was offered on
+22 December 2026: a project takes it by naming `bugs` in its manifest (below, "The bugs level"). The rest of this page
+is the data level's. The kind (`tools/judge/tests/tests.py`), its commands in the judge's containers
 (`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its step budget
 (`tools/judge/tests/tests_steps.c`), its toy project (`tools/judge/tests/tests_toy/`) and its tests
 (`tools/judge/tests/test_tests.py`). A project names it with `"kind": "tests"` under `judge` in its file; a project of
@@ -100,8 +100,7 @@ answer 0 2
 }
 ```
 
-Exactly these fields (`bugs`, the bugs level's own, is not offered: a manifest that names it is a failure to judge),
-each checked against a floor and a cap of the kind's own (`tests.NUMBERS`). `library` and `driver` are C files;
+Exactly these fields, and `bugs` where the project takes the bugs level (below, "The bugs level"), each checked against a floor and a cap of the kind's own (`tests.NUMBERS`). `library` and `driver` are C files;
 `include` the folders given to the compiler (`-I`); `cases` the folder of the cases, apart from every other path of
 the manifest and from `bee/`; `std` one of `c89`, `c99`, `c11`, `c17` and their `gnu` forms. The library and the
 driver are built by the kind itself (`gcc -std=<std> -O0`), with no build script of the project's. `floor` is the gain
@@ -257,10 +256,15 @@ memory and processes, unprivileged but for a play container's two capabilities (
 ends (`reference.bounded_folder`). The kind's commands are the registry's, mounted read-only. The decisions are taken on
 the host: the containers write plain lines and gcov's JSON, which the host reads.
 
-## The bugs level (built, not offered)
+## The bugs level
 
-**Not offered.** `BUGS_OFFERED` is `False` in `tests.py`: a manifest that names `bugs` is a failure to judge, and `hive
-doctor` says so. What follows is what the kind does once it is offered; only its tests run it today.
+A project takes it by naming `bugs` in its manifest; a project that does not is judged as the rest of this page says.
+
+**What it makes public.** An accepted bug file is a working reproduction of a bug nobody has fixed yet, often one of memory,
+in a public repository; so is a refused candidate's, in its author's fork. Take this level for a library whose
+maintainers know of it and accept that: one of your own, or one whose maintainers said yes. A library others rely on, whose
+maintainers want its bugs told to them in private first, is not for it. The architect answers for this; no part of the
+hive checks it.
 
 At this level a bee's work is one new **bug file**: an input on which the library's sanitizers, AddressSanitizer and
 UndefinedBehaviorSanitizer, report a bug that no bug file of the tip still shows (a **report**); or, where the manifest
@@ -468,16 +472,40 @@ or the mutants of a line played only on the cases that run that line (gcov says 
 
 ## The project's judge check, and the hive
 
-**A task** of such a project names one file, `<cases>/<name>.case`, which it creates (`creates`), and its goal is
-« correct » (the kind gives no figure a goal could ask; the figures it gives are kept where `judge.metrics` lists them:
+**A task** of such a project names one file, `<cases>/<name>.case` (or, at the bugs level, `<bugs>/<name>.case`: "A task
+that asks for a bug", below), which it creates (`creates`), and its goal is « correct » (the kind gives no figure a goal
+could ask; the figures it gives are kept where `judge.metrics` lists them:
 `cases`, `mutants`, `killed_tip`, `killed_new`, `new_lines`, `new_branches`, `left_out_new`, and the others of the
-report). The tip never holds a new task's case, so a run of the judge cannot show that the tip fails the task: the
-kind answers no question about the tip as a candidate, and a new task rests on the architect's word (`hive cut-check
+report, the bugs level's among them). The tip never holds a new task's case, so a run of the judge cannot show that the
+tip fails the task: the kind answers no question about the tip as a candidate, and a new task rests on the architect's word (`hive cut-check
 --failing`, `docs/cutter.md`, "The proof at the tip"). `hive doctor` reads the manifest (its library, driver and include
 folders in the tip, the folder of the cases not protected, its worst case within the time a judgement is given) and
 each open task (one case file the tip does not hold yet, its goal « correct »); `hive measure` judges the tip against
 itself and proposes `build_seconds` and `play_seconds` from what the build and the play of the tip's cases took, held
-with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 120).
+with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 120). At the bugs level, `hive doctor`
+also reads the references (their files and folders in the tip) and the folder of the bugs (not protected), and says where
+the tip's bug files leave an open task that asks for a bug no room; `hive measure` also times the play of the tip's bug
+files, and proposes no `play_seconds` under which the judge would take no bug more.
+
+**A task that asks for a bug** has its file under the folder of the bugs. The judge does not look for bugs, and nobody can
+promise that there is one: such a task may never be done.
+
+- Its context says where to look (one function, one kind of input, one rule of the specification), what is already known
+  there, and how to try an input in the sandbox: `bee/check.sh` must run the library built with
+  `-fsanitize=address,undefined`, and the references where there are any, or the bee works blind.
+- Keep few of them open at once, each on a part of its own: two bees that find the same bug are one acceptance and one
+  refusal, and the refused one's work is lost.
+- Close one that several members gave back or missed: what they looked at says more in the next one's context than another
+  try on the same words.
+- Once a bug is accepted, fix it before asking for more: it holds its place, counts towards `most`, and is public. The
+  fix is the architect's, as every change to the library is (its files are protected): a commit on the hive's branch, that
+  moves the bug file's input to the folder of the cases, with the answer the library now gives, in the same change.
+
+Such a task's line, in `hive/tasks.jsonl`:
+
+```json
+{"id": "calc-0004", "title": "A bug in the reading of numbers", "files": ["bugs/numbers.case"], "creates": ["bugs/numbers.case"], "size": "M", "tier": 2, "context": "Write one bug file, bugs/numbers.case, in one of the two forms docs/tests-judge.md gives (\"The bugs level\"): an input on which the sanitizers report a bug in the function number (lib/calc.c), or whose answer both references give and the library does not. The judge refuses a bug the tip's bug files already show. Try your inputs inside the project's sandbox (sh bee/check.sh says what each build answers). There may be none: give the task back as out of reach, and say what you tried."}
+```
 
 **The hive's call** (`tests_judge` in `tools/hive/hive.py`) runs `tools/judge/tests/tests.py`, which the hive loads by its
 path (`JUDGE_MODULES`: `tests/tests`), and keeps whole numbers of its report alone. The kind's own folder,
