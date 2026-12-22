@@ -752,7 +752,9 @@ What to weigh:
 - **A library whose bugs should be found** (the same library and driver): the `tests` kind with `bugs` in its manifest
   (`docs/tests-judge.md`, "The bugs level"). A bee's input is accepted where gcc's sanitizers report a memory error or an
   undefined behaviour in the library, or, with two references the architect writes apart from the library, where both give
-  one answer and the library another. **Ask the person before you propose it**: an accepted bug file is a public
+  one answer and the library another. Here `bee/check.sh` must run the library built with the sanitizers, and the
+  references: without them a bee works blind (its flags, and how to write such a task: the same page, "A task that asks
+  for a bug"). **Ask the person before you propose it**: an accepted bug file is a public
   reproduction of a bug nobody has fixed yet. It is for a library of theirs, or whose maintainers said yes; if neither is
   so, do not take this level. Tell them too that the fixes are theirs to make, with you, and that nobody knows how many
   bugs there are: a task that asks for one may never be done.

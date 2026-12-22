@@ -485,14 +485,16 @@ itself and proposes `build_seconds` and `play_seconds` from what the build and t
 with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 120). At the bugs level, `hive doctor`
 also reads the references (their files and folders in the tip) and the folder of the bugs (not protected), and says where
 the tip's bug files leave an open task that asks for a bug no room; `hive measure` also times the play of the tip's bug
-files, and proposes no `play_seconds` under which the judge would take no bug more.
+files, and says where no `play_seconds` it could propose leaves room for one more.
 
 **A task that asks for a bug** has its file under the folder of the bugs. The judge does not look for bugs, and nobody can
 promise that there is one: such a task may never be done.
 
 - Its context says where to look (one function, one kind of input, one rule of the specification), what is already known
-  there, and how to try an input in the sandbox: `bee/check.sh` must run the library built with
-  `-fsanitize=address,undefined`, and the references where there are any, or the bee works blind.
+  there, and how to try an input in the sandbox: `bee/check.sh` must run the library as the judge builds it for this
+  question (`-g -fsanitize=address,undefined -fno-sanitize-recover=all`, then `ASAN_OPTIONS=detect_leaks=0`: a leak is no
+  report here), and the references where there are any, or the bee works blind.
+- Where to look is advice: the judge takes a bug anywhere in the library, whatever the task's words say.
 - Keep few of them open at once, each on a part of its own: two bees that find the same bug are one acceptance and one
   refusal, and the refused one's work is lost.
 - Close one that several members gave back or missed: what they looked at says more in the next one's context than another

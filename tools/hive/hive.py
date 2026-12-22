@@ -15842,6 +15842,12 @@ def doctor_judge(out, seen):
                          if entries.get(path, (None,))[0] not in ("100644", "100755")]
         problems += [f"its include folder {path} is not a folder of the tip" for path in
                      manifest["include"] + [path for one in module.references_of(manifest) for path in one["include"]] if not inside(entries, path + "/")]
+        bugs = tests_bug_files(entries, manifest, module)
+        problems += [f"the tip's bug file {path} is not a plain file" for path in bugs if entries.get(path, (None,))[0] not in ("100644", "100755")]
+        if len(bugs) > manifest["cases_most"]:
+            problems.append(f"the tip holds {len(bugs)} bug files, above cases_most ({manifest['cases_most']})")
+        elif bugs and not module.bugs_fit(len(bugs), manifest):  # (the tip against itself is then the tip's fault, hunts or none)
+            problems.append(f"the tip holds {module.too_many_bugs(len(bugs), manifest)}")
     written = [*[path for unit in units.values() for path in unit["files"]], *manifest.get("program", []),
                *(module.proof_file(name) for name in manifest.get("statements", [])),
                *([module.case_path(manifest, "a-new-case")] if kind == "tests" else []),
@@ -16483,6 +16489,16 @@ def doctor_cases(out, seen):
         out.say("OK", "goals-cases", f"no goal still to do is on {', '.join(sums)} alone, and each goal on a case holds its own proof")
 
 
+def tests_bug_files(entries, manifest, module):
+    """The tip's bug files as the tests judge counts them (tests.tip_files): the entries of the manifest's folder of bugs
+    named <name>.case, whatever they are; [] where the manifest names no bugs."""
+    if "bugs" not in manifest:
+        return []
+    folder = manifest["bugs"]["folder"] + "/"
+    names = {path[len(folder):].split("/", 1)[0] for path in entries if path.startswith(folder)}
+    return sorted(folder + name for name in names if name.endswith(module.SUFFIX) and module.NAME.fullmatch(name[:-len(module.SUFFIX)]))
+
+
 def doctor_judge_tasks(out, seen, kind, manifest, module):
     """The open tasks against what the judge asks of a task (reference.py, relay.py and proof.py, judge): a reference task
     names a unit of the manifest (options.unit) and exactly that unit's files; a relay task's files lie under the program;
@@ -16492,9 +16508,7 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
         return
     held = tree_entries(seen.repo, seen.tip) if kind == "tests" and seen.tip is not None else {}
     bugs = manifest.get("bugs") if kind == "tests" else None
-    # (the bug files of the tip, as the judge counts them: tests.tip_files)
-    known = sum(1 for path in held if path.endswith(module.SUFFIX) and path.rpartition("/")[0] == bugs["folder"]
-                and module.NAME.fullmatch(path.rpartition("/")[2][:-len(module.SUFFIX)])) if bugs else 0
+    known = len(tests_bug_files(held, manifest, module)) if bugs else 0
     problems, hunts = [], 0
     for task_id, task in seen.tasks.items():
         if task.get("closed"):
@@ -17128,7 +17142,9 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
                 proposed[key] = min(high, max(low, least, math.ceil(factor * longest)))
                 lines.append(f"judge.tests.{key}: propose {proposed[key]}. Rule: {factor} times the {longest:g} s the {step.replace('_', ' ')} took on "
                              f"this machine, within the kind's {low} to {high}"
-                             + (f", and no less than the {least} s the runs of one bug file more may take at run_seconds (bugs)" if least else "")
+                             + (f", and no less than the {least} s the runs of one bug file more may take at run_seconds (bugs)" if 0 < least <= high else
+                                f"; one bug file more may take {least} s at run_seconds, which no play_seconds holds: until fixed bugs leave their "
+                                "folder, or run_seconds is lower, the judge takes no bug more" if least else "")
                              + f"; the manifest says {manifest[key]}. A candidate's play is one case on "
                              "the mutants the tip's cases leave alive, far less than the tip's; more cases at the tip make the tip's play longer, "
                              "and a runner may be slower than this machine. The architect decides.")
