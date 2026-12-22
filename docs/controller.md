@@ -363,7 +363,7 @@ session.
 fourth word, `error`). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
 `CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
 with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
-`role.sh` refuses, a `cannot` of the role's, a call refused, or a role out of its time): under the controller's session,
+`role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time): under the controller's session,
 `role.sh` prints `WAIT role <role>: …` (exit 11) and leaves `.role-ai-failed`, the session gives the item no word
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
 spell of failures (once more if the AI turns out not signed in), the journal at each, and once more, in `.replies` and the

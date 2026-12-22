@@ -572,11 +572,13 @@ if [ "$ran" != 0 ] || [ "$is_error" = true ]; then
     # and controller.sh show read)
     { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300 | sed 's/^/   | /'
   } > "$work/role-error"
-  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] || keep_for_the_person "$work/role-error"
+  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] && [ "$denials" = 0 ] || keep_for_the_person "$work/role-error"
+  # (one whose calls were refused is the refusal's, told above: a CANNOT as before, whatever it ended with)
+  [ "$denials" = 0 ] || cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
   ai_failed "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
 fi
-# (no answer at all, under the controller: the AI's failure too)
-[ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ -n "$(head -c 65536 "$work/said.text" | tr -d '[:space:]' | head -c 1)" ] \
+# (no answer at all, under the controller, and no call refused: the AI's failure too)
+[ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ "$denials" != 0 ] || grep -a -q '[^[:space:]]' "$work/said.text" \
   || ai_failed "the role's session gave no answer at all"
 last="$(tail -c 4096 "$work/said.text" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
 [ "${#last}" -le 600 ] || cannot "its answer is not of its schema"

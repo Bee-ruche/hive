@@ -351,7 +351,7 @@ main() {
   # (the AI itself failed: not signed in, or an end in error, or no reply at all; never a session stopped past its time or
   # with no shell. Nothing such a session says is acted on. By its exit code and its reply alone: no vendor's words)
   ai_failed=0
-  if [ "$signedout" = 1 ] || { [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && { [ "$code" != 0 ] || [ -z "$last" ]; }; }; then
+  if [ "$signedout" = 1 ] || { [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && { [ "$code" != 0 ] || ! grep -a -q '[^[:space:]]' "$base.reply"; }; }; then
     ai_failed=1
   fi
   # (a role's AI that failed (role.sh's mark, a line each: accept:<commit, 12>, pin or cutter): the session counts as a

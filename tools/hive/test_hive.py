@@ -40380,9 +40380,19 @@ class TestTheRoles(unittest.TestCase):
                 self.assertRegex(errors.read_text(), r"(?m)^\S+Z role reviewer CANNOT: ")
                 self.assertFalse((base / "bee-ruche__toy.reviewed" / self.C).exists())
         errors.unlink()
+        # (calls refused, then no text or an end in error: the refusal's, as before)
+        (self.bin / "ai").write_text(self.CLAUDE_JSON)
+        for more in ({"FAKE_NO_RESULT": "1"}, {"FAKE_IS_ERROR": "1", "FAKE_AI_EXIT": "1"}):
+            with self.subTest(refused=more):
+                mark.unlink(missing_ok=True)
+                code, told = self.role("", *argv, more={**under, **more, "FAKE_DENIED": '[["Bash", {"command": "ls"}]]'})
+                self.assertEqual((code, mark.exists()), (2, False), told)
+        (self.bin / "ai").write_text('#!/bin/sh\nexit "${FAKE_AI_EXIT:-0}"\n')
+        errors.unlink()
         code, told = self.role("", *argv, more={**under, "FAKE_AI_EXIT": "1", "HIVE_CONTROLLER_AI_SPELL": "1"})
         self.assertEqual((code, errors.exists()), (11, False), "told once a spell")
         mark.unlink()
+        (self.bin / "ai").write_text('#!/bin/sh\nprintf \'%s\\n\' "$FAKE_SAID"\n')
         code, told = self.role("thoughts with no answer", *argv, more=under)
         self.assertEqual((code, told, mark.exists()), (2, "CANNOT role reviewer: its answer is not of its schema", False), "a refused answer: as before")
 
@@ -42110,6 +42120,12 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual((code, len(state.read_text().split())), (2, 3), err)
         self.assertIn("NOT SIGNED IN", self.file("replies").split("\n== ")[0])
         state.unlink()
+        # (a long reply of one line is a reply, refused as before, never no reply)
+        long = self.tmp / "long"
+        long.write_text("x" * 9000 + "\n")
+        code, woken, err = run({"FAKE_AI_SAY_FILE": str(long)})
+        self.assertEqual((code, woken, state.exists()), (0, 1, False), err)
+        misses.unlink()  # (two refused answers in a row start their own wait, as before)
         # (an answer refused: what it did before, nothing held)
         for said in ("Told: nothing.", "JOURNAL backlog:4:1 maybe"):
             with self.subTest(said=said):
