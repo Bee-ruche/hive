@@ -261,7 +261,10 @@ jobs:
       - name: The fifth kind (tests, its data level, not yet offered), its unit tests and whole judgements on its own toy project
         env:
           BEE_JUDGE_INTEGRATION: "1"
-        run: python3 tools/judge/tests/test_tests.py
+        run: python3 tools/judge/tests/test_tests.py -v  # (a line a test: the log dates each, and says which was slow)
+      - name: What the machine was doing, where a judge's tests failed
+        if: failure()
+        run: uptime; free -m; df -h /tmp; docker ps; ps -eo pid,ppid,user,etimes,time,pcpu,rss,args --sort=-time | cut -c1-160 | head -n 25
       - name: The images this run built, kept for the next runs (on main only, once per key, the tests passed)
         id: kept
         if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
