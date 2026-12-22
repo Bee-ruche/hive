@@ -1174,7 +1174,7 @@ static int freed(void)
 }
 static int shallow(int n) { volatile char pad[64]; pad[0] = (char)n; return n ? shallow(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
 static int deep(int n) { volatile char pad[4096]; pad[0] = (char)n; return n ? deep(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
-static int wide(int n) { volatile char pad[200000]; pad[0] = (char)n; return n ? wide(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
+__attribute__((no_sanitize("address"))) static int wide(int n) { volatile char *pad = __builtin_alloca(20000000); pad[10000000] = (char)n; return pad[10000000] ? CALC_SYNTAX : 0; }
 static int absurd(void)
 {
     char *p = malloc((size_t)1 << 46);
@@ -1202,7 +1202,7 @@ static int planted(const char *text, size_t size)
     case 'u': return freed();
     case 's': return shallow(50000);
     case 'S': return deep(1000000);
-    case 'w': return wide(1000);  /* (a frame far larger than the guard under the stack) */
+    case 'w': return wide(1);  /* (more than the whole stack in one frame, first touched far from the stack pointer: a SEGV, but for the kind's flag) */
     case 'r': shallow(50000); return *(volatile int *)NULL;  /* (the sanitizers' stack overflows; the library's own run dies of the null read) */
     case 'c': return past_a_check(size);
     case 'a': abort();
@@ -1313,7 +1313,7 @@ class TestBugsTurnedDown(BugsLevel):
         for given, reason in (("1+1", "report nothing on its input: the library built with them ends with status 0"),
                               ("!d", "is in bee/tests/driver.c, which is not the library's"),
                               ("!s", OVERFLOW), ("!S", OVERFLOW),  # (under the sanitizers alone; the library's own too)
-                              ("!w", OVERFLOW),  # (frames above 64 KB: never the fault of an address past the stack)
+                              ("!w", OVERFLOW),  # (a frame above 64 KB: never the fault of an address past the stack)
                               ("!r", OVERFLOW),  # (a known bug the library's own run reaches past it: no proof of an overflow)
                               ("!a", "report nothing on its input: the library built with them is ended by the signal 6"),
                               ("!H", "report nothing on its input: the library built with them ends with status 0"),
@@ -1958,6 +1958,26 @@ class TestDifferences(Referred):
             self.assertIn("the reference bee/ref_b/calc.c: its run on the input is stopped at its time bound", report["reason"])
 
 
+@contextlib.contextmanager
+def a_crowd(test, user):
+    """A container beside, which holds more processes of `user` than a run's user may have (32)."""
+    if shutil.which("docker") is None:
+        test.skipTest("a container beside needs Docker itself")
+    beside = subprocess.run(["docker", "run", "-d", "--rm", "--network", "none", "--user", f"{user}:{user}", "--pids-limit", "64", "--entrypoint", "sh",
+                             tests.image_of(), "-c", "i=0; while [ $i -lt 40 ]; do sleep 120 & i=$((i + 1)); done; echo ready; wait"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        for _ in range(100):
+            if "ready" in subprocess.run(["docker", "logs", beside], capture_output=True, text=True).stdout:
+                break
+            time.sleep(0.1)
+        else:
+            test.fail("the container beside did not start its processes")
+        yield
+    finally:
+        subprocess.run(["docker", "rm", "-f", beside], capture_output=True)
+
+
 @unittest.skipUnless(CONTAINERS, "BEE_JUDGE_INTEGRATION=1 and Docker are needed")
 class TestInTheJudgesContainers(unittest.TestCase):
     """The same judgements, in the judge's containers (container.Docker, bounded folders)."""
@@ -2056,21 +2076,8 @@ class TestBugsInTheJudgesContainers(BugsLevel):
     def test_the_processes_of_another_container_take_none_of_a_bugs_runs(self):
         """The kernel counts a user's processes over the whole machine: beside a container that holds as many processes as a
         run may have, of the user the kind's other plays run as, a bug file's runs are set up as ever."""
-        if shutil.which("docker") is None:
-            self.skipTest("a container beside needs Docker itself")
-        beside = subprocess.run(["docker", "run", "-d", "--rm", "--network", "none", "--user", "61000:61000", "--pids-limit", "64", "--entrypoint", "sh",
-                                 tests.image_of(), "-c", "i=0; while [ $i -lt 40 ]; do sleep 120 & i=$((i + 1)); done; echo ready; wait"],
-                                capture_output=True, text=True, check=True).stdout.strip()
-        try:
-            for _ in range(100):
-                if "ready" in subprocess.run(["docker", "logs", beside], capture_output=True, text=True).stdout:
-                    break
-                time.sleep(0.1)
-            else:
-                self.fail("the container beside did not start its processes")
+        with a_crowd(self, 61000):
             self.taken(self.plant(), "!h123", "heap-buffer-overflow in lib/calc.c, function heap_past")
-        finally:
-            subprocess.run(["docker", "rm", "-f", beside], capture_output=True)
 
     test_anything_but_one_plain_file_is_no_report_in_containers = TestBugsHostile.test_anything_but_one_plain_file_is_no_report
     test_a_hostile_bug_file_changes_nothing_of_another_in_containers = TestBugsHostile.test_a_hostile_bug_file_changes_nothing_of_another
