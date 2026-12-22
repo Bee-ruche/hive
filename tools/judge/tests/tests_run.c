@@ -350,8 +350,12 @@ int main(int argc, char **argv)
         for (descriptor = 4; descriptor < 1024; descriptor++)
             if (descriptor != report)
                 close(descriptor);
+        /* No core: 1 byte, not 0. Where the machine pipes its cores to a program (Ubuntu's, GitHub's runners), the kernel
+           starts it at 0 too, for each crash, on the machine itself even from a container; 1 is the one value that does not
+           (core(5) and the kernel's coredump.c). Mutants crash by the hundred: they would hold the machine, and the clock
+           would end honest runs. */
         /* (its stack too: a recursion ends where it ends here, whatever stack the machine gives its own programs) */
-        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 0) != 0 || stack() != 0
+        if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 1) != 0 || stack() != 0
             || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
             failed_setup(report);
         if (getuid() == 0 && (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid

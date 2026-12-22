@@ -313,6 +313,7 @@ int main(void)
     if (!strncmp(what, "kill9", 5)) raise(SIGKILL);
     if (!strncmp(what, "big", 3)) { for (;;) fputs("0123456789", stdout); }
     if (!strncmp(what, "file", 4)) { FILE *f = tmpfile(); for (int i = 0; i < 100000; i++) fputs("0123456789", f); fclose(f); return 0; }
+    if (!strncmp(what, "core", 4)) { struct rlimit r; getrlimit(RLIMIT_CORE, &r); printf("%llu %llu", (unsigned long long)r.rlim_cur, (unsigned long long)r.rlim_max); return 0; }
     if (!strncmp(what, "stack", 5)) { struct rlimit r; getrlimit(RLIMIT_STACK, &r); printf("%llu", (unsigned long long)r.rlim_cur); return 0; }
     if (!strncmp(what, "env", 3)) { printf("%s", getenv("ONLY") ? getenv("ONLY") : "-"); return getenv("PATH") != NULL; }
     if (!strncmp(what, "leave", 5)) {
@@ -416,6 +417,14 @@ int main(void)
                     self.skipTest("this machine's own hard limit is below")
                 said = self.call("stack\n", preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (soft, hard)))
                 self.assertEqual((said.returncode, said.stdout.strip(), (self.tmp / "out").read_bytes()), (0, "exit:0", b"8388608"), said.stderr)
+
+    def test_a_run_that_crashes_starts_nothing_on_the_machine(self):
+        """A core limit of 1 byte, the one value at which the kernel starts no program the machine pipes its cores to (at 0 it
+        does): hundreds of mutants that crash would each start one, outside every bound of the run's."""
+        import resource
+        if resource.getrlimit(resource.RLIMIT_CORE)[1] == 0:
+            self.skipTest("this machine's own hard limit is 0")
+        self.assertEqual(self.ran("core\n"), ("exit:0", b"1 1"))
 
     def test_a_machine_that_gives_less_stack_sets_up_no_run(self):
         """Under a hard limit below 8 MB, which no one here raises: « setup », the machine's, never a run with less."""
