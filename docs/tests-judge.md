@@ -317,8 +317,8 @@ budget; one that cannot be built is the tip's fault. It runs each through the ru
 bounds of a run of the library.
 
 A reference that ends with status **64** says that the specification leaves the answer to that input open: nobody's
-answer is then wrong. The judge does not check that the references are right, nor that they are independent: that is the
-architect's to answer for. Two that copy one mistake make a right library look wrong.
+answer is then wrong. The judge does not check that the references are right, nor that they are independent: the
+architect answers for both.
 
 **What is accepted as a difference.** Before anything runs, the same checks as for a report. Then fewer than `most` of
 the tip's bug files still show or are open, and fewer than `differences` of its differences are open. Then the input is

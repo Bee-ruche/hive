@@ -1766,6 +1766,24 @@ class TestWhatTheReferencesSay(unittest.TestCase):
                 mock.patch.dict(tests.STATE, {"seconds": {}}), self.assertRaises(JudgeError):
             tests.still_shown(None, None, None, self.BUGS, [("d", b"", one)], set())
 
+    def test_a_reference_on_a_tips_case_stops_nothing_but_when_no_run_is_set_up(self):
+        """Ended by the clock, the memory bound or a kill: in neither figure. A run that could not be set up is the
+        machine's failure, whoever's program it was to run, and never the tip's."""
+        one = self.ONE
+        for word in tests.NO_ANSWER:
+            played = [tests.PlayedBug([], [], (), ([one, one], [one, self.end(word)]))]
+            with self.subTest(word), mock.patch.object(tests, "play_bugs", return_value=played), mock.patch.dict(tests.STATE, {"seconds": {}}), \
+                    mock.patch.dict(tests.FIGURES, clear=True), contextlib.redirect_stderr(io.StringIO()):
+                def ask():
+                    return tests.still_shown(None, None, None, self.BUGS, [], set(), [("c", b"", 0, b"2\n")])
+                if word == "setup":
+                    with self.assertRaises(JudgeError) as caught:
+                        ask()
+                    self.assertNotIsInstance(caught.exception, tests.TipFault)
+                    continue
+                ask()
+                self.assertEqual([tests.FIGURES[name] for name in ("references_cases", "references_apart", "cases_contradicted")], [1, 0, 0])
+
     def test_the_references_are_asked_as_many_cases_as_fit(self):
         """What the bug files leave of the play they share, each run at its worst; none is an answer too."""
         manifest = {**self.BUGS, "run_seconds": 9, "play_seconds": 100}  # (40 s a case, 20 s a bug file)
@@ -2097,6 +2115,17 @@ class TestDifferencesInTheJudgesContainers(Referred):
     test_the_references_on_the_tips_cases_are_figures_alone_in_containers = TestDifferences.test_the_references_on_the_tips_cases_are_figures_alone
     test_a_reference_that_takes_every_process_it_may_stops_nothing_in_containers = \
         TestDifferences.test_a_reference_that_takes_every_process_it_may_stops_nothing
+
+    def test_the_processes_of_another_container_take_none_of_a_references_runs(self):
+        """As for a bug file's runs: neither reference is a user fixed for every judgement (REFEREE in tests_play.sh, and
+        the one after it), on a bug file as on an ordinary case."""
+        tip = self.referred()
+        for user in (61100, 61101):
+            with self.subTest(user), a_crowd(self, user):
+                self.differs(tip, *THREES[0])
+                code, report = self.judge("new", case("5%3", "3\n"), tip=tip)
+                self.assertEqual(code, 1, report)
+                self.assertIn("the two references give another answer than the library, and the same", report["reason"])
 
 
 TestWholeJudgements.kept_figures = staticmethod(lambda report: {k: report.get(k) for k in (
