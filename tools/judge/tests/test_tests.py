@@ -249,6 +249,10 @@ class TestThePlayContainers(unittest.TestCase):
             with self.subTest(changed), self.assertRaises(JudgeError):
                 tests.play_isolation(changed)
 
+    def test_a_play_containers_crashes_start_nothing_whatever_the_daemon_gives(self):
+        import container
+        self.assertEqual(tests.PlayDocker.BOUNDS, container.Docker.BOUNDS + ["--ulimit", "core=1:1"])
+
     def test_the_library_ended_by_the_machine_on_either_run_is_never_the_cases_doing(self):
         """The clock, the memory bound, a kill the runner did not send or a run that could not be set up, on the library's
         first run or its second: a failure to judge on the candidate's case, the tip's fault on a tip's case; never a
@@ -1138,10 +1142,10 @@ class TestTheBugsVerdict(unittest.TestCase):
         manifest = {**MANIFEST, "run_seconds": 9, "play_seconds": 600}
         self.assertEqual((tests.bugs_fit(30, manifest), tests.bugs_fit(31, manifest)), (True, False))
         self.assertFalse(tests.bugs_fit(30, {**manifest, "play_seconds": 599}))
-        with mock.patch.object(tests, "BUGS_OFFERED", True):  # (a candidate's own three runs, held to it too)
-            tests.check_manifest({**manifest, "play_seconds": 30, "bugs": BUGS})
+        with mock.patch.object(tests, "BUGS_OFFERED", True):  # (a candidate's own four runs, held to it too)
+            tests.check_manifest({**manifest, "play_seconds": 40, "bugs": BUGS})
             with self.assertRaises(JudgeError):
-                tests.check_manifest({**manifest, "play_seconds": 29, "bugs": BUGS})
+                tests.check_manifest({**manifest, "play_seconds": 39, "bugs": BUGS})
 
 
 # Bugs planted in a copy of the toy: an input « !<letter>... » takes calc_eval to one of them.
@@ -1384,7 +1388,7 @@ class TestBugsAtTheTip(BugsLevel):
                     code, report = self.ask(tip, "!v", itself=itself)
                     self.assertEqual((code, report.get("fault")), (2, "tip"), report)
                     self.assertIn(f"{where} holds a #line directive", report["reason"])
-        tip = self.plant("none")  # (a folder of headers may hold any other file, whose words are its own)
+        tip = self.plant("none")  # (a folder of headers may hold any other file, whose words are most often its own)
         for name in ("Makefile", "README.md", "notes.txt"):
             (tip / "lib" / name).write_text("# line endings: LF\n# line 80 is the widest\n# 7 parts\n")
         self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")

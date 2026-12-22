@@ -340,7 +340,7 @@ is a failure to judge (2).
 whether two differences are one bug. It counts them: at most `differences` are open at the tip, and another waits for a
 fix. At 1, no bug is paid twice as a difference while it is open. An architect who raises it accepts that some may be. A **report** and a
 difference may still be: a check that is missing can overflow on one input and only give a wrong answer on another, and
-nothing measured links the two. Both are then taken, once each.
+nothing measured links the two. Both may then be taken, once each.
 
 **An ordinary case, where there are references.** They play the candidate's input too, twice each. Where they give one
 same answer and the library another, the case is refused, whatever answer it expects: it would pin what looks like a bug,
@@ -362,7 +362,8 @@ same function, truly another, is refused until the first is fixed. The kinds are
 **A library with `#line` directives** has no bugs level: its reports would name other files than its own, and the judge
 could not tell where a bug is. Where a file of the library's, of its folders of headers or of the driver's holds one, a bug
 question and the tip against itself are a failure to judge, the tip's fault; an ordinary case is judged as ever. In a
-file that is no `.c`, `.h`, `.inc` or `.def`, only the directive with its number written out is one.
+file that is no `.c`, `.h`, `.inc` or `.def`, only a directive with its number written out, then a name in quotes or
+nothing, is taken for one.
 
 **A stack overflow is not taken yet**: the sanitizers' frames are larger than the library's own, and nothing the judge
 sees proves that the library overflows without them, since its own run may end by the same signal for another bug. An
@@ -410,7 +411,7 @@ does around it. So a bug candidate is refused, before anything runs, unless
 
 With `run_seconds` 10 and `play_seconds` 600, that is 27 bug files in the folder, the fixed ones included: the refusal
 says that the project must take its fixed bugs out of the folder, or raise `play_seconds`. A manifest under which a
-candidate's own runs do not fit is a failure to judge: `3 × (run_seconds + 1)`, or 8 with references. A tip that holds
+candidate's own runs do not fit is a failure to judge: `4 × (run_seconds + 1)`, or 8 with references. A tip that holds
 more bug files than fit is at fault, and the tip against itself says so before anything runs.
 
 **The references on the tip's cases.** For the tip against itself only, and for figures alone: they refuse nothing and

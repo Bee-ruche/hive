@@ -94,6 +94,8 @@ REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
 REPORT_RUNS = 3            # a candidate's input on the reported library
 TIP_RUNS = 2               # a tip's bug file on it: silent both times, it is fixed
 REFERENCES_RUNS = 4        # the two references on one input, twice each
+CASE_RUNS = 4              # the most a candidate's input is run where there are none: a case's, the library twice, its sanitizers' build once,
+                           # and once more for a report (a bug file: REPORT_RUNS)
 REFERRED_RUNS = 8          # the most a candidate's input is run where there are references: a difference takes 7 (the library twice, the
                            # reported library once, the references), a case 7 and one more for a report; its mutants' runs are in no sum
 LEFT_OPEN = "exit:64"      # a reference's own end: the specification leaves this input's answer open
@@ -179,7 +181,7 @@ def check_bugs(raw, manifest, others):
     references = check_references(raw["references"], [path for path in others if path != "bee"] + [raw["folder"]])
     most = reference.whole(raw["most"], BUGS_MOST, "bugs: most")
     differences = reference.whole(raw["differences"], (1, most) if references else (0, 0), "bugs: differences")
-    runs = REFERRED_RUNS if references else REPORT_RUNS
+    runs = REFERRED_RUNS if references else CASE_RUNS
     if runs_seconds(runs, manifest) > manifest["play_seconds"]:
         raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) does not hold a candidate's {runs} runs, "
                          f"{runs_seconds(runs, manifest)} s at the most")
@@ -684,7 +686,10 @@ def play_isolation(isolation):
 
 
 class PlayDocker(container.Docker):
-    """container.Docker for a play container: the same launch, its isolation play_isolation's."""
+    """container.Docker for a play container: the same launch, its isolation play_isolation's, and a core limit of 1 byte, hard:
+    the runner gives each run that limit (tests_run.c says why), and could not raise a lower one of the daemon's."""
+
+    BOUNDS = container.Docker.BOUNDS + ["--ulimit", "core=1:1"]
 
     def _launch(self, *args, **named):
         kept = container.ISOLATION
