@@ -173,7 +173,8 @@ line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads i
 as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
 `.orders-last` (the orders the last tick read, kept to see them change), `.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
 session's output and errors), `.unjournaled` (the sessions in a row that queued no key), `.signedout` (the sessions in a
-row whose AI was not signed in: "The AI signed in, for the scheduler").
+row whose AI failed: "The AI signed in, for the scheduler"), `.role-ai-failed` (what `role.sh` leaves when its AI failed
+in the session at work).
 
 **Told keys, and trying again.** The session gives each item it acted on one word in its reply's last line, `JOURNAL
 <key> <word>; …` (its prompt, step 7); `controller-run.sh` holds that line to its shape, writes the journal's line from
@@ -201,9 +202,10 @@ before them are held all the same. After two sessions in a row that queued no ke
 `JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
 `controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
-tells nothing and is counted, each one costing the whole bound; one with no shell, or whose AI ended in error (not signed
-in, a `HOME` refused), is not: it fails at once, the run ends in error, and the next tick wakes it once the person mends it
-(an AI not signed in: once its wait is past, or at once when the person removes `.signedout`, "The schedule"). (Real run 4's failure stayed told
+tells nothing and is counted, each one costing the whole bound; one with no shell, a `HOME` refused, or whose AI failed,
+is not: it fails at once and the run ends in error. With no shell or a `HOME` refused, the next tick wakes it once the
+person mends it; an AI that failed: once its wait is past, or at once when the person removes `.signedout`, "The
+schedule". (Real run 4's failure stayed told
 for good, and real run 5's session, told to write its journal's line itself, which its rules refused, made up its time.)
 In the `ai-scheduler` mode no script reads the session's last line yet: that mode is not tried.
 
@@ -356,6 +358,16 @@ refused so forgets it, and so does another digest. **To try at once** once the A
 file, in the terminal where they signed in: `rm ~/.hive/controller/<owner>__<name>.signedout` (the project's name in
 lower case, as the config's; `controller.sh retry <owner/name> <key>` forgets it too); the next tick then wakes the
 session.
+
+**The AI that fails otherwise** (quota out, service down, a crash) gets the very same waits and count (`.signedout`, a
+fourth word, `error`). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
+`CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
+with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
+`role.sh` refuses, a `cannot` of the role's, a call refused, or a role out of its time): under the controller's session,
+`role.sh` prints `WAIT role <role>: …` (exit 11) and leaves `.role-ai-failed`, the session gives the item no word
+(`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
+spell of failures (once more if the AI turns out not signed in), the journal at each, and once more, in `.replies` and the
+journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
@@ -636,7 +648,8 @@ Your Bash tool tells you a command's exit code.
 4. Once an item waits on the person, give it the word told in your last line (step 7): it then wakes no one until it
    changes. Never for an acceptance you published or a pull request you merged, nor for a step that only waits.
 5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
-   with only the input its row gives; read its one line, ROLE or CANNOT, and nothing the role wrote.
+   with only the input its row gives; read its one line, ROLE, WAIT or CANNOT, and nothing the role wrote. WAIT: its AI
+   failed: nothing more for the item, no word, no sentence to the person (the controller tells them and tries again).
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
 7. Last, your reply's last line, alone on it: JOURNAL, then for each item you acted on its key exactly as the DUE line's
@@ -776,7 +789,8 @@ the person why. The notes read are those of the accepted candidates whose commit
 <published>..<commit>`, given to `hive.py notes --commits` on the container's input): a note of any other candidate or
 release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
 not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
-`CANNOT role`). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
+`CANNOT role`; under the controller's session, `WAIT role` where the AI itself failed: "The AI signed in, for the
+scheduler"). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
 `.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, a CANNOT or an answer of `cannot`,
 what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
 at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)

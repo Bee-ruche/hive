@@ -13,7 +13,9 @@
 #
 # One line on its standard output and its exit code:
 #   0  ROLE <role> <field=value…>   the answer, read whole;
-#   2  CANNOT role <role>: …         no answer that reads as its schema (the person is told; none of its words is kept).
+#   2  CANNOT role <role>: …         no answer that reads as its schema (the person is told; none of its words is kept);
+#  11  WAIT role <role>: …           under the controller's session alone: its AI itself failed (an end in error, no answer
+#                                    at all); controller-run.sh takes its item up again after a wait.
 # tools/hive/test_hive.py (TestTheRoles) runs it with a stand-in for the AI.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
@@ -31,6 +33,17 @@ failed_line() {  # failed_line CANNOT|FAILED REASON: role.sh's own line for the 
   [ -n "${base:-}" ] && [ -d "$HOME/.hive/controller" ] && [ ! -L "$base.role-errors" ] || return 0
   [ "$(wc -c < "$base.role-errors" 2> /dev/null || echo 0)" -lt 20000 ] || return 0
   printf '%s role %s %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${role:-?}" "$1" "$2" >> "$base.role-errors"
+}
+ai_failed() {  # ai_failed WHY: the AI itself failed, as against an answer this script refuses. Run by hand, a CANNOT as any
+  # other; under the controller's session, a mark for controller-run.sh (.role-ai-failed: the item's, a line) and a WAIT,
+  # which the session gives no word for; the person told where no spell of failures was told yet (controller-run.sh's word)
+  local mark_
+  [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] || cannot "$1"
+  case "$role" in reviewer) mark_="accept:${commit:0:12}" ;; pin-reader) mark_=pin ;; *) mark_=cutter ;; esac
+  [ ! -L "$base.role-ai-failed" ] && printf '%s\n' "$mark_" >> "$base.role-ai-failed" || cannot "$1"
+  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] || failed_line CANNOT "$1"
+  printf 'WAIT role %s: its AI failed: nothing more for its item, no word for it; the controller takes it up again by itself\n' "$role"
+  exit 11
 }
 base=""
 role="${1:-}"; shift || true
@@ -559,9 +572,12 @@ if [ "$ran" != 0 ] || [ "$is_error" = true ]; then
     # and controller.sh show read)
     { ends "$work/err" 2000 head '$d'; echo; ends "$work/said.text" 600 tail 1d; } | scrub | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-300 | sed 's/^/   | /'
   } > "$work/role-error"
-  keep_for_the_person "$work/role-error"
-  cannot "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
+  [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] || keep_for_the_person "$work/role-error"
+  ai_failed "the role's session ended in error (what its AI said is kept for the person: controller.sh show)"
 fi
+# (no answer at all, under the controller: the AI's failure too)
+[ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ -n "$(head -c 65536 "$work/said.text" | tr -d '[:space:]' | head -c 1)" ] \
+  || ai_failed "the role's session gave no answer at all"
 last="$(tail -c 4096 "$work/said.text" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1)"
 [ "${#last}" -le 600 ] || cannot "its answer is not of its schema"
 else

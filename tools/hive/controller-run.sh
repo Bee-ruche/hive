@@ -13,10 +13,10 @@
 # One session at a time: while one is at work (its run alive, or what its session started), a run ticks but wakes no other. The session's reply
 # (what it tells the person) is kept at ~/.hive/controller/<owner>__<name>.replies, the last 400 lines, which
 # controller.sh show prints. It ends with the tick's code, or with the AI's when it woke one, or with 2 when the session
-# said it had no shell (its reply's last line CANNOT shell) or that its AI was not signed in, or with 11 when it woke none:
-# a session still at work, the last sessions, woken for the same items, ended with no JOURNAL line (docs/controller.md,
-# "Told keys, and trying again"), or the last one's AI was not signed in, less than its wait ago (docs/controller.md,
-# "The AI signed in, for the scheduler").
+# said it had no shell (its reply's last line CANNOT shell) or that its AI was not signed in, or gave no reply at all, or
+# with 11 when it woke none: a session still at work, the last sessions, woken for the same items, ended with no JOURNAL
+# line (docs/controller.md, "Told keys, and trying again"), or the AI failed the last time (not signed in, ended in error),
+# less than its wait ago (docs/controller.md, "The AI signed in, for the scheduler").
 #
 # bash reads a script as it runs it, and the tick checks out the hive's advised commit, which rewrites this very file:
 # all of it is in main, read whole before it runs. tools/hive/test_hive.py (TestTheControllerRun) runs it.
@@ -25,7 +25,7 @@ builtin unset BASH_ENV ENV CDPATH
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 
 SESSION_SECONDS=2700  # the most one session may take (stopped past it, with what it started in its process group)
-SIGNEDOUT_FIRST=1800  # after a session whose AI was not signed in, the wait before the next (doubled at each, up to:)
+SIGNEDOUT_FIRST=1800  # after a session whose AI failed (not signed in, or ended in error), the wait before the next (doubled at each, up to:)
 SIGNEDOUT_MOST=14400
 JOURNAL_ITEMS=20  # the items of a JOURNAL line held, the first ones: those after wake the next session again (not held)
 JOURNAL_CHARS=2400  # the JOURNAL line read, up to its last ";" within them
@@ -70,7 +70,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait now_ gone told_roles
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell ended now_ gone told_roles
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -119,18 +119,19 @@ main() {
   code=$?
   [ "$code" -eq 10 ] || return "$code"
 
-  # (a session whose AI is not signed in where the scheduler runs it (below) fails at once, and would fail again at every
-  # tick until the person signs it in: after one, the next session is woken half an hour later at the earliest, then an
-  # hour, two, four at most, each wait from the last one's end; the tick runs all the same, and a run held back writes one
-  # line in the journal, never in .replies. The first session that is not refused so forgets them, and so do another
-  # digest, the person's removing .signedout and their controller.sh retry: the next tick wakes it. .signedout: their
-  # count, the last one's time, the digest)
-  out_count=0 out_at=0 out_digest=""
-  [ -L "$base.signedout" ] || [ ! -f "$base.signedout" ] || read -r out_count out_at out_digest < "$base.signedout"
-  if [[ "$out_count" =~ ^[0-9]{1,4}$ && "$out_at" =~ ^[0-9]{1,11}$ ]] && [ "$out_digest" = "$digest" ]; then
+  # (a session whose AI is not signed in where the scheduler runs it, or ends in error (quota out, service down, a crash),
+  # or a role's AI that does (role.sh), fails at once, and would fail again at every tick: after one, the next session is
+  # woken half an hour later at the earliest, then an hour, two, four at most, each wait from the last one's end; the tick
+  # runs all the same, and a run held back writes one line in the journal, never in .replies. The first session whose AI
+  # does not fail forgets them, and so do another digest, the person's removing .signedout and their controller.sh retry:
+  # the next tick wakes it. .signedout: their count, the last one's time, the digest, and « error » where the last one
+  # was not an AI not signed in)
+  out_count=0 out_at=0 out_digest="" out_kind=""
+  [ -L "$base.signedout" ] || [ ! -f "$base.signedout" ] || read -r out_count out_at out_digest out_kind < "$base.signedout"
+  if [[ "$out_count" =~ ^[0-9]{1,4}$ && "$out_at" =~ ^[0-9]{1,11}$ && "$out_kind" =~ ^(error)?$ ]] && [ "$out_digest" = "$digest" ]; then
     out_count=$((10#$out_count)) out_at=$((10#$out_at))
   else
-    out_count=0 out_at=0
+    out_count=0 out_at=0 out_kind=""
   fi
   if [ "$out_count" -ge 1 ]; then
     out_wait=$SIGNEDOUT_FIRST
@@ -139,6 +140,12 @@ main() {
     now_="$(date +%s)"
     # (a last time ahead of this machine's clock holds nothing back: a clock set back never stops the controller)
     if [ "$now_" -ge "$out_at" ] && [ $((now_ - out_at)) -lt "$out_wait" ]; then
+      if [ "$out_kind" = error ]; then
+        [ -L "$base.journal" ] || printf '%s run (not woken: its AI ended in error, the last %s sessions; it waits %s seconds from the last, then wakes it by itself)\n' \
+          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$out_count" "$out_wait" >> "$base.journal"
+        echo "controller-run.sh: the AI ended in error at the last $out_count sessions: this run woke none (it waits $out_wait seconds from the last; to try at the next tick, remove $base.signedout)" >&2
+        return 11
+      fi
       [ -L "$base.journal" ] || printf '%s run (not woken: its AI was not signed in where the scheduler runs it, the last %s sessions; it waits %s seconds from the last; once it is signed in, remove %s to wake it at the next tick: docs/controller.md, "The AI signed in, for the scheduler")\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$out_count" "$out_wait" "$base.signedout" >> "$base.journal"
       echo "controller-run.sh: the session's AI was not signed in at the last $out_count sessions: this run woke none (it waits $out_wait seconds from the last; once it is signed in, remove $base.signedout to wake it at the next tick)" >&2
@@ -156,9 +163,8 @@ main() {
   # items, the next waits an hour, then two, four, a day at most. Other items, another hive commit or another digest (the
   # config changed) wake it at once, and so does the person's controller.sh retry, which forgets them (an item a session
   # moved is gone from the next tick's lines). A session stopped past its time is counted (each costs the whole bound); one
-  # with no shell, or whose AI ended in error (not signed in, a HOME refused), is not: it fails at once, the run ends in
-  # error, and once the person mends it the next tick wakes it (not signed in: the next after its wait, above, or at once
-  # once the person removes .signedout). .unjournaled: their count, the last one's time, the hive's
+  # with no shell, a HOME refused, or whose AI failed, or a role's, is not: the first two once the person mends them, the
+  # next tick wakes it; an AI that failed, after its own wait, above. .unjournaled: their count, the last one's time, the hive's
   # commit, the digest, the items' sum)
   due_sum="${hive_at:--} $digest $(printf '%s\n' "$due_keys" | sort | cksum | tr -d ' ')"
   miss_count=0 miss_at=0 miss_sum=""
@@ -298,6 +304,11 @@ main() {
   # and none of the words that would change what they ask or bound (docs/controller.md, "The session's rights"). Its
   # rules let the session neither set nor change it: a « VAR= » before a command, or any command but those scripts, is refused)
   export HIVE_CONTROLLER_PROJECT="$project"
+  # (a spell of failures already told: role.sh adds nothing more of its AI's error for the person)
+  builtin unset HIVE_CONTROLLER_AI_SPELL
+  [ "$out_count" = 0 ] || export HIVE_CONTROLLER_AI_SPELL=1
+  # (.role-ai-failed: what role.sh leaves when its AI failed in this session, read below)
+  rm -f "$base.role-ai-failed"
   rm -f "$base.reply" "$base.reply-err"  # (made anew under this run's umask: a link planted there replaced, never followed)
   run_session() { cd "$base.session-work" && exec "$ai" -p "$prompt" --settings "$settings" --setting-sources local --permission-mode dontAsk \
       --strict-mcp-config --tools "Read,Bash" --allowedTools "${rules[@]}" ${model:+--model "$model"}; }
@@ -337,6 +348,22 @@ main() {
     && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in'; then
     signedout=1
   fi
+  # (the AI itself failed: not signed in, or an end in error, or no reply at all; never a session stopped past its time or
+  # with no shell. Nothing such a session says is acted on. By its exit code and its reply alone: no vendor's words)
+  ai_failed=0
+  if [ "$signedout" = 1 ] || { [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && { [ "$code" != 0 ] || [ -z "$last" ]; }; }; then
+    ai_failed=1
+  fi
+  # (a role's AI that failed (role.sh's mark, a line each: accept:<commit, 12>, pin or cutter): the session counts as a
+  # failure of the AI's, and no key of that item is held, whatever the session says of it)
+  role_failed=0 role_marks=""
+  if [ -f "$base.role-ai-failed" ] && [ ! -L "$base.role-ai-failed" ]; then
+    role_marks="$(head -c 4000 "$base.role-ai-failed" | grep -a -E '^(accept:[0-9a-f]{12}|pin|cutter)$')"
+    [ -z "$role_marks" ] || role_failed=1
+  fi
+  # (told to the person once a spell, and once more if it turns into an AI not signed in, which only they can mend)
+  tell=0
+  if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ "$out_kind" = error ]; }; then tell=1; fi
   # The session's journal and the keys it told, from its last line (JOURNAL <key> <word>; ..., or JOURNAL none), held to its
   # shape item by item: the journal's line written here, with the time, from the items as read (never the line's own
   # bytes), and each key it gives the word told or failed queued in .told-new, which the tick, under its own mark, adds to
@@ -356,7 +383,7 @@ main() {
     esac
   fi
   # (a session stopped past its time tells nothing: its last line, if a JOURNAL one, may not be its end)
-  if [ "$noshell" = 0 ] && [ "$signedout" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le "$JOURNAL_CHARS" ]; then
+  if [ "$noshell" = 0 ] && [ "$ai_failed" = 0 ] && [ "$timed_out" = 0 ] && [[ "$last" =~ ^[[:space:]]*JOURNAL\ (.+)$ ]] && [ "${#last}" -le "$JOURNAL_CHARS" ]; then
     items="${BASH_REMATCH[1]}"
     items="${items%"${items##*[![:space:]]}"}"
     if [ "$items" = none ]; then
@@ -377,6 +404,18 @@ main() {
             *$'\n'"$key"$'\n'*) ;;
             *) dropped="${dropped:+$dropped; }$key $word (in no DUE line of this run)"; continue ;;
           esac
+          if [ "$word" = told ] || [ "$word" = failed ]; then
+            case "$key" in
+              accept:*) item="$key" ;;
+              pin:*) item=pin ;;
+              backlog:*|stuck:*|released:*) item=cutter ;;
+              *) item="" ;;
+            esac
+            if [ -n "$item" ] && [[ $'\n'"$role_marks"$'\n' == *$'\n'"$item"$'\n'* ]]; then
+              dropped="${dropped:+$dropped; }$key $word (its role's AI failed: it is taken up again)"
+              continue
+            fi
+          fi
           case "$word" in
             told) queued="${queued}told $key"$'\n' ;;
             failed)
@@ -401,7 +440,7 @@ main() {
   # no answer (CANNOT) or answered cannot (FAILED), in its fixed words, are journaled before the session's line; the whole
   # of it goes first in .replies)
   told_roles=""
-  if { [ "$signedout" = 0 ] || [ "$out_count" = 0 ]; } && [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ] \
+  if { [ "$ai_failed" = 0 ] || [ "$tell" = 1 ]; } && [ -f "$base.role-errors" ] && [ ! -L "$base.role-errors" ] \
      && mv -f "$base.role-errors" "$base.role-errors.told" 2> /dev/null; then
     told_roles="$base.role-errors.told"
     [ -L "$base.journal" ] || grep -a -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z role (reviewer|pin-reader|cutter) (CANNOT|FAILED): ' "$told_roles" \
@@ -410,6 +449,8 @@ main() {
   if [ ! -L "$base.journal" ]; then
     if [ "$signedout" = 1 ]; then
       printf '%s session (its AI is not signed in where the scheduler runs it: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, "The schedule")\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
+    elif [ "$ai_failed" = 1 ]; then
+      printf '%s session (its AI ended in error, exit %s: nothing it said is acted on; it is woken again by itself, after a wait)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code" >> "$base.journal"
     elif [ "$journal_ok" = 1 ]; then
       printf '%s session %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$journal" >> "$base.journal"
     else
@@ -423,25 +464,40 @@ main() {
     rm -f "$base.unjournaled"
   elif [ "$miss_count" -ge 1 ] && [ ! -e "$base.unjournaled" ]; then
     :
-  elif [ "$noshell" = 0 ] && { [ "$code" = 0 ] || [ "$timed_out" = 1 ]; } && [ ! -L "$base.unjournaled" ]; then
+  elif [ "$noshell" = 0 ] && [ "$ai_failed" = 0 ] && [ "$role_failed" = 0 ] && { [ "$code" = 0 ] || [ "$timed_out" = 1 ]; } && [ ! -L "$base.unjournaled" ]; then
     [ "$miss_sum" = "$due_sum" ] || miss_count=0
     printf '%s %s %s\n' "$((miss_count + 1))" "$(date +%s)" "$due_sum" > "$base.unjournaled"
   fi
-  # (.signedout, above: a session whose AI was not signed in counted, any other forgets them; a count the person forgot
+  # (.signedout, above: a session whose AI failed, or a role's, counted, any other forgets them; a count the person forgot
   # while the session worked starts again from one, and they are told again)
-  if [ "$signedout" = 1 ]; then
-    [ "$out_count" = 0 ] || [ -e "$base.signedout" ] || out_count=0
+  ended=0
+  if [ "$ai_failed" = 1 ] || [ "$role_failed" = 1 ]; then
+    [ "$out_count" = 0 ] || [ -e "$base.signedout" ] || out_count=0 tell=1
     [ "$out_count" -lt 9999 ] || out_count=9998
-    [ -L "$base.signedout" ] || printf '%s %s %s\n' "$((out_count + 1))" "$(date +%s)" "$digest" > "$base.signedout"
+    out_kind=" error"
+    [ "$signedout" = 0 ] || out_kind=""
+    [ -L "$base.signedout" ] || printf '%s %s %s%s\n' "$((out_count + 1))" "$(date +%s)" "$digest" "$out_kind" > "$base.signedout"
+    [ "$role_failed" = 0 ] || [ -L "$base.journal" ] \
+      || printf '%s run (a role'"'"'s AI failed: its item is held by nothing; the next session is woken after a wait)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
   else
     rm -f "$base.signedout"
+    ended="$out_count"
+    [ "$ended" = 0 ] || [ -L "$base.journal" ] \
+      || printf '%s run (its AI runs again, after %s sessions in a row where it failed)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ended" >> "$base.journal"
   fi
   reply="$(head -c 200000 "$base.reply")"
-  # (the person is told once that the AI is not signed in: a session refused so again, after its wait, adds only its line
-  # to the journal)
-  if [ "$signedout" = 0 ] || [ "$out_count" = 0 ]; then
+  # (the person is told once that the AI failed: a session that fails again, after its wait, adds only its line to the
+  # journal)
+  if [ "$ai_failed" = 0 ] || [ "$tell" = 1 ]; then
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
+    [ "$ended" = 0 ] || echo "(its AI RUNS AGAIN, after $ended sessions in a row where it failed)"
+    if [ "$role_failed" = 1 ] && [ "$ai_failed" = 0 ] && [ "$out_count" = 0 ]; then
+      echo "(a role's AI FAILED: its item is taken up again by itself; the next session is woken half an hour later at the earliest, then an hour, two, four at most while the AI fails, and told here again when it runs; to try at the next tick, remove $base.signedout)"
+    fi
+    if [ "$ai_failed" = 1 ] && [ "$signedout" = 0 ]; then
+      echo "(its AI ENDED IN ERROR: nothing it said is acted on. It is woken again by itself, half an hour later at the earliest, then an hour, two, four at most while it fails, and told here again when it runs; to try at the next tick, remove $base.signedout)"
+    fi
     # (what role.sh kept for the person, first: a role that failed, the calls its rules refused, what its AI said when it
     # ended in error; controller.sh show prints the first lines; the person reads it here, the session never)
     if [ -n "$told_roles" ]; then head -n 60 "$told_roles"; rm -f "$told_roles"; fi
@@ -453,7 +509,7 @@ main() {
     [ "$signedout" = 1 ] || [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | scrub | cut -c1-500; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
     [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that the AI keeps its sign-in itself; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\". Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most, and told here no more; once it is signed in, remove $base.signedout to wake it at the next tick)"
-    [ "$noshell" = 1 ] || [ "$signedout" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
+    [ "$noshell" = 1 ] || [ "$ai_failed" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
     [ -z "$dropped" ] || echo "(not held: $dropped)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
   } | head -n 400 > "$base.replies.new" && mv -f "$base.replies.new" "$base.replies"
@@ -466,6 +522,7 @@ main() {
     echo "controller-run.sh: the session had no shell (CANNOT shell): nothing it was woken for was done" >&2
     return 2
   fi
+  [ "$ai_failed" = 0 ] || [ "$code" != 0 ] || code=2  # (no reply at all: a failed run, never a quiet one)
   return "$code"
 }
 

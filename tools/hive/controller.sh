@@ -605,7 +605,7 @@ case "$command" in
     [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
     printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
     rm -f "$base.unjournaled"  # (and the sessions that queued no key forgotten: the next tick wakes it at once)
-    rm -f "$base.signedout"    # (and those whose AI was not signed in: the person has signed it in, or will be told again)
+    rm -f "$base.signedout"    # (and those whose AI failed: the person has mended it, or will be told again)
     echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;
   show)
     [ $# -eq 0 ] || stop "show takes the project alone"
@@ -633,10 +633,14 @@ case "$command" in
       # (controller-run.sh's own line, last in the journal, when the session's AI was not signed in where the scheduler runs
       # it; or its count of such sessions, .signedout, which holds the next back until its wait is past)
       # (its count holds only at the digest it names, as controller-run.sh reads it: the last tick's, the heartbeat's)
-      signedout_="" outdigest_=""
-      if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ outdigest_ _ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ] \
-        && [[ "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
+      signedout_="" outdigest_="" outkind_=""
+      if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ outdigest_ outkind_ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ] \
+        && [[ "$outkind_" =~ ^(error)?$ && "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
+        if [ "$outkind_" = error ]; then
+          echo "But the session's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (its quota, its service or a crash: the replies below say what it said first). Nothing to do: it is woken again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout wakes it at the next tick."
+        else
         echo "But the session's AI was NOT SIGNED IN where the scheduler runs it at the last $((10#$signedout_)) sessions, which did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\"). Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most; once it is signed in, rm $base.signedout wakes it at the next tick."
+        fi
       elif [ "$code" = 10 ] && [ ! -L "$base.journal" ] && tail -n 1 "$base.journal" 2> /dev/null | grep -a -q 'session (its AI is not signed in where the scheduler runs it'; then
         echo "But the session's AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\")."
       fi
