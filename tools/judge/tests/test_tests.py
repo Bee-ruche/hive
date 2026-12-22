@@ -1965,7 +1965,7 @@ class TestDifferences(Referred):
         tip = self.referred(cases=cases, held={"three": THREES[2]}, run_seconds=1)
         report = self.figures(tip)
         self.assertEqual([report[name] for name in ("cases", "references_cases", "references_apart", "cases_contradicted", "bugs_tip")], [9, 9, 1, 2, 1], report)
-        for play_seconds, asked in ((44, 5), (43, 4), (14, 1)):  # (2 runs of 2 s for the bug file, 4 for each case)
+        for play_seconds, asked in ((44, 5), (43, 4), (16, 1)):  # (2 runs of 2 s for the bug file, 4 for each case)
             project = tip / "bee/tests/project.json"
             project.write_text(json.dumps({**json.loads(project.read_text()), "play_seconds": play_seconds}))
             report = self.figures(tip)
