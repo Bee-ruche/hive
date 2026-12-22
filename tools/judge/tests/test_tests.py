@@ -923,7 +923,7 @@ class TestTheBugsManifest(unittest.TestCase):
         with mock.patch.object(tests, "BUGS_OFFERED", True):
             self.assertEqual(tests.check_manifest(with_them(a, b))["bugs"], REFERRED)
             tests.check_manifest(with_them(a, b, most=3, differences=3))
-            tests.check_manifest({**with_them(a, b), "run_seconds": 9, "play_seconds": 70})  # (a candidate's seven runs)
+            tests.check_manifest({**with_them(a, b), "run_seconds": 9, "play_seconds": 80})  # (a candidate's eight runs)
             for name, manifest in (("one alone", with_them(a)), ("three", with_them(a, b, {"files": ["bee/c.c"], "include": []})), ("the same twice", with_them(a, a)),
                                    ("a field more", with_them(a, {**b, "std": "c99"})), ("a field less", with_them(a, {"files": b["files"]})),
                                    ("no file", with_them(a, {**b, "files": []})), ("no C file", with_them(a, {**b, "files": ["bee/ref_b/calc.h"]})),
@@ -932,7 +932,7 @@ class TestTheBugsManifest(unittest.TestCase):
                                    ("under the cases", with_them(a, {**b, "files": ["cases/ref.c"]})), ("under the bugs", with_them(a, {**b, "files": ["bugs/ref.c"]})),
                                    ("the other's headers", with_them(a, {**b, "include": ["bee/ref_a"]})), ("a path that climbs", with_them(a, {**b, "include": ["../x"]})),
                                    ("no difference allowed", with_them(a, b, differences=0)), ("more than most", with_them(a, b, most=3, differences=4)),
-                                   ("no room for seven runs", {**with_them(a, b), "run_seconds": 9, "play_seconds": 69})):
+                                   ("no room for eight runs", {**with_them(a, b), "run_seconds": 9, "play_seconds": 79})):
                 with self.subTest(name), self.assertRaises(JudgeError):
                     tests.check_manifest(manifest)
 
@@ -1377,8 +1377,14 @@ class TestBugsAtTheTip(BugsLevel):
                     self.assertIn(f"{where} holds a #line directive", report["reason"])
         tip = self.plant("none")  # (a folder of headers may hold any other file, whose words are its own)
         for name in ("Makefile", "README.md", "notes.txt"):
-            (tip / "lib" / name).write_text("# line endings: LF\n# 7 \"parse.y\"\n")
+            (tip / "lib" / name).write_text("# line endings: LF\n# line 80 is the widest\n# 7 parts\n")
         self.taken(tip, "!v", "undefined: signed integer overflow in lib/calc.c, function over")
+        for line in ('#line 7 "parse.y"\n', "# line 7\n", '# 7 "../parse.y"\n'):  # (a source may include a file of any name)
+            (tip / "lib/table.tbl").write_text(line)
+            with self.subTest(line):
+                code, report = self.ask(tip, "!v")
+                self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+                self.assertIn("lib/table.tbl holds a #line directive", report["reason"])
         self.assertIsNone(tests.LINE_DIRECTIVE.search(b"/* #line */ int line; // # line 3\n#define line 3\n#if 0\n#endif\n"))
 
     def test_a_bug_once_known_then_fixed(self):

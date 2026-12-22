@@ -94,7 +94,8 @@ REPORT_BYTES = 256 << 10   # a sanitizer's report (tests_play.sh: REPORT_BYTES)
 REPORT_RUNS = 3            # a candidate's input on the reported library
 TIP_RUNS = 2               # a tip's bug file on it: silent both times, it is fixed
 REFERENCES_RUNS = 4        # the two references on one input, twice each
-DIFFERENCE_RUNS = 7        # a candidate's difference: the library twice, the reported library once, the references
+REFERRED_RUNS = 8          # the most a candidate's input is run where there are references: a difference takes 7 (the library twice, the
+                           # reported library once, the references), a case 7 and one more for a report; its mutants' runs are in no sum
 LEFT_OPEN = "exit:64"      # a reference's own end: the specification leaves this input's answer open
 RUN_OVERHEAD = 1           # seconds counted beside each run for what the kind does around it (0.15 at most measured, whatever it left)
 STATE = {}            # what the report says of a judgement that stops: the step, the case
@@ -178,7 +179,7 @@ def check_bugs(raw, manifest, others):
     references = check_references(raw["references"], [path for path in others if path != "bee"] + [raw["folder"]])
     most = reference.whole(raw["most"], BUGS_MOST, "bugs: most")
     differences = reference.whole(raw["differences"], (1, most) if references else (0, 0), "bugs: differences")
-    runs = DIFFERENCE_RUNS if references else REPORT_RUNS
+    runs = REFERRED_RUNS if references else REPORT_RUNS
     if runs_seconds(runs, manifest) > manifest["play_seconds"]:
         raise JudgeError(f"the manifest's bugs: play_seconds ({manifest['play_seconds']}) does not hold a candidate's {runs} runs, "
                          f"{runs_seconds(runs, manifest)} s at the most")
@@ -894,16 +895,17 @@ def driver_and_library_sources(tip, manifest, steps):
     return sources, files
 
 
-C_SOURCES = (".c", ".h", ".inc", ".def")  # what the compiler reads of the folders given: any other file's « # line » is its own
+C_SOURCES = (".c", ".h", ".inc", ".def")  # there, a « #line » followed by anything is the directive (a macro may give its number)
 LINE_DIRECTIVE = re.compile(rb'(?m)^[ \t]*#[ \t]*(?:line\b|[0-9]+[ \t]+")')
+LINE_WRITTEN = re.compile(rb'(?m)^[ \t]*#[ \t]*(?:line[ \t]+[0-9]+[ \t\r]*(?:"|$)|[0-9]+[ \t]+")')  # (elsewhere, written out: a source may include a file of any name, and a Makefile say « # line endings »)
 
 
 def no_line_directive(sources, files):
-    """TipFault where a C source or a header of the project's says that its lines are another file's (« #line », « # 12 "x.y" »): a
+    """TipFault where a file the project's sources may include says that its lines are another file's (« #line », « # 12 "x.y" »): a
     report's frames would then name that other file, and the place of a bug, its key, would not be the judge's to tell."""
-    for relative in sorted(name for name in files if name.endswith(C_SOURCES)):
+    for relative in sorted(files):
         with open(os.path.join(sources, relative), "rb") as f:
-            if LINE_DIRECTIVE.search(f.read()):
+            if (LINE_DIRECTIVE if relative.endswith(C_SOURCES) else LINE_WRITTEN).search(f.read()):
                 raise TipFault(f"{relative} holds a #line directive: the bugs level cannot tell where a bug of such a library is")
 
 

@@ -103,7 +103,8 @@ reported() {
 
 references_built() {
     # The two references, each a whole program: its own files alone, its own include folders, the kind's step budget. Its
-    # folder holds nothing of the library's: what it would include or link of it is not there, and the build fails.
+    # folder holds nothing of the library's, so that none is taken by mistake: a path written out to /src would still reach
+    # it, and is the project's own doing.
     for k in 0 1; do
         theirs="-std=$STD -O0 -w" name=$(head -n 1 "$PLAN/reference$k")
         while IFS= read -r folder; do
