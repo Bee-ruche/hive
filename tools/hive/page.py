@@ -682,11 +682,12 @@ def lines_of(f):
 def read_json(folder, name):
     """A state file's content, or None when it is absent or unreadable: the page says less, and is still made. It is
     read only if it is a plain file under its own name (plain_file), and no further than the hive itself reads a file
-    of its state (hive.STATE_BYTES): a larger one is unreadable."""
+    of its state (hive.STATE_BYTES, its feed: hive.LEDGER_BYTES): a larger one is unreadable."""
+    most = hive.LEDGER_BYTES if name == "feed.json" else hive.STATE_BYTES
     try:
         with plain_file(Path(folder) / name) as f:
-            raw = f.read(hive.STATE_BYTES + 1)
-        if len(raw) > hive.STATE_BYTES:
+            raw = f.read(most + 1)
+        if len(raw) > most:
             raise ValueError("larger than a file of the hive's state")
         return json.loads(raw.decode("utf-8", errors="replace"))
     except FileNotFoundError:
@@ -967,11 +968,11 @@ def read_forecast(state, now, listed, project, repository=None, backlog=None, he
             raise hive.HiveError("the project's file names more than « health » reads")
         with tempfile.TemporaryDirectory(prefix="page-forecast-") as folder:
             try:
-                data = bounded(Path(state) / hive.LEDGER_FILE, hive.STATE_BYTES)
+                data = bounded(Path(state) / hive.LEDGER_FILE, hive.LEDGER_BYTES)
             except FileNotFoundError:  # (no ledger yet: a project before its first run)
                 data = b""
             if data is None:
-                raise hive.HiveError(f"the ledger is larger than {hive.STATE_BYTES} bytes")
+                raise hive.HiveError(f"the ledger is larger than {hive.LEDGER_BYTES} bytes")
             (Path(folder) / hive.LEDGER_FILE).write_bytes(data)
             ledger = hive.Ledger(folder)
             try:

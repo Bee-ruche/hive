@@ -9133,7 +9133,7 @@ def cutters_state(folder, config):
     if not any((state / name).is_file() for name in STATE_FILES) and not (status == "ok" and head.strip() == f"ref: refs/heads/{STATE_BRANCH}".encode()):
         raise HiveError(f"the folder given to --state holds none of the state's files ({', '.join(STATE_FILES)}) and is not a clone of "
                         f"the branch {STATE_BRANCH}: it is not the project's state; {take}")
-    status, feed = read_untrusted(state / "feed.json", STATE_BYTES)
+    status, feed = read_untrusted(state / "feed.json", LEDGER_BYTES)
     if status == "ok" and isinstance(feed, dict) and isinstance(feed.get("repo"), str) and feed["repo"].casefold() != config["repo"].casefold():
         raise HiveError(f"the folder given to --state holds another project's state, not {config['repo']}'s: {take}")
     return state
@@ -9697,14 +9697,14 @@ def state_copied(repo, folder, allow_local=False):
     if git(repo, "cat-file", "-e", f"{commit}^{{commit}}", check=False).returncode != 0:
         # Its latest commit alone, bounded in time and in bytes, whatever the branch's history holds.
         scratch = "refs/hive/state-read"
-        fetched = fetch_bounded(repo, "origin", [f"+{ref}:{scratch}"], len(STATE_FILES) * STATE_BYTES + FETCH_FLOOR, allow_local, depth=1)
+        fetched = fetch_bounded(repo, "origin", [f"+{ref}:{scratch}"], 2 * LEDGER_BYTES + len(STATE_FILES) * STATE_BYTES + FETCH_FLOOR, allow_local, depth=1)
         got = git(repo, "rev-parse", "--verify", "--quiet", f"{scratch}^{{commit}}", check=False).stdout.strip()
         git(repo, "update-ref", "-d", scratch, check=False)
         if fetched != "got" or not is_sha(got):
             raise HiveError("the project's state could not be fetched within the hive's bounds")
         commit = got  # (the branch's latest commit: a newer one than was listed, if it moved meanwhile)
     for name in ("ledger.jsonl", TIP_FILE):
-        data = blob_at(repo, commit, name, most=STATE_BYTES)
+        data = blob_at(repo, commit, name, most=LEDGER_BYTES if name == "ledger.jsonl" else STATE_BYTES)
         if data is not None:
             (Path(folder) / name).write_bytes(data)
     return True
@@ -11436,7 +11436,7 @@ def read_public_state(repository, folder, allow_local=False):
     except HiveError:
         raise Unread("settings") from None
     try:
-        data = blob_at(folder, commits[1], LEDGER_FILE, most=STATE_BYTES)
+        data = blob_at(folder, commits[1], LEDGER_FILE, most=LEDGER_BYTES)
         (folder / "state").mkdir()
         (folder / "state" / LEDGER_FILE).write_bytes(data or b"")  # (no ledger yet: a project before its first run)
         ledger = Ledger(folder / "state")
@@ -12200,10 +12200,21 @@ def doctor_ledger(repo, state):
     """The project's ledger at a commit of its branch hive-state, read as a run reads it (Ledger), from a folder of this
     command's own in the system's temporary folder, outside the clone, which it removes; an empty one before the
     project's first run writes it."""
-    data = blob_at(repo, state, LEDGER_FILE, most=STATE_BYTES) if state else None
+    data = blob_at(repo, state, LEDGER_FILE, most=LEDGER_BYTES) if state else None
     with tempfile.TemporaryDirectory(prefix="hive-doctor-") as folder:
         (Path(folder) / LEDGER_FILE).write_bytes(data or b"")
-        return Ledger(folder), data is not None
+        ledger = Ledger(folder)
+        ledger.size = len(data or b"")  # (what the run's state weighs: ledger_large)
+        return ledger, data is not None
+
+
+def ledger_large(ledger):
+    """What the doctor and « due » say of a ledger past half of what the hive reads (LEDGER_BYTES), or None."""
+    size = getattr(ledger, "size", 0)  # (set by doctor_ledger)
+    if size < LEDGER_BYTES // 2:
+        return None
+    return (f"the ledger holds {size} bytes, half or more of the {LEDGER_BYTES} the hive reads: past them nothing is published; "
+            "no rotation exists yet: tell the person")
 
 
 def yaml_word(text):
@@ -13393,7 +13404,7 @@ def progress_steps(out, seen):
     events = seen.ledger.events if seen.ledger is not None else []
     # A first run: the feed's time, which every run writes on hive-state (a ledger line alone may be none of a run's).
     try:
-        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=STATE_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
+        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=LEDGER_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
     except (HiveError, ValueError, RecursionError):
         feed = None
     ran = isinstance(feed, dict) and isinstance(feed.get("generated_at"), str) and bool(stamp(feed["generated_at"]))
@@ -14001,6 +14012,8 @@ def doctor_state(out, seen):
     if seen.state is not None:
         out.say("OK", "hive-state", f"at {seen.state}; " + (f"its ledger holds {len(seen.ledger.events)} line(s)" if kept else
                                                           "no ledger yet: the run writes it"))
+        if ledger_large(seen.ledger):
+            out.say("NOTE", "hive-state", ledger_large(seen.ledger))  # (beside the OK line: nothing is wrong yet)
         # The newest verdict the ledger holds, as hive-state stood at the clone's last fetch (fetch it first): what an
         # architect says of a candidate is read here, never guessed.
         verdicts = [e for e in (seen.ledger.events if kept else []) if isinstance(e, dict) and e.get("type") == "verdict"]
@@ -16413,7 +16426,7 @@ def tip_report_stale(seen):
     why = []
     current = None
     try:
-        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=STATE_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
+        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=LEDGER_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
     except (HiveError, ValueError, RecursionError):
         feed = None
     judges = feed.get("judges") if isinstance(feed, dict) else None
@@ -18245,6 +18258,8 @@ def due(out, args, project, repo):
         since = count
     out.say("NOTE", "read", [("published", seen.commit), ("branch", hive_tip or "none"), ("state", seen.state or "none"), ("lines", count),
                              ("since", since)])
+    if ledger_large(seen.ledger):
+        out.say("NOTE", "ledger", [("bytes", seen.ledger.size), ("most", LEDGER_BYTES)], ledger_large(seen.ledger))
     if not is_sha(hive_tip):
         out.say("CANNOT", "branch", hint="the clone holds no branch of the hive's own (the settings' branch): take a fresh clone")
         return since
@@ -18513,7 +18528,7 @@ def due(out, args, project, repo):
     if newest is not None and newest.get("conclusion") in DUE_FAILED:
         out.say("DUE", "run-failed", [("run", newest["id"]), ("conclusion", newest["conclusion"])], "the newest run that is over failed: "
                 "read its log on GitHub", key=f"run:{newest['id']}")
-    raw = blob_at(repo, seen.state, "feed.json", most=STATE_BYTES) if seen.state else None
+    raw = blob_at(repo, seen.state, "feed.json", most=LEDGER_BYTES) if seen.state else None
     try:
         made = instant(json.loads(raw.decode("utf-8")).get("generated_at")) if raw else None
     except (ValueError, RecursionError, AttributeError):
@@ -18690,6 +18705,11 @@ DELAY_DAYS = 30  # the deals whose ask's wait DELAY measures (delays): those of 
 DELAY_LEAST = 5  # the fewest members measured lately that may turn an « unknown » estimate into « unlikely » (measured_estimate)
 DELAY_FRESH_DAYS = 7  # how lately: the days measured_estimate reads
 STATE_BYTES = 16 << 20  # a file of the hive's state larger than this is not read
+# ... but the ledger, which only grows (no rotation), and the feed, which lists every task (tasks.jsonl, 16 MiB at most,
+# bounds it), for every reader of theirs: a 2 GB container can hold such a ledger parsed (an estimate, not measured), and
+# GitHub takes no file of 100 MB in a push. The doctor and « due » say when a ledger is past half of the bound.
+# (watchdog.sh: FEED_BYTES.)
+LEDGER_BYTES = 64 << 20
 CONFIG_BYTES = 64 << 10  # nor a clone's .git/config larger than this
 PACKED_LINE_BYTES = 1024  # a line of its .git/packed-refs is read this many bytes at a time (a commit id and a reference's name)
 OBJECT_BYTES = 64 << 20  # a commit or a folder of the clone larger than this is not read (the hive's own bound on a folder's listing)
@@ -21777,7 +21797,7 @@ def state_ledger(state):
     """(status, events) of the ledger in a clone of the project's state, read as a stranger's file (read_untrusted_bytes):
     the lines that are JSON objects, each one alone; any other line is skipped, never a stop (one such line would stop
     every reader of an append-only ledger). status: « ok », « absent » (no event), « large » or « unreadable » (none read)."""
-    found, raw = read_untrusted_bytes(Path(state) / "ledger.jsonl", STATE_BYTES)
+    found, raw = read_untrusted_bytes(Path(state) / "ledger.jsonl", LEDGER_BYTES)
     events = []
     for line in (raw or b"").split(b"\n") if found == "ok" else ():
         try:
@@ -21809,7 +21829,7 @@ def cmd_status(args):
     if not LOGIN.match(args.login):
         raise HiveError("--login: the GitHub account whose standing is read")
     state = Path(args.state)
-    found, feed = read_untrusted(state / "feed.json", STATE_BYTES)
+    found, feed = read_untrusted(state / "feed.json", LEDGER_BYTES)
     if found == "absent":
         print("STATUS-NONE: the hive has not published a feed for this project yet")
         return
@@ -22035,7 +22055,7 @@ def state_unread(status, what):
     """What a worker's command says of a file of the hive's state it did not read (read_untrusted): too large for this
     tool, or not one it reads. `what`: the file, in the tool's own words."""
     if status == "large":
-        return f"{what} is larger than this tool reads ({STATE_BYTES} bytes)"
+        return f"{what} is larger than this tool reads ({LEDGER_BYTES} bytes)"
     return f"{what} is not one this tool reads"
 
 
@@ -22724,7 +22744,7 @@ def said_signals(args, where, task, tasks, config, feed):
 def project_feed(args, config):
     """The project's feed, from the clone of its state that --state names, held as a worker's command holds it: this
     protocol's, and this project's. Otherwise the command stops before it makes anything."""
-    status, feed = read_untrusted(Path(args.state) / "feed.json", STATE_BYTES)
+    status, feed = read_untrusted(Path(args.state) / "feed.json", LEDGER_BYTES)
     if status != "ok" or not isinstance(feed, dict) or type(feed.get("protocol")) is not int or feed["protocol"] != PROTOCOL:
         raise HiveError("the hive's feed is missing, or is not one this tool reads: nothing was pushed. Run hive.py next, and do what it says")
     if not (isinstance(feed.get("repo"), str) and feed["repo"].casefold() == config["repo"].casefold()):
@@ -22846,7 +22866,7 @@ def cmd_next(args):
         print(paused_now)
         return
     state = Path(args.state)
-    status, feed = read_untrusted(state / "feed.json", STATE_BYTES)
+    status, feed = read_untrusted(state / "feed.json", LEDGER_BYTES)
     if status == "absent":
         print("WAIT: the hive has not published a feed for this project yet")
         return
@@ -23499,7 +23519,7 @@ def deal_holds(args, config, task):
     believed for ids and instants alone."""
     feed = None
     if getattr(args, "state", None) is not None:
-        status, read = read_untrusted(Path(args.state) / "feed.json", STATE_BYTES)
+        status, read = read_untrusted(Path(args.state) / "feed.json", LEDGER_BYTES)
         if status == "ok" and isinstance(read, dict) and type(read.get("protocol")) is int and read["protocol"] == PROTOCOL \
                 and isinstance(read.get("repo"), str) and read["repo"].casefold() == config["repo"].casefold():
             feed = read
@@ -23832,7 +23852,7 @@ def cmd_duty(args):
     if not trusted_accounts(config, role):
         raise HiveError(f"the project {config['project']} trusts no account with the role {role} in its settings: the hive deals no such "
                         "duty. Nothing was pushed")
-    status, feed = read_untrusted(Path(args.state) / "feed.json", STATE_BYTES)
+    status, feed = read_untrusted(Path(args.state) / "feed.json", LEDGER_BYTES)
     if status != "ok" or not isinstance(feed, dict) or type(feed.get("protocol")) is not int or feed["protocol"] != PROTOCOL:
         raise HiveError("the hive's feed is missing, or is not one this tool reads: nothing was pushed. Take the project's state afresh, "
                         "and run this again")

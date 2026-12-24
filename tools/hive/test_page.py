@@ -1495,7 +1495,7 @@ class TestStateFiles(Case):
         a piece at a time, counted as a line that could not be read, and the lines after it are read."""
         self.ledger([verdict(1, "2026-11-10T09:00:00Z", "bob", 102, "toy-0001")])
         text = json.dumps(feed({"toy-0001": "open"}))
-        with mock.patch.object(hive, "STATE_BYTES", 3000):
+        with mock.patch.object(hive, "LEDGER_BYTES", 3000):
             self.put("feed.json", text + " " * (3000 - len(text)))
             self.assertEqual((self.summary(self.make())["tasks"]["open"], self.errors), (1, ""), "a file of that very size is read")
             self.put("feed.json", text + " " * (3001 - len(text)))
@@ -3221,7 +3221,7 @@ class TestTheForecast(Case):
         self.ledger(self.lines())
         size = (self.state / "ledger.jsonl").stat().st_size
         for most, made in ((size, True), (size - 1, False)):  # (the ledger is read up to the hive's bound, and not a byte beyond)
-            with mock.patch.object(hive, "STATE_BYTES", most):
+            with mock.patch.object(hive, "LEDGER_BYTES", most):
                 files = self.made()
             self.assertEqual(self.summary(files)["forecast"] is not None, made, most)
         self.assertIn(f"page: the forecast is left out (the ledger is larger than {size - 1} bytes)", self.errors)

@@ -187,7 +187,7 @@ def public_state(repository):
             folder = Path(scratch) / "store"
             read = hive.read_public_state(repository, folder)
             try:
-                feed = hive.blob_at(folder, read[4], "feed.json", most=hive.STATE_BYTES)
+                feed = hive.blob_at(folder, read[4], "feed.json", most=hive.LEDGER_BYTES)
             except hive.HiveError:
                 feed = None
             try:  # (in the store, which goes with the folder: read now)
@@ -255,7 +255,7 @@ def instant_of(value):
 
 def written_of(feed):
     """The instant a project's feed (its bytes, as public_state gives them, or None) says a run wrote it, or None."""
-    data = json_of(feed, hive.STATE_BYTES) if isinstance(feed, bytes) else None  # (the state's own bound: public_state)
+    data = json_of(feed, hive.LEDGER_BYTES) if isinstance(feed, bytes) else None  # (the feed's own bound: public_state)
     return instant_of(data.get("generated_at")) if isinstance(data, dict) else None
 
 

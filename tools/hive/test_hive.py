@@ -7467,6 +7467,17 @@ class TestLedger(unittest.TestCase):
     def standing(self, ledger, clock, member=1, day="12"):
         return ledger.standing(member, hive.parse_iso(self.at(clock, day)), self.CONFIG)
 
+    def test_the_ledger_has_a_bound_of_its_own_the_same_for_the_watchdogs_feed(self):
+        line = json.dumps(self.deal(1, "toy-0001", "11:00:00")) + "\n"
+        (Path(self.tmp.name) / "ledger.jsonl").write_bytes(line.encode())
+        with mock.patch.object(hive, "STATE_BYTES", 10):
+            for most, found in ((len(line), "ok"), (len(line) - 1, "large")):
+                with mock.patch.object(hive, "LEDGER_BYTES", most):
+                    self.assertEqual(hive.state_ledger(self.tmp.name)[0], found)
+        self.assertLess(hive.LEDGER_BYTES, 100 * 10 ** 6, "GitHub takes no file of 100 MB in a push")
+        self.assertEqual(hive.LEDGER_BYTES, 64 << 20)
+        self.assertIn("FEED_BYTES=$((64 << 20))\n", Path(hive.__file__).with_name("watchdog.sh").read_text(encoding="utf-8"))
+
     def test_a_whole_last_line_without_its_end_of_line_is_kept_when_a_line_is_added(self):
         path = Path(self.tmp.name) / "ledger.jsonl"
         path.write_bytes(b'{"type":"deal","task":"toy-0001","run":"1"}\n{"type":"deal","task":"toy-0002","run":"1"}')
@@ -9313,7 +9324,7 @@ class TestVolunteerSide(Volunteer):
                     self.assertEqual(len(lines), 1)
                 for planted in ("rm -rf", "script", "curl", "run this", "many", "../.."):
                     self.assertNotIn(planted, text)
-        with mock.patch.object(hive, "STATE_BYTES", 100):
+        with mock.patch.object(hive, "LEDGER_BYTES", 100):
             self.assertEqual(self.next(), (0, TOO_LARGE.format(most=100)), "a feed larger than the tool reads, said so")
         # The state's files are read as files of the state's own folder: a link there is not followed, wherever it leads.
         feed, elsewhere = self.w.state / "feed.json", self.w.root / "a-feed-elsewhere.json"
@@ -9410,7 +9421,7 @@ class TestVolunteerSide(Volunteer):
         self.w.deal(self.alice, "toy-0001")
         self.w.run()
         feed = (self.w.state / "feed.json").read_bytes()
-        with mock.patch.object(hive, "STATE_BYTES", len(feed) + 10):
+        with mock.patch.object(hive, "LEDGER_BYTES", len(feed) + 10):
             (self.w.state / "feed.json").write_bytes(feed + b" " * 10)
             self.assertTrue(self.next()[1].startswith("TASK toy-0001\n"), "exactly the size the tool reads")
             (self.w.state / "feed.json").write_bytes(feed + b" " * 11)
@@ -10042,10 +10053,10 @@ class TestVolunteerSide(Volunteer):
         self.assertFalse([line for line in status() if line.startswith("WAIT")])
         # A ledger larger than the tool reads is said so, never « no ending »; and so is a feed (an error then).
         size = len((state / "feed.json").read_bytes())
-        with mock.patch.object(hive, "STATE_BYTES", size):
+        with mock.patch.object(hive, "LEDGER_BYTES", size):
             self.assertEqual(status()[2:], [f"NO-ENDING-READ: the state's ledger is larger than this tool reads ({size} bytes): its verdicts and "
                                             "endings are not shown"])
-        with mock.patch.object(hive, "STATE_BYTES", size - 1):
+        with mock.patch.object(hive, "LEDGER_BYTES", size - 1):
             self.assertEqual(self.run_cli("status", "--project", "Bee-ruche/toy", "--login", "alice", "--state", str(state)), (2, ""))
             self.assertEqual(self.err, f"hive: the state's feed is larger than this tool reads ({size - 1} bytes): nothing of it is said. Tell "
                                        "the project's architect\n")
@@ -25352,6 +25363,18 @@ class TestTheDoctor(Base):
         self.assertIn("5 listed, 4 left to do, 3 open, 1 dealable now", self.text(lines, "tasks"))
         self.assertIn("its ledger holds 1 line(s)", self.text(lines, "hive-state"))
 
+    def test_a_ledger_past_half_of_what_the_hive_reads_is_said_beside_the_ok_line(self):
+        self.healthy()
+        deal = {"type": "deal", "task": "toy-0001", "member": "bob", "member_id": 102, "repo_id": 202, "at": "2026-11-12T11:00:00Z",
+                "until": "2026-11-12T14:00:00Z", "run": "a" * 32}
+        self.state_branch(json.dumps(deal) + "\n")
+        size = len(json.dumps(deal)) + 1
+        for most, words in ((2 * size + 2, ["OK"]), (2 * size, ["OK", "NOTE"]), (size - 1, ["WRONG"])):
+            with self.subTest(most=most), mock.patch.object(hive, "LEDGER_BYTES", most):
+                _, lines = self.doctor()
+                self.assertEqual([word for word, _ in self.said(lines, "hive-state")], words, lines)
+                self.assertEqual("half or more" in self.text(lines, "hive-state"), "NOTE" in words, lines)
+
     def test_a_ledger_the_hive_cannot_count_is_said_and_the_tasks_counted_as_on_an_empty_one(self):
         self.healthy()
         self.state_branch('{"type": "deal", "task": 5, "member_id": "x", "at": 7, "until": null}\n'
@@ -36431,6 +36454,14 @@ class TestWhatIsDue(Base):
         kept = lines[-1].split(" --told ")[1:]
         self.assertEqual(kept, [f"cut:{n}" for n in range(4, 11)] + ["tick:1765500000"],
                          "a cut's pull request and failed ticks, which due never prints, are kept (eight at most); a task's key, not printed, is not")
+
+    def test_a_ledger_past_half_of_what_the_hive_reads_is_noted(self):
+        ledger = self.verdict("toy-0001", result="refused", reason="not_green")
+        self.quiet_project(ledger)
+        for most, said in ((2 * len(ledger) + 2, []), (2 * len(ledger), [{"bytes": str(len(ledger)), "most": str(2 * len(ledger))}])):
+            with self.subTest(most=most), mock.patch.object(hive, "LEDGER_BYTES", most):
+                _, lines = self.due()
+                self.assertEqual([fields for _, item, fields in self.items(lines, "NOTE") if item == "ledger"], said, lines)
 
     def test_since_and_told_carry_what_the_routine_handled(self):
         self.quiet_project(self.verdict("toy-0001", result="refused", reason="goal_not_met")

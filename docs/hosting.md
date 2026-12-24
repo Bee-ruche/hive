@@ -702,6 +702,10 @@ All of it in the project's own repository. Copies of the first test project's ar
    where the project's judge answers about the tip: [cutter.md](cutter.md), "The proof at the tip") at its root.
    The run writes it and reads it; it needs it to exist (its jobs check it out): for instance `git switch --orphan
    hive-state`, a README that says what it is, a commit, and `git push origin hive-state`.
+   The ledger only grows, and no rotation of it exists yet. The hive's readers take a ledger and a feed of 64 MiB at
+   most (each other file of the state, 16 MiB); past that the run still deals, but nothing is published and the project
+   leaves the home page. The doctor and `due` say a NOTE from half of it. The run itself has no bound: at 100 MB GitHub
+   would refuse every push of the state.
 5. **The branch the hive writes** (`branch` in the settings, `hive` for the test projects), made once by a maintainer
    from the published branch. What the judge accepted lands there, one commit per task; the maintainers move the
    published branch to what they have read, and bring to the hive's branch what they commit on the published one.

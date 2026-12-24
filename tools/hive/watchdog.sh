@@ -44,7 +44,7 @@ ACTIVITY_PAGE=100       # the entries of one page of GitHub's activity asked (it
 ACTIVITY_MOST=5000      # more entries for one question is CANNOT (a week of the run's pushes is some hundreds)
 ACTIVITY_SECONDS=300     # the time one question's pages may take
 PAGES_MOST=30           # the pages of 100 issues and pull requests read to find the issue, when GitHub's filter by its maker finds none
-ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((16 << 20))
+ORDERS_BYTES=65536 WORKFLOW_BYTES=$((1 << 20)) FEED_BYTES=$((64 << 20))
 # (No bash pattern here repeats more than 255 times: Git Bash's engine refuses such a count; lengths are bounded apart.)
 KEY='[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}'
 fail() { echo "::error::watchdog: $*"; exit 1; }
