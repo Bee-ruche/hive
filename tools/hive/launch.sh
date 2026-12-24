@@ -604,7 +604,8 @@ else
   did "the first run started"
 fi
 # (the run's own work is its hive job's, run.yml's plan, record, judge and apply; its last job, next.yml's next, waits up
-# to next_minutes after the run's first job began, then asks for the following run: once next has begun, the hive job has
+# to next_minutes after the run's first job began, then asks for the following run (and its job again takes that wait up only
+# if next did not come to its end): once next has begun, the hive job has
 # ended, and the first run is judged by it alone. GitHub names a called job « <the caller's job> / <its own key> », and
 # these keys are the hive's own, whatever the project calls its jobs; any other job (a signal's) is not read here.
 # GitHub may also take a while to give the run's first job a runner, or hold the run behind another of the project's:

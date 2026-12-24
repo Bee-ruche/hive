@@ -11849,7 +11849,7 @@ class TestTheRunWorkflow(unittest.TestCase):
                     text = text.replace("    environment: github-pages\n", "")
                 if path.name == "next.yml":
                     named, asked = '"$REPOSITORY/.github/workflows/$file@$ref"', '"repos/$REPOSITORY/actions/workflows/$file/'
-                    self.assertEqual((text.count(named), text.count(asked)), (1, 2), "the caller's file checked, then its runs and its dispatches")
+                    self.assertEqual((text.count(named), text.count(asked)), (2, 4), "in both jobs: the caller's file checked, then its runs and its dispatches")
                     text = text.replace(named, "").replace(asked, "")
                 for word in ("secrets", "environment", "uses: ./", "workflows/"):
                     self.assertNotIn(word, text)
@@ -11867,11 +11867,14 @@ class TestTheNextRunWorkflow(unittest.TestCase):
     may start a run (actions: write), and only where the caller gives it that: the hive's run (run.yml) is unchanged,
     and a caller without the job runs as before. It checks nothing out, reads no file, runs nothing but GitHub's API,
     waits so that runs start at most every next_minutes, asks for nothing while another run waits or runs, and fails
-    nothing. The job is held whole, word for word; its step also runs here, with bash, as the runner runs it, with
-    stand-ins for gh and sleep."""
+    nothing. A second job, "again", is the first once more, for a machine GitHub loses: it runs only when "next" left
+    no output "ended", which every deliberate end of a step writes. The jobs are held whole, word for word; their steps
+    also run here, with bash, as the runner runs them, with stand-ins for gh and sleep."""
 
     ROOT = TestTheRunWorkflow.ROOT
-    STEP = r"""
+    END = ('end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  '
+           '# a deliberate end, said to the job "again"\n')
+    STEP = END + r"""
 set +e  # every failure below is said in the log, and none fails the run
 export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
 say() { echo "next run: $*"; }
@@ -11883,12 +11886,12 @@ api() {  # one question to GitHub's API, asked once more after 30 seconds if it 
   answer="$(timeout 60 gh api "$@")" && { printf '%s\n' "$answer"; return 0; }
   return 1
 }
-[[ "$MINUTES" =~ ^[1-9][0-9]{1,2}$ ]] && (( MINUTES >= 10 && MINUTES <= 180 )) || { warn "next_minutes is $MINUTES, not a whole number from 10 to 180: no run is asked"; exit 0; }
-[[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { warn "this run's id ($RUN_ID) is not a number: no run is asked"; exit 0; }
+[[ "$MINUTES" =~ ^[1-9][0-9]{1,2}$ ]] && (( MINUTES >= 10 && MINUTES <= 180 )) || { warn "next_minutes is $MINUTES, not a whole number from 10 to 180: no run is asked"; end 0; }
+[[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { warn "this run's id ($RUN_ID) is not a number: no run is asked"; end 0; }
 file="${WORKFLOW_REF#"$REPOSITORY/.github/workflows/"}"
 ref="${file#*@}"
 file="${file%%@*}"
-[[ "$WORKFLOW_REF" == "$REPOSITORY/.github/workflows/$file@$ref" && "$file" =~ ^[A-Za-z0-9._-]+\.ya?ml$ && "$ref" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || { warn "the caller's workflow ($WORKFLOW_REF) is not a workflow of $REPOSITORY on a branch: no run is asked"; exit 0; }
+[[ "$WORKFLOW_REF" == "$REPOSITORY/.github/workflows/$file@$ref" && "$file" =~ ^[A-Za-z0-9._-]+\.ya?ml$ && "$ref" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || { warn "the caller's workflow ($WORKFLOW_REF) is not a workflow of $REPOSITORY on a branch: no run is asked"; end 0; }
 branch="${ref#refs/heads/}"
 started="$(api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[].started_at | select(. != null)] | min // empty')"
 since="$(date -u -d "$started" +%s 2>/dev/null)"
@@ -11903,7 +11906,7 @@ if (( pause > 0 )); then
   say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
   sleep "$pause"
 fi
-listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; exit 0; }
+listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; end 0; }
 recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
 soon="$(date -u -d "30 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"  # one older than that, made before this run, with no job, is a ghost too
 [[ -n "$recent" && -n "$soon" ]] || { warn "the time six hours or 30 minutes ago could not be told: every run of $file on $branch that is not over counts, a ghost too"; recent=""; soon=""; }
@@ -11913,14 +11916,14 @@ ghost() { warn "$*"; [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "next run: $*" 
 ghosts="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 < recent { print $1 " " $2 " since " $4 }')"
 [[ -z "$ghosts" ]] || ghost "a ghost run of $file on $branch is skipped, not counted: not over after more than 6 hours (${ghosts//$'\n'/, }); if it is stuck, cancel it by hand (gh run cancel ID)"
 others="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && !($1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made) { print $1 " " $2 }')"
-[[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; exit 0; }
+[[ -z "$others" ]] || { say "a run of $file already waits or runs (${others//$'\n'/, }): no run is asked"; end 0; }
 older="$(printf '%s\n' "$listed" | awk -v own="$RUN_ID" -v branch="$branch" -v recent="$recent" -v soon="$soon" -v made="$made" 'NF == 4 && $1 != own && $2 != "completed" && $3 == branch && $4 >= recent && $1 ~ /^[1-9][0-9]*$/ && $4 < soon && $4 < made { print $1 " " $2 " since " $4 }')"
 checked=0
 for id in $(printf '%s\n' "$older" | awk 'NF == 4 { print $1 }'); do  # made before this run and over 30 minutes ago: a ghost if it has no job
   checked=$(( checked + 1 ))
-  (( checked <= 3 )) || { say "more than 3 runs of $file on $branch made before this one are not over: run $id counts, no run is asked"; exit 0; }
-  count="$(api "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=1" --jq .total_count)" || { warn "the jobs of run $id of $file could not be read: it counts, no run is asked"; exit 0; }
-  [[ "$count" == 0 ]] || { say "a run of $file already waits or runs ($id, ${count:-an unknown number of} job(s)): no run is asked"; exit 0; }
+  (( checked <= 3 )) || { say "more than 3 runs of $file on $branch made before this one are not over: run $id counts, no run is asked"; end 0; }
+  count="$(api "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=1" --jq .total_count)" || { warn "the jobs of run $id of $file could not be read: it counts, no run is asked"; end 0; }
+  [[ "$count" == 0 ]] || { say "a run of $file already waits or runs ($id, ${count:-an unknown number of} job(s)): no run is asked"; end 0; }
   said="$(printf '%s\n' "$older" | awk -v id="$id" '$1 == id { print; exit }')"
   ghost "a ghost run of $file on $branch is skipped, not counted: $said, made before this run and more than 30 minutes ago, and no job (GitHub may refuse to cancel such a run: it is left, and each run skips it)"
 done
@@ -11929,14 +11932,14 @@ if api --method POST "repos/$REPOSITORY/actions/workflows/$file/dispatches" -f "
 else
   warn "GitHub refused or did not answer the request for a run of $file on $branch: no run is asked (the schedule, or a run by hand, starts the next)"
 fi
-exit 0
+end 0
 """[1:]
     # Its first step: the run's own check of which repository and commit this workflow is (TestTheRunWorkflow.PROTOCOL),
     # with nothing written for a later step, which needs no commit; GitHub's compare asked three times at most, and an
-    # API that never answers said as an error of the job, in its log and its summary.
-    CHECK = {"name": "This workflow's own repository and commit, on that repository's main (or nothing is asked)",
+    # API that never answers said as an error of the job, in its log and its summary. Each of its three ends is said too.
+    CHECK = {"name": "This workflow's own repository and commit, on that repository's main (or nothing is asked)", "id": "check",
              "env": TestTheRunWorkflow.PROTOCOL["env"],
-             "run": TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[0] + r"""for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
+             "run": END + TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)[0].replace("exit 1; }", "end 1; }") + r"""for attempt in 1 2 3; do  # GitHub's compare, asked three times at most, 10 then 20 seconds apart
   if state="$(timeout 60 gh api "repos/$REPOSITORY/compare/main...$COMMIT" --jq .status)" && [[ -n "$state" ]]; then break; fi
   state=""
   if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi
@@ -11945,9 +11948,10 @@ if [[ -z "$state" ]]; then
   said="next run: GitHub's API did not answer whether this workflow's commit $COMMIT is on $REPOSITORY's main, three times: the chain of next runs stops here (the schedule, or a run by hand, starts it again)"
   echo "::error::$said"
   [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$said" >> "$GITHUB_STEP_SUMMARY"
-  exit 1
+  end 1
 fi
-""" + [line for line in TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True) if line.startswith('[[ "$state" == identical')][0]}
+""" + [line for line in TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)
+       if line.startswith('[[ "$state" == identical')][0].replace("exit 1; }", "end 1; }")}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/main' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
@@ -11968,10 +11972,10 @@ fi
         cls.callers = {example: read_workflow((cls.ROOT / f"examples/{example}/.github/workflows/hive.yml").read_text(encoding="utf-8"))
                        for example in ("project", "page")}
 
-    def test_the_job_is_exactly_this(self):
-        """One job, skipped unless the caller gives next_minutes, given nothing but actions: write, which never fails
+    def test_the_jobs_are_exactly_these(self):
+        """Two jobs, each skipped unless the caller gives next_minutes, given nothing but actions: write, which never fails
         the run (continue-on-error; its step says each failure and ends with 0), with time for the longest wait and
-        the questions after it. Two steps and no action: the check of this workflow's own repository and commit, as
+        the questions after it. The same two steps in both, and no action: the check of this workflow's own repository and commit, as
         every job of the run makes it, then the step that asks; no checkout of any tree, nothing uploaded or
         downloaded; what it reads reaches it through its env, not its text."""
         self.maxDiff = None
@@ -11979,14 +11983,15 @@ fi
         self.assertEqual(self.stream["name"], "Hive next run")
         self.assertEqual(self.stream["on"], {"workflow_call": {"inputs": {"next_minutes": {"type": "number", "default": 0}}}})
         self.assertEqual(self.stream["permissions"], {})
-        self.assertEqual(self.stream["jobs"], {"next": {
-            "if": "${{ inputs.next_minutes != 0 }}", "runs-on": "ubuntu-24.04", "timeout-minutes": 210, "continue-on-error": True,
-            "permissions": {"actions": "write"},
-            "steps": [self.CHECK, {"name": "Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API "
-                               "alone; nothing fails the run)",
+        same = {"runs-on": "ubuntu-24.04", "timeout-minutes": 210, "continue-on-error": True, "permissions": {"actions": "write"},
+                "steps": [self.CHECK, {"name": "Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API "
+                               "alone; nothing fails the run)", "id": "ask",
                        "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}",
                                "WORKFLOW_REF": "${{ github.workflow_ref }}", "GH_TOKEN": "${{ github.token }}"},
-                       "run": self.STEP}]}})
+                       "run": self.STEP}]}
+        self.assertEqual(self.stream["jobs"], {
+            "next": {"if": "${{ inputs.next_minutes != 0 }}", "outputs": {"ended": "${{ steps.check.outputs.ended || steps.ask.outputs.ended }}"}, **same},
+            "again": {"needs": "next", "if": "${{ !cancelled() && inputs.next_minutes != 0 && needs.next.outputs.ended != 'yes' }}", **same}})
         questions = len(re.findall(r'\bapi (?:--method POST )?"repos/', self.STEP))
         self.assertEqual(questions, 4)
         self.assertIn("(( checked <= 3 )) ||", self.STEP, "at most three runs are asked about their jobs")
@@ -11995,10 +12000,40 @@ fi
         self.assertGreaterEqual(self.stream["jobs"]["next"]["timeout-minutes"] * 60, worst + 10 * 60, "the worst case, and ten minutes more")
         self.assertLessEqual(self.stream["jobs"]["next"]["timeout-minutes"], 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
-        self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes", "next_minutes"], "the job's condition, and its step")
+        self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 4, "each job's condition, and its step")
         for word in ("pull_request", "push:", "workflow_dispatch:", "schedule:", "secrets", "vars.", "environment", "container", "services",
-                     "concurrency", "uses:", "outputs"):
+                     "concurrency", "uses:"):
             self.assertNotIn(word, self.uncommented, word)
+
+    def test_the_job_again_runs_only_when_next_did_not_come_to_its_end(self):
+        """"again" needs "next" and runs when that job left no output "ended": never after a run a person cancelled
+        (!cancelled(), which also lets it run after a job that failed), never with next_minutes 0, and not by the job's
+        result, which continue-on-error leaves uncertain. Its steps, its permission and the rest are those of "next",
+        written twice without a YAML anchor; only "next" has outputs. The output is made of what either step wrote,
+        and a step writes it at its ends alone: in each step's text, the one "exit" of the shell is in the function that
+        writes it first."""
+        first, second = self.stream["jobs"]["next"], self.stream["jobs"]["again"]
+        self.assertEqual({key: value for key, value in first.items() if key not in ("if", "outputs")},
+                         {key: value for key, value in second.items() if key not in ("if", "needs")})
+        self.assertEqual(second["needs"], "next")
+        self.assertEqual(second["if"], "${{ !cancelled() && inputs.next_minutes != 0 && needs.next.outputs.ended != 'yes' }}")
+        self.assertNotIn("result", self.uncommented.split("\n  again:", 1)[1].split("steps:", 1)[0])
+        self.assertNotIn("outputs", second)
+        self.assertIsNone(re.search(r"(?m)(?:^|: |- )[&*][A-Za-z_]", self.uncommented), "no YAML anchor, no alias")
+        for step, ends in zip(first["steps"], (3, 9)):
+            with self.subTest(step=step["id"]):
+                self.assertTrue(step["run"].startswith(self.END))
+                rest = re.sub(r"awk [^']*'[^']*'", "", step["run"][len(self.END):])  # (awk's own exit ends awk alone)
+                self.assertEqual(re.findall(r"\bexit\b|\btrap\b|GITHUB_OUTPUT|ended=", rest), [])
+                self.assertEqual(len(re.findall(r"\bend [01]\b", rest)), ends)
+        self.assertTrue(first["steps"][1]["run"].endswith("\nend 0\n"), "the step's last line is an end too")
+
+    def test_where_next_asked_and_was_then_lost_again_asks_for_no_second_run(self):
+        """The run "next" asked for waits behind this one, in the caller's concurrency group: it is not over, it was made
+        after this one, and "again", which runs the same step, sees it: no wait left, and no second request."""
+        code, said, asked, slept = self.step(started_ago=1500, runs=[(124, "pending", "master", 300), (123, "in_progress", "master", 1500)])
+        self.assertEqual((code, asked, slept), (0, [self.JOBS, self.RUNS], []), said)
+        self.assertIn("a run of hive.yml already waits or runs (124 pending): no run is asked", said)
 
     def test_it_asks_for_nothing_unless_it_is_at_a_commit_of_its_own_repositorys_main(self):
         """The first step, run: a full commit the main of this workflow's own repository holds goes on (Bee-ruche/hive's,
@@ -12010,19 +12045,22 @@ fi
         (folder / "bin").mkdir()
         # gh fails the first GH_FAILS times it is asked (a count kept in a file), then answers GH_STATE; sleep says how long.
         (folder / "bin/gh").write_text("#!/bin/sh\necho \"$@\" >> \"$FAKE/gh.log\"\nn=$(cat \"$FAKE/n\" 2>/dev/null || echo 0); n=$((n + 1)); "
-                                       "echo $n > \"$FAKE/n\"\n[ \"$n\" -gt \"$GH_FAILS\" ] || exit 1\necho \"$GH_STATE\"\n")
-        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\n")
+                                       "echo $n > \"$FAKE/n\"\ncat \"$GITHUB_OUTPUT\" >> \"$FAKE/early\" 2>/dev/null\n[ \"$n\" -gt \"$GH_FAILS\" ] || exit 1\necho \"$GH_STATE\"\n")
+        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\ncat \"$GITHUB_OUTPUT\" >> \"$FAKE/early\" 2>/dev/null\nexit 0\n")
         for name in ("gh", "sleep"):
             os.chmod(folder / "bin" / name, 0o755)
 
         def check(repository, given, answer, fails=0, summary=True):
-            for name in ("n", "gh.log", "sleep.log", "summary"):
+            for name in ("n", "gh.log", "sleep.log", "summary", "output", "early"):
                 (folder / name).unlink(missing_ok=True)
             environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "REPOSITORY": repository, "COMMIT": given,
-                           "GH_TOKEN": "t", "GH_STATE": answer, "GH_FAILS": str(fails), **({"GITHUB_STEP_SUMMARY": str(folder / "summary")} if summary else {})}
+                           "GH_TOKEN": "t", "GH_STATE": answer, "GH_FAILS": str(fails), "GITHUB_OUTPUT": str(folder / "output"), **({"GITHUB_STEP_SUMMARY": str(folder / "summary")} if summary else {})}
             ran = subprocess.run(["bash", "-e", "-c", self.CHECK["run"]], env=environment, capture_output=True, text=True, timeout=60)
             asked = len((folder / "gh.log").read_text().splitlines()) if (folder / "gh.log").exists() else 0
             slept = (folder / "sleep.log").read_text().split() if (folder / "sleep.log").exists() else []
+            read = lambda name: (folder / name).read_text() if (folder / name).exists() else ""  # noqa: E731
+            self.assertEqual((read("output"), read("early")), ("ended=yes\n" if ran.returncode else "", ""),
+                             "its end written where it stops the job, never where it goes on, and never before")
             return ran.returncode, asked, slept, ran.stdout, (folder / "summary").read_text() if (folder / "summary").exists() else ""
 
         for repository, answer in (("Bee-ruche/hive", "behind"), ("Bee-ruche/hive", "identical"), ("bee-ruche/HIVE", "behind"), ("someone/hive", "behind")):
@@ -12042,7 +12080,7 @@ fi
         self.assertIn("::error::next run: GitHub's API did not answer whether this workflow's commit", said)
         self.assertIn("the chain of next runs stops here", summary)
         self.assertEqual(check("Bee-ruche/hive", commit, "", fails=0, summary=False)[:3], (1, 3, ["10", "20"]), "an empty answer is none")
-        self.assertNotIn("GITHUB_OUTPUT", self.CHECK["run"], "nothing is handed to the next step")
+        self.assertNotIn("GITHUB_OUTPUT", self.CHECK["run"][len(self.END):], "nothing is handed to the next step")
         for word in ("curl", "wget", "python", "git ", "checkout", "source", "eval"):
             self.assertNotIn(word, self.CHECK["run"], word)
 
@@ -12057,16 +12095,16 @@ fi
                          ["repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100", "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50",
                           "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=1", "repos/$REPOSITORY/actions/workflows/$file/dispatches"])
         self.assertEqual(self.STEP.count("gh api"), 2, "the helper's two tries, and no other call of gh")
-        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 2, "the check's one question, and this step's")
+        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 4, "in each job, the check's one question and this step's")
         self.assertEqual([self.STEP.count(word) for word in ("$4 < recent", "$4 < soon", "$4 < made", "<id>")], [1, 2, 2, 0])
         self.assertIsNone(re.search(r"<(?!=)", re.sub(r"\$4 < (?:recent|soon|made)", "", self.STEP)),
                           "no file read in, no here-string, no process read: but awk's < (comparisons of times), "
                           "and the shell's <= (comparisons of numbers), no <")
         for word in ("checkout", "./", "~/", "/tmp", "GITHUB_WORKSPACE", "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH"):
-            self.assertNotIn(word, self.STEP, word)
+            self.assertNotIn(word, self.STEP[len(self.END):], word)
 
-    def test_only_this_job_may_start_a_run_and_only_a_caller_that_asks_gives_it_that(self):
-        """Of the hive's three called workflows, this job alone holds actions: write; the run's jobs read the run's own
+    def test_only_these_jobs_may_start_a_run_and_only_a_caller_that_asks_gives_it_that(self):
+        """Of the hive's three called workflows, this one's two jobs alone hold actions: write; the run's jobs read the run's own
         archives at most, as before. In the example callers, the run's job is given what it was given before, and the
         job that calls this workflow is given actions: write and nothing else, after the run, unless a person cancelled
         it, on the same branch, at the same commit of Bee-ruche/hive, every 20 minutes."""
@@ -12074,7 +12112,7 @@ fi
         for name in ("run.yml", "page.yml", "next.yml"):
             jobs = read_workflow((self.ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
             writers += [(name, job) for job, held in jobs.items() if held["permissions"].get("actions") == "write"]
-        self.assertEqual(writers, [("next.yml", "next")])
+        self.assertEqual(writers, [("next.yml", "next"), ("next.yml", "again")])
         for example, caller in self.callers.items():
             with self.subTest(example=example):
                 self.assertEqual(list(caller["jobs"])[0], "hive")
@@ -12093,6 +12131,8 @@ fi
     GH = r'''#!/usr/bin/env python3
 import json, os, shutil, subprocess, sys
 fake, args = os.environ["FAKE"], sys.argv[1:]
+if os.path.exists(os.environ["GITHUB_OUTPUT"]):
+    open(os.path.join(fake, "early"), "a").write(open(os.environ["GITHUB_OUTPUT"]).read())
 with open(os.path.join(fake, "gh.log"), "a") as log:
     log.write(" ".join(args) + "\n")
 said = " ".join(args)
@@ -12178,7 +12218,8 @@ else:
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
         (folder / "bin/gh").write_text(self.GH)
-        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\n")
+        (folder / "bin/sleep").write_text("#!/bin/sh\necho \"$1\" >> \"$FAKE/sleep.log\"\ncat \"$GITHUB_OUTPUT\" >> \"$FAKE/early\" 2>/dev/null\n"
+                                          "exit 0\n")
         names = ["gh", "sleep"]
         if not hours_ago or not minutes_ago:
             refused = "|".join(f"*'{words} ago'*" for words, given in (("hours", hours_ago), ("minutes", minutes_ago)) if not given)
@@ -12191,6 +12232,7 @@ else:
                        "RUN_ID": self.RUN_ID if run_id is None else run_id, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
                        "JOBS_JSON": self.jobs_json(started_ago), "RUNS_JSON": self.runs_json(self.OWN if runs is None else runs),
                        "USE_JQ": "1" if jq else "0", "LANG": language, "LC_ALL": language, "GITHUB_STEP_SUMMARY": str(folder / "summary"),
+                       "GITHUB_OUTPUT": str(folder / "output"),
                        "GHOST_JOBS": json.dumps({**{str(run): held for run, held in (jobs or {}).items()}, **{str(run): 0 for run in jobless}}),
                        **{f"FAIL_{kind}": str(count) for kind, count in (fails or {}).items()}}
         ran = subprocess.run(["bash", "-e", "-c", self.STEP], env=environment, capture_output=True, text=True, timeout=60)
@@ -12198,6 +12240,9 @@ else:
         slept = (folder / "sleep.log").read_text().split() if (folder / "sleep.log").exists() else []
         self.summary = (folder / "summary").read_text() if (folder / "summary").exists() else ""
         self.assertNotIn("a filter this stand-in does not know", ran.stderr)
+        read = lambda name: (folder / name).read_text() if (folder / name).exists() else ""  # noqa: E731
+        self.assertEqual((ran.returncode, read("output"), read("early")), (0, "ended=yes\n", ""),
+                         "every end of the step is written, once, and nothing before it: " + ran.stdout + ran.stderr)
         return ran.returncode, ran.stdout + ran.stderr, asked, [int(seconds) for seconds in slept]
 
     def test_it_waits_until_next_minutes_after_the_runs_start_and_then_asks_for_a_run_on_the_same_branch(self):
@@ -12420,7 +12465,8 @@ else:
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
                       "three runs at most", "GitHub cancels a waiting run when a newer one comes", "GitHub may refuse to cancel a ghost with no job",
                       "the job's own time is 210 minutes",
-                      "disable and enable a workflow", "Actions caches", "ASCII letters, digits, `.`, `_`, `/` and `-`"):
+                      "disable and enable a workflow", "Actions caches", "ASCII letters, digits, `.`, `_`, `/` and `-`",
+                      "a second job, `again`", "`needs.next.outputs.ended`", "`!cancelled()`", "written twice", "`next / again`"):
             self.assertIn(words, section)
         allowed = re.search(r"(?s)\n- \*\*Settings, Actions, General, \"Actions permissions\"\*\*.*?\n- ", hosting).group(0)
         self.assertIn("`Bee-ruche/hive/.github/workflows/next.yml`", allowed)
@@ -45307,6 +45353,8 @@ if bare == repo and method == "GET":''')
         minutes late, next waited 20 more, and the launch said WRONG of a run that had gone well)."""
         done = lambda name, conclusion="success": {"name": name, "status": "completed", "conclusion": conclusion}  # noqa: E731
         waiting = {"name": "next / next", "status": "in_progress", "conclusion": None}
+        lost = {"name": "next / next", "status": "completed", "conclusion": "failure"}
+        once_more = {"name": "next / again", "status": "in_progress", "conclusion": None}
         for jobs, code, said in (
                 ([done("hive / plan"), done("hive / record"), done("hive / judge"), done("hive / apply"), waiting], 0,
                  "OK the first run ended well: https://github.com/Owner/toyBee/actions/runs/77 (its last job, next, waits to ask for the following run: nothing to do)"),
@@ -45326,7 +45374,9 @@ if bare == repo and method == "GET":''')
                 # job of the run, a signal's, is not the hive's part)
                 ([done("the run / plan"), done("the run / judge"), done("the run / apply"), done("tell / signal", "failure"),
                   {"name": "ask-next / next", "status": "in_progress", "conclusion": None}], 0, "OK the first run ended well"),
-                ([done("next / plan"), done("next / apply"), done("hive / record")], 1, "WRONG the first run has not ended after 0 minutes")):
+                ([done("next / plan"), done("next / apply"), done("hive / record")], 1, "WRONG the first run has not ended after 0 minutes"),
+                # (next's machine lost: next.yml's job again takes its wait, and the hive's jobs still say how the run went)
+                ([done("hive / plan"), done("hive / record"), done("hive / judge"), done("hive / apply"), lost, once_more], 0, "OK the first run ended well")):
             with self.subTest(jobs=[(job["name"], job["conclusion"]) for job in jobs]):
                 self.setUp()
                 state = self.github()

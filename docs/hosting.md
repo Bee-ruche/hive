@@ -1167,15 +1167,34 @@ Its parts:
 - `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs. 0,
   the input's default, asks for nothing, and so does a value outside those bounds (with a warning in the run's log).
 
+**When GitHub loses the machine that waits.** The wait is long, and GitHub may lose the hosted runner meanwhile
+(« The hosted runner lost communication with the server », or « GitHub Actions has encountered an internal error »):
+`next` then asks for nothing, and the project waits for GitHub's schedule, which comes late (measured on 23 and 24
+December 2026: 14 gaps of more than 90 minutes in 19 days, over eight projects). So `next.yml` holds
+a second job, `again`, which needs `next` and does the same thing once more, with the same two steps, written twice in
+the file (a test holds the two copies equal), the same permission, `continue-on-error` and time:
+
+- Each step that ends on purpose, also one that warns and asks for nothing, first writes the output `ended`; a machine
+  lost, or a job stopped at its time limit, writes none. `again` runs when `needs.next.outputs.ended` is not there, and
+  not by `needs.next.result`, which `continue-on-error` leaves uncertain.
+- `!cancelled()` in its `if`: a run a person cancels still asks for nothing.
+- Its wait is counted from the run's start, as `next`'s: what is already past is not waited again, so that it never
+  makes a quick loop.
+- Where `next` had asked and was then lost, the run it asked for waits behind this one, in the caller's concurrency
+  group: it is not over, so `again` sees it and asks for none.
+- In a run where `next` came to its end, `again` is skipped: it shows in the run as `next / again`, not run.
+- Where `again` does run, the run lasts longer: with a long run and both jobs near their time it could pass six hours,
+  after which the other runs count it as a ghost.
+
 **Why a workflow of its own, and not an input of `run.yml`.** GitHub checks, when a run starts and before any job's
 `if` is read, that no job of a called workflow asks for more than its caller gives it. A job of `run.yml` that asked
 for `actions: write` would therefore turn every caller that does not give it into a startup failure: no job would run,
 whatever the input said. A workflow of its own leaves `run.yml` and its callers as they were: a project that does not
 add the job runs as before. It is the page's reason too ("The project's page, after each run", below).
 
-What the job does, in two steps. The first, as every job of the run and of the page does, stops the job unless this
-workflow is at a full commit of its own repository's main branch (`job.workflow_repository`, `job.workflow_sha`,
-and GitHub's compare API, asked of that repository three times at most, 10 then 20 seconds apart): a commit that main
+What the job `next` does, in two steps. The first, as every job of the run and of the page does, stops the job
+unless this workflow is at a full commit of its own repository's main branch (`job.workflow_repository`,
+`job.workflow_sha`, and GitHub's compare API, asked of that repository three times at most, 10 then 20 seconds apart): a commit that main
 does not hold asks for nothing. It takes no code of the hive's, so it reads no address file. An API that answers none of the three times stops the job too, with an
 error annotation in the run's log and a line in the job's summary saying that the chain of next runs stopped there.
 The second:
@@ -1211,7 +1230,7 @@ The second:
 
 Each of those questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
-chain again). The step ends with 0 whatever happened, and the job has `continue-on-error`, so that a timeout, or the
+chain again). The step ends with 0 whatever happened, and each job has `continue-on-error`, so that a timeout, or the
 first step stopping the job, cannot turn the run red either: this job never fails a run.
 
 What it can and cannot do:
@@ -1242,8 +1261,9 @@ What it can and cannot do:
 `next_minutes` (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
 `workflow_dispatch` for the chain's). When they stop coming:
 
-1. Open the latest run, its job `next / next`, and its step: its last line that starts with `next run:` says what
-   it did. « asked for the next run of ... » means the chain went on, and the next run is GitHub's to start; « a run
+1. Open the latest run, its job `next / next` (or `next / again`, where it ran), and its step: its last line that
+   starts with `next run:` says what it did.
+   « asked for the next run of ... » means the chain went on, and the next run is GitHub's to start; « a run
    of ... already waits or runs (<id> <status>) » means another run took its place; a warning says why none was
    asked (GitHub did not answer, a value it does not take, a ghost run). No `next` job in the run means its `if`
    skipped it (the branch, in both `if` lines) or a person cancelled the run; `hive.py doctor` says the first
@@ -1606,7 +1626,11 @@ on GitHub yet.
     group keeps one waiting and cancels the other;
   - that cancelling a run while its `next` job waits lets a run started by hand begin at once;
   - what a ghost run looks like in the list of runs (its status, its `created_at`), and whether one holds the
-    concurrency group, so that the run the job asks for waits behind it until a person cancels it.
+    concurrency group, so that the run the job asks for waits behind it until a person cancels it;
+  - for the job `again` (written 24 December 2026): that it runs after GitHub loses `next`'s machine, also where GitHub
+    marks that job cancelled after an internal error (`!cancelled()` is about the run), how long GitHub takes to say the
+    machine is lost, and that the output `ended` written by a step that then ends with 1 reaches `again` (if not, `again`
+    makes the same first check and stops there too, or goes on if GitHub's API answers by then).
 
   Its first trial is a test project's first run after its lead adds the job.
 
