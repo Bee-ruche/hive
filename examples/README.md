@@ -18,10 +18,26 @@
   project's, with its own default branch. Beside it, `.github/workflows/judge-check.yml`: the reference for such a
   project's own check of its judge ([docs/reference-judge.md](../docs/reference-judge.md), "The project's judge check");
   `TestTheReferenceJudgeCheckExample` holds it.
-- `tests-project/`: the settings and tasks of a project whose judge is of the fifth kind ([docs/tests-judge.md](../docs/tests-judge.md)),
-  the kind's own toy (`tools/judge/tests/tests_toy/`, a small expression library in C) as its repository would hold it: each task one
-  new case file. Beside it, `.github/workflows/judge-check.yml`: the reference for such a project's own check of its judge
-  ([docs/tests-judge.md](../docs/tests-judge.md), "The project's judge check"); `TestTheTestsJudgeCheckExample` holds it.
+- `tests-project/`: what a project whose judge is of the fifth kind holds ([docs/tests-judge.md](../docs/tests-judge.md)),
+  with a small expression library in C in place of yours: each task one new case file. `TestTheTestsJudgeCheckExample`
+  (tools/hive/test_hive.py) and `TestTheExampleProject` (tools/judge/tests/test_tests.py) hold it. To start from it,
+  copy the whole folder, hidden files included (`cp -R examples/tests-project/. <your clone>/`; where you have a
+  `README.md`, `AGENTS.md` or `.gitattributes` of your own, merge them, the last with `cases/*.case -text`), and
+  `project/.github/workflows/hive.yml` beside its judge check. Then replace:
+  - `lib/` with your library, and `bee/tests/driver.c` with your driver;
+  - in `bee/tests/project.json`, their files, the C standard and the bounds; at the top of `bee/check.sh`, the same;
+  - in `hive/project.json`, the project's name, its repository, your account's number (`members.only`) and the paths
+    protected; the same paths in `guarded`, in `bee/sandbox/sans-docker.sh`; in `bee/sandbox/Dockerfile`, what your
+    check needs more;
+  - `cases/` with your first cases (`sh bee/check.sh case INPUT NAME`, each answer read by you), and `hive/tasks.jsonl`
+    with your tasks;
+  - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on an input no case of `cases/` holds
+    (`known-failure.reason` stays);
+  - `AGENTS.md` with your library's words; in `.github/workflows/judge-check.yml`, your two branches under `push`
+    (its forty zeros stay until the pin).
+
+  Write yourself what it does not hold: `hive/charter.md` and your `LICENSE`. Commit `bee/sandbox/sans-docker.sh`
+  executable (`git update-index --chmod=+x`, on Windows).
 
 Each example folder holds a hidden `.github/workflows/` folder (`ls -a` shows it): the caller `hive.yml` in `project/`
 and `page/`, the judge check `judge-check.yml` in `project/`, `reference-project/` and `tests-project/`, the watchdog `watchdog.yml` in

@@ -4,6 +4,7 @@
   python3 tools/judge/tests/test_tests.py                        the reading, the mutants, and whole judgements on the toy
                                                              project (tools/judge/tests/tests_toy/) with the kind's own commands
                                                              run here, without Docker (gcc and gcov needed: skipped without)
+                                                             The same on examples/tests-project/, the files an architect copies.
   BEE_JUDGE_INTEGRATION=1 python3 tools/judge/tests/test_tests.py + whole judgements in the judge's containers (Docker, and root
                                                              or sudo -n for the bounded folders)
 
@@ -31,6 +32,7 @@ import tests  # noqa: E402
 from reading import JudgeError, Refusal  # noqa: E402
 
 TOY = HERE / "tests_toy"
+EXAMPLE = HERE.parents[2] / "examples/tests-project"
 MANIFEST = json.loads((TOY / "bee/tests/project.json").read_text())
 COMPILERS = bool(shutil.which("gcc") and shutil.which("gcov"))
 CONTAINERS = os.environ.get("BEE_JUDGE_INTEGRATION") == "1" and shutil.which("docker")
@@ -918,6 +920,56 @@ BUGS = {"folder": "bugs", "most": 50, "references": [], "differences": 0}
 
 def bug(given):
     return tests.frame_bug(given.encode())
+
+
+@unittest.skipUnless(COMPILERS, "gcc and gcov are needed to build and play the example")
+class TestTheExampleProject(unittest.TestCase):
+    """examples/tests-project/, what an architect copies to start a project of this kind: its files agree, so that its
+    tip is accepted, its known failure and a second copy of a case are refused for their reason, each of its tasks has a
+    case the judge takes, and its bees' quick check passes and fails as it says."""
+
+    judge = TestWholeJudgements.judge
+
+    def setUp(self):
+        TestWholeJudgements.setUp(self)
+        shutil.rmtree(self.tip)
+        shutil.copytree(EXAMPLE, self.tip)
+
+    def test_the_tip_is_sound_and_its_known_failure_and_a_copy_of_a_case_are_refused(self):
+        code, report = self.judge(itself=True)
+        self.assertEqual((code, report.get("cases")), (0, 3), report)
+        known = (EXAMPLE / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes()
+        code, report = self.judge("wrong-sum", known)
+        self.assertEqual(code, 1, report)
+        self.assertIn((EXAMPLE / "bee/judge/known-failure.reason").read_text().strip(), report["reason"])
+        code, report = self.judge("add-again", (EXAMPLE / "cases/add.case").read_bytes())
+        self.assertEqual(code, 1, report)
+        self.assertIn("the same input as the tip's case add", report["reason"])
+
+    def test_each_of_its_tasks_has_a_case_the_judge_takes(self):
+        answers = {"cases/sum-overflow.case": ("2147483647+1", "error: overflow\n"),
+                   "cases/too-deep.case": ("-" * 33 + "1", "error: too deep\n"),
+                   "cases/remainder.case": ("7%4", "3\n")}
+        tasks = [json.loads(line) for line in (EXAMPLE / "hive/tasks.jsonl").read_text().splitlines()]
+        self.assertEqual([task["files"] for task in tasks], [[name] for name in answers])
+        for name, (given, answer) in answers.items():
+            with self.subTest(name):
+                code, report = self.judge(Path(name).stem, case(given, answer))  # (each from the example's own tip)
+                self.assertEqual(code, 0, report)
+
+    def test_its_quick_check_passes_on_its_cases_writes_one_and_fails_on_a_wrong_one(self):
+        def check(*words):
+            return subprocess.run(["sh", "bee/check.sh", *words], cwd=self.tip, capture_output=True, text=True, timeout=120)
+        ran = check()
+        self.assertEqual((ran.returncode, ran.stdout.count("ok   cases/")), (0, 3), ran.stdout + ran.stderr)
+        (self.tmp / "input").write_text("2147483647+1")
+        ran = check("case", str(self.tmp / "input"), "sum-overflow")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual((self.tip / "cases/sum-overflow.case").read_bytes(), case("2147483647+1", "error: overflow\n"))
+        shutil.copy(EXAMPLE / "bee/judge/known-failure/cases/wrong-sum.case", self.tip / "cases")
+        ran = check()
+        self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
+        self.assertIn("FAIL cases/wrong-sum.case", ran.stdout)
 
 
 class TestTheBugsManifest(unittest.TestCase):

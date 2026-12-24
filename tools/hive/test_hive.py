@@ -12846,7 +12846,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
     """examples/tests-project/.github/workflows/judge-check.yml (docs/tests-judge.md, "The project's judge check"): every
     check fails the job, it reads only and holds no secret, its judge is the one the caller runs, it asks tests.py what
     the run asks (the tip against itself, the time of a judgement less REFERENCE_MARGIN), and its known failure (one case
-    file under bee/judge/known-failure/) is refused for its own reason; the toy holds such a known failure."""
+    file under bee/judge/known-failure/) is refused for its own reason; the toy holds such a known failure, and so does
+    the example, whose files agree."""
 
     ROOT = TestTheRunWorkflow.ROOT
 
@@ -12880,15 +12881,50 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         self.assertIn("hive.REFERENCE_MARGIN", self.text)
         self.assertIn('ref: "0000000000000000000000000000000000000000"', self.text)
 
-    def test_the_toy_holds_a_known_failure_the_judge_refuses_for_its_answer(self):
-        toy = REGISTRY / "tools/judge/tests/tests_toy"
-        held = sorted(p.relative_to(toy / "bee/judge/known-failure").as_posix() for p in (toy / "bee/judge/known-failure").rglob("*") if p.is_file())
-        self.assertEqual(held, ["cases/wrong-sum.case"])
+    def test_the_toy_and_the_example_hold_a_known_failure_the_judge_refuses_for_its_answer(self):
         module = hive.judge_module(REGISTRY, "tests/tests")
-        manifest = module.check_manifest(json.loads((toy / "bee/tests/project.json").read_text()))
-        given, status, answer = module.parse_case((toy / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes(), manifest, ValueError, "x")
-        self.assertEqual((given, status, answer), (b"2147483647+1", 0, b"-2147483648\n"), "the library answers « error: overflow »")
-        self.assertEqual((toy / "bee/judge/known-failure.reason").read_text().strip(), "its expected answer is not the library's")
+        for folder in ("tools/judge/tests/tests_toy", "examples/tests-project"):
+            with self.subTest(folder):
+                project = REGISTRY / folder
+                held = sorted(p.relative_to(project / "bee/judge/known-failure").as_posix() for p in (project / "bee/judge/known-failure").rglob("*") if p.is_file())
+                self.assertEqual(held, ["cases/wrong-sum.case"])
+                manifest = module.check_manifest(json.loads((project / "bee/tests/project.json").read_text()))
+                given, status, answer = module.parse_case((project / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes(), manifest, ValueError, "x")
+                self.assertEqual((given, status, answer), (b"2147483647+1", 0, b"-2147483648\n"), "the library answers « error: overflow »")
+                self.assertEqual((project / "bee/judge/known-failure.reason").read_text().strip(), "its expected answer is not the library's")
+
+    def test_the_examples_files_agree(self):
+        # What needs no compiler (whole judgements of the example: tools/judge/tests/test_tests.py): the files the
+        # manifest names are there and protected, the cases are read, no task's file is in the tip, and the bees' quick
+        # check names what the manifest names.
+        example = REGISTRY / "examples/tests-project"
+        module = hive.judge_module(REGISTRY, "tests/tests")
+        manifest = module.check_manifest(json.loads((example / "bee/tests/project.json").read_text()))
+        config = json.loads((example / "hive/project.json").read_text(encoding="utf-8"))
+        for name in (*manifest["library"], *manifest["driver"], "lib/calc.h", "bee/tests/project.json", "bee/check.sh", "bee/sandbox/Dockerfile", "bee/sandbox/sans-docker.sh",
+                     "AGENTS.md"):
+            self.assertTrue((example / name).is_file() and hive.matches(name, config["protected"]), name)
+        cases = sorted((example / manifest["cases"]).iterdir())
+        for path in cases:
+            self.assertFalse(hive.matches(f"{manifest['cases']}/{path.name}", config["protected"]), path.name)
+            module.parse_case(path.read_bytes(), manifest, ValueError, path.name)
+        for line in (example / "hive/tasks.jsonl").read_text(encoding="utf-8").splitlines():
+            (name,) = json.loads(line)["files"]
+            self.assertTrue(name.startswith(manifest["cases"] + "/") and not (example / name).exists(), name)
+        self.assertEqual(config["check"], "sh bee/check.sh")
+        self.assertEqual(config["limits"]["file_bytes"], manifest["case_bytes"])
+        check = (example / "bee/check.sh").read_text(encoding="utf-8")
+        for line in (f'LIBRARY="{" ".join(manifest["library"])}"', f'DRIVER="{" ".join(manifest["driver"])}"',
+                     f'INCLUDE="{" ".join("-I" + folder for folder in manifest["include"])}"', f'CASES={manifest["cases"]}',
+                     f'STD={manifest["std"]}', f'CASE_BYTES={manifest["case_bytes"]}', f'ANSWER_BYTES={manifest["answer_bytes"]}'):
+            self.assertIn(f"
+{line}
+", check)
+        self.assertIn(f"at least {manifest['floor']} lines", (example / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn(f"The file is {manifest['case_bytes']} bytes at most, the answer {manifest['answer_bytes']}.", (example / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertEqual((example / ".gitattributes").read_text(encoding="utf-8").splitlines()[-1], "* -text")
+        guarded = re.search(r"^guarded=\((.*)\)$", (example / "bee/sandbox/sans-docker.sh").read_text(encoding="utf-8"), re.M).group(1).split()
+        self.assertEqual({pattern.split("/")[0] for pattern in config["protected"]} - set(guarded), set(), "the sandbox guards what the project protects")
 
     def test_what_the_hive_gives_the_judge_is_one_value_a_line(self):
         # The step that writes given.txt, run on a tip of its own: a folder of the cases that holds a line break (which

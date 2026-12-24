@@ -747,10 +747,10 @@ What to weigh:
   shown to fail at the tip by a run of the judge: it rests on the architect's word (`--failing`, `docs/cutter.md`, "The
   proof at the tip"). Its play containers start as root with no capability but `SETUID` and `SETGID`, so that each run
   is a user of its own (`docs/tests-judge.md`, "Who writes what"). The kind brings no check for the sandbox (the `proof`
-  kind's `/hive/proof-check.sh` has no counterpart here): the architect writes `bee/check.sh` themselves, the
-  project's `check`, which runs the library on an input in the sandbox as the example's tasks ask
-  (`examples/tests-project/`), and `AGENTS.md`, which tells the bees how, meant for every volunteer (above, « Write no
-  file for an agent »); both protected, before the first run.
+  kind's `/hive/proof-check.sh` has no counterpart here): the project holds its own, `bee/check.sh`,
+  and `AGENTS.md`, which tells the bees how, meant for every volunteer (above, « Write no file for an agent »). **Start
+  by copying `examples/tests-project/`**: a small C library of its own with its manifest, driver, first cases, `check.sh`,
+  `AGENTS.md`, sandbox and known failure; `examples/README.md` says what to replace.
 - **A library whose bugs should be found** (the same library and driver): the `tests` kind with `bugs` in its manifest
   (`docs/tests-judge.md`, "The bugs level"). A bee's input is accepted where gcc's sanitizers report a memory error or an
   undefined behaviour in the library, or, with two references the architect writes apart from the library, where both give
@@ -1017,7 +1017,8 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    project's judge check"), whose known failure is the files of one unit; for `relay` and `proof`, the same shape,
    with the judge's command line as the run gives it (`tools/judge/relay.py`, `tools/judge/proof.py`); for a `tests`
    judge, `examples/tests-project/.github/workflows/judge-check.yml` (`docs/tests-judge.md`, "The project's judge
-   check"), whose known failure is one case file. To write in the
+   check"), whose known failure is one case file
+   (`examples/tests-project/` holds one for its library: write yours). To write in the
    copy: `<published>` and `<branch>` under `push`, and a known failure, the files of a candidate the judge must refuse
    under `bee/judge/known-failure/` with words of its refusal's reason in `bee/judge/known-failure.reason` (the reason
    the judge really gives: a `reference` answer longer than the reference's is `output too large`, not `its answers

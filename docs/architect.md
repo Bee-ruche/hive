@@ -308,7 +308,9 @@ cutter: [cutter.md](cutter.md), "The backlog and the charter"), the first tasks 
 `.github/workflows/hive.yml` with its forty zeros kept until the first run, the judge's files and the workers'
 sandbox (`bee/sandbox/sans-docker.sh`), the project's check of its judge (copied from
 `examples/project/.github/workflows/judge-check.yml` for a common judge, from
-`examples/reference-project/.github/workflows/judge-check.yml` for a `reference` one, its forty zeros kept too), the
+`examples/reference-project/.github/workflows/judge-check.yml` for a `reference` one, its forty zeros kept too; for a
+`tests` one, start by copying the whole of `examples/tests-project/`, which holds the judge's files and the sandbox too:
+[examples/README.md](../examples/README.md) says what to replace), the
 branch the hive writes, and the branch `hive-state`. The repository
 belongs to your personal account, where you work as its owner from its own branches `hive-own/hive/...` (GitHub lets
 no account fork its own repository: [join.md](join.md), "The project's owner, as its own bee"), or to an organization,
