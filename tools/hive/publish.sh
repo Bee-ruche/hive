@@ -55,15 +55,16 @@ line() {  # line WORD ITEM "name=value…" "hint" CODE: the one line, then the e
 refused() { line REFUSED publish "" "$1" 2; }
 # The orders the gate reads, from hive/controller.json as GitHub gives it (base64): « <publish> <paused> », each its
 # default where the file does not name it, only for a file hive.py orders takes whole (controller_orders: CONTROLLER_ORDERS'
-# keys and values, alarm_hours a whole number within CONTROLLER_ALARM, CONTROLLER_BYTES at most, no key said twice: the
+# keys and values, alarm_hours a whole number within CONTROLLER_ALARM (no zero first), CONTROLLER_BYTES at most, the object
+# first (no byte order mark), no key said twice: the
 # keys GitHub's text names counted against the object's, as no value of a known order holds a quote or a colon);
 # « invalid » for anything else. TestThePublishStep holds its lists to hive.py's.
 ORDERS_JQ='try ((.content | gsub("\n"; "") | @base64d) as $t | ($t | fromjson) as $o | {"publish": ["yes", "no"], "revert": ["yes", "no"], "cut": ["yes", "no"], "recut_released": ["ask", "yes"], "records_cross": ["yes", "no"], "regressions": ["yes", "no"], "pin": ["ask", "yes"], "measure": ["ask", "no"], "report": ["daily", "off"], "paused": ["no", "yes"]} as $v | [1, 168, 65536] as $alarm
-  | if ($t | utf8bytelength) > $alarm[2] or ($o | type) != "object" then "invalid"
+  | if ($t | utf8bytelength) > $alarm[2] or ($o | type) != "object" or ($t | test("^[ \\t\\r\\n]*\\{") | not) then "invalid"
     elif ([$t | scan("\"(?:[^\"\\\\]|\\\\.)*\"\\s*:")] | length) != ($o | keys | length) then "invalid"
     elif any($o | to_entries[]; .key != "alarm_hours" and (.value as $x | ($v[.key] // []) | any(. == $x) | not)) then "invalid"
     elif ($o | has("alarm_hours")) and (($o.alarm_hours | type) != "number" or $o.alarm_hours < $alarm[0] or $o.alarm_hours > $alarm[1]
-         or ($t | test("\"alarm_hours\"\\s*:\\s*[0-9]+\\s*[,}]") | not)) then "invalid"
+         or ($t | test("\"alarm_hours\"\\s*:\\s*[1-9][0-9]*\\s*[,}]") | not)) then "invalid"
     else [(if ($o | has("publish")) then $o.publish else "yes" end), (if ($o | has("paused")) then $o.paused else "no" end)] | join(" ") end) catch "invalid"'
 
 project="" sha="" merge=0 own=0 workflow="hive.yml"

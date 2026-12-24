@@ -36747,7 +36747,10 @@ sys.exit(done.returncode)
                            (json.dumps({"publish": "yes", "paused": "no\nx"}).encode(), False), (json.dumps({"revert": "maybe"}).encode(), False),
                            (json.dumps({"pin": "no"}).encode(), False), (json.dumps({"alarm_hours": 0}).encode(), False),
                            (json.dumps({"alarm_hours": hive.CONTROLLER_ALARM[2] + 1}).encode(), False), (b'{"alarm_hours": 6.0}', False),
-                           (b'{"alarm_hours": "6"}', False), (b'{"alarm_hours": true}', False), (b'{"publish": {"publish": "yes"}}', False), (long, False)):
+                           (b'{"alarm_hours": "6"}', False), (b'{"alarm_hours": true}', False), (b'{"publish": {"publish": "yes"}}', False), (long, False),
+                           # (what jq alone takes, or could: a number with a zero first, a byte order mark, text after the object)
+                           (b'{"alarm_hours": 06}', False), (b"\xef\xbb\xbf" + json.dumps(whole).encode(), False),
+                           (b'{"publish": "yes"} {}', False), (b'{"publish": "yes"} x', False), (b' \t\r\n{"publish": "yes"}\n', True)):
             with self.subTest(raw=raw[:60]):
                 self.assertEqual(hive.controller_orders(raw)[0] is not None, taken, "the case is hive.py's own reading")
                 got, said, asked = self.publish({**world, **self.live(raw=raw)}, "--project", self.P, "--sha", S, controller=passed)
