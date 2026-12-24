@@ -11436,7 +11436,7 @@ def read_public_state(repository, folder, allow_local=False):
     except HiveError:
         raise Unread("settings") from None
     try:
-        data = blob_at(folder, commits[1], LEDGER_FILE, most=LEDGER_BYTES)
+        data = blob_at(folder, commits[1], LEDGER_FILE, most=STATE_BYTES)  # (any listed project's: the smaller bound)
         (folder / "state").mkdir()
         (folder / "state" / LEDGER_FILE).write_bytes(data or b"")  # (no ledger yet: a project before its first run)
         ledger = Ledger(folder / "state")
@@ -12209,12 +12209,12 @@ def doctor_ledger(repo, state):
 
 
 def ledger_large(ledger):
-    """What the doctor and « due » say of a ledger past half of what the hive reads (LEDGER_BYTES), or None."""
+    """What the doctor and « due » say of a ledger past half of what the home page reads (STATE_BYTES), or None."""
     size = getattr(ledger, "size", 0)  # (set by doctor_ledger)
-    if size < LEDGER_BYTES // 2:
+    if size < LEDGER_NOTED:
         return None
-    return (f"the ledger holds {size} bytes, half or more of the {LEDGER_BYTES} the hive reads: past them nothing is published; "
-            "no rotation exists yet: tell the person")
+    return (f"the ledger holds {size} bytes: past {STATE_BYTES} the project leaves the home page, past {LEDGER_BYTES} no cut is "
+            "published; no rotation exists yet: tell the person")
 
 
 def yaml_word(text):
@@ -18259,7 +18259,7 @@ def due(out, args, project, repo):
     out.say("NOTE", "read", [("published", seen.commit), ("branch", hive_tip or "none"), ("state", seen.state or "none"), ("lines", count),
                              ("since", since)])
     if ledger_large(seen.ledger):
-        out.say("NOTE", "ledger", [("bytes", seen.ledger.size), ("most", LEDGER_BYTES)], ledger_large(seen.ledger))
+        out.say("NOTE", "ledger", [("bytes", seen.ledger.size), ("most", STATE_BYTES)], ledger_large(seen.ledger))
     if not is_sha(hive_tip):
         out.say("CANNOT", "branch", hint="the clone holds no branch of the hive's own (the settings' branch): take a fresh clone")
         return since
@@ -18707,9 +18707,11 @@ DELAY_FRESH_DAYS = 7  # how lately: the days measured_estimate reads
 STATE_BYTES = 16 << 20  # a file of the hive's state larger than this is not read
 # ... but the ledger, which only grows (no rotation), and the feed, which lists every task (tasks.jsonl, 16 MiB at most,
 # bounds it), for every reader of theirs: a 2 GB container can hold such a ledger parsed (an estimate, not measured), and
-# GitHub takes no file of 100 MB in a push. The doctor and « due » say when a ledger is past half of the bound.
+# GitHub takes no file of 100 MB in a push. The home page and « health », which read any listed project, keep
+# STATE_BYTES; the doctor and « due » say when a ledger is past half of that.
 # (watchdog.sh: FEED_BYTES.)
 LEDGER_BYTES = 64 << 20
+LEDGER_NOTED = STATE_BYTES // 2
 CONFIG_BYTES = 64 << 10  # nor a clone's .git/config larger than this
 PACKED_LINE_BYTES = 1024  # a line of its .git/packed-refs is read this many bytes at a time (a commit id and a reference's name)
 OBJECT_BYTES = 64 << 20  # a commit or a folder of the clone larger than this is not read (the hive's own bound on a folder's listing)

@@ -25363,17 +25363,17 @@ class TestTheDoctor(Base):
         self.assertIn("5 listed, 4 left to do, 3 open, 1 dealable now", self.text(lines, "tasks"))
         self.assertIn("its ledger holds 1 line(s)", self.text(lines, "hive-state"))
 
-    def test_a_ledger_past_half_of_what_the_hive_reads_is_said_beside_the_ok_line(self):
+    def test_a_ledger_past_half_of_what_the_home_page_reads_is_said_beside_the_ok_line(self):
         self.healthy()
         deal = {"type": "deal", "task": "toy-0001", "member": "bob", "member_id": 102, "repo_id": 202, "at": "2026-11-12T11:00:00Z",
                 "until": "2026-11-12T14:00:00Z", "run": "a" * 32}
         self.state_branch(json.dumps(deal) + "\n")
         size = len(json.dumps(deal)) + 1
-        for most, words in ((2 * size + 2, ["OK"]), (2 * size, ["OK", "NOTE"]), (size - 1, ["WRONG"])):
-            with self.subTest(most=most), mock.patch.object(hive, "LEDGER_BYTES", most):
+        for noted, most, words in ((size + 1, size, ["OK"]), (size, size, ["OK", "NOTE"]), (size, size - 1, ["WRONG"])):
+            with self.subTest(noted=noted, most=most), mock.patch.object(hive, "LEDGER_NOTED", noted), mock.patch.object(hive, "LEDGER_BYTES", most):
                 _, lines = self.doctor()
                 self.assertEqual([word for word, _ in self.said(lines, "hive-state")], words, lines)
-                self.assertEqual("half or more" in self.text(lines, "hive-state"), "NOTE" in words, lines)
+                self.assertEqual("leaves the home page" in self.text(lines, "hive-state"), "NOTE" in words, lines)
 
     def test_a_ledger_the_hive_cannot_count_is_said_and_the_tasks_counted_as_on_an_empty_one(self):
         self.healthy()
@@ -36455,11 +36455,11 @@ class TestWhatIsDue(Base):
         self.assertEqual(kept, [f"cut:{n}" for n in range(4, 11)] + ["tick:1765500000"],
                          "a cut's pull request and failed ticks, which due never prints, are kept (eight at most); a task's key, not printed, is not")
 
-    def test_a_ledger_past_half_of_what_the_hive_reads_is_noted(self):
+    def test_a_ledger_past_half_of_what_the_home_page_reads_is_noted(self):
         ledger = self.verdict("toy-0001", result="refused", reason="not_green")
         self.quiet_project(ledger)
-        for most, said in ((2 * len(ledger) + 2, []), (2 * len(ledger), [{"bytes": str(len(ledger)), "most": str(2 * len(ledger))}])):
-            with self.subTest(most=most), mock.patch.object(hive, "LEDGER_BYTES", most):
+        for noted, said in ((len(ledger) + 1, []), (len(ledger), [{"bytes": str(len(ledger)), "most": str(hive.STATE_BYTES)}])):
+            with self.subTest(noted=noted), mock.patch.object(hive, "LEDGER_NOTED", noted):
                 _, lines = self.due()
                 self.assertEqual([fields for _, item, fields in self.items(lines, "NOTE") if item == "ledger"], said, lines)
 
