@@ -374,7 +374,8 @@ An item whose role failed so in two sessions whose own AI did not fail is taken 
 count as one item: `due` names the newest, whose diff holds those before it): `role.sh`
 answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
 thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
-item, another digest or `controller.sh retry` forgets its count (`.role-failures`).
+item, another digest, `controller.sh retry` or, for the acceptances, `controller.sh release` forgets its count
+(`.role-failures`).
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.

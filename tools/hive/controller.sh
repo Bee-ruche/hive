@@ -598,6 +598,12 @@ case "$command" in
     echo "the commit $1: ${held:-nothing held by this machine}"
     confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
     mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
+    # (the acceptances' role failures, one item whatever commit each names, forgotten: a later one may try twice again)
+    if [ -f "$base.role-failures" ] && [ ! -L "$base.role-failures" ]; then
+      rm -f "$base.role-failures.new"
+      (umask 077 && grep -a -v -E '^[1-9] accept ' "$base.role-failures" > "$base.role-failures.new")
+      [ $? -le 1 ] && mv -f "$base.role-failures.new" "$base.role-failures" || stop "the release is written, but not the role failures' count"
+    fi
     echo "released: $1" ;;
   retry)  # (an item told, its key in due's arguments: taken out at the next tick, which then wakes the session for it again;
     # no yes asked: it only lets the session try again what the orders already allow it to)

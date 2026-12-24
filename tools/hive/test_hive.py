@@ -43032,6 +43032,19 @@ EOF
             with self.subTest(bad=bad):
                 self.assertEqual(self.tool("retry", self.P, bad, tty=False)[0], 2)
 
+    def test_release_forgets_the_acceptances_role_failures_alone(self):
+        """The acceptances count as one item, whatever commit each names: after a person's release, a count kept would fail
+        a much later acceptance at its first role failure. The other items' counts stay; no yes, nothing forgotten."""
+        kept = self.dir / "bee-ruche__toy.role-failures"
+        counts = f"2 accept {'0' * 64}\n2 pin {'0' * 64}\n"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(counts)
+        self.assertEqual(self.tool("release", self.P, "a" * 40, answer="no\n")[0], 2)
+        self.assertEqual(kept.read_text(), counts)
+        code, out, err = self.tool("release", self.P, "a" * 40)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(kept.read_text(), f"2 pin {'0' * 64}\n")
+
     def test_naming_a_private_check_shows_the_person_what_runs_on_their_machine(self):
         skeleton = (REGISTRY / "tools/hive/private-check.sh").read_text()
         filled = self.tmp / "toy.check"
