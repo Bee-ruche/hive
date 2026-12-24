@@ -65,11 +65,12 @@ let_go() {  # (the trap's) the lock let go, unless something its session started
   [ "$RUN_KEEP" = 1 ] || [ -z "$RUN_LOCK" ] || [ "$(head -n 1 "$RUN_LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$RUN_LOCK"
 }
 RUN_LOCK="" RUN_KEEP=0
-# (a role's mark, role.sh's: the item its role works on)
-MARKS='(accept:[0-9a-f]{12}|pin|cutter:(backlog|[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}))'
+# (a role's mark, role.sh's: the item its role works on. The acceptances are one item: due names the newest alone, whose range
+# holds the others' diffs, so that a count for each would start again at each acceptance and never reach the third)
+MARKS='(accept|pin|cutter:(backlog|[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}))'
 key_mark() {  # key_mark KEY: MARK, the mark of the role that works on the item of that key (empty: no role's)
   case "$1" in
-    accept:*) MARK="$1" ;;
+    accept:*) MARK=accept ;;
     pin:*) MARK=pin ;;
     backlog:*) MARK=cutter:backlog ;;
     stuck:*|released:*) MARK="cutter:${1#*:}" ;;
@@ -377,7 +378,7 @@ main() {
   if [ "$signedout" = 1 ] || { [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && { [ "$code" != 0 ] || ! grep -a -q '[^[:space:]]' "$base.reply"; }; }; then
     ai_failed=1
   fi
-  # (a role's AI that failed (role.sh's mark, a line each: accept:<commit, 12>, pin or cutter:<backlog or task>): the
+  # (a role's AI that failed (role.sh's mark, a line each: accept, pin or cutter:<backlog or task>): the
   # session counts as a failure of the AI's, and no key of that item is held, whatever the session says of it)
   role_failed=0 role_marks=""
   if [ -f "$base.role-ai-failed" ] && [ ! -L "$base.role-ai-failed" ]; then

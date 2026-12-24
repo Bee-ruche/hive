@@ -35,7 +35,7 @@ failed_line() {  # failed_line CANNOT|FAILED REASON: role.sh's own line for the 
   printf '%s role %s %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${role:-?}" "$1" "$2" >> "$base.role-errors"
 }
 item_mark() {  # the mark of what this role works on, as controller-run.sh reads it
-  case "$role" in reviewer) printf 'accept:%s' "${commit:0:12}" ;; pin-reader) printf pin ;; *) printf 'cutter:%s' "$item" ;; esac
+  case "$role" in reviewer) printf accept ;; pin-reader) printf pin ;; *) printf 'cutter:%s' "$item" ;; esac
 }
 stuck() {  # this item's role failed in two sessions whose own AI did not (controller-run.sh's word): the item's doing
   [[ " ${HIVE_CONTROLLER_STUCK:-} " == *" $(item_mark) "* ]]

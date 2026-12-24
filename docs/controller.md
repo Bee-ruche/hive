@@ -370,7 +370,8 @@ with its code (2 for no reply). A role's AI failed so when it ends in error or g
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
 spell of failures (once more if it turns into an AI not signed in, or from that into errors), the journal at each, and once more, in `.replies` and the
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
-An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third: `role.sh`
+An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third (the acceptances
+count as one item: `due` names the newest, whose diff holds those before it): `role.sh`
 answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
 thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
 item, another digest or `controller.sh retry` forgets its count (`.role-failures`).

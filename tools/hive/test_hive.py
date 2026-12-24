@@ -40399,7 +40399,7 @@ class TestTheRoles(unittest.TestCase):
                 code, told = self.role(said, *argv, more={**under, **more})
                 self.assertEqual(code, 11, told)
                 self.assertTrue(told.startswith("WAIT role reviewer: its AI failed: "), told)
-                self.assertEqual(mark.read_text(), f"accept:{self.C[:12]}\n")
+                self.assertEqual(mark.read_text(), "accept\n")
                 self.assertRegex(errors.read_text(), r"(?m)^\S+Z role reviewer CANNOT: ")
                 self.assertFalse((base / "bee-ruche__toy.reviewed" / self.C).exists())
         errors.unlink()
@@ -40417,19 +40417,19 @@ class TestTheRoles(unittest.TestCase):
         # (an item stuck, controller-run.sh's word: a CANNOT as before, told even within a spell; another still waits)
         errors.unlink(missing_ok=True)
         mark.unlink()
-        stuck = {**under, "FAKE_AI_EXIT": "1", "HIVE_CONTROLLER_AI_SPELL": "1", "HIVE_CONTROLLER_STUCK": f"pin accept:{self.C[:12]} "}
+        stuck = {**under, "FAKE_AI_EXIT": "1", "HIVE_CONTROLLER_AI_SPELL": "1", "HIVE_CONTROLLER_STUCK": "pin accept "}
         code, told = self.role("", *argv, more=stuck)
-        self.assertEqual((code, mark.read_text()), (2, f"stuck accept:{self.C[:12]}\n"), "the third strike, said to controller-run.sh")
+        self.assertEqual((code, mark.read_text()), (2, "stuck accept\n"), "the third strike, said to controller-run.sh")
         self.assertTrue(told.startswith("CANNOT role reviewer: "), told)
         mark.unlink()
         self.assertRegex(errors.read_text(), r"(?m)^\S+Z role reviewer CANNOT: ")
         self.assertIn("its AI ended in error; what it said last:", errors.read_text())
-        code, told = self.role("", *argv, more={**stuck, "HIVE_CONTROLLER_STUCK": "accept:000000000000 "})
-        self.assertEqual((code, mark.read_text()), (11, f"accept:{self.C[:12]}\n"), told)
+        code, told = self.role("", *argv, more={**stuck, "HIVE_CONTROLLER_STUCK": "pin cutter:backlog "})
+        self.assertEqual((code, mark.read_text()), (11, "accept\n"), told)
         mark.unlink()
         (self.bin / "ai").write_text('#!/bin/sh\nprintf \'%s\\n\' "$FAKE_SAID"\n')
         code, told = self.role(answer, *argv, more=under)
-        self.assertEqual((code, mark.read_text()), (0, f"ok accept:{self.C[:12]}\n"), told)
+        self.assertEqual((code, mark.read_text()), (0, "ok accept\n"), told)
         mark.unlink()
         (self.home / ".hive/controller/bee-ruche__toy.reviewed" / self.C).unlink()
         code, told = self.role("thoughts with no answer", *argv, more=under)
@@ -42194,14 +42194,13 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     def test_a_roles_ai_that_failed_holds_no_key_and_is_waited_for(self):
         digest = self.digest()
         state, misses = self.dir / "bee-ruche__toy.signedout", self.dir / "bee-ruche__toy.unjournaled"
-        said = "JOURNAL accept:cccccccccccc failed; accept:b5e06b132096 failed; pin:advised:f36693a84605 told"
+        said = "JOURNAL accept:cccccccccccc failed; pin:advised:f36693a84605 failed"
         code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, misses=True,
-                               more={"FAKE_AI_SAY": said, "FAKE_ROLE_FAILED": "accept:cccccccccccc\n", **self.DUES})
+                               more={"FAKE_AI_SAY": said, "FAKE_ROLE_FAILED": "accept\n", **self.DUES})
         self.assertEqual(code, 0, err)
         queued = self.file("told-new")
         self.assertNotIn("accept:cccccccccccc", queued, "its role's AI failed: no key held")
-        self.assertIn("accept:b5e06b132096", queued, "a failure for a reason in the material: as before")
-        self.assertIn("pin:advised:f36693a84605", queued)
+        self.assertIn(" pin:advised:f36693a84605\n", queued, "a failure for a reason in the material: as before")
         self.assertEqual(state.read_text().split()[0::3], ["1", "role"])
         self.assertEqual(self.file("replies").count("a role's AI FAILED"), 1)
         woken = len(self.told())
@@ -42238,7 +42237,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     def test_an_item_whose_role_failed_twice_is_stuck_and_the_others_wait_no_more(self):
         self.the_digest = digest = self.digest()
         state, kept = self.dir / "bee-ruche__toy.signedout", self.dir / "bee-ruche__toy.role-failures"
-        item, mark = "accept:cccccccccccc", "accept:cccccccccccc\n"
+        item, mark = "accept", "accept\n"
         self.assertEqual(self.roles(mark), ["(unset)"])
         self.assertEqual(kept.read_text(), f"1 {item} {digest}\n")
         # (the session's own AI failed: neither adds nor forgets)
@@ -42249,8 +42248,8 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(self.roles(mark), ["(unset)"])
         self.assertEqual(kept.read_text(), f"2 {item} {digest}\n")
         # (the third: role.sh is told, answers CANNOT and leaves no mark: the item failed, no wait for any other)
-        self.assertEqual(self.roles("", said=f"JOURNAL {item} failed"), [item])
-        self.assertIn(f" {item}\n", self.file("told-new"))
+        self.assertEqual(self.roles("", said="JOURNAL accept:cccccccccccc failed"), [item])
+        self.assertIn(" accept:cccccccccccc\n", self.file("told-new"))
         self.assertFalse(state.exists())
         woken = len(self.told())
         self.assertEqual(self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=self.DUES)[0], 0)
@@ -42262,6 +42261,25 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.roles("ok pin\n")
         self.assertFalse(kept.exists())
 
+    def test_a_role_that_fails_on_every_acceptance_reaches_the_third_strike_though_each_is_a_new_one(self):
+        # (due names the newest acceptance alone, whose range holds the others' diffs: one count for them all)
+        self.the_digest = digest = self.digest()
+        kept = self.dir / "bee-ruche__toy.role-failures"
+        for n, commit in enumerate(("a" * 12, "b" * 12, "d" * 12)):
+            due = {"FAKE_FORGE_LINE": f"DUE accept key=accept:{commit} task=toy-0002: a check"}
+            if n < 2:
+                self.assertEqual(self.roles("accept\n", said=f"JOURNAL accept:{commit} told", **due), ["(unset)"])
+                self.assertEqual(kept.read_text(), f"{n + 1} accept {digest}\n")
+                self.assertIsNone(self.file("told-new"), "its role's AI failed: no key held, taken up again")
+        self.assertEqual(self.roles("stuck accept\n", said=f"JOURNAL accept:{commit} failed", **due), ["accept"])
+        self.assertIn(f" accept:{commit}\n", self.file("told-new"))
+        self.assertIn(f"(the item accept:{commit} is FAILED: ", self.file("replies").split("\n== ")[0])
+        self.assertFalse(kept.exists())
+        # (a line of the count kept for one commit, as the version before wrote it, counts for nothing)
+        kept.write_text(f"2 accept:{commit} {digest}\n")
+        self.assertEqual(self.roles("accept\n", **due), ["(unset)"])
+        self.assertEqual(kept.read_text(), f"1 accept {digest}\n")
+
     def test_a_count_of_role_failures_that_does_not_read_sticks_nothing(self):
         self.the_digest = digest = self.digest()
         kept = self.dir / "bee-ruche__toy.role-failures"
@@ -42272,7 +42290,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         kept.write_text(bad)
         self.assertEqual(self.roles("cutter:backlog\n"), ["(unset)"])
         self.assertEqual(kept.read_text(), f"1 {cut} {digest}\n", "rewritten with what reads alone")
-        kept.write_text("".join(f"1 accept:{n:012x} {digest}\n" for n in range(60)))
+        kept.write_text("".join(f"1 cutter:toy-{n:04d} {digest}\n" for n in range(60)))
         state = self.dir / "bee-ruche__toy.signedout"
         state.unlink(missing_ok=True)
         self.roles("pin\n")
