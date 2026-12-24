@@ -29,5 +29,6 @@ The case file has one form, each line ending with one line feed, `n` and `m` cou
 
 The file is 8192 bytes at most, the answer 1024. It is taken when the library answers it as it says, when in one
 function it covers at least 2 lines, or 2 branches, that no case of the tree covers, and when it kills a mutant of the
-library that no case of the tree kills. A passing `bee/check.sh` says nothing of the last two. The whole rule:
+library that no case of the tree kills. A passing `bee/check.sh` says nothing of the last two, and does not count
+`steps` (`bee/tests/project.json`): an input over it passes there and is refused by the judge. The whole rule:
 `docs/tests-judge.md` of https://github.com/Bee-ruche/hive.

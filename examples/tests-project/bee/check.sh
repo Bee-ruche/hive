@@ -1,6 +1,7 @@
 #!/bin/sh
 # The project's check, run by a bee in its sandbox from the root of the clone. A quick look, not the judge: it does not
-# measure coverage or mutants. It builds in a folder of its own and writes nothing in the tree but what "case" names.
+# measure coverage or mutants, nor count "steps" (bee/tests/project.json): an input over it passes here and is refused by
+# the judge. It builds in a folder of its own and writes nothing in the tree but what "case" names.
 #
 #   sh bee/check.sh                     every case of cases/ is answered as it says, and the sanitizers are silent
 #   sh bee/check.sh try INPUT           the answer and status of the library on INPUT, plain and sanitized
@@ -32,7 +33,7 @@ export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:exitcode=86 UBSAN
 size() { wc -c < "$1" | tr -d ' '; }
 
 run() { # run BUILD INPUT: sets status; the answer in $build/out. Bounded in time and in what it writes.
-  ( ulimit -c 0; ulimit -f 4096; exec timeout -k 2 $RUN_SECONDS "$build/$1" < "$2" > "$build/out" 2> "$build/errors" )
+  ( ulimit -c 0; ulimit -f 4096 2> /dev/null; exec timeout -k 2 $RUN_SECONDS "$build/$1" < "$2" > "$build/out" 2> "$build/errors" )
   status=$?
 }
 

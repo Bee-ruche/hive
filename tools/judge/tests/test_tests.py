@@ -984,6 +984,17 @@ class TestTheExampleProject(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
         self.assertIn("FAIL cases/wrong-sum.case", ran.stdout)
 
+    def test_its_quick_check_is_quiet_where_a_lower_hard_limit_refuses_its_own(self):
+        import resource
+        hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+        low = 1536 * 1024  # (under the check's ulimit -f 4096, above what its build writes)
+        if hard != resource.RLIM_INFINITY and hard < low:
+            self.skipTest("this machine's own hard limit is lower")
+        ran = subprocess.run(["sh", "bee/check.sh"], cwd=self.tip, capture_output=True, text=True, timeout=120,
+                             preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (low, low)))
+        self.assertEqual((ran.returncode, ran.stdout.count("ok   cases/")), (0, 3), ran.stdout + ran.stderr)
+        self.assertNotIn("ulimit", ran.stderr)
+
     # A driver whose input's first byte chooses what goes wrong: what the quick check must not pass.
     TROUBLED_DRIVER = r'''#include <limits.h>
 #include <signal.h>
