@@ -176,7 +176,16 @@ if [ "$1" = -0 ] && [ -n "${STUB_KILL_EPERM:-}" ] && [ "$2" = "$STUB_KILL_EPERM"
 echo "kill: ($2): No such process" >&2
 exit 1
 STUBS
-chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill"
+# Another run that takes the project's lock over between the launcher's reading of it and its rename (STUB_MV_RETAKE: that
+# run's process number, written in the lock the first time it is renamed).
+cat > "$T/bin/mv" <<STUBS
+#!/usr/bin/env bash
+case "\${STUB_MV_RETAKE:-}:\$1" in
+  [0-9]*:*/locks/Bee-ruche/toy) [ -e "\$STUB_DIR/retaken" ] || { : > "\$STUB_DIR/retaken"; echo "\$STUB_MV_RETAKE" > "\$1/pid"; } ;;
+esac
+exec $(command -v mv) "\$@"
+STUBS
+chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill" "$T/bin/mv"
 
 cat > "$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
@@ -402,6 +411,8 @@ case "$role" in
       work=$(source_of /work); : > "$S/tool-saw"
       for seen in $STUB_TOOL_SEES; do [ ! -e "$work/$seen" ] || echo "$seen" >> "$S/tool-saw"; done
     fi
+    # (The project's lock taken over while this run goes on: STUB_LOCK_TAKEN, its new holder's process number.)
+    [ -z "${STUB_LOCK_TAKEN:-}" ] || echo "$STUB_LOCK_TAKEN" > "$HOME/.hive/locks/Bee-ruche/toy/pid"
     # (A link the tool removes, as hive.py's start removes a folder of the clone made a link: STUB_TOOL_RM.)
     [ -z "${STUB_TOOL_RM:-}" ] || rm -f "$(source_of /work)/$STUB_TOOL_RM"
     [ -z "${STUB_TOOL_OUT:-}" ] || cat "$STUB_TOOL_OUT"
@@ -2824,6 +2835,19 @@ mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo $$ > "$HOME/.hive/locks/Bee-r
 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a lock held, and the refused run leaves nothing of its own in it" eval \
   'refused 2 "another run of local.sh is going" && [ "$(ls -A "$HOME/.hive/locks/Bee-ruche/toy")" = pid ] && [ -z "$(ls -A "$HOME/.hive/locks/Bee-ruche" | grep -v "^toy$")" ]'
+rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
+# Two starts on one dead run's lock: the other takes it over between this one's reading and its rename. And a run whose
+# lock another took over leaves it there.
+mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo 999999 > "$HOME/.hive/locks/Bee-ruche/toy/pid"
+rm -f "$STUB_DIR/retaken"
+STUB_MV_RETAKE=$$ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "two starts on one stale lock: the second leaves the first's, and is refused" eval \
+  'refused 2 "another run of local.sh is going on this project (process $$" && nothing_ran && [ "$(cat "$HOME/.hive/locks/Bee-ruche/toy/pid")" = "$$" ] \
+   && [ "$(ls -A "$HOME/.hive/locks/Bee-ruche/toy")" = pid ] && [ "$(ls -A "$HOME/.hive/locks/Bee-ruche")" = toy ]'
+rm -rf "$HOME/.hive/locks/Bee-ruche/toy" "$STUB_DIR/retaken"
+STUB_LOCK_TAKEN=$$ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a leaving run whose lock was taken over leaves the successor's in place" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(cat "$HOME/.hive/locks/Bee-ruche/toy/pid")" = "$$" ]'
 rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 
 # The fourth review: the watchdog, a guarded link late in the list.

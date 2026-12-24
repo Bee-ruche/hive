@@ -974,6 +974,19 @@ DISK_WATCHER=""  # (the container Docker's disk is read through while a project'
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
 CLONER="" CLONING="" REFRESHER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
+# The two locks (a project's, the builder's) are folders that hold their run's process id.
+lock_line() { head -c 32 "$1" 2>/dev/null | tr -d '\r\n'; }
+# A lock judged a dead run's, set aside by one rename, as cutter.sh takes its lock over, and read again: <lock> <a name
+# aside> <the pid> <the time> it held when judged. It is removed if it still holds them; otherwise another run took it
+# over first, and it is put back, unless one stands there again.
+lock_aside() {
+  mv "$1" "$2" 2>/dev/null || return 0
+  if [ "$(lock_line "$2/pid")" = "$3" ] && [ "$(lock_line "$2/since")" = "$4" ]; then rm -rf "$2"
+  elif [ ! -e "$1" ] && mv "$2" "$1" 2>/dev/null && [ -e "$1/${2##*/}" ]; then
+    mv "$1/${2##*/}" "$2" 2>/dev/null  # (a rename onto a folder moves into it: moved back out)
+  fi
+}
+unlock() { [ "$(lock_line "$1/pid")" != "$$" ] || rm -rf "$1"; }  # (this run's lock alone: one another took over is left to it)
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
   # again (a start that failed, a push that did not land, a stop), or what a command in the sandbox may have left: set
@@ -1024,8 +1037,8 @@ leave() {
   [ -z "$CLONING" ] || rm -rf "$CLONING"
   [ -z "$LISTED" ] || rm -f "$LISTED" "$LISTED.tip"
   [ -z "$SAID" ] || rm -f "$SAID"
-  [ -z "$LOCKED" ] || rm -rf "$LOCK"
-  [ -z "$BUILDER_LOCKED" ] || rm -rf "$BUILDER_LOCK"
+  [ -z "$LOCKED" ] || unlock "$LOCK"
+  [ -z "$BUILDER_LOCKED" ] || unlock "$BUILDER_LOCK"
   rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"} ${WEIGHT_ANSWER:+"$WEIGHT_ANSWER"}
   [ -z "$DISK_WATCHER" ] || "$DOCKER" rm -f "$DISK_WATCHER" >/dev/null 2>&1
   rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}
@@ -1137,8 +1150,10 @@ take_lock() {
   rm -rf "$LOCK/$(basename "$aside")" "$aside"
   return 1
 }
-if ! take_lock; then
-  holder=$(head -c 32 "$LOCK/pid" 2>/dev/null | tr -d '\r\n') since=$(head -c 32 "$LOCK/since" 2>/dev/null | tr -d '\r\n')
+tries=0
+until take_lock; do
+  holder=$(lock_line "$LOCK/pid") since=$(lock_line "$LOCK/since")
+  pid="$holder" when="$since"  # (as read, for lock_aside)
   # (Numbers read in base 10, whatever zeros lead them: a shell's arithmetic would read 0123 as octal, and 09 as none.)
   # (A process number is 1 or more: kill -0 0 asks this very group, and would hold a lock of pid 0 for live.)
   if [[ $holder =~ ^[0-9]{1,10}$ ]] && [ "$((10#$holder))" -ge 1 ]; then holder=$((10#$holder)); else holder=""; fi
@@ -1146,9 +1161,10 @@ if ! take_lock; then
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
     die "another run of local.sh is going on this project (process $holder${since:+, for $(( ($(date -u +%s) - since) / 60 )) minute(s)}; its lock is $LOCK): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder, then run the command again"
   fi
-  rm -rf "$LOCK"
-  take_lock || die "the project's lock ($LOCK) cannot be taken: run the command again"
-fi
+  tries=$((tries + 1))
+  [ "$tries" -le 3 ] || die "the project's lock ($LOCK) cannot be taken: run the command again"
+  lock_aside "$LOCK" "$HIVE/locks/$OWNER/+$NAME.stale.$$.$RANDOM" "$pid" "$when"
+done
 LOCKED=1
 
 # One task now, one task: once a task's candidate is pushed or its deal given back, the record of the last start says so
@@ -1352,7 +1368,7 @@ builder_unbounded() {  # <what buildx inspect said>: true if its driver's option
 # place), waited for BUILD_SECONDS at most, and taken over from a process that has ended.
 BUILDER_LOCK="$HIVE/locks/.builder"
 builder_lock() {
-  local aside holder stale start="$SECONDS"
+  local aside holder start="$SECONDS"
   mkdir -p "$HIVE/locks" || die "no room under $HIVE"
   while :; do
     aside=$(mktemp -d "$HIVE/locks/+builder.XXXXXX") || die "no room under $HIVE"
@@ -1360,18 +1376,10 @@ builder_lock() {
     mv "$aside" "$BUILDER_LOCK" 2>/dev/null
     if [ "$(cat "$BUILDER_LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$BUILDER_LOCK/$(basename "$aside")" ]; then BUILDER_LOCKED=1; return 0; fi
     rm -rf "$BUILDER_LOCK/$(basename "$aside")" "$aside"
-    holder=$(head -c 16 "$BUILDER_LOCK/pid" 2>/dev/null | tr -d '\r\n')
-    # (A holder that has ended, or no process number at all (0 included: kill -0 0 asks this very group): taken over by
-    # one rename, as cutter.sh takes its lock over. What was moved aside is removed if it still names that holder;
-    # otherwise another waiter took it over first, and the lock is put back, unless one stands there again.)
+    holder=$(lock_line "$BUILDER_LOCK/pid")
+    # (A holder that has ended, or no process number at all (0 included: kill -0 0 asks this very group): taken over.)
     if ! [[ $holder =~ ^[0-9]{1,10}$ ]] || [ "$((10#$holder))" -lt 1 ] || ! kill -0 "$((10#$holder))" 2>/dev/null; then
-      stale="$HIVE/locks/+builder.stale.$$.$RANDOM"
-      if mv "$BUILDER_LOCK" "$stale" 2>/dev/null; then
-        if [ "$(head -c 16 "$stale/pid" 2>/dev/null | tr -d '\r\n')" = "$holder" ]; then rm -rf "$stale"
-        elif [ ! -e "$BUILDER_LOCK" ] && mv "$stale" "$BUILDER_LOCK" 2>/dev/null && [ -e "$BUILDER_LOCK/${stale##*/}" ]; then
-          mv "$BUILDER_LOCK/${stale##*/}" "$stale" 2>/dev/null  # (a rename onto a folder moves into it: moved back out)
-        fi
-      fi
+      lock_aside "$BUILDER_LOCK" "$HIVE/locks/+builder.stale.$$.$RANDOM" "$holder" ""
       continue
     fi
     [ $((SECONDS - start)) -lt "$BUILD_SECONDS" ] \
@@ -1380,8 +1388,7 @@ builder_lock() {
   done
 }
 builder_unlock() {
-  # (This launcher's lock alone: one another took over meanwhile is left to it.)
-  [ -z "$BUILDER_LOCKED" ] || [ "$(head -c 16 "$BUILDER_LOCK/pid" 2>/dev/null | tr -d '\r\n')" != "$$" ] || rm -rf "$BUILDER_LOCK"
+  [ -z "$BUILDER_LOCKED" ] || unlock "$BUILDER_LOCK"
   BUILDER_LOCKED=""
 }
 project_builder() {  # after build_settings: the builder a project's own image is built in, made once if there is none
