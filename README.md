@@ -6,8 +6,8 @@ a person, decides what gets in.** What you lend is your assistant's quota, and l
 effort that uses volunteers' leftover quota is not settled: no provider has answered in writing, so the risk is on
 your own account.
 
-> **Pilot.** One project is open to any GitHub account aged 90 days or more. Today, the likely result of a try is no
-> task at all: read [Status and limits](#status-and-limits) before you start.
+> **Pilot.** One project is open to any GitHub account aged 90 days or more. A try may bring no task at
+> all: read [Status and limits](#status-and-limits) before you start.
 
 ## In 30 seconds
 
@@ -169,9 +169,10 @@ The full path is in [docs/architect.md](docs/architect.md).
 - **Projects.** Pilot projects run under [Bee-ruche](https://github.com/Bee-ruche). One,
   [blackboxBee](https://github.com/Bee-ruche/blackboxBee), takes any GitHub account aged 90 days or more, with at
   most 10 active members at once. The others are members-only. Any architect may open their own project.
-- **Waiting.** A project asks for a run three times an hour, but GitHub starts scheduled runs late, and today runs
-  can come hours apart. Your assistant looks every five minutes, for up to 90 minutes each time, and that waiting
-  spends quota. **The likely result today is no task.** Nobody has timed the whole path yet.
+- **Waiting.** A project's runs come about every 20 minutes, and at times hours apart, when their chain breaks. Your
+  assistant looks every five minutes, for up to 90 minutes each time, and that waiting spends quota. **You may get no
+  task.** Timed on our own account alone (48 tasks, 3 to 10 December 2026): from the ask to the verdict, half took less
+  than 55 minutes, nine in ten less than an hour and three quarters, setup not counted. No newcomer has been timed yet.
 - **The Docker way** has run end to end on Windows since 30 November 2026. It is written for macOS and Linux, but has
   not been run there yet.
 - **One task at a time through Docker.** The unattended scheduled worker is for cloud sessions and for Linux without
