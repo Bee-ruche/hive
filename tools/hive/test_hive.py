@@ -41764,6 +41764,11 @@ open(os.path.join(os.environ["FAKE"], "stuck"), "w").write(os.environ.get("HIVE_
 if os.environ.get("FAKE_ROLE_FAILED"):  # (what role.sh leaves when its AI failed in this session)
     with open(os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.role-ai-failed"), "a") as mark:
         mark.write(os.environ["FAKE_ROLE_FAILED"])
+for asked in json.loads(os.environ.get("FAKE_ROLES", "[]")):  # (the hive's own role.sh, run as the session runs it: an item, and its AI's exit)
+    import subprocess
+    said = subprocess.run(["bash", os.environ["FAKE_ROLE_SH"], "cutter", "--project", "Bee-ruche/toy", "--item", asked[0], "--records-cross", "yes",
+                           "--regressions", "no"], env={**os.environ, "FAKE_ROLE_EXIT": str(asked[1])}, capture_output=True, text=True, timeout=60)
+    open(os.path.join(os.environ["FAKE"], "roles.log"), "a").write(said.stdout)
 if os.environ.get("FAKE_AI_UNLINK") and os.path.exists(os.environ["FAKE_AI_UNLINK"]):  # (the person's controller.sh retry meanwhile)
     os.unlink(os.environ["FAKE_AI_UNLINK"])
 if os.environ.get("FAKE_AI_HEARTBEAT"):  # (a tick that ran while the session worked)
@@ -42070,7 +42075,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual((code, len(self.told()) - woken), (0, 3), "the file removed: woken at the next tick")
         self.assertFalse(state.exists())
         state.write_text(f"9 {int(time.time()) - 99999} {digest}\n")
-        for more, want in (({"FAKE_AI_SAY": "CANNOT shell"}, 2), ({}, 0)):
+        for more, want in (({}, 0),):
             with self.subTest(more=more):
                 code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=more)
                 self.assertEqual(code, want, err)
@@ -42173,16 +42178,16 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertNotIn("accept:cccccccccccc", queued, "its role's AI failed: no key held")
         self.assertIn("accept:b5e06b132096", queued, "a failure for a reason in the material: as before")
         self.assertIn("pin:advised:f36693a84605", queued)
-        self.assertEqual(state.read_text().split()[0::3], ["1", "error"])
+        self.assertEqual(state.read_text().split()[0::3], ["1", "role"])
         self.assertEqual(self.file("replies").count("a role's AI FAILED"), 1)
         woken = len(self.told())
         self.assertEqual(self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=self.DUES)[0], 11)
         self.assertEqual(len(self.told()), woken)
         # (the other roles' items, and nothing counted among the sessions that queued no key)
         (self.dir / "bee-ruche__toy.told-new").unlink(missing_ok=True)
-        state.write_text(f"1 {int(time.time()) - 99999} {digest} error\n")
+        state.write_text(f"1 {int(time.time()) - 99999} {digest} role\n")
         code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, misses=True,
-                               more={"FAKE_AI_SAY": "JOURNAL pin:advised:f36693a84605 told; backlog:4:1 failed", "FAKE_ROLE_FAILED": "pin\ncutter\n", **self.DUES})
+                               more={"FAKE_AI_SAY": "JOURNAL pin:advised:f36693a84605 told; backlog:4:1 failed", "FAKE_ROLE_FAILED": "pin\ncutter:backlog\n", **self.DUES})
         self.assertEqual(code, 0, err)
         self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists())
         self.assertFalse(misses.exists())
@@ -42236,17 +42241,91 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
     def test_a_count_of_role_failures_that_does_not_read_sticks_nothing(self):
         self.the_digest = digest = self.digest()
         kept = self.dir / "bee-ruche__toy.role-failures"
-        bad = f"junk\n99 cutter {digest}\n2 cutter {'0' * 64}\n2 cutter {digest} more\n2 $(id) {digest}\n-2 cutter {digest}\n"
+        cut = "cutter:backlog"
+        bad = f"junk\n99 {cut} {digest}\n2 {cut} {'0' * 64}\n2 {cut} {digest} more\n2 $(id) {digest}\n-2 {cut} {digest}\n2 cutter {digest}\n"
         kept.write_text(bad + f"2 pin {digest}\n")
         self.assertEqual(self.roles(""), ["pin"])
         kept.write_text(bad)
-        self.assertEqual(self.roles("cutter\n"), ["(unset)"])
-        self.assertEqual(kept.read_text(), f"1 cutter {digest}\n", "rewritten with what reads alone")
+        self.assertEqual(self.roles("cutter:backlog\n"), ["(unset)"])
+        self.assertEqual(kept.read_text(), f"1 {cut} {digest}\n", "rewritten with what reads alone")
         kept.write_text("".join(f"1 accept:{n:012x} {digest}\n" for n in range(60)))
         state = self.dir / "bee-ruche__toy.signedout"
         state.unlink(missing_ok=True)
         self.roles("pin\n")
         self.assertEqual(len(kept.read_text().splitlines()), 32, "a bounded number of lines")
+
+    def real_roles(self):
+        """role.sh beside the run's own scripts, a cutter.sh stood in for, and the roles' AI, « claude »: it fails or answers."""
+        for name in ("tools/hive/role.sh", ".claude/skills/bee-cutter/SKILL.md"):
+            (self.hive / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REGISTRY / name, self.hive / name)
+        (self.hive / "tools/hive/cutter.sh").write_text(TestTheRoles.CUTTER)
+        answer = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": []}'
+        (self.bin / "claude").write_text(f"#!/bin/sh\n[ \"$FAKE_ROLE_EXIT\" = 0 ] || exit 1\nprintf '%s\\n' '{answer}'\n")
+        os.chmod(self.bin / "claude", 0o755)
+
+    def test_role_shs_own_marks_name_the_item_and_the_third_strike_is_said(self):
+        self.real_roles()
+        self.the_digest = digest = self.digest()
+        state, kept = self.dir / "bee-ruche__toy.signedout", self.dir / "bee-ruche__toy.role-failures"
+        dues = {"FAKE_FORGE_LINE": "DUE stuck key=stuck:toy-0007 task=toy-0007: cut it", "FAKE_ROLE_SH": str(self.hive / "tools/hive/role.sh")}
+
+        def session(exits, said):
+            (self.tmp / "roles.log").unlink(missing_ok=True)
+            (self.dir / "bee-ruche__toy.told-new").unlink(missing_ok=True)
+            self.roles("", said=said, FAKE_ROLES=json.dumps(exits), **dues)
+            return (self.tmp / "roles.log").read_text()
+
+        # (one item fails and another succeeds under the cutter's role: a strike and a dropped word for the failed one alone)
+        out = session([["toy-0007", 1], ["backlog", 0]], "JOURNAL stuck:toy-0007 failed; backlog:4:1 told")
+        self.assertIn("WAIT role cutter", out)
+        self.assertIn("ROLE cutter outcome=nothing", out)
+        self.assertEqual(self.file("told-new"), "told backlog:4:1\n")
+        self.assertEqual(kept.read_text(), f"1 cutter:toy-0007 {digest}\n")
+        self.assertIn(" role\n", state.read_text())
+        self.assertIn("run (a role's AI failed: ", self.file("journal"))
+        self.assertEqual(self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=dues)[0], 11)
+        self.assertRegex(self.file("journal").splitlines()[-1], r" run \(not woken: a role's AI ended in error, the last 1 sessions; ")
+        session([["toy-0007", 1]], "JOURNAL none")
+        out = session([["toy-0007", 1]], "JOURNAL stuck:toy-0007 failed")
+        self.assertIn("CANNOT role cutter", out)
+        self.assertIn("failed stuck:toy-0007", self.file("told-new").replace(re.search(r"[0-9a-f]{40} ", self.file("told-new")).group(0), ""))
+        newest = self.file("replies").split("\n== ")[0]
+        self.assertIn("(the item stuck:toy-0007 is FAILED: its role's AI failed three times in a row; to take it up again: ", newest)
+        self.assertIn("controller.sh retry Bee-ruche/toy 'stuck:toy-0007')", newest)
+        self.assertNotIn("RUNS AGAIN", self.file("replies"))
+        self.assertNotIn("runs again", self.file("journal"))
+        self.assertFalse(state.exists(), "no wait for the others")
+        self.assertFalse(kept.exists(), "the third strike spent: its count at zero")
+        self.assertIn("WAIT role cutter", session([["toy-0007", 1]], "JOURNAL none"), "a first strike again")
+
+    def test_a_session_stopped_or_with_no_shell_neither_adds_to_a_spell_nor_ends_it(self):
+        digest = self.digest()
+        state, kept = self.dir / "bee-ruche__toy.signedout", self.dir / "bee-ruche__toy.role-failures"
+        script = self.hive / "tools/hive/controller-run.sh"
+        script.write_text(script.read_text().replace("\nSESSION_SECONDS=2700 ", "\nSESSION_SECONDS=3 "))
+        for more in ({"FAKE_AI_SLEEP": "60"}, {"FAKE_AI_SAY": "CANNOT shell"}):
+            with self.subTest(more=more):
+                before = f"2 {int(time.time()) - 99999} {digest} error\n"
+                state.write_text(before)
+                kept.write_text(f"1 pin {digest}\n")
+                woken = len(self.told())
+                self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more={"FAKE_ROLE_FAILED": "pin\n", **more})
+                self.assertEqual(len(self.told()) - woken, 1)
+                self.assertEqual(state.read_text(), before)
+                self.assertEqual(kept.read_text(), f"1 pin {digest}\n")
+                self.assertNotIn("runs again", self.file("journal"))
+
+    def test_a_spell_that_turns_from_not_signed_in_into_errors_is_told_once(self):
+        digest = self.digest()
+        state = self.dir / "bee-ruche__toy.signedout"
+        for more, words in (({"FAKE_AI_CODE": "1"}, "ENDED IN ERROR"), ({"FAKE_ROLE_FAILED": "pin\n"}, "a role's AI FAILED")):
+            with self.subTest(words=words):
+                state.write_text(f"1 {int(time.time()) - 99999} {digest}\n")
+                for _ in (1, 2):
+                    self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more=more)
+                    state.write_text(" ".join(["2", str(int(time.time()) - 99999), *state.read_text().split()[2:]]) + "\n")
+                self.assertEqual(self.file("replies").count(words), 1)
 
     def test_the_sessions_last_line_is_its_journal_and_its_keys_told(self):
         # (real run 5: told to write its journal line, which its rules refused, the session wrote it by its edit tool with a
@@ -42743,6 +42822,10 @@ EOF
         state.write_text(f"2 1700000000 {self.digest()} error\n")
         out = self.tool("show", self.P)[1]
         self.assertIn("But the session's AI ENDED IN ERROR at the last 2 sessions", out)
+        self.assertNotIn("NOT SIGNED IN", out)
+        state.write_text(f"2 1700000000 {self.digest()} role\n")
+        out = self.tool("show", self.P)[1]
+        self.assertIn("But a role's AI ENDED IN ERROR at the last 2 sessions", out)
         self.assertNotIn("NOT SIGNED IN", out)
         state.unlink()
         self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "forgotten, and the journal's last line is no session's")

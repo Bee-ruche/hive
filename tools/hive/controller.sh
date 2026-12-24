@@ -636,8 +636,10 @@ case "$command" in
       # (its count holds only at the digest it names, as controller-run.sh reads it: the last tick's, the heartbeat's)
       signedout_="" outdigest_="" outkind_=""
       if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ outdigest_ outkind_ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ] \
-        && [[ "$outkind_" =~ ^(error)?$ && "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
-        if [ "$outkind_" = error ]; then
+        && [[ "$outkind_" =~ ^(error|role)?$ && "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
+        if [ "$outkind_" = role ]; then
+          echo "But a role's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (the replies below say what it said first). Nothing to do: the session is woken again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout wakes it at the next tick."
+        elif [ "$outkind_" = error ]; then
           echo "But the session's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (its quota, its service or a crash: the replies below say what it said first). Nothing to do: it is woken again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout wakes it at the next tick."
         else
         echo "But the session's AI was NOT SIGNED IN where the scheduler runs it at the last $((10#$signedout_)) sessions, which did nothing: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that its sign-in is kept on disk; never a token in an environment variable, the entry or a file (docs/controller.md, \"The schedule\"). Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most; once it is signed in, rm $base.signedout wakes it at the next tick."

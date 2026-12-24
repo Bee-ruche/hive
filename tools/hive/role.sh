@@ -35,7 +35,7 @@ failed_line() {  # failed_line CANNOT|FAILED REASON: role.sh's own line for the 
   printf '%s role %s %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${role:-?}" "$1" "$2" >> "$base.role-errors"
 }
 item_mark() {  # the mark of what this role works on, as controller-run.sh reads it
-  case "$role" in reviewer) printf 'accept:%s' "${commit:0:12}" ;; pin-reader) printf pin ;; *) printf cutter ;; esac
+  case "$role" in reviewer) printf 'accept:%s' "${commit:0:12}" ;; pin-reader) printf pin ;; *) printf 'cutter:%s' "$item" ;; esac
 }
 stuck() {  # this item's role failed in two sessions whose own AI did not (controller-run.sh's word): the item's doing
   [[ " ${HIVE_CONTROLLER_STUCK:-} " == *" $(item_mark) "* ]]
@@ -44,7 +44,11 @@ ai_failed() {  # ai_failed WHY: the AI itself failed, as against an answer this 
   # already stuck, a CANNOT as any other; else, under the controller's session, a mark for controller-run.sh
   # (.role-ai-failed: the item's, a line) and a WAIT, which the session gives no word for; the person told where no spell of
   # failures was told yet (controller-run.sh's word)
-  [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] && ! stuck || cannot "$1"
+  [ -n "${HIVE_CONTROLLER_PROJECT:-}" ] || cannot "$1"
+  if stuck; then  # (the third strike, said to controller-run.sh: the count is spent)
+    [ -L "$base.role-ai-failed" ] || printf 'stuck %s\n' "$(item_mark)" >> "$base.role-ai-failed"
+    cannot "$1"
+  fi
   [ ! -L "$base.role-ai-failed" ] && printf '%s\n' "$(item_mark)" >> "$base.role-ai-failed" || cannot "$1"
   [ -n "${HIVE_CONTROLLER_AI_SPELL:-}" ] || failed_line CANNOT "$1"
   printf 'WAIT role %s: its AI failed: nothing more for its item, no word for it; the controller takes it up again by itself\n' "$role"

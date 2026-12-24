@@ -65,16 +65,27 @@ let_go() {  # (the trap's) the lock let go, unless something its session started
   [ "$RUN_KEEP" = 1 ] || [ -z "$RUN_LOCK" ] || [ "$(head -n 1 "$RUN_LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$RUN_LOCK"
 }
 RUN_LOCK="" RUN_KEEP=0
+# (a role's mark, role.sh's: the item its role works on)
+MARKS='(accept:[0-9a-f]{12}|pin|cutter:(backlog|[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}))'
+key_mark() {  # key_mark KEY: MARK, the mark of the role that works on the item of that key (empty: no role's)
+  case "$1" in
+    accept:*) MARK="$1" ;;
+    pin:*) MARK=pin ;;
+    backlog:*) MARK=cutter:backlog ;;
+    stuck:*|released:*) MARK="cutter:${1#*:}" ;;
+    *) MARK="" ;;
+  esac
+}
 role_counts() {  # role_counts FILE DIGEST: the lines of .role-failures that read, of this digest (read as untrusted)
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
-  head -c 8000 "$1" | grep -a -E "^[1-9] (accept:[0-9a-f]{12}|pin|cutter) $2\$" | tail -n 32
+  head -c 8000 "$1" | grep -a -E "^[1-9] $MARKS $2\$" | tail -n 32
 }
 
 main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell ended stuck role_said counts now_ gone told_roles
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -128,11 +139,12 @@ main() {
   # woken half an hour later at the earliest, then an hour, two, four at most, each wait from the last one's end; the tick
   # runs all the same, and a run held back writes one line in the journal, never in .replies. The first session whose AI
   # does not fail forgets them, and so do another digest, the person's removing .signedout and their controller.sh retry:
-  # the next tick wakes it. .signedout: their count, the last one's time, the digest, and « error » where the last one
-  # was not an AI not signed in)
+  # the next tick wakes it; a session stopped past its time or with no shell neither adds nor forgets. .signedout: their
+  # count, the last one's time, the digest, and where the last one was not an AI not signed in, « error » (the session's
+  # AI) or « role » (a role's alone))
   out_count=0 out_at=0 out_digest="" out_kind=""
   [ -L "$base.signedout" ] || [ ! -f "$base.signedout" ] || read -r out_count out_at out_digest out_kind < "$base.signedout"
-  if [[ "$out_count" =~ ^[0-9]{1,4}$ && "$out_at" =~ ^[0-9]{1,11}$ && "$out_kind" =~ ^(error)?$ ]] && [ "$out_digest" = "$digest" ]; then
+  if [[ "$out_count" =~ ^[0-9]{1,4}$ && "$out_at" =~ ^[0-9]{1,11}$ && "$out_kind" =~ ^(error|role)?$ ]] && [ "$out_digest" = "$digest" ]; then
     out_count=$((10#$out_count)) out_at=$((10#$out_at))
   else
     out_count=0 out_at=0 out_kind=""
@@ -144,10 +156,12 @@ main() {
     now_="$(date +%s)"
     # (a last time ahead of this machine's clock holds nothing back: a clock set back never stops the controller)
     if [ "$now_" -ge "$out_at" ] && [ $((now_ - out_at)) -lt "$out_wait" ]; then
-      if [ "$out_kind" = error ]; then
-        [ -L "$base.journal" ] || printf '%s run (not woken: its AI ended in error, the last %s sessions; it waits %s seconds from the last, then wakes it by itself)\n' \
-          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$out_count" "$out_wait" >> "$base.journal"
-        echo "controller-run.sh: the AI ended in error at the last $out_count sessions: this run woke none (it waits $out_wait seconds from the last; to try at the next tick, remove $base.signedout)" >&2
+      if [ -n "$out_kind" ]; then
+        why_="its AI"
+        [ "$out_kind" != role ] || why_="a role's AI"
+        [ -L "$base.journal" ] || printf '%s run (not woken: %s ended in error, the last %s sessions; it waits %s seconds from the last, then wakes it by itself)\n' \
+          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$why_" "$out_count" "$out_wait" >> "$base.journal"
+        echo "controller-run.sh: $why_ ended in error at the last $out_count sessions: this run woke none (it waits $out_wait seconds from the last; to try at the next tick, remove $base.signedout)" >&2
         return 11
       fi
       [ -L "$base.journal" ] || printf '%s run (not woken: its AI was not signed in where the scheduler runs it, the last %s sessions; it waits %s seconds from the last; once it is signed in, remove %s to wake it at the next tick: docs/controller.md, "The AI signed in, for the scheduler")\n' \
@@ -363,26 +377,31 @@ main() {
   if [ "$signedout" = 1 ] || { [ "$noshell" = 0 ] && [ "$timed_out" = 0 ] && { [ "$code" != 0 ] || ! grep -a -q '[^[:space:]]' "$base.reply"; }; }; then
     ai_failed=1
   fi
-  # (a role's AI that failed (role.sh's mark, a line each: accept:<commit, 12>, pin or cutter): the session counts as a
-  # failure of the AI's, and no key of that item is held, whatever the session says of it)
+  # (a role's AI that failed (role.sh's mark, a line each: accept:<commit, 12>, pin or cutter:<backlog or task>): the
+  # session counts as a failure of the AI's, and no key of that item is held, whatever the session says of it)
   role_failed=0 role_marks=""
   if [ -f "$base.role-ai-failed" ] && [ ! -L "$base.role-ai-failed" ]; then
-    role_marks="$(head -c 4000 "$base.role-ai-failed" | grep -a -E '^(accept:[0-9a-f]{12}|pin|cutter)$')"
+    role_marks="$(head -c 4000 "$base.role-ai-failed" | grep -a -E "^$MARKS\$")"
     [ -z "$role_marks" ] || role_failed=1
   fi
-  # (told to the person once a spell, and once more if it turns into an AI not signed in, which only they can mend)
-  tell=0
-  if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ "$out_kind" = error ]; }; then tell=1; fi
+  # (told to the person once a spell, and once more if it turns from errors into an AI not signed in, which only they can
+  # mend, or from that into errors)
+  tell=0 tell_role=0
+  if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ -n "$out_kind" ]; } \
+    || { [ "$ai_failed" = 1 ] && [ "$signedout" = 0 ] && [ -z "$out_kind" ]; }; then tell=1; fi
+  [ "$role_failed" = 0 ] || [ "$ai_failed" = 1 ] || [ "$timed_out" = 1 ] || [ "$noshell" = 1 ] || [ -n "$out_kind" ] || tell_role=1
   # (the count of each item's role failures, in sessions whose own AI did not fail: one more for a mark that failed here,
   # none left for one that answered and did not fail; a session whose AI failed neither adds nor forgets. .role-failures: a
   # line <count> <mark> <digest>, the newest 32; another digest's lines forgotten)
-  if [ "$ai_failed" = 0 ]; then
+  spent=""  # (the marks of this session's third strikes, role.sh's « stuck » lines: their counts forgotten)
+  if [ "$ai_failed" = 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ]; then
     role_said=""
     [ ! -f "$base.role-ai-failed" ] || [ -L "$base.role-ai-failed" ] \
-      || role_said="$(head -c 4000 "$base.role-ai-failed" | grep -a -E '^(ok )?(accept:[0-9a-f]{12}|pin|cutter)$')"
+      || role_said="$(head -c 4000 "$base.role-ai-failed" | grep -a -E "^((ok|stuck) )?$MARKS\$")"
+    spent="$(printf '%s\n' "$role_said" | sed -n 's/^stuck //p' | sort -u | head -n 5)"
     if [ -n "$role_said" ]; then
       counts="$(role_counts "$base.role-failures" "$digest")"
-      for item in $(printf '%s\n' "$role_said" | sed 's/^ok //' | sort -u); do
+      for item in $(printf '%s\n' "$role_said" | sed -E 's/^(ok|stuck) //' | sort -u); do
         n="$(printf '%s\n' "$counts" | awk -v mark="$item" '$2 == mark { n = $1 } END { print n + 0 }')"
         counts="$(printf '%s\n' "$counts" | awk -v mark="$item" 'NF && $2 != mark')"
         [[ $'\n'"$role_said"$'\n' != *$'\n'"$item"$'\n'* ]] || counts="$counts${counts:+$'\n'}$((n < 9 ? n + 1 : 9)) $item $digest"
@@ -433,13 +452,8 @@ main() {
             *) dropped="${dropped:+$dropped; }$key $word (in no DUE line of this run)"; continue ;;
           esac
           if [ "$word" = told ] || [ "$word" = failed ]; then
-            case "$key" in
-              accept:*) item="$key" ;;
-              pin:*) item=pin ;;
-              backlog:*|stuck:*|released:*) item=cutter ;;
-              *) item="" ;;
-            esac
-            if [ -n "$item" ] && [[ $'\n'"$role_marks"$'\n' == *$'\n'"$item"$'\n'* ]]; then
+            key_mark "$key"
+            if [ -n "$MARK" ] && [[ $'\n'"$role_marks"$'\n' == *$'\n'"$MARK"$'\n'* ]]; then
               dropped="${dropped:+$dropped; }$key $word (its role's AI failed: it is taken up again)"
               continue
             fi
@@ -496,23 +510,31 @@ main() {
     [ "$miss_sum" = "$due_sum" ] || miss_count=0
     printf '%s %s %s\n' "$((miss_count + 1))" "$(date +%s)" "$due_sum" > "$base.unjournaled"
   fi
-  # (.signedout, above: a session whose AI failed, or a role's, counted, any other forgets them; a count the person forgot
-  # while the session worked starts again from one, and they are told again)
+  # (.signedout, above: a session whose AI failed, or a role's, counted, any other forgets them; one stopped past its time
+  # or with no shell neither; a count the person forgot while the session worked starts again from one, and they are told
+  # again. A third strike forgets them too, but says nothing of an AI that runs again)
   ended=0
-  if [ "$ai_failed" = 1 ] || [ "$role_failed" = 1 ]; then
+  if [ "$timed_out" = 1 ] || [ "$noshell" = 1 ]; then
+    :
+  elif [ "$ai_failed" = 1 ] || [ "$role_failed" = 1 ]; then
     [ "$out_count" = 0 ] || [ -e "$base.signedout" ] || out_count=0 tell=1
     [ "$out_count" -lt 9999 ] || out_count=9998
-    out_kind=" error"
+    out_kind=" role"
+    [ "$ai_failed" = 0 ] || out_kind=" error"
     [ "$signedout" = 0 ] || out_kind=""
     [ -L "$base.signedout" ] || printf '%s %s %s%s\n' "$((out_count + 1))" "$(date +%s)" "$digest" "$out_kind" > "$base.signedout"
     [ "$role_failed" = 0 ] || [ -L "$base.journal" ] \
       || printf '%s run (a role'"'"'s AI failed: its item is held by nothing; the next session is woken after a wait)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
+  elif [ -n "$spent" ]; then
+    rm -f "$base.signedout"
   else
     rm -f "$base.signedout"
     ended="$out_count"
     [ "$ended" = 0 ] || [ -L "$base.journal" ] \
       || printf '%s run (its AI runs again, after %s sessions in a row where it failed)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ended" >> "$base.journal"
   fi
+  [ -z "$spent" ] || [ -L "$base.journal" ] \
+    || printf '%s run (a role'"'"'s AI failed three times in a row for an item: the item is failed)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
   reply="$(head -c 200000 "$base.reply")"
   # (the person is told once that the AI failed: a session that fails again, after its wait, adds only its line to the
   # journal)
@@ -520,7 +542,12 @@ main() {
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     [ "$ended" = 0 ] || echo "(its AI RUNS AGAIN, after $ended sessions in a row where it failed)"
-    if [ "$role_failed" = 1 ] && [ "$ai_failed" = 0 ] && [ "$out_count" = 0 ]; then
+    for item in $spent; do  # (its key, as this run's DUE lines give it: what retry takes)
+      why_="<key>"
+      while IFS= read -r key; do key_mark "$key"; [ "$MARK" != "$item" ] || { why_="$key"; break; }; done <<< "$due_keys"
+      echo "(the item $why_ is FAILED: its role's AI failed three times in a row; to take it up again: bash ~/.hive/controller/hive/tools/hive/controller.sh retry $project '$why_')"
+    done
+    if [ "$tell_role" = 1 ]; then
       echo "(a role's AI FAILED: its item is taken up again by itself; the next session is woken half an hour later at the earliest, then an hour, two, four at most while the AI fails, and told here again when it runs; to try at the next tick, remove $base.signedout)"
     fi
     if [ "$ai_failed" = 1 ] && [ "$signedout" = 0 ]; then

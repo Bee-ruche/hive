@@ -360,17 +360,19 @@ lower case, as the config's; `controller.sh retry <owner/name> <key>` forgets it
 session.
 
 **The AI that fails otherwise** (quota out, service down, a crash) gets the very same waits and count (`.signedout`, a
-fourth word, `error`). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
+fourth word, `error`, or `role` where a role's AI alone failed). A session stopped past its time or with no shell
+neither adds to the count nor forgets it. A session failed so when it ends with a code other than 0 (not one stopped past its time, not
 `CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
 with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
 `role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time): under the controller's session,
 `role.sh` prints `WAIT role <role>: …` (exit 11) and leaves `.role-ai-failed`, the session gives the item no word
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
-spell of failures (once more if the AI turns out not signed in), the journal at each, and once more, in `.replies` and the
+spell of failures (once more if it turns into an AI not signed in, or from that into errors), the journal at each, and once more, in `.replies` and the
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
 An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third: `role.sh`
-answers `CANNOT`, the item is failed and no wait is counted. An answer of that role for it, another digest or
-`controller.sh retry` forgets its count (`.role-failures`; the pin's items share one count, the cutter's another).
+answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
+thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
+item, another digest or `controller.sh retry` forgets its count (`.role-failures`).
 
 In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
@@ -792,8 +794,8 @@ the person why. The notes read are those of the accepted candidates whose commit
 <published>..<commit>`, given to `hive.py notes --commits` on the container's input): a note of any other candidate or
 release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
 not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
-`CANNOT role`; under the controller's session, `WAIT role` where the AI itself failed: "The AI signed in, for the
-scheduler"). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error, and the reviewer's notes not read, are told to the person in
+`CANNOT role`; under the controller's session, `WAIT role` where the AI itself failed, told once in a spell of
+failures: "The AI signed in, for the scheduler"). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error (under the controller's session, once in a spell of failures), and the reviewer's notes not read, are told to the person in
 `.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, a CANNOT or an answer of `cannot`,
 what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
 at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)
