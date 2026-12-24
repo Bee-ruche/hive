@@ -16,6 +16,7 @@ CASES=cases
 STD=c99
 CASE_BYTES=8192
 ANSWER_BYTES=1024
+RUN_SECONDS=10
 
 set -u
 export LC_ALL=C
@@ -30,9 +31,28 @@ export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:exitcode=86 UBSAN
 
 size() { wc -c < "$1" | tr -d ' '; }
 
-run() { # run BUILD INPUT: sets status; the answer in $build/out
-  timeout 10 "$build/$1" < "$2" > "$build/out" 2> "$build/errors"
+run() { # run BUILD INPUT: sets status; the answer in $build/out. Bounded in time and in what it writes.
+  ( ulimit -c 0; ulimit -f 4096; exec timeout -k 2 $RUN_SECONDS "$build/$1" < "$2" > "$build/out" 2> "$build/errors" )
   status=$?
+}
+
+how() { # how: says how a run that gave no answer ended
+  case $status in
+    124|137) echo "stopped after $RUN_SECONDS s, or killed" ;;
+    153) echo "stopped: it wrote too much" ;;
+    *) echo "status $status" ;;
+  esac
+}
+
+both() { # both INPUT: leaves an answer a case may expect in $build/out and status; else says why not and returns 1
+  run plain "$1"
+  [ "$status" -le 63 ] || { why="no answer a case may expect ($(how))"; return 1; }
+  [ "$(size "$build/out")" -le "$ANSWER_BYTES" ] || { why="the answer is over $ANSWER_BYTES bytes"; return 1; }
+  cp "$build/out" "$build/answer"
+  plain=$status
+  run sanitized "$1"
+  [ "$status" != 86 ] || { why="the sanitizers report on it"; return 1; }
+  [ "$status" = "$plain" ] && cmp -s "$build/out" "$build/answer" || { why="the sanitized build answers otherwise ($(how))"; return 1; }
 }
 
 frame() { # frame INPUT: the case file of INPUT, $build/out and status
@@ -48,33 +68,33 @@ case ${1:-all} in
     failed=0
     for file in "$CASES"/*.case; do
       [ -f "$file" ] || continue
+      [ "$(size "$file")" -le "$CASE_BYTES" ] || { echo "FAIL $file: over $CASE_BYTES bytes"; failed=1; continue; }
       first=$(head -n 1 "$file")
       count=${first#input }
       case $count in ''|*[!0-9]*) echo "FAIL $file: not a case file"; failed=1; continue ;; esac
       tail -c +$((${#first} + 2)) "$file" | head -c "$count" > "$build/in"
-      run plain "$build/in"
+      both "$build/in" || { echo "FAIL $file: $why"; failed=1; continue; }
       frame "$build/in" > "$build/again"
-      if ! cmp -s "$file" "$build/again"; then echo "FAIL $file: the library answers otherwise (status $status)"; failed=1; continue; fi
-      run sanitized "$build/in"
-      if [ "$status" = 86 ]; then echo "FAIL $file: the sanitizers report on it"; failed=1; else echo "ok   $file"; fi
+      if cmp -s "$file" "$build/again"; then echo "ok   $file"; else echo "FAIL $file: the library answers otherwise (status $status)"; failed=1; fi
     done
     exit $failed
     ;;
   try)
     [ -f "${2:-}" ] || { echo "usage: sh bee/check.sh try INPUT" >&2; exit 2; }
-    run plain "$2"
-    echo "plain build: status $status, $(size "$build/out") bytes of answer:"
-    head -c "$ANSWER_BYTES" "$build/out"
-    run sanitized "$2"
-    echo "sanitized build: status $status"
-    cat "$build/errors"
+    for kind in plain sanitized; do
+      run $kind "$2"
+      echo "$kind build: $(how), $(size "$build/out") bytes of answer:"
+      head -c "$ANSWER_BYTES" "$build/out"
+      echo
+    done
+    head -c 4096 "$build/errors"
     ;;
   case)
     [ $# -eq 3 ] && [ -f "$2" ] || { echo "usage: sh bee/check.sh case INPUT NAME" >&2; exit 2; }
-    case $3 in ''|*[!a-z0-9_-]*) echo "a name is of lower-case letters, digits, - and _" >&2; exit 2 ;; esac
-    run plain "$2"
-    [ "$status" -le 63 ] || { echo "the run ended with status $status: no answer a case may expect" >&2; exit 1; }
-    [ "$(size "$build/out")" -le "$ANSWER_BYTES" ] || { echo "the answer is over $ANSWER_BYTES bytes" >&2; exit 1; }
+    case $3 in ''|[!a-z0-9]*|*[!a-z0-9_-]*) set -- "$1" "$2" "" ;; esac
+    [ -n "$3" ] && [ ${#3} -le 64 ] || { echo "a name is 1 to 64 of a-z, 0-9, - and _, a letter or a digit first" >&2; exit 2; }
+    [ ! -e "$CASES/$3.case" ] || { echo "$CASES/$3.case exists already: take another name" >&2; exit 2; }
+    both "$2" || { echo "no case written: $why" >&2; exit 1; }
     frame "$2" > "$build/new"
     [ "$(size "$build/new")" -le "$CASE_BYTES" ] || { echo "the case file is over $CASE_BYTES bytes" >&2; exit 1; }
     mkdir -p "$CASES" && cp "$build/new" "$CASES/$3.case" && echo "written: $CASES/$3.case (status $status)"

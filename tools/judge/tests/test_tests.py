@@ -984,6 +984,53 @@ class TestTheExampleProject(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
         self.assertIn("FAIL cases/wrong-sum.case", ran.stdout)
 
+    # A driver whose input's first byte chooses what goes wrong: what the quick check must not pass.
+    TROUBLED_DRIVER = r'''#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <unistd.h>
+int main(void)
+{
+    volatile int most = INT_MAX;
+    int c = getchar();
+    if (c == 'r') { most = most + 1; puts("report"); }
+#ifdef __SANITIZE_ADDRESS__
+    else if (c == 'd') puts("sanitized");
+#endif
+    else if (c == 'f') for (;;) puts("flood");
+    else if (c == 't') { signal(SIGTERM, SIG_IGN); for (;;) pause(); }
+    else puts("plain");
+    return c == 's' ? 64 : 0;
+}
+'''
+
+    def test_its_quick_check_fails_on_what_the_judge_would_refuse(self):
+        (self.tip / "bee/tests/driver.c").write_text(self.TROUBLED_DRIVER)
+        script = (self.tip / "bee/check.sh").read_text()
+        (self.tip / "bee/check.sh").write_text(script.replace("\nRUN_SECONDS=10\n", "\nRUN_SECONDS=1\n"))
+        shutil.rmtree(self.tip / "cases")
+        (self.tip / "cases").mkdir()
+        for name, data, why in (("report", case("r", "report\n"), "the sanitizers report on it"),
+                                ("differs", case("d", "plain\n"), "the sanitized build answers otherwise"),
+                                ("status", case("s", "plain\n", 64), "status 64"),
+                                ("long", case("l" * MANIFEST["case_bytes"], "plain\n"), "over 8192 bytes")):
+            (self.tip / f"cases/{name}.case").write_bytes(data)
+            ran = subprocess.run(["sh", "bee/check.sh"], cwd=self.tip, capture_output=True, text=True, timeout=120)
+            with self.subTest(name):
+                self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
+                self.assertIn(why, ran.stdout)
+            (self.tip / f"cases/{name}.case").unlink()
+        for given, name, code, why in (("f", "flood", 1, "it wrote too much"), ("t", "deaf", 1, "stopped after 1 s"),
+                                       ("p", "-p", 2, "a name is"), ("p", "p" * 65, 2, "a name is"),
+                                       ("p", "kept", 0, "written"), ("p", "kept", 2, "exists already")):
+            (self.tmp / "input").write_text(given)
+            ran = subprocess.run(["sh", "bee/check.sh", "case", str(self.tmp / "input"), name], cwd=self.tip,
+                                 capture_output=True, text=True, timeout=120)
+            with self.subTest(name=name, code=code):
+                self.assertEqual(ran.returncode, code, ran.stdout + ran.stderr)
+                self.assertIn(why, ran.stdout + ran.stderr)
+        self.assertEqual([path.name for path in (self.tip / "cases").iterdir()], ["kept.case"])
+
 
 class TestTheBugsManifest(unittest.TestCase):
 

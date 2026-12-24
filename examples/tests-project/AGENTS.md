@@ -8,12 +8,15 @@ the name the task gives. Change no other file.
 
 ## Trying an input
 
-Work in the project's sandbox (`bee/sandbox/Dockerfile`), at the root of the clone. Make the input under `/tmp`, byte
-for byte (`printf '1+2' > /tmp/in`), then:
+Run everything in the project's sandbox, at the root of the clone. Its `/tmp` is emptied after each command, so make
+the input and use it in one command:
 
-    sh bee/check.sh try /tmp/in             the answer, from the plain build and the sanitized one
-    sh bee/check.sh case /tmp/in my-name    writes cases/my-name.case: the input and the library's answer
-    sh bee/check.sh                         replays every case of the tree
+    bee/sandbox/sans-docker.sh sh -c 'printf %s "1+2" > /tmp/in && sh bee/check.sh try /tmp/in'
+    bee/sandbox/sans-docker.sh sh -c 'printf %s "1+2" > /tmp/in && sh bee/check.sh case /tmp/in my-name'
+    bee/sandbox/sans-docker.sh sh bee/check.sh
+
+The first shows the answer of the plain build and of the sanitized one, the second writes `cases/my-name.case` (the
+input and the library's answer), the third replays every case of the tree.
 
 ## What the judge takes
 
@@ -26,5 +29,5 @@ The case file has one form, each line ending with one line feed, `n` and `m` cou
 
 The file is 8192 bytes at most, the answer 1024. It is taken when the library answers it as it says, when in one
 function it covers at least 2 lines, or 2 branches, that no case of the tree covers, and when it kills a mutant of the
-library that no case of the tree kills. A passing `bee/check.sh` says only the first. The whole rule:
+library that no case of the tree kills. A passing `bee/check.sh` says nothing of the last two. The whole rule:
 `docs/tests-judge.md` of https://github.com/Bee-ruche/hive.

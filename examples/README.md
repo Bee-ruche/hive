@@ -21,19 +21,20 @@
 - `tests-project/`: what a project whose judge is of the fifth kind holds ([docs/tests-judge.md](../docs/tests-judge.md)),
   with a small expression library in C in place of yours: each task one new case file. `TestTheTestsJudgeCheckExample`
   (tools/hive/test_hive.py) and `TestTheExampleProject` (tools/judge/tests/test_tests.py) hold it. To start from it,
-  copy the whole folder, hidden files included (`cp -R examples/tests-project/. <your clone>/`; where you have a
-  `README.md`, `AGENTS.md` or `.gitattributes` of your own, merge them, the last with `cases/*.case -text`), and
-  `project/.github/workflows/hive.yml` beside its judge check. Then replace:
+  copy the whole folder, hidden files included (`cp -Rn examples/tests-project/. <your clone>/`, where `-n` keeps every
+  file you already have; then merge the example's `AGENTS.md` and `.gitattributes` into yours, the latter as
+  `cases/*.case -text`), and `project/.github/workflows/hive.yml` beside its judge check. Then replace:
   - `lib/` with your library, and `bee/tests/driver.c` with your driver;
-  - in `bee/tests/project.json`, their files, the C standard and the bounds; at the top of `bee/check.sh`, the same;
+  - in `bee/tests/project.json`, their files, the C standard and the bounds; at the top of `bee/check.sh`, the same
+    (its `RUN_SECONDS` is `run_seconds`); `case_bytes` is also `limits.file_bytes` of `hive/project.json`;
   - in `hive/project.json`, the project's name, its repository, your account's number (`members.only`) and the paths
     protected; the same paths in `guarded`, in `bee/sandbox/sans-docker.sh`; in `bee/sandbox/Dockerfile`, what your
     check needs more;
   - `cases/` with your first cases (`sh bee/check.sh case INPUT NAME`, each answer read by you), and `hive/tasks.jsonl`
     with your tasks;
-  - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on an input no bee's case could hold
-    (a variant of one of yours that adds nothing to it: were it accepted into `cases/` later, the refusal's reason would
-    change); `known-failure.reason` stays;
+  - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on a new input that no case of the tip
+    holds and that adds nothing to them (check: with the right answer, the judge refuses it because it covers nothing
+    new); `known-failure.reason` stays;
   - `AGENTS.md` with your library's words; in `.github/workflows/judge-check.yml`, your two branches under `push`
     (its forty zeros stay until the pin).
 

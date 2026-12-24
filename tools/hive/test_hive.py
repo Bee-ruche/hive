@@ -12901,7 +12901,10 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         example = REGISTRY / "examples/tests-project"
         module = hive.judge_module(REGISTRY, "tests/tests")
         manifest = module.check_manifest(json.loads((example / "bee/tests/project.json").read_text()))
-        config = json.loads((example / "hive/project.json").read_text(encoding="utf-8"))
+        config = hive.load_config(example / hive.PROJECT_FILE)  # (as the hive reads it: hive/** protected besides)
+        self.assertEqual(config["judge"]["kind"], "tests")
+        for name in (".github/workflows/judge-check.yml", ".github/workflows/hive.yml", "bee/judge/known-failure.reason", "hive/project.json"):
+            self.assertTrue(hive.matches(name, config["protected"]), name)
         for name in (*manifest["library"], *manifest["driver"], "lib/calc.h", "bee/tests/project.json", "bee/check.sh", "bee/sandbox/Dockerfile",
                      "bee/sandbox/sans-docker.sh",
                      "AGENTS.md"):
@@ -12918,7 +12921,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         check = (example / "bee/check.sh").read_text(encoding="utf-8")
         for line in (f'LIBRARY="{" ".join(manifest["library"])}"', f'DRIVER="{" ".join(manifest["driver"])}"',
                      f'INCLUDE="{" ".join("-I" + folder for folder in manifest["include"])}"', f'CASES={manifest["cases"]}',
-                     f'STD={manifest["std"]}', f'CASE_BYTES={manifest["case_bytes"]}', f'ANSWER_BYTES={manifest["answer_bytes"]}'):
+                     f'STD={manifest["std"]}', f'CASE_BYTES={manifest["case_bytes"]}', f'ANSWER_BYTES={manifest["answer_bytes"]}',
+                     f'RUN_SECONDS={manifest["run_seconds"]}'):
             self.assertIn(f"\n{line}\n", check)
         self.assertIn(f"at least {manifest['floor']} lines", (example / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn(f"The file is {manifest['case_bytes']} bytes at most, the answer {manifest['answer_bytes']}.", (example / "AGENTS.md").read_text(encoding="utf-8"))
