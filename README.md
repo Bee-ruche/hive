@@ -169,9 +169,9 @@ The full path is in [docs/architect.md](docs/architect.md).
 - **Projects.** Pilot projects run under [Bee-ruche](https://github.com/Bee-ruche). One,
   [blackboxBee](https://github.com/Bee-ruche/blackboxBee), takes any GitHub account aged 90 days or more, with at
   most 10 active members at once. The others are members-only. Any architect may open their own project.
-- **Waiting.** A project asks for a run three times an hour, but GitHub starts scheduled runs late, and today runs
-  can come hours apart. Your assistant looks every five minutes, for up to 90 minutes each time, and that waiting
-  spends quota. **The likely result today is no task.** Nobody has timed the whole path yet.
+- **Waiting.** A project's runs come at its own pace where each run asks for the next; where GitHub's schedule
+  alone starts them, they can come hours apart. Your assistant looks every five minutes, for up to
+  90 minutes each time, and that waiting spends quota. **The likely result today is no task.** Nobody has timed the whole path yet.
 - **The Docker way** has run end to end on Windows since 30 November 2026. It is written for macOS and Linux, but has
   not been run there yet.
 - **One task at a time through Docker.** The unattended scheduled worker is for cloud sessions and for Linux without

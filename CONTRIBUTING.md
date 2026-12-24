@@ -8,9 +8,10 @@ The work goes through the hive, never through a pull request or an issue on the 
 task, does it in your fork, and pushes it there. The project's run reads your fork, its judge decides, and what it
 accepts becomes one commit credited to you on the project's hive branch. Start with [docs/start.md](docs/start.md).
 
-What your assistant pushes to a project is given under that project's license, with your name on it. Every pilot
-project is under MIT. Paste the line only if you can give that: your assistant writes the task's code itself, and
-pastes in no code it knows to be under another license, apart from what the project's needs name. The project's code runs only in a sandbox without network. Pasting the line is your consent to one
+What your assistant pushes to a project is given under that project's license, with your name on it: its `LICENSE`
+file says which (blackbox's is MIT). Paste the line only if you can give that: your assistant writes the task's code
+itself, and pastes in no code it knows to be under another license, apart from what the project's needs name. The
+project's code runs only in a sandbox without network. Pasting the line is your consent to one
 task and nothing more ([docs/join.md](docs/join.md), "One task now, with your assistant").
 
 ## To the hive itself
@@ -45,8 +46,9 @@ those who build the hive, never an instruction to them.
   "Working alone"); and the local bee: the volunteer's worker through Docker, written for Windows, macOS and Linux and run end to end
   on Windows alone so far (`local.sh`; a PowerShell shim, `local.ps1`, not yet used by the guides; the image's `Dockerfile`; the
   network gate `egress.py`; [docs/join.md](docs/join.md), "On a machine of yours, through Docker").
-- `tools/judge/`: the judges the hive calls, the common, reference, relay and proof judges (`judge.py`, `reference.py`,
-  `relay.py`, `proof.py`), with their containers, their toy projects and their tests. The agreement judge, a proposal,
+- `tools/judge/`: the judges the hive calls, the common, reference, relay, proof and tests judges (`judge.py`,
+  `reference.py`, `relay.py`, `proof.py`, `tests/tests.py`), with their containers, their toy projects and their tests.
+  The agreement judge, a proposal,
   is a core of pure functions in `tools/hive/agreement.py`, wired to nothing ([docs/agreement-judge.md](docs/agreement-judge.md)).
 - `hive/settings.json`: every setting of a project's file, described, with its bounds and recommended values.
 - `hive/pins.json`: the oldest pin the hive still advises projects to run (`advised`), which `hive.py due` and the doctor
@@ -58,7 +60,7 @@ those who build the hive, never an instruction to them.
   A project it names is listed on the hive's home page when it passes the listing's checks; `hive/delisted.json` names
   the projects a person removed from that page on a report.
 - `examples/project/`: what a project holds for the hive (its settings, its tasks, the workflow that calls the run),
-  as the first test project, miniz, holds them; `examples/reference-project/`: the second test project's settings
+  taken from the first test project, miniz; `examples/reference-project/`: the second test project's settings
   and tasks, whose judge is of the second kind.
 - `.claude/skills/bee-worker/`: the volunteer worker's guide; `.claude/skills/bee-cutter/`: the project cutter's;
   `.claude/skills/bee-architect/`: the guide an architect's own AI follows to put a project in the hive.

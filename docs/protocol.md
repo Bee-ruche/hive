@@ -5,13 +5,14 @@
 calls the hive's run from there ([hosting.md](hosting.md)); in this text, « the protocol » is this repository,
 `Bee-ruche/hive`, at the commit the project's run names: the hive's code and its judges.*
 
-> **Status: in service for five pilot projects** (miniz since 16 November 2026, cjson since 17 November, then
-> squeeze, blackbox and proof; since 19 November each runs from its own repository, as [hosting.md](hosting.md)
-> says). Four are members-only, worked by the founder's own accounts and by trial sessions alone. **blackbox takes
-> any GitHub account aged 90 days or more** (December 2026), after a whole round of review by another model, on the
-> hive's main as it stood at 316b1f6, the commit blackbox runs, found nothing high or critical (the condition set in
-> [plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md), 7.2; later commits of main are not
-> covered by that round). **Any other project opens to any account when its architect decides**
+> **Status: in service for pilot projects** (miniz since 16 November 2026, cjson since 17 November, then
+> squeeze, blackbox, proof and others; since 19 November each runs from its own repository, as [hosting.md](hosting.md)
+> says). All but blackbox are members-only, worked by the founder's own accounts and by trial
+> sessions alone. **blackbox takes any GitHub account aged 90 days or more** (December 2026), after a whole round of
+> review by another model, on the hive's main as it stood at 316b1f6, found nothing high or critical (the condition set in
+> [plan.md](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md), 7.2; later commits of main, the one
+> blackbox runs today among them, are not covered by that round). **Any other project opens to any account when its
+> architect decides**
 > ([architect.md](architect.md), step 5), with the same guards for accounts nobody knows. In an
 > earlier draft, members competed for tasks and the hive decided who came first; review after review, by a model
 > other than the one that wrote the collector, that decision was where the guarantees gave way. This version removes

@@ -1,8 +1,8 @@
 # Examples
 
 - `project/`: what a project holds in its own repository for the hive ([docs/hosting.md](../docs/hosting.md)):
-  `hive/project.json` (its settings) and `hive/tasks.jsonl` (its tasks), on its default branch, as the first test
-  project, `Bee-ruche/minizBee`, holds them; and `.github/workflows/hive.yml`, the workflow that asks for the hive's run
+  `hive/project.json` (its settings) and `hive/tasks.jsonl` (its tasks), on its default branch, taken from the
+  first test project, `Bee-ruche/minizBee`; and `.github/workflows/hive.yml`, the workflow that asks for the hive's run
   three times an hour, and whose second job asks for the next run after each run (its forty zeros stand for the commit
   of `Bee-ruche/hive`'s main the project runs: nothing runs until a project writes one there). The hive's tests load
   the settings and the tasks (`TestProjectFiles`) and hold the workflow (`TestTheRunWorkflow`, `TestTheNextRunWorkflow`). These files never run here.
@@ -26,8 +26,8 @@
 Each example folder holds a hidden `.github/workflows/` folder (`ls -a` shows it): the caller `hive.yml` in `project/`
 and `page/`, the judge check `judge-check.yml` in `project/`, `reference-project/` and `tests-project/`, the watchdog `watchdog.yml` in
 `project/`. The callers' guards name `refs/heads/main`: write your own
-published branch there if it is another (`hive.py doctor` checks the guard against it). The examples' settings are
-those of running projects, with the hive's default age floor of 90 days (`members.min_account_age_days` left out); a
+published branch there if it is another (`hive.py doctor` checks the guard against it). The examples' settings come
+from running projects, with the hive's default age floor of 90 days (`members.min_account_age_days` left out); a
 new project's first commit takes the `trial` preset instead (one account, yours, no wait, no age floor, trusted), whose
 values, each with where it comes from, `hive.py bootstrap` prints as `SETTING` lines:
 

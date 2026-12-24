@@ -9,11 +9,12 @@ assistant" (not its numbered steps nor its line), and "Set it up once" (only its
 project needs"). The other sections there are for some readers only (the trusted line, the regular worker, the
 project's owner, the regular worker's prompt), and say so under their heading: skip those that are not for you.
 
-> **Open on one pilot.** Five pilot projects run the hive (miniz, cjson, squeeze, blackbox and proof, all under
-> [Bee-ruche](https://github.com/Bee-ruche)). Four are members-only, worked by the founder's own accounts and by trial
-> sessions alone. blackbox ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) takes any GitHub
-> account aged 90 days or more, since a whole round of review, on the hive's code at commit 316b1f6 (the one blackbox
-> runs; later commits of the hive are not covered by that round), found nothing high or critical
+> **Open on one pilot.** Pilot projects run the hive under
+> [Bee-ruche](https://github.com/Bee-ruche). All but blackbox are members-only, worked by the founder's own accounts
+> and by trial sessions alone. blackbox
+> ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)) takes any GitHub account aged 90 days or more, since a whole
+> round of review, on the hive's code at commit 316b1f6 (blackbox runs a later commit today, which that round does not
+> cover), found nothing high or critical
 > ([protocol.md](protocol.md)). Any other project opens when its architect decides ([architect.md](architect.md), step 5).
 > This page describes what taking part asks of you.
 
@@ -59,10 +60,10 @@ usage settings before you schedule anything.
   Claude scheduled task, the hive's plan says that runs are rejected once the plan is spent, and resume after the
   reset (read on the provider's pages on 12 November 2026:
   [plan.md, section 5.4](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/plan.md#54-what-a-volunteer-can-use-today-checked-on-the-providers-own-pages-12-november-2026)).
-- **What your assistant pushes is given under the project's license** (MIT for every pilot), with your name on it.
-  Paste the line only if you can give that: your assistant writes the task's code itself, and pastes in no code it knows
-  to be under another license, apart from what the project's needs name. This is not a question it asks you before
-  each task.
+- **What your assistant pushes is given under the project's license** (its `LICENSE`; blackbox's is MIT), with your
+  name on it. Paste the line only if you can give that: your assistant writes the task's code itself, and pastes in no
+  code it knows to be under another license, apart from what the project's needs name. This is not a question it asks
+  you before each task.
 - **The hive holds nothing of yours**: no token, no key, no login, and it sends nothing into your account. No pull
   request, no review to answer, no approval to click.
 - **The worker reaches nothing of yours**: no connector (it stops if it holds one, or, in one task now, uses none of
@@ -337,9 +338,9 @@ then says the project is larger than it reads.
   a member goes on.
 - **A task that is not completed costs a wait.** A candidate the judge examined and refused costs your account two
   hours before its next task, each time: on tasks that ask for a measured gain, that is ordinary. A task dealt and
-  left, or a candidate refused before the judge (a file outside the task, a branch that does not merge), costs two
-  hours, then four, then eight; one accepted task clears it. By default an account is dealt five tasks a day, not
-  counting those it completed.
+  left, or a candidate refused before the judge (a file outside the task, a branch that does not merge), costs, by
+  default, the same two hours for the first three in a week, then four, then eight; one accepted task clears it. By
+  default an account is dealt five tasks a day, not counting those it completed.
 - **Where to look**: the project's page (progress, members, models, recent integrations, refusals by reason) and
   your card. `tools/hive/page.py` makes them from the ledger. A project may publish them on its GitHub Pages site, made
   again after each run (docs/hosting.md, "The project's page, after each run"): squeeze's at
