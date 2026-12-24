@@ -31,8 +31,9 @@
     check needs more;
   - `cases/` with your first cases (`sh bee/check.sh case INPUT NAME`, each answer read by you), and `hive/tasks.jsonl`
     with your tasks;
-  - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on an input no case of `cases/` holds
-    (`known-failure.reason` stays);
+  - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on an input no bee's case could hold
+    (a variant of one of yours that adds nothing to it: were it accepted into `cases/` later, the refusal's reason would
+    change); `known-failure.reason` stays;
   - `AGENTS.md` with your library's words; in `.github/workflows/judge-check.yml`, your two branches under `push`
     (its forty zeros stay until the pin).
 

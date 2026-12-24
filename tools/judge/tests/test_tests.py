@@ -939,9 +939,16 @@ class TestTheExampleProject(unittest.TestCase):
         code, report = self.judge(itself=True)
         self.assertEqual((code, report.get("cases")), (0, 3), report)
         known = (EXAMPLE / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes()
+        reason = (EXAMPLE / "bee/judge/known-failure.reason").read_text().strip()
         code, report = self.judge("wrong-sum", known)
         self.assertEqual(code, 1, report)
-        self.assertIn((EXAMPLE / "bee/judge/known-failure.reason").read_text().strip(), report["reason"])
+        self.assertIn(reason, report["reason"])
+        # Its input is one no case the judge takes can hold (answered rightly, it adds nothing to add.case), so that the
+        # tip never holds it: the project's judge check keeps refusing it for its own reason as cases come in.
+        given = tests.parse_case(known, MANIFEST, Refusal, "known")[0].decode()
+        code, report = self.judge("right-sum", case(given, "5\n"))
+        self.assertEqual(code, 1, report)
+        self.assertIn("covers, in no function", report["reason"])
         code, report = self.judge("add-again", (EXAMPLE / "cases/add.case").read_bytes())
         self.assertEqual(code, 1, report)
         self.assertIn("the same input as the tip's case add", report["reason"])
@@ -956,6 +963,12 @@ class TestTheExampleProject(unittest.TestCase):
             with self.subTest(name):
                 code, report = self.judge(Path(name).stem, case(given, answer))  # (each from the example's own tip)
                 self.assertEqual(code, 0, report)
+        # With every task's case in the tip, the known failure is still refused for its own reason.
+        for name, (given, answer) in answers.items():
+            (self.tip / name).write_bytes(case(given, answer))
+        code, report = self.judge("wrong-sum", (EXAMPLE / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes())
+        self.assertEqual(code, 1, report)
+        self.assertIn("its expected answer is not the library's", report["reason"])
 
     def test_its_quick_check_passes_on_its_cases_writes_one_and_fails_on_a_wrong_one(self):
         def check(*words):

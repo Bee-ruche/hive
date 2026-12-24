@@ -26,7 +26,7 @@ trap 'rm -rf "$build"' EXIT
 gcc -std=$STD -O0 $INCLUDE $LIBRARY $DRIVER -o "$build/plain" || exit 2
 gcc -std=$STD -O0 -g -fsanitize=address,undefined -fno-sanitize-recover=all $INCLUDE $LIBRARY $DRIVER \
   -o "$build/sanitized" || exit 2
-export ASAN_OPTIONS=detect_leaks=0:exitcode=86 UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=1
+export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1:exitcode=86 UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=1
 
 size() { wc -c < "$1" | tr -d ' '; }
 

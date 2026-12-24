@@ -12883,14 +12883,15 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
 
     def test_the_toy_and_the_example_hold_a_known_failure_the_judge_refuses_for_its_answer(self):
         module = hive.judge_module(REGISTRY, "tests/tests")
-        for folder in ("tools/judge/tests/tests_toy", "examples/tests-project"):
+        for folder, wrong in (("tools/judge/tests/tests_toy", (b"2147483647+1", 0, b"-2147483648\n")),   # the library says « error: overflow »
+                              ("examples/tests-project", (b"2+3", 0, b"6\n"))):                  # the library says 5
             with self.subTest(folder):
                 project = REGISTRY / folder
                 held = sorted(p.relative_to(project / "bee/judge/known-failure").as_posix() for p in (project / "bee/judge/known-failure").rglob("*") if p.is_file())
                 self.assertEqual(held, ["cases/wrong-sum.case"])
                 manifest = module.check_manifest(json.loads((project / "bee/tests/project.json").read_text()))
                 given, status, answer = module.parse_case((project / "bee/judge/known-failure/cases/wrong-sum.case").read_bytes(), manifest, ValueError, "x")
-                self.assertEqual((given, status, answer), (b"2147483647+1", 0, b"-2147483648\n"), "the library answers « error: overflow »")
+                self.assertEqual((given, status, answer), wrong)
                 self.assertEqual((project / "bee/judge/known-failure.reason").read_text().strip(), "its expected answer is not the library's")
 
     def test_the_examples_files_agree(self):
@@ -12901,7 +12902,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         module = hive.judge_module(REGISTRY, "tests/tests")
         manifest = module.check_manifest(json.loads((example / "bee/tests/project.json").read_text()))
         config = json.loads((example / "hive/project.json").read_text(encoding="utf-8"))
-        for name in (*manifest["library"], *manifest["driver"], "lib/calc.h", "bee/tests/project.json", "bee/check.sh", "bee/sandbox/Dockerfile", "bee/sandbox/sans-docker.sh",
+        for name in (*manifest["library"], *manifest["driver"], "lib/calc.h", "bee/tests/project.json", "bee/check.sh", "bee/sandbox/Dockerfile",
+                     "bee/sandbox/sans-docker.sh",
                      "AGENTS.md"):
             self.assertTrue((example / name).is_file() and hive.matches(name, config["protected"]), name)
         cases = sorted((example / manifest["cases"]).iterdir())
@@ -12917,9 +12919,7 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         for line in (f'LIBRARY="{" ".join(manifest["library"])}"', f'DRIVER="{" ".join(manifest["driver"])}"',
                      f'INCLUDE="{" ".join("-I" + folder for folder in manifest["include"])}"', f'CASES={manifest["cases"]}',
                      f'STD={manifest["std"]}', f'CASE_BYTES={manifest["case_bytes"]}', f'ANSWER_BYTES={manifest["answer_bytes"]}'):
-            self.assertIn(f"
-{line}
-", check)
+            self.assertIn(f"\n{line}\n", check)
         self.assertIn(f"at least {manifest['floor']} lines", (example / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn(f"The file is {manifest['case_bytes']} bytes at most, the answer {manifest['answer_bytes']}.", (example / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual((example / ".gitattributes").read_text(encoding="utf-8").splitlines()[-1], "* -text")
