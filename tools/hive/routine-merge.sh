@@ -311,6 +311,12 @@ case "$kind" in
     commits_mine ;;
 esac
 
+# The checks of a commit, as a state « unstable » has them read: how many failed, and how many go since less than six hours.
+now="$(date -u +%s)"
+[[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT "pr=$number" "the date of this machine does not give the time" 2
+RED_JQ='[.check_runs[] | select(.conclusion as $end | ["success", "neutral", "skipped"] | index($end) | not)] | length | tostring'
+GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started_at | fromdateiso8601)) < 21600)] | length | tostring"
+
 # mergeable: GitHub's word on it, with the rules of its base (clean: the checks it requires passed); read at each reading
 mergeable() {
   case "$p_mergeable:$p_merge" in
@@ -318,10 +324,14 @@ mergeable() {
     null:*|*:unknown) line WAIT "pr=$number commit=$head state=mergeable" "GitHub has not computed whether it merges: run it again in a few minutes" 11 ;;
     *:blocked) line WAIT "pr=$number commit=$head state=blocked" "a check it requires has not passed yet, or a rule holds it: wait for its checks (gh pr checks $number --repo $project --watch), then run it again" 11 ;;
     *:dirty) refused "pr=$number" "it is in conflict with $p_base" ;;
-    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks say which)
-      asked pending checks "repos/$project/commits/$head/check-runs?per_page=100" '[.check_runs[] | select(.status != "completed")] | length | tostring'
-      [[ "$pending" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
-      [ "$pending" = 0 ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh does)
+      asked red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
+      asked waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
+      asked runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
+      [[ "$red $waits $runs" =~ ^[0-9]{1,3}\ [0-9]{1,3}\ [0-9]{1,3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
+      if [ "$red" = 0 ] && [ "$waits $runs" != "0 0" ]; then
+        line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+      fi
       refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
     *) refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
   esac

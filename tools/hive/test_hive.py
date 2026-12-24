@@ -36963,15 +36963,26 @@ sys.exit(done.returncode)
         code, said, asked = self.publish(self.world(**foreign), "--project", self.P, "--merge")
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON sync pr=5 commit={self.PT} state=foreign", []),
                          "another account's: a person looks at it, and none is opened or merged beside it")
-        # (GitHub says « unstable » of a check that failed and as much of one that still runs: only the first is a person's)
+        # (GitHub says « unstable » of a check that failed and as much of one that still runs: only the first is a person's, said
+        # at once whatever runs beside it; one that runs is waited for six hours at most, never for ever)
+        def checks(**runs):
+            return {f"GET repos/{self.P}/commits/{self.PT}/check-runs?status={status}&per_page=100": {"check_runs": runs.get(status, [])}
+                    for status in ("completed", "queued", "in_progress")}
         unstable = {**syncing, **self.open_pull(number=5, head=self.PT, base="main", merge="unstable")}
-        asks = f"GET repos/{self.P}/commits/{self.PT}/check-runs?per_page=100"
-        for runs, expected in (([{"status": "in_progress", "conclusion": None}, {"status": "completed", "conclusion": "success"}], (11, "WAIT sync", "state=checks")),
-                               ([{"status": "completed", "conclusion": "failure"}], (10, "PERSON sync", "state=check-failed"))):
-            with self.subTest(runs=runs):
-                code, said, asked = self.publish(self.world(**unstable, **{asks: {"check_runs": runs}}), "--project", self.P, "--merge")
+        red, green, goes = {"conclusion": "failure"}, {"conclusion": "success"}, {"conclusion": None, "started_at": "2026-11-12T06:00:01Z"}
+        for case, runs, expected in (("one runs", {"completed": [green], "in_progress": [goes]}, (11, "WAIT sync", "state=checks")),
+                                     ("one waits", {"queued": [goes]}, (11, "WAIT sync", "state=checks")),
+                                     ("one failed", {"completed": [green, red]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one failed, one runs", {"completed": [red], "in_progress": [goes]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one runs for six hours", {"in_progress": [{**goes, "started_at": "2026-11-12T06:00:00Z"}]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one with no time", {"queued": [{**goes, "started_at": None}]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("none seen", {}, (10, "PERSON sync", "state=check-failed"))):
+            with self.subTest(case):
+                code, said, asked = self.publish(self.world(**unstable, **checks(**runs)), "--project", self.P, "--merge")
                 self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (*expected[:2], []), said)
                 self.assertIn(expected[2] + ":", said)
+        code, said, asked = self.publish(self.world(**unstable), "--project", self.P, "--merge")
+        self.assertEqual((code, said.split(" ")[0], self.writes(asked)), (2, "CANNOT", []), "its checks not read: nothing merged")
         self.assertEqual(self.publish(self.world(**syncing), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={self.PT}",
                          "with no --sha: the published branch brought alone")
         unchecked = {**syncing, f"GET repos/{self.P}/actions/runs?head_sha={self.PT}&event=pull_request&per_page=100": {"__fail__": 404}}
@@ -46727,8 +46738,8 @@ if args[:3] == ["api", "--hostname", "github.com"]:
             if pull.get("edits_at_read") and pull["reads"] >= pull["edits_at_read"][0]:
                 pull.update(pull["edits_at_read"][1])
             answer({k: v for k, v in pull.items() if k not in ("files", "commits_list", "reads", "moves_at_read", "edits_at_read")}, jq)
-        if path == f"{repo}/commits/{pull['head']['sha']}/check-runs?per_page=100":
-            answer({"check_runs": pull.get("check_runs", [{"status": "completed", "conclusion": "failure"}])}, jq)
+        if path.startswith(f"{repo}/commits/{pull['head']['sha']}/check-runs?status=") and path.endswith("&per_page=100"):
+            answer({"check_runs": pull.get("check_runs", {"completed": [{"conclusion": "failure"}]}).get(path.split("status=")[1].split("&")[0], [])}, jq)
         if path == f"{repo}/pulls/{number}/files?per_page=100":
             answer(pull["files"], jq)
         if path == f"{repo}/pulls/{number}/commits?per_page=100":
@@ -46863,7 +46874,10 @@ sys.exit(4)
                 self.assertEqual(self.merges(), [], "nothing merged")
 
     def test_a_check_that_still_runs_is_waited_for_never_refused(self):
-        self.change("7", mergeable_state="unstable", check_runs=[{"status": "queued", "conclusion": None}, {"status": "completed", "conclusion": "success"}])
+        goes = {"conclusion": None, "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))}
+        self.change("7", mergeable_state="unstable", check_runs={"queued": [goes], "completed": [{"conclusion": "failure"}]})
+        self.assertEqual(self.run_it(self.P, "sync", "7", self.A)[0], 2, "one failed: refused, whatever runs beside it")
+        self.change("7", check_runs={"queued": [goes], "completed": [{"conclusion": "success"}]})
         code, said = self.run_it(self.P, "sync", "7", self.A)
         self.assertEqual(code, 11, said)
         self.assertTrue(said.startswith(f"WAIT sync pr=7 commit={self.A} state=checks: "), said)

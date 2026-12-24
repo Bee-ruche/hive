@@ -186,8 +186,11 @@ EOF
   return 0
 }
 
+# The checks of a commit, as a state « unstable » has them read: how many failed, and how many go since less than six hours.
+RED_JQ='[.check_runs[] | select(.conclusion as $end | ["success", "neutral", "skipped"] | index($end) | not)] | length | tostring'
+GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started_at | fromdateiso8601)) < 21600)] | length | tostring"
 state_of() {  # state_of PR HEAD CHECKED: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
-  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old base_ref files count protected got listed mine full page wf_id run_no run_status run_end latest going failed pending
+  local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old base_ref files count protected got listed mine full page wf_id run_no run_status run_end latest going failed red waits runs
   ask detail pull "repos/$project/pulls/$pr" \
     "[.state, (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (.changed_files | tostring), (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end), .base.ref] | @tsv"
   IFS=$'\t' read -r open draft mergeable merge at changed old base_ref <<EOF
@@ -252,10 +255,14 @@ LIST
     null:*|*:unknown) state=mergeable; return ;;
     *:dirty) state=conflict; return ;;
     *:behind) state=behind; return ;;
-    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks say which)
-      ask pending checks "repos/$project/commits/$head/check-runs?per_page=100" '[.check_runs[] | select(.status != "completed")] | length | tostring'
-      [[ "$pending" =~ ^[0-9]{1,3}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
-      if [ "$pending" != 0 ]; then state=checks; else state=check-failed; fi
+    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks say which.
+      # A failed one is said at once, whatever runs beside it; one that runs is waited for six hours, a job's own bound, no more)
+      ask red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
+      ask waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
+      ask runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
+      [[ "$red $waits $runs" =~ ^[0-9]{1,3}\ [0-9]{1,3}\ [0-9]{1,3}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+      state=check-failed
+      if [ "$red" = 0 ] && [ "$waits $runs" != "0 0" ]; then state=checks; fi
       return ;;
     *) state=blocked; return ;;
   esac
