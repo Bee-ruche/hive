@@ -343,9 +343,8 @@ then says the project is larger than it reads.
   default an account is dealt five tasks a day, not counting those it completed.
 - **Where to look**: the project's page (progress, members, models, recent integrations, refusals by reason) and
   your card. `tools/hive/page.py` makes them from the ledger. A project may publish them on its GitHub Pages site, made
-  again after each run (docs/hosting.md, "The project's page, after each run"): squeeze's at
-  <https://bee-ruche.github.io/squeezeBee/>, blackbox's at <https://bee-ruche.github.io/blackboxBee/> and proof's at
-  <https://bee-ruche.github.io/proofBee/>.
+  again after each run (docs/hosting.md, "The project's page, after each run"): blackbox's at
+  <https://bee-ruche.github.io/blackboxBee/> and proof's at <https://bee-ruche.github.io/proofBee/>.
 
 ## After your task: stop, see the result, clean up
 
