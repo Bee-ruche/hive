@@ -137,7 +137,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   that names no group is WRONG; one written in a form the command does not read (`{ }`, an expression where
   `cancel-in-progress` goes, another key) is CANNOT, with what it says. Another job's concurrency is not the run's.
 
-  The caller's triggers and permissions are not checked.
+  The caller's triggers: `schedule`, `workflow_dispatch` and `push` alone, the events whose runs the hive reads;
+  another is WRONG. Its permissions are not checked.
 - `next-run`, for each job of those workflows that calls `Bee-ruche/hive`'s `next.yml` (below, "The next run, asked
   for by the run"): it names the same commit as the run's job in the same workflow, one that holds `next.yml` (a
   commit without it makes GitHub refuse the whole workflow), and its `if:` reads `${{ !cancelled() && github.ref ==
@@ -322,7 +323,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   to the repository: the write role passes none of these rules, but pushes the branches they leave out, the hive's branch
   and `hive-state`, and merges its own pull requests into the published branch, its workflows included, once their check
   is green; give it only to whom you trust as yourself.
-- `actions-permissions`, `workflow-permissions` and `pull-requests`: with `--network --gh`, the caller's own gh signed in
+- `actions-permissions`, `workflow-permissions`, `pull-requests` and `fork-approval`: with `--network --gh`, the caller's own gh signed in
   as an admin of the repository, OK or WRONG with the command that mends each (the doctor reads no token: gh asks with
   its own configuration). Otherwise CANNOT: GitHub shows these settings an admin alone, and without `--gh` the doctor
   asks with no account.
@@ -401,8 +402,8 @@ other branches never fill them; the activity of `github-actions[bot]`, the accou
 the published branch), one page of each, read for what the hive's run never does. A page GitHub fills (its hundred
 entries) is not read whole: `CANNOT github asked=activity answer=full`, but the run's account's own page, full as a rule
 (it pushes `hive-state` every run), which is read as its last hundred entries, about a day and a half at the run's pace:
-the watchdog reads every page of it, the whole week ("The watchdog"). An entry of another shape is `answer=shape`. A quiet tick asks seven questions; one with a
-publication open, about eleven. `--offline` asks
+the watchdog reads every page of it, the whole week ("The watchdog"). An entry of another shape is `answer=shape`. A quiet tick asks nine questions; one with a
+publication open, about thirteen. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
 
@@ -866,7 +867,8 @@ yes, a launch's included); and « hive: the
 published branch » (a pull request to change it, with no approval asked, no deletion, no force-push, no bypass: its
 owner merges their own pull requests plainly, never with `--admin`; and the project's judge check required once that
 check has run on the published branch: until then it says so, and the person runs it again later). It then reads
-everything back, and reads, changing nothing, the Actions settings below: WRONG with the command that mends each. A
+everything back. It also sets the approval of fork pull requests' workflows (the first item below), and reads,
+changing nothing, the other Actions settings below: WRONG with the command that mends each. A
 second run updates the rulesets it made (by their names and targets) and makes none twice: GitHub replaces a ruleset
 whole, so before the yes it says, of each, whether it is set again as it is or REPLACED WHOLE, with what it holds now (a
 code owners' review added since is dropped).
@@ -880,13 +882,17 @@ that covers the published branch too, say). `--check <name>` names the judge che
 
 An AI never runs it, nor sets any of these, even where the person's gh, signed in on the same machine, would let it
 (the terminal's yes guards against a run by mistake, not against an AI that would go round its guide): it prints the line
-for the person, and checks the result with `hive.py doctor --network --gh`, which only reads (`default-branch`, `rulesets`, and the three Actions settings: "Checking a project").
+for the person, and checks the result with `hive.py doctor --network --gh`, which only reads (`default-branch`, `rulesets`, and the four Actions settings: "Checking a project").
 What it sets, one by one:
 
 No secret, no GitHub App and no environment: the run's only key is the project's own `GITHUB_TOKEN`, which GitHub
 makes for each job and whose reach is this repository alone. (The page, which a project may add, deploys to GitHub
 Pages' own environment, `github-pages`, and holds no secret either: "The project's page, after each run", below.)
 
+- **Settings, Actions, General, "Approval for running fork pull request workflows from contributors"**: "Require
+  approval for all external contributors" (`settings.sh` sets it). A pull request from a fork runs its own workflows in
+  the project once approved: approve one only after reading what it changes under `.github/`. Bees never need it: they
+  push to their fork and open no pull request.
 - **Settings, Actions, General, "Actions permissions"**: actions and reusable workflows allowed. Where the list is
   limited to some, it must hold the reusable workflow `Bee-ruche/hive/.github/workflows/run.yml` and the three
   actions it uses, at the commits it names: `actions/checkout`, `actions/upload-artifact` and
@@ -1207,7 +1213,9 @@ The second:
 2. It asks GitHub when this run's first job began (the run's jobs, `started_at`), and waits until `next_minutes` have
    passed since then: runs start about every `next_minutes`, never sooner, and a run longer than that asks at once.
    When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
-3. It lists the latest runs of the caller's workflow, and asks for nothing if a run other than its own, on the same
+3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
+   schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
+   counts for nothing), and asks for nothing if a run other than its own, on the same
    branch and made in the last six hours, is not over (queued, waiting behind the concurrency group, in progress):
    someone, the schedule or a script asked first. A run is made when GitHub makes it, or last re-runs it (the later
    of its `created_at` and its `run_started_at`, which a re-run resets): a run re-run by hand is as new as the re-run.

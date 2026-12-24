@@ -648,9 +648,12 @@ EOF
 fi
 
 window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (as tools/hive/publish.sh reads it)
-  local runs id status jobs
-  ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
-    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\""
+  local runs="" part event id status jobs
+  for event in schedule workflow_dispatch push; do  # (the project's own runs alone, as publish.sh asks them)
+    ask part runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&event=$event&per_page=20" \
+      ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$lower\") | ascii_downcase)) | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\""
+    runs+="$part"$'\n'
+  done
   while read -r id status; do
     [ -n "${id:-}" ] || continue
     [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1

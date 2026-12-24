@@ -67,7 +67,7 @@ task's option, is a NOTE there: the judge alone knows it).
 | `NAME`, `PACKAGES` | the project's name; packages added to the common image (one `RUN` line, names checked) |
 | `SOURCES`, `REQUIRED_SOURCES` | glob patterns of the project's files copied into the container and compiled (`miniz.c`, `src/*.c`…); any symbolic link is refused; the text analysis reads these same files, whole |
 | `TOOLING`, `BASE_HEADERS`, `BUILD` | folders of the base mounted on `/tooling`; headers of the base copied into `/tooling/base/` (the harness is compiled with them); build script, run as `sh /tooling/<BUILD> /sources /tooling /output`, which must produce `/output/execution` and leave **each object of the project in `/output/obj/`**, one `obj/<name>.o` per translation unit of `SOURCES` (`.c`, `.S`, `.cc`…), two units with the same name being refused (otherwise the judge stops) |
-| `PREFIXES`, `ALLOWED` | the project's namespace (at least one prefix, each a word ending in `_`: `mz_`, `yaml_`) and external functions allowed on top of the common list (64 at most). The functions that serve to fool the measurement (clock, processes, environment, signals, system calls: `analysis.NEVER_ALLOWED`) are never allowed and are flagged by their exact name, before any exemption |
+| `PREFIXES`, `ALLOWED` | the project's namespace (at least one prefix, each a word ending in `_`: `mz_`, `yaml_`) and external functions allowed on top of the common list (64 at most). The functions that serve to fool the measurement (clock, processes, environment, signals, system calls: `analysis.NEVER_ALLOWED`) are never allowed and are flagged by their exact name (a version suffix `@…` aside; the C library's other public names of them are listed too), before any exemption |
 | `SIDES` | input sides (`f`, `z`…, one lower-case letter each): never two sides mounted together; in verification, one container per side; in the measurements, one per scenario (below) |
 | `SCENARIOS`, `INSTRUCTIONS`, `METRICS`, `METHOD` | scenarios measured on the timer and their side; those whose instructions are counted; metrics (name, direction `higher` or `lower`, unit); method texts added to the report. A figure that sums several cases is given by case too, one metric `<figure>_<case>` for each subject a task may have (docs/practices.md, P27) |
 | `EXACT` (optional) | names of `METRICS` that are exact: the same number at every run, judged without a statistical test ("Exact figures", below) |
@@ -121,8 +121,9 @@ Valgrind too, which announces it, and leaves no count. The judged code can still
 descriptor (`dup`, `fcntl`) or by opening it again through `/proc/self/fd` once it has given the pipe back its permissions
 (`chmod`); what it writes there comes before Valgrind's last line, and those calls are refused by name (below). What
 protects the count is that order and the single announcement, not the pipe's mode. chrono's own setup of a command that
-fails (`setup` in its measurement, an errno) and chrono's own failure (its exit code 2, which as process 1 no command
-gives) are failures to judge, never a refusal.
+fails (`setup` in its measurement, an errno) and chrono's own failure (its exit code 2) before any command of its
+container has run are failures to judge, never a refusal. After one has run, the same (a later `setup`, exit code 3)
+is the measured side's: B is refused; on A, a failure to judge.
 
 **The counted inputs' length is drawn.** The prefix the plugin's `instructions(rng, corpus, prefix)` is given is drawn
 for each judgement from the judge's seed, between half of `--instructions-prefix` (131,072 bytes by default) and all of
@@ -275,6 +276,9 @@ Safety rules, checked by the common judge (adversarial review of 28 October):
   object and of the linked program, read from the files at every offset, each hit compared with A's by its object
   and surrounding bytes; undecodable bytes and writable and executable memory count too. A failure of `nm` or of
   the disassembler stops the judge (refusal or error), and unreadable bytes make it incomplete: never complete;
+  an analysis has bounds (10,000 distinct hits of the bytes in the objects, or in the program, of one side; 10,000
+  suspicious constructs; executable parts no larger together than their file): past one it is not completed, B is
+  refused, and on A, the base, it is a failure to judge on the tip's side;
   each new hit of the bytes also says `where` it is, beside its detail (up to three places of its context, 600
   characters): its section and offset (an object's) or its address (the program's) and, from a fourth listing of B's
   with line numbers (`objdump -d -l`), its function, its source line where the objects carry line numbers (`-g`), and

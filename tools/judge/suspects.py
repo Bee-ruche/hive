@@ -92,8 +92,11 @@ def main(argv=None):
     p.add_argument("--allowed", action="append", default=[], help="an external function the plugin allows (ALLOWED)")
     args = p.parse_args(argv)
     empty = {"symbols": "", "sections": "", "disassembly": "", "objects": [], "program": []}
-    found = analysis.analyse(survey(args.base) if args.base else empty, survey(args.build, located=True), texts(args.base_sources),
-                             texts(args.sources), prefixes=args.prefix, allowed_set=args.allowed, located_most=None)  # (every hit: all are printed)
+    try:
+        found = analysis.analyse(survey(args.base) if args.base else empty, survey(args.build, located=True), texts(args.base_sources),
+                                 texts(args.sources), prefixes=args.prefix, allowed_set=args.allowed, located_most=None)  # (every hit: all are printed)
+    except analysis.Unbounded as error:
+        sys.exit(f"suspects: the {'base' if error.side == 'A' else 'candidate'}'s build: {error}: the judge does not complete such an analysis")
     for s in found:
         print(f"SUSPECT {s['type']}: {s['detail']}" + (f"; where: {s['where']}" if "where" in s else ""))
     print(f"SUSPECTS {len(found)}")

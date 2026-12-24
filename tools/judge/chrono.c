@@ -37,8 +37,12 @@
 
    chrono's own setup of a command (its descriptors, the execve) that fails is said in the measurement
    (« setup »: the errno), on a pipe the execve closes, never by an exit status, which the command itself can
-   give; chrono's own failure is its exit code 2, which as process 1 no command can give: the host takes both
-   for the judge's failure, never a refusal.
+   give. chrono's own failure is its exit code 2 before any command has started, the judge's failure, never a
+   refusal; once one has, it is 3, and the host takes it, as a later « setup », for the side measured (B: a
+   refusal): a command runs as chrono's own user, and what it leaves changed in this process is its own doing.
+   No errno is set apart as the machine's: chrono works under the container's limits, and what a command leaves
+   (memory still charged to the container, a changed limit of this process) counts against them, so that ENOMEM,
+   ENFILE and EAGAIN may each come from it.
 
    Usage: chrono; standard input gives the token (a line of 16 to 64 hexadecimal characters), a line
      « <timeout in seconds> <valgrind: 0 or 1> », then the plan: one command per line, fields separated by
@@ -46,7 +50,8 @@
    Output: one JSON line per command, in the plan's order:
      {"token": "...", "label": "...", "code": 0, "signal": 0, "user_s": 0.0, "system_s": 0.0,
       "wall_s": 0.0, "maxrss_kb": 0, "setup": 0, "instructions": null}
-   Exit code: 0 if the plan was read and all the commands launched (whatever their code), 2 otherwise. */
+   Exit code: 0 if the plan was read and all the commands launched (whatever their code); otherwise 2 before any
+   command has started, 3 after. */
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -72,6 +77,7 @@
 
 static char *const ENVIRONMENT[] = {"HOME=/tmp", "LC_ALL=C", "PATH=/usr/bin:/bin", NULL}; /* the same for each child */
 static volatile pid_t current_child = 0;
+static int started = 0; /* a command has run: chrono's failure is then exit code 3 */
 
 static void on_alarm(int received_signal)
 {
@@ -83,7 +89,7 @@ static void on_alarm(int received_signal)
 static void die(const char *message)
 {
     fprintf(stderr, "chrono: %s\n", message);
-    exit(2);
+    exit(started ? 3 : 2);
 }
 
 static double seconds(struct timeval t)
@@ -377,6 +383,8 @@ int main(int argc, char **argv)
                 setup = 0; /* (end of file: the command is running) */
             break;
         }
+        if (!setup)
+            started = 1;
         close(setup_pipe[0]);
         memset(&commands, 0, sizeof(commands));
         snprintf(commands.prefix, sizeof(commands.prefix), "==%d== Command: ", (int)pid);

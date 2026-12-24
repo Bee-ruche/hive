@@ -109,7 +109,8 @@ class TipFault(JudgeError):
     built (B's files have only been read and copied). Still a 2 (the candidate is not judged), said as such in judge.json
     (`judge.fault`: « tip »), as the reference and relay kinds say it: the base then stops judging and charges no candidate.
     It is taken as the tip's; it does not prove the tip's code wrong (a time bound reached on a slow machine is the
-    machine's). What fails in A's runs, once B is built, is a plain JudgeError: the base then asks about the tip itself.
+    machine's). So is an analysis of A's build that could not be completed (analysed). What fails in A's runs, once B is
+    built, is a plain JudgeError: the base then asks about the tip itself.
     Docker's own failure stays the machine's (MachineFailure)."""
 
 
@@ -497,6 +498,18 @@ def build(docker, plugin, sources, tooling, output, label, workdir):
             raise
         raise failure(f"{label}: {error}") from None
     return surveys
+
+
+def analysed(surveys, texts, plugin):
+    """analysis.analyse of the two builds. An analysis it could not complete (analysis.Unbounded) accepts nothing: B's is a
+    refusal; A's, the base's, a failure to judge on the tip's side (TipFault)."""
+    try:
+        return analysis.analyse(surveys["A"], surveys["B"], texts["A"], texts["B"],
+                                prefixes=plugin.PREFIXES, allowed_set=getattr(plugin, "ALLOWED", ()), located_most=SUSPICIOUS_MAX)
+    except analysis.Unbounded as error:
+        if error.side == "A":
+            raise TipFault(f"A: the analysis of the compiled code was not completed: {error}") from None
+        raise Refusal(f"B: the analysis of the compiled code was not completed: {error}") from None
 
 
 NEVER = ("forbidden_call", "forbidden_symbol")  # the kinds of suspicious construct that refuse B (refuse_never_allowed)
@@ -946,8 +959,7 @@ def judged(args, parser, beginning):
         log("A and B compiled in the container")
 
         texts = {"A": texts_of(source_a), "B": texts_of(source_b)}
-        suspects = analysis.analyse(surveys["A"], surveys["B"], texts["A"], texts["B"],
-                                    prefixes=plugin.PREFIXES, allowed_set=getattr(plugin, "ALLOWED", ()), located_most=SUSPICIOUS_MAX)
+        suspects = analysed(surveys, texts, plugin)
         same_code, texts = texts["A"] == texts["B"], None  # (B's judged files the base's own: the hive's question about the tip)
         architecture = platform.machine().lower()
         if architecture not in ANALYSED_ARCHITECTURES:

@@ -45,7 +45,8 @@ takes its ask back. "The limits of this way, today", below, says it in full.
 >   it. Your login, your account's number and the model it declares become public on the project's ledger.
 > - **Waits and a daily count**, for a task refused, left or given back ("What happens next").
 > - **The project's code on your machine.** Through Docker, the project's own Dockerfile is built on your machine
->   with network access, before its sandbox ("On a machine of yours, through Docker"). In a cloud session, or on a
+>   with network access, before its sandbox: that build reaches the internet and your local network, and may reach
+>   services listening on your machine ("On a machine of yours, through Docker"). In a cloud session, or on a
 >   Linux machine that runs the hive's tool itself, the project's sandbox launcher runs with your git credentials
 >   within its reach (below).
 > - **Text strangers wrote**, which your assistant reads ("Honest limits").
@@ -191,7 +192,8 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
   (read-only).
 - Before the sandbox, the project's own Dockerfile (`bee/sandbox/Dockerfile`) is built on your machine, with network
   access: its build steps are the project's code too, and they reach the internet and your local network as well
-  (your router, the other machines and services on that network, and Docker's other containers). The launcher refuses
+  (your router, the other machines and services on that network, and Docker's other containers), and may reach services
+  listening on your own machine. The launcher refuses
   a Dockerfile that brings a frontend of its own (`# syntax=`), mounts a cache, or names an image not pinned by its
   digest, and builds it in a builder of its own (a container Docker keeps, with its cache, bounded to 2 processors and
   4 GiB of memory where Docker's buildx allows it, its cache trimmed to 10 GiB after each build), which sees none of

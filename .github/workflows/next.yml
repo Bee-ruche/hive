@@ -102,7 +102,11 @@ jobs:
             say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
             sleep "$pause"
           fi
-          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; end 0; }
+          listed=""  # the project's own runs alone: asked by the events its own runs have (a fork's pull request has none of them), and of its own repository
+          for event in schedule workflow_dispatch push; do
+            part="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?event=$event&per_page=50" --jq ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"${REPOSITORY,,}\") | select(.status != \"completed\") | \"\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)\"")" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; end 0; }
+            listed+="$part"$'\n'
+          done
           recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
           soon="$(date -u -d "30 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"  # one older than that, made before this run, with no job, is a ghost too
           [[ -n "$recent" && -n "$soon" ]] || { warn "the time six hours or 30 minutes ago could not be told: every run of $file on $branch that is not over counts, a ghost too"; recent=""; soon=""; }
@@ -200,7 +204,11 @@ jobs:
             say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
             sleep "$pause"
           fi
-          listed="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)"')" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; end 0; }
+          listed=""  # the project's own runs alone: asked by the events its own runs have (a fork's pull request has none of them), and of its own repository
+          for event in schedule workflow_dispatch push; do
+            part="$(api "repos/$REPOSITORY/actions/workflows/$file/runs?event=$event&per_page=50" --jq ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == \"${REPOSITORY,,}\") | select(.status != \"completed\") | \"\(.id) \(.status) \(.head_branch) \([.created_at, .run_started_at] | max)\"")" || { warn "the runs of $file could not be listed: no run is asked (the schedule, or a run by hand, starts the next)"; end 0; }
+            listed+="$part"$'\n'
+          done
           recent="$(date -u -d "6 hours ago" +%Y-%m-%dT%H:%M:%SZ)"  # a run older than that, not over, is a ghost: not counted
           soon="$(date -u -d "30 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"  # one older than that, made before this run, with no job, is a ghost too
           [[ -n "$recent" && -n "$soon" ]] || { warn "the time six hours or 30 minutes ago could not be told: every run of $file on $branch that is not over counts, a ghost too"; recent=""; soon=""; }

@@ -60,7 +60,7 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   Each task dealt but not accepted takes one of your account's tasks of the day (five by default).
 - **The project's code, on your machine.** Through Docker, it runs only in the project's sandbox: a container with no
   network. But first the project's own Dockerfile is built on your machine, with network access: its build steps are
-  the project's code too, and they reach the internet.
+  the project's code too, and they reach the internet, your local network and maybe services on your machine.
 - **Without Docker** (a cloud session, or a Linux machine that runs the hive's tool itself), the project's own sandbox
   launcher runs on your machine, with your git credentials within its reach. That way is for a machine or an account
   you give to the hive alone.

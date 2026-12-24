@@ -131,7 +131,8 @@ such an offer.
 - **In the local way, what runs on their machine:**
   - The launcher reads which GitHub account their git pushes as. It asks their git for the credential it already
     holds for github.com and asks api.github.com which account that is. This runs on their machine, never in a
-    container. The launcher sends the credential nowhere but that one request, with no proxy and no certificates of
+    container. The launcher sends the credential to api.github.com alone, for two questions (which account it is and, before it
+    clones their fork, how large GitHub says the fork is), with no proxy and no certificates of
     the environment's (a machine that reaches the internet only through a proxy is not served by the local way yet),
     and never shows or writes it; the push uses it, as before. That is what the launcher and the guide do. You share
     their shell, and a command there could read a token (`gh auth token`, `git credential fill`): you never run one.
@@ -140,8 +141,9 @@ such an offer.
   - Docker starts the hive's containers there: the hive's tool, its network gate, and the project's sandbox.
   - The first time, it builds two images, which takes several minutes, about a gigabyte of disk, and the network.
   - The project's image is built on their machine from the project's own `bee/sandbox/Dockerfile`, with network
-    access, before the sandbox: its build steps are the project's code too, and they reach the internet. The
-    launcher refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an image not pinned by
+    access, before the sandbox: its build steps are the project's code too, and they reach the internet and their local network (their
+    router, the other machines there, Docker's other containers), and may reach services listening on their own
+    machine. The launcher refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an image not pinned by
     its digest, and builds it in a builder of its own, which sees none of their machine's images, sign-ins or files.
   - It writes files under `~/.hive` only (Docker also keeps the images it builds, one network, `hive-inner`, and
     the projects' builder, a container with its cache, until they remove them): the hive's protocol, the project's state, the clone of their fork (kept for the

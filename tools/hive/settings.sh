@@ -27,7 +27,9 @@
 #   - « hive: the published branch »: a pull request to change it, the judge check required once it has run there
 #     (until then, the command to run again later is printed), no deletion, no force-push, and no bypass: the owner
 #     merges their own pull requests plainly (docs/architect.md, section 6);
-# then reads everything back, and checks, changing nothing, the Actions settings (allowed actions, the workflows' default
+#   - the approval of fork pull requests' workflows: all_external_contributors, the strictest of GitHub's three (a pull
+#     request from a fork runs its own workflows in the project once someone approves them);
+# then reads everything back, and checks, changing nothing, the other Actions settings (allowed actions, the workflows' default
 # token, whether Actions may create pull requests): WRONG with the command that mends each. A second run updates the
 # rulesets it made (found by their names and targets), never makes them twice, and says first, of each, what it replaces
 # (GitHub replaces a ruleset whole: what the person added to it since is dropped); it deletes nothing, and says WRONG,
@@ -195,6 +197,8 @@ expect_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_for
 # two settings.)
 before_D="$D|branch|active|refs/heads/$published||$(sorted deletion non_fast_forward pull_request)|||dismiss_stale_reviews_on_push=false;require_code_owner_review=false;require_last_push_approval=false;required_approving_review_count=0;required_review_thread_resolution=false;reviewers=0;merges=$methods"
 unseen=""
+approval_path="repos/$project/actions/permissions/fork-pr-contributor-approval" APPROVAL=all_external_contributors
+approval="$(api --method GET "$approval_path" --jq .approval_policy)" || approval=""  # (not read: set all the same, as nothing is stricter)
 
 # ---- what will be set, and the person's yes --------------------------------------------------------------------------
 echo "On $project (published branch $published, the hive's branch $branch), with the gh of this terminal:"
@@ -229,7 +233,9 @@ for one in A B C D; do
        [ "$methods" = merge,rebase,squash ] || echo "      the merge methods kept as they were: $methods" ;;
   esac
 done
-echo "  - the Actions settings are read, not changed."
+if [ "$approval" = "$APPROVAL" ]; then echo "  - a fork pull request's workflows wait for someone's approval, for every outside contributor: stays ($APPROVAL)"
+else echo "  - a fork pull request's workflows wait for someone's approval, for every outside contributor: $(shown "${approval:-not read}") -> $APPROVAL"; fi
+echo "  - the other Actions settings are read, not changed."
 others=""  # (a loop of its own, not in a $(...): bash 3.2 misreads a case's ) there)
 while IFS=' ' read -r number target name; do
   [ -n "$name" ] || continue
@@ -308,6 +314,10 @@ for number in $off; do
     && api --method PUT "repos/$project/rulesets/$number" --input "$scratch/off" --jq .enforcement > /dev/null \
     && set_done="${set_done:+$set_done, }the ruleset $number turned off" || failed="GitHub refused to turn off the ruleset $number: $(said_gh)"
 done
+if [ -z "$failed" ] && [ "$approval" != "$APPROVAL" ]; then
+  if api --method PUT "$approval_path" -f "approval_policy=$APPROVAL" > /dev/null; then set_done="${set_done:+$set_done, }the approval of fork pull requests' workflows"
+  else failed="GitHub refused the approval of fork pull requests' workflows: $(said_gh)"; fi
+fi
 [ -z "$failed" ] || say WRONG "$failed: already set: ${set_done:-nothing}; what follows reads what took effect; run this again to finish"
 
 # ---- read back --------------------------------------------------------------------------------------------------------
@@ -340,6 +350,13 @@ for probe in "$published" "$branch" hive-state; do
     else say WRONG "a ruleset GitHub names otherwise than by a number restricts $type on $probe, which these leave free: leave $probe out of it in the repository's settings (Rules)"; fi
   done <<<"$applied"
 done
+now="$(api --method GET "$approval_path" --jq .approval_policy)" || now="(not read)"
+if [ "$now" = "$APPROVAL" ]; then say OK "a fork pull request's workflows wait for approval, for every outside contributor"
+else
+  held=""
+  [ "$owner" != Organization ] || held="; where GitHub goes on refusing it, the organization ${project%/*} may hold this setting: its owner sets it at https://github.com/organizations/${project%/*}/settings/actions (Actions, General, approval of fork pull requests' workflows)"
+  say WRONG "approval of fork pull requests' workflows: $(shown "$now") (wanted: $APPROVAL): gh api -X PUT $approval_path -f approval_policy=$APPROVAL$held"
+fi
 actions="$(api --method GET "repos/$project/actions/permissions" --jq '[(.enabled|tostring), (.allowed_actions // "")] | join(" ")')" || actions="(not read)"
 case "$actions" in
   "true all") say OK "Actions on, every action and reusable workflow allowed" ;;

@@ -444,7 +444,11 @@ class Execution:
         """plan: [(label, [program, arguments…])], HARNESS among them. Returns {label: measurement}.
         Plan, options and the harness's arguments go through standard inputs: same argv and files in every mode.
         What fails in B's container (its end, its time bound, its outputs, its measurements) is a refusal; in A's, the
-        base's, a failure to judge (JudgeError), never the candidate's refusal. Not the tip's fault said as such either
+        base's, a failure to judge (JudgeError), never the candidate's refusal. So is the launcher's own failure once a
+        command of the plan has run (its exit code 3, or a later command it could not start); before that it is the
+        judge's, for both. No errno of such a later failure is set apart as the machine's: what an earlier command leaves
+        (memory still charged to the container, a changed limit of the launcher's process) counts against the limits
+        the launcher works under, so that ENOMEM, ENFILE and EAGAIN may each come from it. Not the tip's fault said as such either
         (judge.TipFault): A runs here once B is built, and the hive asks then about the tip itself."""
         blame = JudgeError if variant == "A" else Refusal
         lines = []
@@ -503,7 +507,8 @@ class Execution:
             if not isinstance(m, dict) or m.get("token") != token or m.get("label") != label:
                 raise blame(f"{variant}: measurement line not authentic ({label})")
             if m.get("setup"):  # (chrono could not start the command: said apart from any exit status, which the command gives)
-                raise JudgeError(f"{variant}/{label}: the judge's launcher could not start the command (errno {clean(str(m.get('setup')), 20)})")
+                kind = blame if measurements else JudgeError  # (after a command of this plan has run: the side's)
+                raise kind(f"{variant}/{label}: the judge's launcher could not start the command (errno {clean(str(m.get('setup')), 20)})")
             if m.get("code") != 0 or m.get("signal") != 0:
                 raise blame(f"{variant}/{label}: code {m.get('code')}, signal {m.get('signal')}. " + plain(r.stderr, 800))
             if valgrind and not isinstance(m.get("instructions"), int):

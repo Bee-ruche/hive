@@ -130,7 +130,8 @@ run_minutes() {
   said="$(mktemp "$base.runs.XXXXXX" 2> /dev/null)" || return 0
   if [ -n "$folder" ]; then set -- GH_CONFIG_DIR="$folder"; else set -- -u GH_CONFIG_DIR; fi
   env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_HOST -u GH_REPO "$@" GH_PROMPT_DISABLED=1 \
-    "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=10" --jq '.workflow_runs[].run_started_at' \
+    "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=100" \
+    --jq ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')\") | ascii_downcase) and (.event == \"schedule\" or .event == \"workflow_dispatch\" or .event == \"push\")) | .run_started_at" \
     > "$said" 2> /dev/null < /dev/null &
   pid=$!
   while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)

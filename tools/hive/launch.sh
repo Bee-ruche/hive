@@ -306,7 +306,8 @@ else
   echo "       ($branch and hive-state: no force-push, no deletion), « hive: tags » (creation, update and deletion"
   echo "       restricted; bypass: Repository admin), « hive: the published branch » ($published: by pull request, no deletion,"
   echo "       no force-push, no bypass)"
-  echo "     - the Actions settings read, not changed"
+  echo "     - a fork pull request's workflows wait for someone's approval, for every outside contributor (all_external_contributors)"
+  echo "     - the other Actions settings read, not changed"
 fi
 item "wait for the judge check \"$check\" on $published's newest commit ($((WAIT / 60)) minutes at most): on a failure, stop here"
 item "lift the pause, if hive/project.json on $published says \"paused\": true: a pull request from a branch $UNPAUSE that changes that one line to false, read back, merged plainly once its check is green, its branch deleted"
@@ -353,7 +354,7 @@ check_state() {
 never_coming() {
   local runs id status conclusion path jobs job names="" bad="" ended="" words=""
   runs="$(api --method GET "repos/$project/actions/runs?head_sha=$1&per_page=100" \
-    --jq '.workflow_runs[] | select(.event == "push" or .event == "pull_request") | [.id, .status, (.conclusion // "none"), (.path // "?")] | map(tostring) | join(" ")')" \
+    --jq '.workflow_runs[] | select(((.head_repository.full_name // "") | ascii_downcase) == ((.repository.full_name // "'"$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"'") | ascii_downcase) and (.event == "push" or .event == "pull_request")) | [.id, .status, (.conclusion // "none"), (.path // "?")] | map(tostring) | join(" ")')" \
     || return 0
   [ -n "$runs" ] || return 0
   while read -r id status conclusion path; do

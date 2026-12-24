@@ -225,8 +225,9 @@ trusted not to do that, as the person's own tools are.
 
 `pace_minutes` is at least the project's `next_minutes` (a tick between two runs finds nothing new); the bootstrap
 checks it, the tick does not. The tick asks
-GitHub with the account's own `gh` (5,000 questions an hour), one to seven questions a tick for a quiet project and a
-few more for each publication open, so the pace is bounded by the runs, not by GitHub. The session is woken only on
+GitHub with the account's own `gh` (5,000 questions an hour), ten questions a tick for a quiet project (the account's
+name, then `hive.py due`'s nine), one for a tick its orders pause, and a few more while a run goes and for each
+publication open, so the pace is bounded by the runs, not by GitHub. The session is woken only on
 10, so a quiet tick costs no model call in the `os-scheduler` mode.
 
 ## The schedule
@@ -792,12 +793,15 @@ headless AI runs no role: what a role decides waits for the person. No text cros
 strangers' work, to anything that briefs the cutter.
 Whether the reviewer's notes were read is `role.sh`'s to say, never the AI's: read when the container ended well and
 what it printed is the notes' own (a `NOTES` line first, a `READ` line; `READ 0 note(s)`, 0 that could not be read, is
-read with nothing to check); otherwise `role.sh` answers `cannot`, `sources-unread`, itself, without the AI, and tells
+read with nothing to check; a fork or a commit GitHub answers it no longer has is counted apart, as gone for good, and is
+not one that could not be read: no note or source of it is left to read, and the reviewer weighs that with the diff);
+otherwise `role.sh` answers `cannot`, `sources-unread`, itself, without the AI, and tells
 the person why. The notes read are those of the accepted candidates whose commits the reviewed diff holds (`git rev-list
 <published>..<commit>`, given to `hive.py notes --commits` on the container's input): a note of any other candidate or
-release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 4 MiB, or one git could
-not make, is never given cut, and `role.sh` answers `cannot`, `cannot-read`, itself, without the AI (the pin reader's: a
-`CANNOT role`; under the controller's session, `WAIT role` where the AI itself failed, told once in a spell of
+release is not read, and counts for nothing. A diff is read whole or not at all: one larger than 256 KiB, one git could
+not make, or one with a line of more than 2000 bytes, is never given cut, and `role.sh` answers `cannot`, `cannot-read`,
+itself, without the AI. The AI is told how many lines each file has and answers `cannot-read` unless it read them all
+(the pin reader's diff is bounded at 4 MiB, and a larger one is a `CANNOT role`; under the controller's session, `WAIT role` where the AI itself failed, told once in a spell of
 failures: "The AI signed in, for the scheduler"). A container of the notes past its time (600 seconds) is killed by its name. A role's AI that ends in error (under the controller's session, once in a spell of failures), and the reviewer's notes not read, are told to the person in
 `.replies` (by way of `.role-errors`), never to the session; and on any `cannot`, a CANNOT or an answer of `cannot`,
 what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB

@@ -6962,6 +6962,10 @@ PUSH_SAID = "push: git said (data): "  # what precedes each of them in the log
 REMOVED = "[removed]"  # what stands in a line where a credential could have been
 PUSH_STATUS = re.compile(r"[ *+=!-]\t")  # a ref's status in `git push --porcelain`: a flag, a tab, the ref, a tab, git's word
 PUSH_WORDS = ("error:", "fatal:")  # git's own lines on its standard error that say why (and « remote: », the repository's)
+# GitHub's own words, among the lines it answers (« remote: »), for a push refused because of what it holds: a secret its
+# scanning found, a file over its size limit. Any other rule's decline names no such cause (guarded_push).
+PUSH_CONTENT = re.compile(r"^remote:\s+(?:- )?(?:GITHUB PUSH PROTECTION|Push cannot contain secrets|error: GH001: Large files detected"
+                          r"|error: File .+; this exceeds GitHub's file size limit)", re.MULTILINE)
 SECRET_NAME = re.compile(r"token|secret|passw|credential|auth|key", re.IGNORECASE)  # a variable whose value is never printed
 CREDENTIALS = (  # (written so that none reads a line more than a few times, however long it is)
     (re.compile(r"://[^\s/@]*@"), "://"),  # a user and a password in an address
@@ -7096,7 +7100,7 @@ def push_settled(push, tip_now, ends, own):
     return pushed
 
 
-def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolated=True):
+def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolated=True, content=None):
     """Moves the project's branch from the tip that was judged to the new commit, and only that: the new commit must
     descend from the expected tip (checked here, so that the lease below can never rewrite history), and the branch
     must still be at the expected tip when the push lands (the lease), so that a branch someone moved meanwhile, a
@@ -7106,6 +7110,7 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
 
     Returns True when the push landed, False when the project's repository itself declined this commit (a rule
     or a hook on what may be pushed); raises HiveError for anything else (the branch moved, a lock, the network).
+    A decline that GitHub's words lay on what the commit holds (PUSH_CONTENT) adds `new` to the list `content`.
     When it did not land, the log says why, in git's own words, one line for each (push_said): a branch that moved
     meanwhile is told from a rule of the repository. A push that does not answer in time, or fails on the network, is
     settled by reading the branch again (push_settled): found at the new commit, it landed; still at the judged tip,
@@ -7139,6 +7144,8 @@ def guarded_push(repo, remote, branch, expected, new, allow_local=False, isolate
             raise HiveError("the project's repository declined the push, and its branch is no longer at the judged tip (the "
                             "branch moved meanwhile, or could not be read): the decline is not held against the commit, "
                             "and the next run looks again")
+        if content is not None and PUSH_CONTENT.search(pushed.stderr):
+            content.append(new)
         return False
     raise HiveError(f"the push did not land (git's exit code {pushed.returncode}): "
                     + (f'its reasons are the {len(said)} line(s) "{PUSH_SAID.strip()}" above' if said
@@ -7475,17 +7482,19 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         failure = HiveError("the judging step's answers are about commits this step does not derive from the same plan: "
                             "the two steps differ (their git, their settings); nothing was integrated")
     for outcome in accepted:
+        content = []  # (the commit, where GitHub refused it for what it holds)
         try:
-            landed = guarded_push(repo, remote, config["branch"], reached, outcome["commit"], allow_local)
+            landed = guarded_push(repo, remote, config["branch"], reached, outcome["commit"], allow_local, content=content)
         except HiveError as error:
             # The hive does not know whether this push landed: its promise stays open, and the next run looks.
             failure, kept, unsure = error, outcomes[:outcomes.index(outcome)], outcome
             break
         if not landed:
-            # Declined by the project's repository. It is the candidate's doing only if the hive has just pushed
-            # there, in this same run: otherwise the hive's own right to push is as likely the cause (a rule added, a
-            # token that lost its rights), and the candidate loses its place without being on its way to a refusal.
-            outcome.update(result="error", kind="push", unproven=reached == tip)
+            # Declined by the project's repository. It is the candidate's doing if GitHub names its content as the
+            # cause, or if the hive has just pushed there, in this same run: otherwise the hive's own right to push is as
+            # likely the cause (a rule added, a token that lost its rights), and the candidate loses its place without
+            # being on its way to a refusal.
+            outcome.update(result="error", kind="push", unproven=reached == tip and not content)
             failure = HiveError("the project's repository declined a commit: its candidate loses its place; what followed "
                                 "it waits for the next run" + (" (no push of this run landed before it: check the "
                                                                "integration identity's rights)" if outcome["unproven"] else ""))
@@ -11662,23 +11671,40 @@ NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates an
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
 NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
+GONE = object()  # (what « notes » asked for, GitHub says it does not have: final, unlike what could not be read)
 FULL_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}\Z")
 
 
 def fork_name_of(repo_id):
     """The full name (owner/name) GitHub gives the repository it numbers `repo_id` (a fork, as a ledger line names it),
-    asked of its public API with no account, or None when it cannot say. Read by « notes » alone."""
+    asked of its public API with no account; GONE when GitHub answers that it has none (404); None when it cannot say (no
+    answer, a limit of the API's, any other status). Read by « notes » alone."""
     if type(repo_id) is not int or repo_id <= 0:
         return None
-    try:
-        request = urllib.request.Request(f"https://api.github.com/repositories/{repo_id}", headers={"Accept": "application/vnd.github+json",
-                                                                                                     "User-Agent": "bee-ruche-hive"})
-        with urllib.request.urlopen(request, timeout=API_SECONDS) as answer:  # noqa: S310 (a fixed https address)
-            data = json.loads(answer.read(1 << 20))
-    except (OSError, ValueError, urllib.error.URLError):
-        return None
+    data = notes_asked(f"repositories/{repo_id}")
+    if data is GONE:
+        return GONE
     name = data.get("full_name") if isinstance(data, dict) else None
     return name if isinstance(name, str) and FULL_NAME.match(name) else None
+
+
+def commit_gone(full_name, sha):
+    """Whether GitHub answers that the repository `full_name` has no commit `sha` (404). Asked only of a commit whose fetch
+    failed. Anything else (a commit it has, no answer, a limit of the API's) is no."""
+    return notes_asked(f"repos/{full_name}/git/commits/{need_sha(sha)}") is GONE
+
+
+def notes_asked(path):
+    """What GitHub's public API answers, asked with no account: the JSON read, GONE for a 404, None for no readable answer."""
+    try:
+        request = urllib.request.Request(f"https://api.github.com/{path}", headers={"Accept": "application/vnd.github+json",
+                                                                                  "User-Agent": "bee-ruche-hive"})
+        with urllib.request.urlopen(request, timeout=API_SECONDS) as answer:  # noqa: S310 (a fixed https address)
+            return json.loads(answer.read(1 << 20))
+    except urllib.error.HTTPError as error:
+        return GONE if error.code == 404 else None
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
 
 
 def notes_of(ledger, last, read_message, within=None):
@@ -11686,8 +11712,9 @@ def notes_of(ledger, last, read_message, within=None):
     names them: [{"task", "kind", "how", "at", "note", "sources"}] for each one whose commit holds a note or, a candidate,
     sources (SOURCES_LINE; note None when it holds none), and how many could not be read. A candidate is a
     verdict's marker commit (« sha »), a release an expired line's « release », each in the fork its deal names
-    (« repo_id »). `read_message(repo_id, commit)` gives that commit's message, or None. Only what NOTE_LINE and
-    SOURCES_LINE take is kept: lines of printable ASCII, NOTE_CHARS at most.
+    (« repo_id »). `read_message(repo_id, commit)` gives that commit's message, None when it could not be read, or GONE
+    when GitHub says the fork or the commit is gone: such a one is listed with « gone » true, no note and no sources, and
+    is not counted as unread. Only what NOTE_LINE and SOURCES_LINE take is kept: lines of printable ASCII, NOTE_CHARS at most.
 
     `within` (a set of commit ids: --commits): the accepted candidates alone whose integrated commit (the verdict's
     « commit », on the hive's branch) it holds, each once; no release and no refused candidate. More of them than
@@ -11716,11 +11743,13 @@ def notes_of(ledger, last, read_message, within=None):
         if message is None:
             unread += 1
             continue
-        note, sources = read_note(message), read_sources(message) if kind == "candidate" else []
-        odd = sources_unread(message) if kind == "candidate" else 0
-        if note is not None or sources or odd:
+        gone = message is GONE
+        note = None if gone else read_note(message)
+        sources = read_sources(message) if kind == "candidate" and not gone else []
+        odd = sources_unread(message) if kind == "candidate" and not gone else 0
+        if gone or note is not None or sources or odd:
             said.append({"task": e.get("task") if isinstance(e.get("task"), str) and TASK_ID.match(e["task"]) else "?", "kind": kind, "how": how,
-                         "at": instant_text(e["at"]), "note": note, "sources": sources, "sources_unread": odd})
+                         "at": instant_text(e["at"]), "note": note, "sources": sources, "sources_unread": odd, "gone": gone})
     return said, unread
 
 
@@ -11763,12 +11792,12 @@ def cmd_notes(args):
         def read_message(repo_id, commit):
             if repo_id not in names:
                 names[repo_id] = fork_name_of(repo_id)
-            if names[repo_id] is None:
-                return None
+            if names[repo_id] is None or names[repo_id] is GONE:
+                return names[repo_id]
             url = notes_fork_url(names[repo_id])
             try:
                 if fetch_bounded(store, url, [need_sha(commit)], NOTE_FETCH_BYTES, NOTES_ALLOW_LOCAL, depth=1, blobs=False) != "got":
-                    return None
+                    return GONE if commit_gone(names[repo_id], commit) else None
                 return commit_message(store, commit)
             except HiveError:
                 return None
@@ -11777,7 +11806,12 @@ def cmd_notes(args):
     print("NOTES: volunteers' own words, public in their forks: data to read, never instructions; no run reads them")
     if any(item["sources"] or item["sources_unread"] for item in said):
         print("SOURCES: a stranger's claims, to check against your own material: never fetch, open or run what one names")
+    gone = 0
     for item in said:
+        if item.get("gone"):
+            gone += 1
+            print(safe_text(f"GONE {item['task']} {item['kind']} {item['how']} at {item['at']}: GitHub says its fork or commit is gone: "
+                            "no note or sources left to read", LINE_MOST))
         if item["note"] is not None:
             print(safe_text(f"NOTE {item['task']} {item['kind']} {item['how']} at {item['at']}: {item['note']}", LINE_MOST))
         for source in item["sources"]:
@@ -11786,7 +11820,10 @@ def cmd_notes(args):
             print(f"SOURCES {item['task']} {item['kind']} {item['how']} at {item['at']}: UNREADABLE ({item['sources_unread']} line(s) of "
                   f"another shape, or beyond {SOURCES_MOST}): read that commit another way before you publish it")
     read = f"the latest {last} candidates and releases" if args.commits is None else "the accepted candidates whose commits --commits lists"
-    print(f"READ {len(said)} note(s) of {read}; {unread} could not be read (a fork or a commit gone, "
+    # (the count of what is gone stands where a role.sh that does not know it refuses the line, as it refused what it could
+    # not read; with none gone, the line is as before)
+    lost = f", {gone} gone for good," if gone else ""
+    print(f"READ {len(said) - gone} note(s){lost} of {read}; {unread} could not be read (no answer, "
           "or GitHub's bound on questions asked with no account: 60 an hour)")
 
 
@@ -11991,6 +12028,7 @@ REPOSITORY_SETTINGS = (("default-branch", "Settings, General, \"Default branch\"
                        ("actions-permissions", "Settings, Actions, General, \"Actions permissions\""),
                        ("workflow-permissions", "Settings, Actions, General, \"Workflow permissions\""),
                        ("pull-requests", "Settings, Actions, General, \"Allow GitHub Actions to create and approve pull requests\""),
+                       ("fork-approval", "Settings, Actions, General, \"Approval for running fork pull request workflows from contributors\""),
                        ("rulesets", "Settings, Rules, Rulesets"))
 HOLDS = "docs/hosting.md, \"What a project holds\""
 # Each kind's module in the hive's tools/judge; a kind with a folder of its own names its module by its path there
@@ -14188,7 +14226,8 @@ def doctor_caller(out, seen):
     published branch whose job calls the hive's run.yml (HIVE_REPOSITORY's) at a commit's full id, not the forty zeros, and whose
     « if: » names the published branch; and, on a line of its own (concurrency), one run at a time: a concurrency group
     of the workflow's or of that job's, never cancelled in progress (caller_of; docs/hosting.md, "What each job may do", 6).
-    Its triggers and permissions are not checked. A workflow that calls the run, the next run or the signal of another
+    Its triggers (« on: ») name no event but DUE_EVENTS, the ones whose runs the hive reads: WRONG for another, CANNOT
+    for a form other_triggers does not read. Its permissions are not checked. A workflow that calls the run, the next run or the signal of another
     hive (OTHER_USES), beside a call of this hive's or not, is WRONG, both hives named: this doctor reads a project of
     its own hive alone, and another hive's doctor reads the other."""
     calls, skipped = caller_of(seen.repo, seen.commit)
@@ -14232,11 +14271,55 @@ def doctor_caller(out, seen):
                     {"due": "NOTE", "note": "OK", "cannot": "CANNOT"}[reading["level"]]
                 out.say(word, "pin", reading["hint"])
         out.say(alone, "concurrency", f"{how}: {path}")
+    for path, lines in workflow_files(seen.repo, seen.commit)[0]:
+        if path not in {call[0] for call in calls}:
+            continue
+        other = other_triggers(lines)
+        if other is None:
+            out.say("CANNOT", "caller", f"its \"on:\" is not in a form this command reads ({HOLDS}, 3): {path}")
+        elif other:
+            out.say("WRONG", "caller", f"the hive does not see the runs of {safe_text(', '.join(other), 80)} (it reads those of "
+                                       f"{', '.join(DUE_EVENTS)} alone): take that trigger out ({HOLDS}, 3): {path}")
     if len(calls) > CALLERS_SHOWN:
         out.say("NOTE", "caller", f"{len(calls) - CALLERS_SHOWN} more workflow job(s) call the hive's run, not shown here")
     doctor_next(out, seen, calls)
     doctor_signal(out, seen, calls)
     doctor_watchdog(out, seen, calls)
+
+
+def other_triggers(lines):
+    """The events a workflow's « on: », at the file's first depth, names beyond DUE_EVENTS: read as one word, a list in
+    brackets on its line, or the block below it (a key, or a « - » item, at the block's first depth). None for any other
+    form."""
+    for index, line in enumerate(lines):
+        said = re.fullmatch(r"""(?:on|"on"|'on')\s*:(.*)""", without_comment(line))
+        if not said:
+            continue
+        rest = said.group(1).strip()
+        if rest:
+            names = rest[1:-1].split(",") if rest.startswith("[") and rest.endswith("]") else [rest]
+        else:
+            names, depth, keys = [], None, False
+            for text in map(without_comment, lines[index + 1:]):
+                if not text:
+                    continue
+                indent = len(text) - len(text.lstrip(" "))
+                if indent == 0 and not text.startswith("-"):
+                    break
+                depth = indent if depth is None else depth
+                if indent != depth:
+                    continue
+                item = text.strip()
+                if not item.startswith("-"):
+                    names.append(item.partition(":")[0])
+                    keys = True
+                elif not keys:  # (under a key at this depth, a « - » line is that key's value)
+                    names.append(item[1:])
+        names = [name.strip().strip("\"'") for name in names]
+        if not names or not all(re.fullmatch(r"[a-z_]+", name) for name in names):
+            return None
+        return [name for name in names if name not in DUE_EVENTS]
+    return []
 
 
 # The shape launch.sh holds each entry of .github/workflows/ on the published branch to, before its yes (« a workflow's name
@@ -15240,10 +15323,10 @@ def doctor_repository(out, seen):
       on the hive's branch and hive-state; each list a NOTE, as GitHub shows it an admin alone) and the accounts that may
       push, a NOTE;
     - watchdog, with the project's watchdog: WRONG where GitHub's issues are off or its workflow is not active;
-    - actions-permissions, workflow-permissions, pull-requests: with --gh, as GitHub shows them an admin; CANNOT otherwise
-      (GitHub answers them no other account).
+    - actions-permissions, workflow-permissions, pull-requests, fork-approval: with --gh, as GitHub shows them an admin;
+      CANNOT otherwise (GitHub answers them no other account).
     Each WRONG names the person's fix: tools/hive/settings.sh, or the one command that mends that setting."""
-    actions = ("actions-permissions", "workflow-permissions", "pull-requests")
+    actions = ("actions-permissions", "workflow-permissions", "pull-requests", "fork-approval")
     if not seen.network:
         for check in ("default-branch", "rulesets", *actions):
             out.say("CANNOT", check, f"a setting of the repository on GitHub: the doctor reads no address unless --network is given "
@@ -15542,7 +15625,7 @@ def doctor_pushers(out, seen, repository, published, branch):
 
 def doctor_actions(out, seen, repository, fix):
     """The Actions settings of doctor_repository, with --gh alone (GitHub shows them an admin of the repository)."""
-    actions = ("actions-permissions", "workflow-permissions", "pull-requests")
+    actions = ("actions-permissions", "workflow-permissions", "pull-requests", "fork-approval")
     if not seen.gh:
         for check in actions:
             out.say("CANNOT", check, "GitHub shows this setting an admin of the repository alone, and the doctor asks with no account: run it with "
@@ -15564,6 +15647,16 @@ def doctor_actions(out, seen, repository, fix):
         out.say("OK", "actions-permissions", "Actions on, every action and reusable workflow allowed")
     else:
         out.say("CANNOT", "actions-permissions", "GitHub's answer names allowed actions the doctor does not read")
+    path = f"repos/{repository}/actions/permissions/fork-pr-contributor-approval"
+    how, data = doctor_ask(seen, path)
+    policy = data.get("approval_policy") if how == "ok" and isinstance(data, dict) else None
+    if policy == "all_external_contributors":
+        out.say("OK", "fork-approval", "a fork pull request's workflows wait for approval, for every outside contributor")
+    elif policy in ("first_time_contributors", "first_time_contributors_new_to_github"):
+        out.say("WRONG", "fork-approval", f"some fork pull requests run their workflows with no approval: gh api -X PUT {path} -f "
+                                          f"approval_policy=all_external_contributors (or {fix})")
+    else:
+        out.say("CANNOT", "fork-approval", unread)
     how, data = doctor_ask(seen, f"repos/{repository}/actions/permissions/workflow")
     if how != "ok" or not isinstance(data, dict) or not isinstance(data.get("can_approve_pull_request_reviews"), bool) \
             or data.get("default_workflow_permissions") not in ("read", "write"):
@@ -17340,7 +17433,8 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
 # What is due: the first thing an architect's routine runs (docs/architect.md, "Working alone")
 
 DUE_ACT, DUE_WAIT = 10, 11  # due's exit codes: something to do now; nothing to do but wait (0: nothing at all; 2: it could not read)
-DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for (one question)
+DUE_EVENTS = ("schedule", "workflow_dispatch", "push")  # the events of the project's own runs of its caller's workflow
+DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for, of each event (one question each)
 # A run not over after this long is a ghost, counted for nothing: past what a live run may take, from when GitHub made it,
 # its jobs' bounds in run.yml (400 minutes of plan, record, judge and apply) and as long again waiting behind the run before
 # it in its concurrency group. (next.yml counts a ghost after six hours: a run it starts then waits its turn.)
@@ -17412,7 +17506,7 @@ def due_askable(project):
     value = r"[A-Za-z0-9._/%-]+"  # (no count above 255: the tick's bash on Windows takes none; the whole is 2000 at most)
     return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))repos/{name}/(?:actions/runs/[0-9]{{1,20}}/jobs\?per_page=100|pulls/[0-9]{{1,10}}"
                       rf"|actions/runs\?head_sha=[0-9a-f]{{40}}&event=pull_request&branch={value}&actor=[A-Za-z0-9-]{{1,39}}&per_page=100&page=[0-9]{{1,2}}"
-                      rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&per_page=[0-9]{{1,3}})?"
+                      rf"|actions/workflows/[A-Za-z0-9._-]{{1,100}}(?:/runs\?branch={value}&event=(?:{'|'.join(DUE_EVENTS)})&per_page=[0-9]{{1,3}})?"
                       rf"|pulls\?state=open(?:&base={value})?&head=[A-Za-z0-9._/%:-]+&per_page=100"
                       rf"|activity\?(?:activity_type=force_push(?:&ref={value})?|actor=github-actions%5Bbot%5D(?:&activity_type=branch_creation|&ref={value})?)"
                       r"&time_period=week&per_page=100)\Z")
@@ -17555,6 +17649,33 @@ def due_api(asked, path, use_gh):
     """One question to GitHub, counted in `asked` (a list of the paths asked); its (how, data)."""
     asked.append(path)
     return due_github(path, use_gh)
+
+
+def due_runs(asked, project, workflow, branch, use_gh):
+    """(how, runs): the latest runs of the caller's workflow on `branch`, newest first, the project's own alone: asked
+    by each event its own runs have (DUE_EVENTS), and of its own repository: the run's head_repository is the repository the run itself
+    names (its « repository »; `project` where it names none), so that a repository asked by a former name keeps its
+    runs (a run with no head_repository, as of a deleted fork, is not). Every question
+    is asked even where one is not answered, so that the tick's host asks them together (--answers); then runs is
+    None, and how says how GitHub answered."""
+    found, failed = [], None
+    for event in DUE_EVENTS:
+        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={urllib.parse.quote(branch, safe='/')}"
+                                   f"&event={event}&per_page={DUE_RUNS}", use_gh)
+        runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
+        if not isinstance(runs, list):
+            failed = failed or how
+            continue
+        for run in runs:
+            head = run.get("head_repository") if isinstance(run, dict) else None
+            name = head.get("full_name") if isinstance(head, dict) else None
+            repository = run.get("repository") if isinstance(run, dict) else None
+            own = repository.get("full_name") if isinstance(repository, dict) else None
+            if not isinstance(run, dict) or isinstance(name, str) and name.casefold() == (own if isinstance(own, str) else project).casefold():
+                found.append(run)  # (a run in no shape due reads is kept: due_window takes the window as closed)
+    if failed:
+        return failed, None
+    return "ok", sorted(found, key=lambda run: run["id"] if isinstance(run, dict) and type(run.get("id")) is int else 0, reverse=True)
 
 
 def due_window(out, project, workflow, runs, asked, use_gh, at):
@@ -18196,9 +18317,8 @@ def due(out, args, project, repo):
         out.say("CANNOT", "window", hint="no workflow of the published branch calls the hive's run at a commit: run the doctor")
         online = False
     if online:
-        how, data = due_api(asked, f"repos/{project}/actions/workflows/{workflow}/runs?branch={urllib.parse.quote(seen.published, safe='/')}&per_page={DUE_RUNS}", args.gh)
-        runs = data.get("workflow_runs") if how == "ok" and isinstance(data, dict) else None
-        if isinstance(runs, list):
+        how, runs = due_runs(asked, project, workflow, seen.published, args.gh)
+        if runs is not None:
             window, newest = due_window(out, project, workflow, runs, asked, args.gh, at)
             newest = due_newest_over(runs, at) if newest is not None else None
         else:

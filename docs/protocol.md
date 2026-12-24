@@ -1141,7 +1141,7 @@ What makes them hold:
   candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works, the
   hive could not derive it while it can still do all of that for the project's own tip (a failure that is only
   slowness is never counted), or the project's repository declined it right after another push of the same run
-  landed. Six runs without an answer for any other cause (the judging stopped
+  landed, or with GitHub's words that its content is why (a secret its scanning found, a file too large). Six runs without an answer for any other cause (the judging stopped
   while on it; the project declines every push), and the deal is closed at no cost to its member. Taking a
   candidate away before its third failure and putting another in its place starts nothing afresh. And a candidate
   that git itself cannot read as it is written is refused at once.

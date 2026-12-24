@@ -167,9 +167,14 @@ window() {  # status 0 when no run of the caller's workflow plans, records, judg
   # hours is a ghost, as due counts it: hive.py's DUE_GHOST_HOURS, past its jobs' bounds and a wait behind the run before it;
   # sixteen hours on the second, it still counts, as for due; a run waiting for its turn has read nothing, a run whose job
   # apply is over writes nothing more)
-  local runs id status jobs
-  ask runs runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&per_page=20" \
-    ".workflow_runs[] | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\""
+  local runs="" part event id status jobs
+  # The project's own runs alone, asked by the events its own runs have, and of its own repository, as the run itself names it (a repository asked
+  # by a former name keeps its runs; a run with no head_repository, a deleted fork's, is not).
+  for event in schedule workflow_dispatch push; do
+    ask part runs "repos/$project/actions/workflows/$workflow/runs?branch=$published&event=$event&per_page=20" \
+      ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$lower\") | ascii_downcase)) | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\""
+    runs+="$part"$'\n'
+  done
   while read -r id status; do
     [ -n "${id:-}" ] || continue
     [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || return 1
@@ -433,7 +438,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
     [ ! -e "$base.released/$c" ] || continue
     if grep -q -s -E '^fail ' "$base.checked/$c"-*; then said=fail
-    elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [ "$said" != "pass ok" ]; }; then said=held
+    elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [[ ! "$said" =~ ^(pass\ ok|cannot\ [a-z-]{1,40})$ ]]; }; then said=held  # (a « cannot » is no hold: the pass above is of a diff that holds this commit whole)
     else continue; fi
     line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it (controller.sh release)" 10
   done

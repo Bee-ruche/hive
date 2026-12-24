@@ -23,7 +23,10 @@ set -u
 export LC_ALL=C
 ROLE_SECONDS=1800  # the most one role's session may take
 NOTES_SECONDS=600  # the most the volunteers' notes' container may take (then killed, by its name)
-DIFF_BYTES=4194304  # the most of a diff a role reads: a diff larger than this is not read at all, never read cut
+DIFF_BYTES=262144  # the most of a diff the reviewer reads: a larger one is not read at all, never read cut. Its AI reads it
+# in pages, into one context: 256 KiB is about 90,000 tokens, under half of a 200,000 token window
+READ_LINE=2000  # the longest line its file reader shows whole (characters; counted here in bytes, never fewer)
+PIN_DIFF_BYTES=4194304  # the same bound for the pin reader's diff, the hive's own
 RANGE_BYTES=1048576  # the most the list of the reviewed range's commits may weigh (the notes are read for those alone)
 
 cannot() { printf 'CANNOT role %s: %s\n' "${role:-?}" "$1"; failed_line CANNOT "$1"; exit 2; }
@@ -242,15 +245,21 @@ case "$role" in
     bounded 600 env GIT_CONFIG_NOSYSTEM=1 git -c core.hooksPath=/dev/null --git-dir="$clone" fetch --quiet --no-tags "https://github.com/$project" \
       "+refs/heads/$published:refs/heads/published" "$commit" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
     plain --git-dir="$clone" cat-file -e "$commit^{commit}" 2> /dev/null || cannot "the project's clone does not hold the commit"
-    # (the diff read whole or not at all: one larger than DIFF_BYTES, or one git could not make, is never given cut; the
+    # (the diff read whole or not at all: one larger than DIFF_BYTES, one git could not make, or one with a line longer
+    # than READ_LINE, is never given to the AI cut; the
     # reviewer then answers cannot, cannot-read, here, without the AI: a file past the cut would go unread)
     plain --git-dir="$clone" diff --no-ext-diff --no-textconv --stat --patch "refs/heads/published...$commit" 2> /dev/null \
       | head -c $((DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
     diff_why=""
+    by_hand="a person reads it, then releases the commit (controller.sh release $project $commit)"
     if [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -gt "$DIFF_BYTES" ]; then
-      diff_why="the diff is larger than the reviewer reads ($DIFF_BYTES bytes): none of it was given"
+      diff_why="the diff is larger than the reviewer reads ($DIFF_BYTES bytes): none of it was given; $by_hand"
     elif [ "$diffed" != 0 ]; then
       diff_why="git diff ended with $diffed"
+    elif ! awk -v most="$READ_LINE" 'length($0) > most { exit 1 }' "$work/read/diff.txt"; then
+      diff_why="the diff holds a line of more than $READ_LINE bytes, which the reviewer's file reader would not show whole; $by_hand"
+    elif [ "$(LC_ALL=C tr -d '\000' < "$work/read/diff.txt" | wc -c | tr -d ' ')" != "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" ]; then
+      diff_why="the diff holds a zero byte, past which a reader of text may stop; $by_hand"
     fi
     image="hive-tool:$(plain -C "$hive_dir" rev-parse HEAD:tools/hive/Dockerfile 2> /dev/null)"
     hive_commit="$(plain -C "$hive_dir" rev-parse HEAD 2> /dev/null)"
@@ -301,19 +310,23 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
       elif [ "$ended" != 0 ]; then
         notes_why="its container ended with $ended"
       elif ! head -n 1 "$work/read/notes.txt" | grep -q '^NOTES: ' || [ "$(grep -a -c '^NOTES: ' "$work/read/notes.txt")" != 1 ] \
-        || [ "$(grep -a -c '^READ ' "$work/read/notes.txt")" != 1 ] || [[ ! "$notes_last" =~ ^READ\ [0-9]{1,9}\ note[(]s[)]\  ]]; then
+        || [ "$(grep -a -c '^READ ' "$work/read/notes.txt")" != 1 ] || [[ ! "$notes_last" =~ ^READ\ [0-9]{1,9}\ note[(]s[)](,\ [0-9]{1,9}\ gone\ for\ good,)?\  ]]; then
         notes_why="what its container printed is not the notes' (one NOTES line first, one READ line last)"
       else
         # (none read where some could not be: unread, all of them; some read and some not is the AI's to weigh)
-        counted='^READ ([0-9]{1,9}) note[(]s[)] .*; ([0-9]{1,9}) could not be read'
-        if [[ "$notes_last" =~ $counted ]] && [ "${BASH_REMATCH[1]}" = 0 ] && [ "${BASH_REMATCH[2]}" != 0 ]; then
-          notes_why="none of the notes could be read (${BASH_REMATCH[2]} could not)"
+        # (what is gone for good is not « could not be read »: the AI is told its count, on the READ line)
+        counted='^READ ([0-9]{1,9}) note[(]s[)](, [0-9]{1,9} gone for good,)? .*; ([0-9]{1,9}) could not be read'
+        if [[ "$notes_last" =~ $counted ]] && [ "${BASH_REMATCH[1]}" = 0 ] && [ "${BASH_REMATCH[3]}" != 0 ]; then
+          notes_why="none of the notes could be read (${BASH_REMATCH[3]} could not)"
         fi
       fi
     else
       notes_why="the hive's tool image ($image) is not on this machine: the tick builds it at each hive commit"
     fi
-    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt; the volunteers' notes and the sources they name, of the candidates that diff holds, $work/read/notes.txt, read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check)" ;;
+    # (each file's count of lines, given to the AI: its file reader gives a large file in pages)
+    diff_lines="$(awk 'END { print NR }' "$work/read/diff.txt" 2> /dev/null)"
+    notes_lines="$(awk 'END { print NR }' "$work/read/notes.txt" 2> /dev/null)"
+    input="the project $project; the commit $commit; the diff of the hive's branch at that commit against the published branch, $work/read/diff.txt ($diff_lines lines: read them all); the volunteers' notes and the sources they name, of the candidates that diff holds, $work/read/notes.txt ($notes_lines lines: read them all), read (its last line, READ, says how many: READ 0 note(s), 0 could not be read, is read with nothing to check; gone for good, where it says so, is a fork or a commit GitHub no longer has)" ;;
   pin-reader)  # the hive's own diff between the pin and the commit to read up to, of what the project calls
     calls=""
     if [ "$why" = advised ] || [ "$why" = judge ] || [ "$why" = old ]; then
@@ -357,11 +370,11 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
       done <<< "$named"
       calls="$(printf '%s' "$named" | tr '\n' ' ')"
       [ -z "$calls" ] || calls="; the hive's workflows the project calls (the uses: lines of its published branch name them): $calls"
-      # (read whole or not at all, as the reviewer's: a diff larger than DIFF_BYTES, or one git could not make, is a CANNOT)
+      # (read whole or not at all, as the reviewer's: a diff larger than PIN_DIFF_BYTES, or one git could not make, is a CANNOT)
       plain -C "$hive_dir" diff --no-ext-diff --no-textconv --stat --patch "$from" "$to" -- tools/judge "${called[@]}" tools/hive/watchdog.sh \
-        examples/project 2> /dev/null | head -c $((DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
-      [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -le "$DIFF_BYTES" ] \
-        || cannot "the hive's diff between the two is larger than the pin reader reads ($DIFF_BYTES bytes)"
+        examples/project 2> /dev/null | head -c $((PIN_DIFF_BYTES + 1)) > "$work/read/diff.txt"; diffed="${PIPESTATUS[0]}"
+      [ "$(wc -c < "$work/read/diff.txt" | tr -d ' ')" -le "$PIN_DIFF_BYTES" ] \
+        || cannot "the hive's diff between the two is larger than the pin reader reads ($PIN_DIFF_BYTES bytes)"
       [ "$diffed" = 0 ] || cannot "the hive's clone does not hold both commits"
       [ -s "$work/read/diff.txt" ] || printf '(no change of these paths between the two commits)\n' > "$work/read/diff.txt"
     fi
@@ -621,7 +634,8 @@ case "$role" in
       || cannot "its verdict could not be kept"
     printf 'ROLE reviewer commit=%s verdict=%s reason=%s\n' "$commit" "$verdict" "$reason"
     if [ "$verdict" = cannot ]; then
-      if [ -n "$decided" ]; then by="answered here without its AI, the line above saying why"; else by="its AI was refused $denials call(s) its rights do not allow"; fi
+      if [ -n "$decided" ]; then by="answered here without its AI, the line above saying why"; elif [ "$denials" != 0 ]; then by="its AI was refused $denials call(s) its rights do not allow"
+      else by="its AI's own answer"; fi
       failed_line FAILED "it answered cannot ($reason) on ${commit:0:12}; $by; what it was given: $base.roles/last-reviewer/"
     fi ;;
   pin-reader)

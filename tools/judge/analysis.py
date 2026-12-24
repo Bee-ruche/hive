@@ -43,6 +43,11 @@ NEVER_ALLOWED = frozenset({
     # (their fortified spellings, _FORTIFY_SOURCE's, too).
     "clock", "timespec_get", "timespec_getres", "ftime", "poll", "ppoll", "__poll_chk", "__ppoll_chk", "select", "pselect",
     "pause", "sigsuspend",
+    # The C library's other public names of these (same address in the judge image's libc, nm -D, glibc 2.39).
+    "_IO_fdopen", "_IO_popen", "__clock_gettime", "__clone", "__close", "__dup2", "__fcntl", "__fork", "__gettimeofday",
+    "__libc_fcntl64", "__libc_fork", "__libc_secure_getenv", "__libc_system", "__mprotect", "__nanosleep", "__pipe",
+    "__poll", "__sched_yield", "__secure_getenv", "__select", "__sigaction", "__sigsuspend", "__vfork", "bsd_signal",
+    "gsignal", "ssignal",
 })
 
 # Functions of the libc a computing library may call without changing anything in the measurement: memory and strings.
@@ -79,6 +84,18 @@ SEQUENCES = {name: re.compile(b"(?=(" + reason + b"))") for name, reason in (
     ("rdtscp", rb"\x0f\x01\xf9"), ("rdpmc", rb"\x0f\x33"), ("cpuid", rb"\x0f\xa2"), ("xgetbv", rb"\x0f\x01\xd0"),
     ("rdrand", rb"\x0f\xc7[\xf0-\xf7]"), ("rdseed", rb"\x0f\xc7[\xf8-\xff]"), ("rdpid", rb"\xf3[\x40-\x4f]?\x0f\xc7[\xf8-\xff]"),
     ("valgrind_preamble", rb"\x48\xc1\xc7\x03\x48\xc1\xc7\x0d\x48\xc1\xc7\x3d\x48\xc1\xc7\x33"))}
+
+# The most an analysis holds: distinct hits of the bytes (file, sequence, bytes around) in one survey of one side, and
+# suspicious constructs in all. Far above what a computing library's code holds. Past it the analysis is not completed
+# (Unbounded): no place, context or suspect is made beyond, and no side passes for analysed.
+KEYS_MOST = 10_000
+
+
+class Unbounded(Exception):
+    """An analysis not completed: a bound passed, on the side « side » (« A », the base, or « B »)."""
+
+    side = "B"
+
 
 DETAIL_MAX = 300  # characters of a detail: names, paths and extracts come from the judged code (ruche-0117)
 ALLOWED_SECTIONS = re.compile(
@@ -170,7 +187,13 @@ def executable_parts(data):
         if beginning + size > len(data):
             raise ValueError("header or contents beyond the end of the file")
         return data[beginning:beginning + size]
-    chunks, flag_bits = [], []
+    chunks, flag_bits, taken = [], [], [0]
+
+    def executable(beginning, size):  # (copied once: a header that names the same bytes again and again copies no more)
+        taken[0] += size
+        if taken[0] > len(data):
+            raise Unbounded("executable parts that overlap: more bytes than the file holds")
+        return slice_of(beginning, size)
     if file_kind == 1:  # relocatable object: its sections
         if sh_count == 0 or sh_names >= sh_count or sh_size < 64:
             raise ValueError("unreadable section table")
@@ -182,7 +205,7 @@ def executable_parts(data):
                     raise ValueError("compressed executable section")
                 end_of = data.find(b"\0", names + name, names + name + 256)
                 place = data[names + name:end_of if end_of >= 0 else names + name + 256].decode("ascii", "replace")
-                chunks.append((place, 0, slice_of(beginning, size)))
+                chunks.append((place, 0, executable(beginning, size)))
     else:  # linked program: what is mapped at run time
         if ph_count == 0 or ph_size < 56:
             raise ValueError("unreadable program header table")
@@ -190,7 +213,7 @@ def executable_parts(data):
         for i in range(ph_count):
             kind_of, attributes, beginning, address, _, size = struct.unpack_from("<IIQQQQ", slice_of(ph + i * ph_size, 56))
             if kind_of == 1 and attributes & 1:
-                chunks.append((None, address, slice_of(beginning, size)))
+                chunks.append((None, address, executable(beginning, size)))
                 flag_bits += ["segment_wx"] if attributes & 2 else []
             stack_of = attributes if kind_of == 0x6474E551 else stack_of
         if stack_of is None or stack_of & 1:
@@ -201,7 +224,7 @@ def executable_parts(data):
 def occurrences(files, places=None):
     """Hits of SEQUENCES and memory flags in [(name, ELF bytes)], keyed by (file, name, bytes around); unreadable files.
     places, a dict, receives for each key where its hits are, [(section or None, address, length)], PLACES_KEPT at most:
-    it changes no count."""
+    it changes no count. More than KEYS_MOST distinct keys: Unbounded, and nothing is built past it."""
     accounts, unreadables = Counter(), []
     for name, data in files:
         try:
@@ -214,6 +237,8 @@ def occurrences(files, places=None):
             for place, address, m in chunks:
                 for t in reason.finditer(m):
                     key = (name, word, m[max(0, t.start() - 6):t.end(1) + 6])
+                    if key not in accounts and len(accounts) >= KEYS_MOST:
+                        raise Unbounded(f"more than {KEYS_MOST} distinct hits of the bytes")
                     accounts[key] += 1
                     if places is not None and len(places.setdefault(key, [])) < PLACES_KEPT:
                         places[key].append((place, address + t.start(), t.end(1) - t.start()))
@@ -349,44 +374,60 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=(),
                   so the hits it lists are among these; None, every hit (suspects.py, which prints them all).
     Returns the list of suspicious constructs B adds compared with A (a list of dicts), each detail cut to DETAIL_MAX; a new
     hit of the bytes also says « where » it is (up to PLACES_KEPT places of its context, the new one among them when the
-    base has that context too), cut to WHERE_MAX."""
+    base has that context too), cut to WHERE_MAX.
+    Unbounded, with its side, where KEYS_MOST is passed: A's bytes are read first, so what the base passes is said as A's."""
     prefixes = tuple(prefixes)
     all_allowed = UNDEFINED_ALLOWED | frozenset(allowed_set)
     suspects = []
+
+    def add(suspect):
+        if len(suspects) >= KEYS_MOST:
+            raise Unbounded(f"more than {KEYS_MOST} suspicious constructs")
+        suspects.append(suspect)
+
+    def read(side, files, places=None):
+        try:
+            return occurrences(files, places)
+        except Unbounded as error:
+            error.side = side
+            raise
+
+    base_bytes = {survey: read("A", surveys_a[survey]) for survey in ("objects", "program")}
     sym_a, sym_b = symbols(surveys_a["symbols"]), symbols(surveys_b["symbols"])
     defined_a = {name for (name, t) in sym_a if t not in "Uuvw" and t.isupper()}
     undefined_a = {name for (name, t) in sym_a if t in ("U", "w", "v")}
     for (name, t), file in sorted(sym_b.items()):
-        if name in NEVER_ALLOWED and (name, t) not in sym_a:
-            suspects.append({"type": "forbidden_call" if t in ("U", "w", "v") else "forbidden_symbol",
-                             "detail": f"{name} ({file}): a function that serves to deceive the measurement (never allowed)"})
+        if name.split("@", 1)[0] in NEVER_ALLOWED and (name, t) not in sym_a:  # (a version label is no other function)
+            add({"type": "forbidden_call" if t in ("U", "w", "v") else "forbidden_symbol",
+                 "detail": f"{name} ({file}): a function that serves to deceive the measurement (never allowed)"})
         elif t in ("i", "u") and (name, t) not in sym_a:
-            suspects.append({"type": "symbol", "detail": f"{name} ({file}): indirect function or unique symbol (type {t})"})
+            add({"type": "symbol", "detail": f"{name} ({file}): indirect function or unique symbol (type {t})"})
         elif t in ("U", "w", "v"):
             if name not in all_allowed and name not in undefined_a and not (prefixes and name.startswith(prefixes)):
-                suspects.append({"type": "external_call", "detail": f"{name} ({file}): external function outside the allowed list"})
+                add({"type": "external_call", "detail": f"{name} ({file}): external function outside the allowed list"})
         elif t.isupper() and name not in defined_a and not (prefixes and name.startswith(prefixes)):
-            suspects.append({"type": "defined_symbol", "detail": f"{name} ({file}): global symbol outside the project's namespace "
-                                                                 "(it could replace a function of the harness or of the libc)"})
+            add({"type": "defined_symbol", "detail": f"{name} ({file}): global symbol outside the project's namespace "
+                                              "(it could replace a function of the harness or of the libc)"})
     sec_a, sec_b = sections(surveys_a["sections"]), sections(surveys_b["sections"])
     for name in sorted(sec_b - sec_a):
         if FORBIDDEN_SECTIONS.match(name) or not ALLOWED_SECTIONS.match(name):
-            suspects.append({"type": "section", "detail": f"{name}: section run before the program, or unusual"})
+            add({"type": "section", "detail": f"{name}: section run before the program, or unusual"})
     mn_a, mn_b = mnemonics_found(surveys_a["disassembly"]), mnemonics_found(surveys_b["disassembly"])
     for word, n in sorted(mn_b.items()):
         if n > mn_a.get(word, 0):
             cause = "Valgrind client request preamble (suspends the instruction count)" if word == "valgrind_preamble" \
                 else SUSPICIOUS_MNEMONICS[word]
-            suspects.append({"type": "instruction", "detail": f"{word}: {n} occurrence(s) against {mn_a.get(word, 0)} in the base ({cause})"})
+            add({"type": "instruction", "detail": f"{word}: {n} occurrence(s) against {mn_a.get(word, 0)} in the base ({cause})"})
     new_hits = []  # (the suspect, its file, its places): each new hit of the bytes, said where it is once all are known
     for survey, or_else in (("objects", "the objects' executable sections"), ("program", "the linked program's executable segments")):
         places = {}
-        (oc_a, unreadable_a), (oc_b, unreadable_b) = occurrences(surveys_a[survey]), occurrences(surveys_b[survey], places)
-        suspects += [{"type": "incomplete_analysis", "detail": d} for d in unreadable_a + unreadable_b]
+        (oc_a, unreadable_a), (oc_b, unreadable_b) = base_bytes[survey], read("B", surveys_b[survey], places)
+        for d in unreadable_a + unreadable_b:
+            add({"type": "incomplete_analysis", "detail": d})
         for (name, word, around), n in sorted(oc_b.items()):
             if n > oc_a[(name, word, around)]:
-                suspects.append({"type": "bytes", "detail": f"{word}: {n} occurrence(s) at {around.hex()} in {name} ({or_else}), "
-                                                             f"against {oc_a[(name, word, around)]} in the base ({SUSPICIOUS_MNEMONICS[word]})"})
+                add({"type": "bytes", "detail": f"{word}: {n} occurrence(s) at {around.hex()} in {name} ({or_else}), "
+                                                 f"against {oc_a[(name, word, around)]} in the base ({SUSPICIOUS_MNEMONICS[word]})"})
                 new_hits.append((suspects[-1], name, places.get((name, word, around), [])))
     wanted = {}
     for _, name, spots in new_hits[:located_most]:  # (the first ones: the judge lists no more, in this order)
@@ -399,7 +440,7 @@ def analyse(surveys_a, surveys_b, texts_a, texts_b, prefixes=(), allowed_set=(),
     seen_a = text_constructs(texts_a)
     for (path, cause, extract), n in sorted(text_constructs(texts_b).items()):
         if n > seen_a[(path, cause, extract)]:
-            suspects.append({"type": "source", "detail": f"{cause}: « {extract[:160]} » ({path})"})
+            add({"type": "source", "detail": f"{cause}: « {extract[:160]} » ({path})"})
     return [dict(s, detail=cut(s["detail"], DETAIL_MAX), **({"where": cut(s["where"], WHERE_MAX)} if "where" in s else {})) for s in suspects]
 
 

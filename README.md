@@ -140,7 +140,7 @@ The full path is in [docs/architect.md](docs/architect.md).
 
 **What it does not protect**
 - **The image build.** Before the sandbox, Docker builds the project's own Dockerfile on your machine *with* network
-  access: your local network included. Base images must be pinned by digest; what the build downloads is not.
+  access: your local network included, and maybe services listening on your machine. Base images must be pinned by digest; what the build downloads is not.
 - **The ways without Docker.** In a cloud session, or on Linux running the tool itself, the project's sandbox
   launcher runs with your git credentials within reach. Use a machine or account you give to the hive alone.
 - **Strangers' text.** Your assistant reads text written by strangers: the hive narrows that channel but does not

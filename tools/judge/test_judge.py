@@ -492,6 +492,105 @@ class TestExecutableBytes(unittest.TestCase):
         self.assertEqual(analysis.executable_bytes(elf(3, segments=[(1, 7, b"\x90"), stack_of]))[1], ["segment_wx"])
 
 
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("cc"), "chrono.c built and run here")
+class TestTheLauncherAfterACommand(unittest.TestCase):
+    """chrono.c, built and run here: its own failure is 2 before any command has started, 3 once one has."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp()
+        cls.chrono = os.path.join(cls.folder, "chrono")
+        subprocess.run(["cc", "-O2", "-std=gnu99", os.path.join(HERE, "chrono.c"), "-o", cls.chrono], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder)
+
+    def run_plan(self, *commands, before=None):
+        entry = "0" * 16 + "\n60 0\n" + "".join(f"c{i}\tp\t" + "\t".join(c) + "\n" for i, c in enumerate(commands))
+        return subprocess.run([self.chrono], input=entry.encode(), capture_output=True, timeout=60, preexec_fn=before)
+
+    def test_before_any_command(self):
+        import resource
+        r = self.run_plan(["/bin/true"], before=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (4, 4)))
+        self.assertEqual((r.returncode, r.stdout), (2, b""), r.stderr)
+
+    def test_after_a_command_has_started(self):
+        lower = "import os, resource; resource.prlimit(os.getppid(), resource.RLIMIT_NOFILE, (1, 1))"
+        r = self.run_plan([sys.executable, "-c", lower], ["/bin/true"])
+        self.assertEqual(r.returncode, 3, r.stderr)
+
+
+class TestNamesNeverAllowed(unittest.TestCase):
+    def found(self, name, **options):
+        b = surveys(nm=NM_A + f"/s/obj/rle.o: {name} U\n")
+        return [s["type"] for s in analysis.analyse(surveys(), b, {}, {}, prefixes=("rle_",), **options)]
+
+    def test_a_version_label_and_the_librarys_other_names(self):
+        for name in ("getenv@GLIBC_2.2.5", "getenv@@GLIBC_2.2.5", "__dup2", "__fork", "__poll", "__select", "__close", "__fcntl",
+                     "__libc_system", "gsignal", "_IO_popen", "__fork@GLIBC_2.2.5"):
+            with self.subTest(name=name):
+                self.assertEqual(self.found(name), ["forbidden_call"])
+
+    def test_a_version_label_allows_nothing_more(self):
+        self.assertEqual(self.found("memcpy@GLIBC_2.14"), ["external_call"])
+        self.assertEqual(self.found("qsort@GLIBC_2.2.5", allowed_set=("qsort",)), ["external_call"])
+
+
+class TestAnalysisBounds(unittest.TestCase):
+    """Past analysis.KEYS_MOST the analysis is not completed (analysis.Unbounded, with its side), and nothing more is read."""
+
+    @staticmethod
+    def hits(*chunks):
+        return surveys(objects_found=[(f"f{i}.o", elf(1, [(".text", 6, c)])) for i, c in enumerate(chunks)])
+
+    @staticmethod
+    def distinct(n):
+        return b"".join(bytes([i]) * 6 + b"\x0f\x05" + bytes([i]) * 6 for i in range(1, n + 1))
+
+    def unbounded(self, a, b, side):
+        with self.assertRaises(analysis.Unbounded) as raised:
+            analysis.analyse(a, b, {}, {})
+        self.assertEqual(raised.exception.side, side)
+
+    def test_distinct_hits_of_the_bytes(self):
+        with mock.patch.object(analysis, "KEYS_MOST", 3, create=True):
+            few, many = self.hits(self.distinct(3)), self.hits(self.distinct(4))
+            self.assertEqual(len(analysis.analyse(surveys(), few, {}, {})), 3)
+            self.unbounded(surveys(), many, "B")
+            self.unbounded(many, surveys(), "A")
+            self.unbounded(many, many, "A")
+            self.assertEqual(analysis.analyse(surveys(), self.hits(self.distinct(1) * 1000), {}, {})[0]["type"], "bytes", "one key, counted")
+
+    def test_nothing_is_read_past_the_bound(self):
+        """A second file whose reading would fail: not reached."""
+        with mock.patch.object(analysis, "KEYS_MOST", 3, create=True):
+            b = self.hits(self.distinct(4))
+            b["objects"].append(("g.o", None))
+            self.unbounded(surveys(), b, "B")
+
+    def test_suspicious_constructs_in_all(self):
+        nm = NM_A + "".join(f"/s/obj/rle.o: ext{i} U\n" for i in range(4))
+        with mock.patch.object(analysis, "KEYS_MOST", 3, create=True):
+            self.unbounded(surveys(), surveys(nm=nm), "B")
+
+    def test_executable_parts_that_overlap(self):
+        data = bytearray(elf(1, [(".text", 6, b"\x90" * 600), (".text.b", 6, b"\x90")]))
+        table, = struct.unpack_from("<Q", data, 40)
+        struct.pack_into("<QQ", data, table + 2 * 64 + 24, 64, 600)  # the second section: the first's bytes again
+        self.unbounded(surveys(), surveys(objects_found=[("rle.o", bytes(data))]), "B")
+
+    def test_the_judge_refuses_B_and_says_As_as_the_tips(self):
+        plugin = toy_plugin.Project({})
+        many = self.hits(self.distinct(4))
+        texts = {"A": {}, "B": {}}
+        with mock.patch.object(analysis, "KEYS_MOST", 3, create=True):
+            with self.assertRaisesRegex(reading.Refusal, "^B: .* not completed"):
+                judge.analysed({"A": surveys(), "B": many}, texts, plugin)
+            with self.assertRaisesRegex(judge.TipFault, "^A: .* not completed"):
+                judge.analysed({"A": many, "B": many}, texts, plugin)
+
+
 class TestSafeReading(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -3321,6 +3420,31 @@ class TestTheBasesFailuresAndTheTime(unittest.TestCase):
             container.compile_stopwatch(docker, os.path.join(self.dir, "w"))
         self.assertIs(type(raised.exception), reading.JudgeError)
         self.assertEqual(docker.asked[0][0][:4], ["timeout", "-s", "KILL", str(300 + container.GRACE)])
+
+    def test_a_later_command_the_launcher_could_not_start_is_the_sides(self):
+        """The first command's: the judge's, for both; a later one's, once a command has run: B's refusal, A's failure."""
+        def unmounted(*command, timeout=None):
+            if command[0] == "umount":
+                for name in os.listdir(command[-1]):
+                    shutil.rmtree(os.path.join(command[-1], name))
+        for folder in ("chrono", "A", "B", "inputs"):
+            os.makedirs(os.path.join(self.dir, folder))
+
+        def answered(*setups):
+            def left(command, mounts):
+                return subprocess.CompletedProcess(command, 0, "".join(json.dumps(
+                    {"token": "t", "label": f"c{i}", "code": 0 if not setup else 126, "signal": 0, "setup": setup}) + "\n"
+                    for i, setup in enumerate(setups)).encode(), b"")
+            return left
+        plan = [(f"c{i}", [container.HARNESS, "verify", "/inputs", "/outputs"]) for i in range(2)]
+        with mock.patch.object(container, "mount_point", side_effect=unmounted), \
+                mock.patch.object(container.secrets, "token_hex", return_value="t"):
+            for setups, b_kind in (((9, 0), reading.JudgeError), ((0, 9), reading.Refusal)):
+                for variant, kind in (("A", reading.JudgeError), ("B", b_kind)):
+                    with self.subTest(setups=setups, variant=variant), self.assertRaisesRegex(kind, "could not start"):
+                        run = container.Execution(self.Stand(answered(*setups)), os.path.join(self.dir, "chrono"),
+                                                  {v: os.path.join(self.dir, v) for v in "AB"}, self.dir)
+                        run.launch(variant, os.path.join(self.dir, "inputs"), os.path.join(self.dir, "out"), plan)
 
     def test_what_fails_in_As_run_is_a_failure_to_judge_and_in_Bs_a_refusal(self):
         """container.Execution: A's container (its exit, its time bound, its measurements) is the base's: a JudgeError, not
