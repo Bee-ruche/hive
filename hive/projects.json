@@ -6,6 +6,8 @@
   "Bee-ruche/blackboxBee",
   "Bee-ruche/proofBee",
   "Bee-ruche/lieroBee",
-  "Bee-ruche/sphereBee"
+  "Bee-ruche/sphereBee",
+  "Bee-ruche/squeezeBee",
+  "Bee-ruche/tcpdumpRustBee"
  ]
 }
