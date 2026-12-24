@@ -361,7 +361,8 @@ session.
 
 **The AI that fails otherwise** (quota out, service down, a crash) gets the very same waits and count (`.signedout`, a
 fourth word, `error`, or `role` where a role's AI alone failed). A session stopped past its time or with no shell
-neither adds to the count nor forgets it. A session failed so when it ends with a code other than 0 (not one stopped past its time, not
+neither adds to the count nor forgets it (the first counts with the sessions that queued no
+key: "Told keys, and trying again"). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
 `CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
 with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
 `role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time): under the controller's session,

@@ -41753,6 +41753,9 @@ with open(os.path.join(os.environ["FAKE"], "env.json"), "w") as kept:
 if os.environ.get("FAKE_AI_CHILD"):  # (a program the session started and left behind, in its process group: it says so if it outlives a while)
     import subprocess
     subprocess.Popen(["sh", "-c", 'sleep "$0"; touch "$1"', os.environ["FAKE_AI_CHILD"], os.path.join(os.environ["FAKE"], "survived")])
+if os.environ.get("FAKE_ROLE_FAILED"):  # (what role.sh leaves when its AI failed in this session)
+    with open(os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.role-ai-failed"), "a") as mark:
+        mark.write(os.environ["FAKE_ROLE_FAILED"])
 time.sleep(int(os.environ.get("FAKE_AI_SLEEP", "0")))
 if "FAKE_AI_SAY_FILE" in os.environ:
     sys.stdout.write(open(os.environ["FAKE_AI_SAY_FILE"]).read())
@@ -41762,9 +41765,6 @@ sys.stdout.flush()
 sys.stderr.write(os.environ.get("FAKE_AI_ERR", ""))
 open(os.path.join(os.environ["FAKE"], "spell"), "w").write(os.environ.get("HIVE_CONTROLLER_AI_SPELL", "(unset)"))
 open(os.path.join(os.environ["FAKE"], "stuck"), "w").write(os.environ.get("HIVE_CONTROLLER_STUCK", "(unset)"))
-if os.environ.get("FAKE_ROLE_FAILED"):  # (what role.sh leaves when its AI failed in this session)
-    with open(os.path.join(os.environ["HOME"], ".hive/controller/bee-ruche__toy.role-ai-failed"), "a") as mark:
-        mark.write(os.environ["FAKE_ROLE_FAILED"])
 for asked in json.loads(os.environ.get("FAKE_ROLES", "[]")):  # (the hive's own role.sh, run as the session runs it: an item, and its AI's exit)
     import subprocess
     said = subprocess.run(["bash", os.environ["FAKE_ROLE_SH"], "cutter", "--project", "Bee-ruche/toy", "--item", asked[0], "--records-cross", "yes",
@@ -42316,6 +42316,41 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                 self.assertEqual(state.read_text(), before)
                 self.assertEqual(kept.read_text(), f"1 pin {digest}\n")
                 self.assertNotIn("runs again", self.file("journal"))
+                # (one stopped past its time counts with the sessions that queued no key: never a session at every tick)
+                self.assertEqual((self.dir / "bee-ruche__toy.unjournaled").exists(), "FAKE_AI_SLEEP" in more)
+
+    def test_a_third_strike_says_what_the_session_held_and_ends_the_sessions_own_spell(self):
+        self.the_digest = digest = self.digest()
+        state = self.dir / "bee-ruche__toy.signedout"
+        two = {"FAKE_FORGE_LINE": "DUE pin key=pin:hole:aaaaaaaaaaaa why=hole: the pin\nDUE pin key=pin:advised:f36693a84605 why=advised: the pin"}
+        replies = lambda: self.file("replies").split("\n== ")[0]
+        # (the key named is the one the session held as failed, not the first of its mark)
+        self.roles("stuck pin\n", said="JOURNAL pin:advised:f36693a84605 failed", **two)
+        self.assertIn("(the item pin:advised:f36693a84605 is FAILED: ", replies())
+        self.assertNotIn("the item pin:hole", replies())
+        # (one the session did not hold is no failed item: it is taken up again, and said so)
+        for said in ("JOURNAL none", "no such line"):
+            with self.subTest(said=said):
+                self.roles("stuck pin\n", said=said, **two)
+                self.assertNotIn(" is FAILED: ", replies())
+                self.assertIn("three times in a row for one item, pin, which the session did not hold as failed", replies())
+        # (a spell of the session's own AI ends with a session of its that ran; a spell of a role's says nothing of it)
+        for kind, again in ((" error", True), ("", True), (" role", False)):
+            with self.subTest(kind=kind):
+                state.write_text(f"2 {int(time.time()) - 99999} {digest}{kind}\n")
+                self.roles("stuck pin\n", said="JOURNAL pin:advised:f36693a84605 failed", **two)
+                self.assertFalse(state.exists())
+                self.assertEqual("its AI RUNS AGAIN, after 2 sessions" in replies(), again)
+
+    def test_a_spell_the_person_forgot_meanwhile_is_told_again_when_a_role_fails(self):
+        digest = self.digest()
+        state = self.dir / "bee-ruche__toy.signedout"
+        for kind in (" error", " role"):
+            with self.subTest(kind=kind):
+                state.write_text(f"2 {int(time.time()) - 99999} {digest}{kind}\n")
+                self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more={"FAKE_ROLE_FAILED": "pin\n", "FAKE_AI_UNLINK": str(state)})
+                self.assertRegex(state.read_text(), rf"^1 \d+ {digest} role\n$")
+                self.assertIn("a role's AI FAILED: its item is taken up again", self.file("replies").split("\n== ")[0])
 
     def test_a_spell_that_turns_from_not_signed_in_into_errors_is_told_once(self):
         digest = self.digest()

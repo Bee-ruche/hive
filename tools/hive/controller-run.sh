@@ -501,23 +501,27 @@ main() {
   fi
   [ -z "$queued" ] || [ -L "$base.told-new" ] || printf '%s' "$queued" >> "$base.told-new"
   # (.unjournaled: a session that ran and queued no key counted, one that queued one forgets them; a count the person's
-  # controller.sh retry forgot while the session worked stays forgotten)
+  # controller.sh retry forgot while the session worked stays forgotten; one stopped past its time counts here whatever its
+  # roles did, as it counts in no spell below)
   if [ -n "$queued" ]; then
     rm -f "$base.unjournaled"
   elif [ "$miss_count" -ge 1 ] && [ ! -e "$base.unjournaled" ]; then
     :
-  elif [ "$noshell" = 0 ] && [ "$ai_failed" = 0 ] && [ "$role_failed" = 0 ] && { [ "$code" = 0 ] || [ "$timed_out" = 1 ]; } && [ ! -L "$base.unjournaled" ]; then
+  elif [ "$noshell" = 0 ] && [ "$ai_failed" = 0 ] && { [ "$timed_out" = 1 ] || { [ "$role_failed" = 0 ] && [ "$code" = 0 ]; }; } && [ ! -L "$base.unjournaled" ]; then
     [ "$miss_sum" = "$due_sum" ] || miss_count=0
     printf '%s %s %s\n' "$((miss_count + 1))" "$(date +%s)" "$due_sum" > "$base.unjournaled"
   fi
   # (.signedout, above: a session whose AI failed, or a role's, counted, any other forgets them; one stopped past its time
   # or with no shell neither; a count the person forgot while the session worked starts again from one, and they are told
-  # again. A third strike forgets them too, but says nothing of an AI that runs again)
+  # again. A third strike forgets them too: a spell of a role's failures alone then says nothing of an AI that runs again)
   ended=0
   if [ "$timed_out" = 1 ] || [ "$noshell" = 1 ]; then
     :
   elif [ "$ai_failed" = 1 ] || [ "$role_failed" = 1 ]; then
-    [ "$out_count" = 0 ] || [ -e "$base.signedout" ] || out_count=0 tell=1
+    if [ "$out_count" != 0 ] && [ ! -e "$base.signedout" ]; then
+      out_count=0 tell=1
+      [ "$ai_failed" = 1 ] || tell_role=1
+    fi
     [ "$out_count" -lt 9999 ] || out_count=9998
     out_kind=" role"
     [ "$ai_failed" = 0 ] || out_kind=" error"
@@ -525,7 +529,7 @@ main() {
     [ -L "$base.signedout" ] || printf '%s %s %s%s\n' "$((out_count + 1))" "$(date +%s)" "$digest" "$out_kind" > "$base.signedout"
     [ "$role_failed" = 0 ] || [ -L "$base.journal" ] \
       || printf '%s run (a role'"'"'s AI failed: its item is held by nothing; the next session is woken after a wait)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
-  elif [ -n "$spent" ]; then
+  elif [ -n "$spent" ] && [ "$out_kind" = role ]; then
     rm -f "$base.signedout"
   else
     rm -f "$base.signedout"
@@ -534,7 +538,7 @@ main() {
       || printf '%s run (its AI runs again, after %s sessions in a row where it failed)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ended" >> "$base.journal"
   fi
   [ -z "$spent" ] || [ -L "$base.journal" ] \
-    || printf '%s run (a role'"'"'s AI failed three times in a row for an item: the item is failed)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
+    || printf '%s run (a role'"'"'s AI failed three times in a row for an item: no more wait for it)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$base.journal"
   reply="$(head -c 200000 "$base.reply")"
   # (the person is told once that the AI failed: a session that fails again, after its wait, adds only its line to the
   # journal)
@@ -542,10 +546,15 @@ main() {
   {
     printf '== %s session (exit %s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code"
     [ "$ended" = 0 ] || echo "(its AI RUNS AGAIN, after $ended sessions in a row where it failed)"
-    for item in $spent; do  # (its key, as this run's DUE lines give it: what retry takes)
-      why_="<key>"
-      while IFS= read -r key; do key_mark "$key"; [ "$MARK" != "$item" ] || { why_="$key"; break; }; done <<< "$due_keys"
-      echo "(the item $why_ is FAILED: its role's AI failed three times in a row; to take it up again: bash ~/.hive/controller/hive/tools/hive/controller.sh retry $project '$why_')"
+    for item in $spent; do  # (its keys, as this run's DUE lines give them, that the session held as failed: what retry takes)
+      why_=""
+      while IFS= read -r key; do
+        key_mark "$key"
+        [ "$MARK" = "$item" ] && [[ $'\n'"$queued" == *$'\n'"failed $hive_at $key"$'\n'* ]] || continue
+        why_=1
+        echo "(the item $key is FAILED: its role's AI failed three times in a row; to take it up again: bash ~/.hive/controller/hive/tools/hive/controller.sh retry $project '$key')"
+      done <<< "$due_keys"
+      [ -n "$why_" ] || echo "(a role's AI FAILED three times in a row for one item, $item, which the session did not hold as failed: it is taken up again at the next tick)"
     done
     if [ "$tell_role" = 1 ]; then
       echo "(a role's AI FAILED: its item is taken up again by itself; the next session is woken half an hour later at the earliest, then an hour, two, four at most while the AI fails, and told here again when it runs; to try at the next tick, remove $base.signedout)"
