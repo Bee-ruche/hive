@@ -318,6 +318,11 @@ mergeable() {
     null:*|*:unknown) line WAIT "pr=$number commit=$head state=mergeable" "GitHub has not computed whether it merges: run it again in a few minutes" 11 ;;
     *:blocked) line WAIT "pr=$number commit=$head state=blocked" "a check it requires has not passed yet, or a rule holds it: wait for its checks (gh pr checks $number --repo $project --watch), then run it again" 11 ;;
     *:dirty) refused "pr=$number" "it is in conflict with $p_base" ;;
+    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks say which)
+      asked pending checks "repos/$project/commits/$head/check-runs?per_page=100" '[.check_runs[] | select(.status != "completed")] | length | tostring'
+      [[ "$pending" =~ ^[0-9]{1,3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
+      [ "$pending" = 0 ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+      refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
     *) refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
   esac
 }

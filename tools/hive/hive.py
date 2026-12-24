@@ -17688,6 +17688,11 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
         return "WAIT", "mergeable"
     if merge in ("clean", "has_hooks") and detail.get("mergeable") is True:
         return ("DUE", "ready") if window else ("WAIT", "window")
+    if merge == "unstable":  # (GitHub's word where a check it does not require failed, and as much while one runs: which, due
+        # does not ask; within the hour it is waited for, then publish.sh reads the commit's checks and says)
+        made = instant(detail.get("created_at"))
+        if made is not None and (at - made).total_seconds() <= DUE_NO_CHECK_MINUTES * 60:
+            return "WAIT", "checks"
     return "DUE", {"dirty": "conflict", "behind": "behind", "blocked": "blocked", "unstable": "check-failed", "draft": "draft"}.get(merge, "blocked")
 
 

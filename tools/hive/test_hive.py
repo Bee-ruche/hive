@@ -35787,6 +35787,9 @@ class TestWhatIsDue(Base):
                 ("no check after an hour", {**detail, "created_at": "2026-11-12T10:30:00Z"}, {"total_count": 0, "workflow_runs": []}, "DUE", "no-check"),
                 ("a check failed", detail, {"total_count": 2, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"},
                                                                              {**self.own_run(commit), "status": "completed", "conclusion": "failure"}]}, "DUE", "check-failed"),
+                # (« unstable » is GitHub's word for a check that failed and as much for one that still runs: an hour is given)
+                ("green, a check it does not require runs or failed", {**detail, "mergeable_state": "unstable"}, green, "WAIT", "checks"),
+                ("the same after an hour", {**detail, "mergeable_state": "unstable", "created_at": "2026-11-12T10:30:00Z"}, green, "DUE", "check-failed"),
                 ("mergeability not computed", {**detail, "mergeable": None, "mergeable_state": "unknown"}, green, "WAIT", "mergeable"),
                 ("a conflict", {**detail, "mergeable": False, "mergeable_state": "dirty"}, green, "DUE", "conflict"),
                 ("a review or a rule blocks it", {**detail, "mergeable_state": "blocked"}, green, "DUE", "blocked"),
@@ -36960,6 +36963,15 @@ sys.exit(done.returncode)
         code, said, asked = self.publish(self.world(**foreign), "--project", self.P, "--merge")
         self.assertEqual((code, said.split(":")[0], self.writes(asked)), (10, f"PERSON sync pr=5 commit={self.PT} state=foreign", []),
                          "another account's: a person looks at it, and none is opened or merged beside it")
+        # (GitHub says « unstable » of a check that failed and as much of one that still runs: only the first is a person's)
+        unstable = {**syncing, **self.open_pull(number=5, head=self.PT, base="main", merge="unstable")}
+        asks = f"GET repos/{self.P}/commits/{self.PT}/check-runs?per_page=100"
+        for runs, expected in (([{"status": "in_progress", "conclusion": None}, {"status": "completed", "conclusion": "success"}], (11, "WAIT sync", "state=checks")),
+                               ([{"status": "completed", "conclusion": "failure"}], (10, "PERSON sync", "state=check-failed"))):
+            with self.subTest(runs=runs):
+                code, said, asked = self.publish(self.world(**unstable, **{asks: {"check_runs": runs}}), "--project", self.P, "--merge")
+                self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (*expected[:2], []), said)
+                self.assertIn(expected[2] + ":", said)
         self.assertEqual(self.publish(self.world(**syncing), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={self.PT}",
                          "with no --sha: the published branch brought alone")
         unchecked = {**syncing, f"GET repos/{self.P}/actions/runs?head_sha={self.PT}&event=pull_request&per_page=100": {"__fail__": 404}}
@@ -46715,6 +46727,8 @@ if args[:3] == ["api", "--hostname", "github.com"]:
             if pull.get("edits_at_read") and pull["reads"] >= pull["edits_at_read"][0]:
                 pull.update(pull["edits_at_read"][1])
             answer({k: v for k, v in pull.items() if k not in ("files", "commits_list", "reads", "moves_at_read", "edits_at_read")}, jq)
+        if path == f"{repo}/commits/{pull['head']['sha']}/check-runs?per_page=100":
+            answer({"check_runs": pull.get("check_runs", [{"status": "completed", "conclusion": "failure"}])}, jq)
         if path == f"{repo}/pulls/{number}/files?per_page=100":
             answer(pull["files"], jq)
         if path == f"{repo}/pulls/{number}/commits?per_page=100":
@@ -46847,6 +46861,13 @@ sys.exit(4)
                 self.assertIn(why, said)
                 self.assertIn(f"the person merges it, in their own terminal (bash ~/.hive/architect/tools/hive/merge.sh {self.P} {number})", said)
                 self.assertEqual(self.merges(), [], "nothing merged")
+
+    def test_a_check_that_still_runs_is_waited_for_never_refused(self):
+        self.change("7", mergeable_state="unstable", check_runs=[{"status": "queued", "conclusion": None}, {"status": "completed", "conclusion": "success"}])
+        code, said = self.run_it(self.P, "sync", "7", self.A)
+        self.assertEqual(code, 11, said)
+        self.assertTrue(said.startswith(f"WAIT sync pr=7 commit={self.A} state=checks: "), said)
+        self.assertEqual(self.merges(), [])
 
     def test_a_mend_leaves_the_judge_and_every_agents_instructions_to_the_person_wherever_in_the_path_and_whatever_the_case(self):
         for name, before in (("bee/judge/check.sh", None), ("BEE/judge/x", None), ("bee", None), ("src/CLAUDE.md", None), ("AGENTS.md", None),

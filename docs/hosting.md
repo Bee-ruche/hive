@@ -501,7 +501,8 @@ at most, what else that account has at the same commit paged past and never coun
 holds, is `state=checks-many`) is over and none failed, at least one; a check
 is proven only where the published branch's ruleset requires it; GitHub's « mergeable » then holds the published branch's required checks, where its ruleset
 requires them (section 6 of the architect's guide), as it should. The published branch brought to the hive's asks no
-check: its commits already passed the published branch's rules.
+check: its commits already passed the published branch's rules (one its workflows start all the same is waited for while it
+runs, and is a person's once it failed).
 An acceptance older than the last move of the hive's pin fails the project's own check, which judges a tree with the pin that
 tree names (its log says « move this workflow's judge and hive.yml's commit together »): nothing is wrong with the work.
 Bring the published branch into the hive's first, run the private check at the hive's branch as it then is, publish that
