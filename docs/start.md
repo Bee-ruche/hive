@@ -86,7 +86,8 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 - **A task may still not come.** Other members may be dealt first. Then your assistant takes its ask back, and tells
   you whether a task could still come. A task dealt and left would cost your account a wait.
 - **No newcomer has been timed yet.** On our own account (48 tasks, December 2026), half went from the ask to the verdict
-  in less than 55 minutes, nine in ten in less than an hour and three quarters, setup not counted.
+  in less than 55 minutes, nine in ten in less than an hour and three quarters, setup not counted. These count only
+  tasks that reached a verdict: how often a newcomer gets none is not measured.
 
 [join.md](join.md), "One task now, with your assistant", its list "The limits of this way, today", says more.
 
