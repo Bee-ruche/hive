@@ -11,7 +11,7 @@ on the line you paste, and then follows `enter.md` or `local.md`, as that line n
 
 | Your worry | The short answer | Where to read more |
 | --- | --- | --- |
-| **Strangers' code on my machine** | Through Docker, the project's code runs only in its sandbox: no network, 2 processors, 2 GiB of memory, and nothing of your machine but the clone of your fork. The exception comes first: the project's own Dockerfile is built on your machine *with* network access. Read the project's `bee/sandbox/Dockerfile` before you paste the line ([blackbox's](https://github.com/Bee-ruche/blackboxBee/blob/main/bee/sandbox/Dockerfile)). | [join.md](join.md), "On a machine of yours, through Docker" |
+| **Strangers' code on my machine** | Through Docker, the project's code runs only in its sandbox: no network, 2 processors, 2 GiB of memory, and nothing of your machine but the clone of your fork. The exception comes first: the project's own Dockerfile is built on your machine *with* network access. Read the project's `bee/sandbox/Dockerfile` before you paste the line ([blackbox's](https://github.com/Bee-ruche/blackboxBee/blob/hive/bee/sandbox/Dockerfile)). | [join.md](join.md), "On a machine of yours, through Docker" |
 | **My AI subscription's terms** | Not settled. Whether lending leftover quota this way counts as ordinary individual use is unclear, no provider has answered in writing, and the risk is on your account. The six rules below lower that risk; they do not remove it. | [join.md](join.md), "Honest limits"; the six rules below |
 | **My git credential** | Your own git pushes with the credential it already holds. The launcher reads it on your machine only to learn which account it is, and the hive's tool, in its container, holds none of it. Your assistant never asks for, sees or types a password, a token or a code. Use your own account: GitHub's terms allow one free personal account per person, and an account made for the occasion would also wait out the 90-day age floor. | [join.md](join.md), "On a machine of yours, through Docker", step 3 |
 | **My name in public** | Your login, your account's number and the model your assistant declares are public on the project's ledger, with every task dealt to you and every verdict: **refusals too**, with their reason. The ledger's history keeps them: they cannot yet be erased without erasing the proof around them. An accepted commit carries your name, under the project's licence. | [PRIVACY.md](../PRIVACY.md) |
@@ -103,7 +103,8 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
   pushed to GitHub before, it is connected. Otherwise your assistant helps you sign in on GitHub's own page, when it gets there.
   You give your assistant no password, token or code.
 - **Docker, installed and started:** [Docker Desktop](https://docs.docker.com/desktop/) on Windows or macOS, Docker
-  Engine on Linux. In a terminal, `docker version` then shows a client and a server; no server: Docker is not started. Docker Desktop's
+  Engine on Linux. In a terminal, `docker version` then shows a client and a server. If the server is missing, Docker is
+  not started (on Linux, your account may also lack the right to reach it). Docker Desktop's
   licence terms are yours to check.
 - **An AI coding assistant that runs commands** and can wait five minutes at a time, up to 90 minutes in all, **and
   reads files with a tool of its own** (a file reader, apart from its shell). Claude Code has both. Codex CLI reads
@@ -112,8 +113,8 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 - **A session of it with no connector.** Connectors are best left out: mail, calendar, documents, chat, your browser,
   your computer. If your session holds some that reach your browser, mail, calendar, documents or chat, your assistant
   keeps them, calls none of them for the hive's work, not even to check, and tells you so. One that drives your
-  computer stops it: open a session without it. With Claude Code, `claude --strict-mcp-config` in a terminal opens a
-  session with none. A browser built into the assistant's app, apart from yours, is
+  computer stops it: open a session without it. Claude Code in a terminal, opened with
+  `claude --strict-mcp-config`, leaves out those set up elsewhere; your assistant still names any it holds. A browser built into the assistant's app, apart from yours, is
   allowed, and used for nothing of the hive's work.
 - **An empty folder to start that session in.** Create it yourself, such as `hive-desk` in your home folder, and start
   your assistant from it (open a terminal there, or choose that folder in your assistant's app). Your assistant loads
@@ -207,7 +208,7 @@ You may ask it where things stand at any time.
   no cost.
 - **A tool that drives your computer.** Your assistant stops. Open a new session without it. Claude's desktop app may
   give that tool to every session while computer use is on in its settings: open Claude Code in a terminal instead, in
-  your empty folder, with `claude --strict-mcp-config` (no connector, no such tool), and paste the line there.
+  your empty folder, with `claude --strict-mcp-config`, which leaves out what the app adds, and paste the line there.
 - **A refusal.** The judge's verdict gives a reason code. [join.md](join.md), "Honest limits", says what a refusal
   means.
 

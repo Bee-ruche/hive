@@ -650,7 +650,7 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
 - A deal whose candidate you pushed is not given back: the hive answers the candidate.
 
 `release` reads the deal in the feed, makes a commit of its own that holds no file (the task, the deal, your login,
-the code and the signals you chose: nothing you write), pushes it to the fork's branch `hive/release/<id>`, and prints
+the code and the signals you chose, and your `--note` if you gave one), pushes it to the fork's branch `hive/release/<id>`, and prints
 `RELEASED <commit>`, then `THEN: …`. Stop there. The hive ends the deal at its next run; the account then waits the
 project's first wait (two hours unless the project says otherwise), as after a candidate the judge refused, whatever
 signals the release carries; past three releases, deals run out and candidates refused before the judge in seven

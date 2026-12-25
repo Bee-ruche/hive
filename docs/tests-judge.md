@@ -501,7 +501,7 @@ promise that there is one: such a task may never be done.
 - Keep few of them open at once, each on a part of its own: two bees that find the same bug are one acceptance and one
   refusal, and the refused one's work is lost.
 - Ask for one only where something says a bug may be: a part no test and no random input reaches, an old report, code
-  newly written. On a small library already tried at random, such a task most likely costs a volunteer their try.
+  newly written. On a small library already tried at random, such a task may well cost a volunteer their try.
 - Close one that several members gave back or missed: what they looked at says more in the next one's context than another
   try on the same words.
 - Once a bug is accepted, fix it before asking for more: it holds its place, counts towards `most`, and is public. The
@@ -511,7 +511,7 @@ promise that there is one: such a task may never be done.
 Such a task's line, in `hive/tasks.jsonl`:
 
 ```json
-{"id": "calc-0004", "title": "A bug in the reading of numbers", "files": ["bugs/numbers.case"], "creates": ["bugs/numbers.case"], "size": "M", "tier": 2, "context": "Write one bug file, bugs/numbers.case, in one of the two forms docs/tests-judge.md gives (\"The bugs level\"): an input on which the sanitizers report a bug in the function number (lib/calc.c), or whose answer both references give and the library does not. The judge refuses a bug the tip's bug files already show. Try your inputs inside the project's sandbox (sh bee/check.sh says what each build answers). There may be none: give the task back as out of reach, and tell your user what you tried (the release carries no words)."}
+{"id": "calc-0004", "title": "A bug in the reading of numbers", "files": ["bugs/numbers.case"], "creates": ["bugs/numbers.case"], "size": "M", "tier": 2, "context": "Write one bug file, bugs/numbers.case, in one of the two forms docs/tests-judge.md gives (\"The bugs level\"): an input on which the sanitizers report a bug in the function number (lib/calc.c), or whose answer both references give and the library does not. The judge refuses a bug the tip's bug files already show. Try your inputs inside the project's sandbox (sh bee/check.sh says what each build answers). There may be none: give the task back as out of reach; what you tried is for your user alone."}
 ```
 
 **The hive's call** (`tests_judge` in `tools/hive/hive.py`) runs `tools/judge/tests/tests.py`, which the hive loads by its
