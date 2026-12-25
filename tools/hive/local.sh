@@ -2662,6 +2662,19 @@ restore_writable() {  # the owner's rights on every folder of the clone given ba
   done
   return 0
 }
+opened() {  # <user>: on Windows, what that user owns in the clone (its .git apart) made writable by the sandbox's user too
+  # (Docker Desktop shows the clone as root's, and keeps the modes a container gives a file: the tool, root there, leaves
+  # its folders 755 and its files 644, and the sandbox, never root, could write in none of them; what the sandbox makes
+  # is its own user's, and the tool, root without a capability, could then neither change nor remove it at the next start.
+  # So: as root before the command, as the sandbox's user after it. These modes are Docker's alone: Windows holds the
+  # clone by its own rights, which this changes in nothing. Elsewhere nothing is done: there they are the machine's own.)
+  # A pass that fails stops nothing: the command says itself what it may not write.
+  [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
+  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=opened --user "$1" -w /tmp \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" --mount "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$IMAGE" \
+    find /work -xdev -path /work/.git -prune -o -user "${1%%:*}" \( -type d ! -perm -a=rwx -o -type f ! -perm -a=rw \) -exec chmod a+rwX {} + >/dev/null 2>&1
+  return 0
+}
 remove_checked() {  # <id> <name pattern>: the container of that id removed and waited for, once it is held to be this
   # project's sandbox of this install (its id, a name the pattern matches, its three labels); 0 if it is gone (a container
   # that vanished meanwhile included); a stop if Docker does not say, if it is another's, or if it will not go.
@@ -3311,6 +3324,8 @@ case "$COMMAND" in
     [ "$SUB" != next ] || PASS+=(--within "$WAIT_MINUTES")
     # (And when the account was made, where GitHub said it: an account younger than the project asks is told until when.)
     [ "$SUB" != next ] || [ -z "$CREATED" ] || PASS+=(--created "$CREATED")
+    # (What a command in the sandbox left as its own user's, its launcher ended before it opened it: start removes it.)
+    [ "$SUB" != start ] || opened 65534:65534
     run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
     code=$?
     handed=$(grep -c '^HANDED-OVER ' "$out")
@@ -3497,6 +3512,7 @@ case "$COMMAND" in
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
     # run leaves it, and the next command removes that container, then lists the clone first, taking as the tip's only
     # what holds the tip's bytes.)
+    [ "$user" = "$OWNER_IDS" ] || opened "$OWNER_IDS"
     put_back_mark "made $TIP $sandboxing" || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
     # (sandbox_view's mounts, each from out of the clone: as many as the command line holds with every other word.)
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
@@ -3519,6 +3535,7 @@ case "$COMMAND" in
         || left_stop "the sandbox's container ($SANDBOXING) could not be removed after its command: the clone may still be written to"
     fi
     SANDBOXING=""
+    [ "$user" = "$OWNER_IDS" ] || opened "$user"
     restore_writable
     remove_placeholders
     # A guarded name the command made, where there was none, goes out of the clone, as what else it made named as an
