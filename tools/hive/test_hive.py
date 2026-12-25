@@ -42329,23 +42329,30 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                      {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Invalid API key sk-ant-api03-SECRETSECRET - Please run /login\n", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "JOURNAL backlog:4:1 told\nError: not signed in", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "Failed to authenticate: OAuth session expired and could not be refreshed", "FAKE_AI_CODE": "1"},  # (24 December 2026)
-                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth token has expired\n", "FAKE_AI_CODE": "1"}):
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth token has expired\n", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "OAuth access token has expired", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "OAuth token is expired", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth refresh token revoked\n", "FAKE_AI_CODE": "1"}):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
                 self.assertEqual(code, 2, err)
-                self.assertIn("the session's AI is not signed in where the scheduler runs it: nothing it was woken for was done", err)
+                self.assertIn("the session's AI is not signed in where the scheduler runs it: nothing it said is acted on", err)
                 self.assertRegex(self.file("journal").splitlines()[-1],
-                                 r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session \(its AI is not signed in where the scheduler runs it: nothing was done; "
+                                 r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session \(its AI is not signed in where the scheduler runs it: nothing it said is acted on; "
                                  r"sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\"\)$", "fixed words, none of the AI's")
                 replies = self.file("replies").split("\n== ")[0]
-                self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it, and did nothing: sign it in once", replies)
+                self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it: nothing the session said is acted on, ", replies)
                 self.assertNotIn("(its last line was no JOURNAL line", replies)
-                self.assertNotIn("SECRETSECRET", replies, "none of the words of a session that did nothing")
-                self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told by a session that did nothing")
+                self.assertNotIn("SECRETSECRET", replies, "none of the words of a session not signed in")
+                self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told by a session not signed in")
                 self.assertFalse(misses.exists(), "not counted among the sessions that queued no key")
         for more, want in (({"FAKE_AI_SAY": "Told: the backlog runs low.", "FAKE_AI_CODE": "1"}, 1),
                            ({"FAKE_AI_SAY": "Told: someone must run /login on their own machine.\nJOURNAL none"}, 0),
-                           ({"FAKE_AI_SAY": "Told: someone is not signed in on their own machine.\nJOURNAL none", "FAKE_AI_CODE": "1"}, 1)):
+                           ({"FAKE_AI_SAY": "Told: someone is not signed in on their own machine.\nJOURNAL none", "FAKE_AI_CODE": "1"}, 1),
+                           # (the words of an expired sign-in: of a session that ended well, and above another last line of one that did not)
+                           ({"FAKE_AI_SAY": "Told: their OAuth access token is revoked."}, 0),
+                           ({"FAKE_AI_SAY": "JOURNAL none", "FAKE_AI_ERR": "OAuth token is expired\n"}, 0),
+                           ({"FAKE_AI_SAY": "Told: their OAuth refresh token has expired.\nJOURNAL none", "FAKE_AI_CODE": "1"}, 1)):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
                 self.assertEqual(code, want, "an AI's other error keeps its code; a session that ended well is never read as signed out")
@@ -43213,7 +43220,7 @@ EOF
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("NOT SIGNED IN", out)
         with open(self.dir / "bee-ruche__toy.journal", "a") as journal:
-            journal.write(f"2026-12-17T00:00:00Z {said}: nothing was done; sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\")\n")
+            journal.write(f"2026-12-17T00:00:00Z {said}: nothing it said is acted on; sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\")\n")
         code, out, err = self.tool("show", self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("That tick found work, and woke the session.\nBut the session's AI is NOT SIGNED IN where the scheduler runs it", out.replace("\r", ""))
