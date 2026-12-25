@@ -369,7 +369,7 @@ main() {
   # alone: a told line of a session that did its work names no sign-in of its own)
   signedout=0
   if [ "$code" != 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ] \
-    && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in'; then
+    && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in|oauth (session|token) (has )?expired'; then
     signedout=1
   fi
   # (the AI itself failed: not signed in, or an end in error, or no reply at all; never a session stopped past its time or

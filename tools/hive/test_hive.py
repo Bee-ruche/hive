@@ -42327,7 +42327,9 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         misses = self.dir / "bee-ruche__toy.unjournaled"
         for more in ({"FAKE_AI_SAY": "Not logged in - Please run /login", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Invalid API key sk-ant-api03-SECRETSECRET - Please run /login\n", "FAKE_AI_CODE": "1"},
-                     {"FAKE_AI_SAY": "JOURNAL backlog:4:1 told\nError: not signed in", "FAKE_AI_CODE": "1"}):
+                     {"FAKE_AI_SAY": "JOURNAL backlog:4:1 told\nError: not signed in", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "Failed to authenticate: OAuth session expired and could not be refreshed", "FAKE_AI_CODE": "1"},  # (24 December 2026)
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth token has expired\n", "FAKE_AI_CODE": "1"}):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
                 self.assertEqual(code, 2, err)
