@@ -42332,7 +42332,8 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                      {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth token has expired\n", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "OAuth access token has expired", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "OAuth token is expired", "FAKE_AI_CODE": "1"},
-                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth refresh token revoked\n", "FAKE_AI_CODE": "1"}):
+                     {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth refresh token revoked\n", "FAKE_AI_CODE": "1"},
+                     {"FAKE_AI_SAY": "OAuth token has been revoked", "FAKE_AI_CODE": "1"}):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
                 self.assertEqual(code, 2, err)
@@ -42341,7 +42342,9 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                                  r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ session \(its AI is not signed in where the scheduler runs it: nothing it said is acted on; "
                                  r"sign it in once, in a terminal of yours: docs/controller.md, \"The schedule\"\)$", "fixed words, none of the AI's")
                 replies = self.file("replies").split("\n== ")[0]
-                self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it: nothing the session said is acted on, ", replies)
+                self.assertIn("(its AI is NOT SIGNED IN where the scheduler runs it: sign it in once", replies)
+                self.assertLess(replies.index("claude auth login") - replies.index("(its AI is NOT SIGNED IN"), 280, "within what show prints of a line")
+                self.assertIn("Nothing the session said is acted on; if its sign-in ran out on the way, it may already have done some of its work", replies)
                 self.assertNotIn("(its last line was no JOURNAL line", replies)
                 self.assertNotIn("SECRETSECRET", replies, "none of the words of a session not signed in")
                 self.assertFalse((self.dir / "bee-ruche__toy.told-new").exists(), "nothing told by a session not signed in")
@@ -43224,6 +43227,7 @@ EOF
         code, out, err = self.tool("show", self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("That tick found work, and woke the session.\nBut the session's AI is NOT SIGNED IN where the scheduler runs it", out.replace("\r", ""))
+        self.assertIn("Nothing the session said is acted on; if its sign-in ran out on the way, it may already have done some of its work", out)
         # (and while controller-run.sh holds the sessions back, its count read, whatever the journal's last line: a run held
         # back writes its own, and a tick with nothing to do none of controller-run.sh's)
         state = self.dir / "bee-ruche__toy.signedout"
@@ -43233,6 +43237,7 @@ EOF
         code, out, err = self.tool("show", self.P)
         self.assertEqual(code, 0, (out, err))
         self.assertIn("But the session's AI was NOT SIGNED IN where the scheduler runs it at the last 2 sessions", out)
+        self.assertIn("Nothing such a session said is acted on; if its sign-in ran out on the way, it may already have done some of its work", out)
         self.assertIn(f"rm {state} wakes it at the next tick", out)
         # (a count of another digest than the last tick's holds nothing back, as controller-run.sh reads it: not said)
         state.write_text(f"2 1700000000 {'0' * 64}\n")

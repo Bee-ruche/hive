@@ -369,7 +369,7 @@ main() {
   # alone: a told line of a session that did its work names no sign-in of its own)
   signedout=0
   if [ "$code" != 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ] \
-    && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in|oauth (access |refresh )?(session|token) (has |is )?(expired|revoked)'; then
+    && { printf '%s\n' "$last"; head -c 4096 "$base.reply-err"; } 2> /dev/null | grep -a -q -i -E 'not logged in|please run /login|invalid api key|not signed in|oauth (access |refresh )?(session|token) (has |is |was |has been )?(expired|revoked)'; then
     signedout=1
   fi
   # (the AI itself failed: not signed in, or an end in error, or no reply at all; never a session stopped past its time or
@@ -573,7 +573,7 @@ main() {
     # (what the session wrote on its errors, apart: never its reply's last line)
     [ "$signedout" = 1 ] || [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | scrub | cut -c1-500; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
-    [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it: nothing the session said is acted on, and a sign-in that ran out during the session may have left some of its work done: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that the AI keeps its sign-in itself; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\". Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most, and told here no more; once it is signed in, remove $base.signedout to wake it at the next tick)"
+    [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that the AI keeps its sign-in itself; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\". Nothing the session said is acted on; if its sign-in ran out on the way, it may already have done some of its work: look at the project on GitHub. Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most, and told here no more; once it is signed in, remove $base.signedout to wake it at the next tick)"
     [ "$noshell" = 1 ] || [ "$ai_failed" = 1 ] || [ "$journal_ok" = 1 ] || echo "(its last line was no JOURNAL line of its shape: no item was told, and each wakes the session again; after two sessions in a row that queued no key, the next waits an hour, then longer)"
     [ -z "$dropped" ] || echo "(not held: $dropped)"
     [ ! -f "$base.replies" ] || [ -L "$base.replies" ] || cat "$base.replies"
