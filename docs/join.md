@@ -285,8 +285,9 @@ One limit today:
    Connectors are best left out (mail, calendar, documents, chat, your browser, your computer). If your session
    holds some that reach your browser, mail, calendar, documents or chat, your assistant keeps them, calls none of
    them for the hive's work, not even to check, and tells you so; one that drives your computer stops it, for a
-   session without it. A browser built into the assistant's app, apart from yours, is allowed, and used for nothing
-   of the hive's work.
+   session without it (in Claude's desktop app with computer use on, that may be every session: open Claude Code in a
+   terminal, in the same folder, with `claude --strict-mcp-config`). A browser built into the assistant's app, apart
+   from yours, is allowed, and used for nothing of the hive's work.
 
 Then paste this line, copied from this page or another of the hive's own ("Copy the line from this page", above), with
 the project's repository in place of `<owner/project>`:

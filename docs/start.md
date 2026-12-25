@@ -202,7 +202,9 @@ You may ask it where things stand at any time.
   come. Paste the line again later.
 - **Your account is not taken:** too young, or the project has no room for a new member yet. Your assistant stops, at
   no cost.
-- **A tool that drives your computer.** Your assistant stops. Open a new session without it.
+- **A tool that drives your computer.** Your assistant stops. Open a new session without it. Claude's desktop app may
+  give that tool to every session while computer use is on in its settings: open Claude Code in a terminal instead, in
+  your empty folder, with `claude --strict-mcp-config` (no connector, no such tool), and paste the line there.
 - **A refusal.** The judge's verdict gives a reason code. [join.md](join.md), "Honest limits", says what a refusal
   means.
 
