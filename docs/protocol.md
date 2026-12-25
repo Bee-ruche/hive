@@ -616,7 +616,8 @@ the hive runs those git commands with an empty attribute source.
   the run ([hosting.md](hosting.md), "What a run reads, and when"). A plan that names any other commit is not the
   hive's, and that is an error. The judging and the write job go through the same candidates, with the same
   ledger, settings, tasks and instant (the plan's): they derive the same commits. A plan from the future, or more
-  than a day old, is not applied; nor is anything if the project's tip moved since the plan.
+  than a day old, is not applied; nor is anything if the project's tip moved since the plan: where
+  the new tip holds the plan's, that is the same designed stop.
 - **Of a guardian's ruling, the jobs that write take from the plan what the plan job read in the guardian's fork**
   (that the fork holds the ruling at its task's branch and what the ruling says, the guardian's login, that the
   ruling carries its commit) **and hold everything else again by themselves**, against the project's file and the

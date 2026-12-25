@@ -13147,6 +13147,43 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         self.assertEqual({key: json.loads((again / "plan.json").read_text())[key] for key in ("paused", "settings")}, {"paused": True, "settings": moved},
                          "the next run plans on the settings as they are now")
 
+    def test_a_tip_that_moved_on_while_the_run_went_ends_the_write_step_without_a_failure(self):
+        """The branch the hive integrates into moved after the plan (the project's lead merged there while the judge
+        worked): the write step applies nothing and ends as the designed stop does, exit code 0 and a notice, where the
+        new tip holds the plan's. It stays an error where its clone does not hold the new tip, where that tip does not
+        hold the plan's (the branch rewritten), and where the judge failed on the project's own tip."""
+        self.w.fork("bob", 102).submit("toy-0001", content=LIB + "/* FAST */\n")
+        plan, judge, write = (self.job(name) for name in ("plan", "judge", "apply"))
+        digest = self.plan_step(plan)
+        self.carry(plan, judge, write)
+        (judge / "work").mkdir(), (judge / "judge-work").mkdir()
+        self.step(judge, "judge", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--bundle", "taken/candidates/candidates.bundle",
+                  "--workdir", "work", "--judge-workdir", "judge-work", "--out", "verdicts.json")
+        (write / "taken/verdicts").mkdir()
+        answers = json.loads((judge / "verdicts.json").read_text())
+        (write / "taken/verdicts/verdicts.json").write_text(json.dumps(answers))
+        applying = ("apply", *self.COMMON, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--bundle", "taken/candidates/candidates.bundle",
+                    "--verdicts", "taken/verdicts/verdicts.json")
+        said = "hive: the project's tip moved since the plan: nothing is applied, the next run starts again\n"
+        self.w.upstream_commit("notes.txt", "the lead's merge\n")
+        moved, before = self.w.tip(), self.written()
+        self.assertEqual(self.failing_step(write, *applying), (2, said), "a tip its clone does not hold: it cannot be told what it is")
+        sh("git", "fetch", "--quiet", "origin", cwd=write / "project")
+        self.assertEqual(self.failing_step(write, *applying), (0, said))
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), mock.patch.object(hive, "print", create=True) as printed, \
+                self.assertRaises(SystemExit) as ended:
+            self.step(write, *applying)
+        self.assertEqual((ended.exception.code, printed.call_args_list[-1]),
+                         (0, mock.call("::notice title=Hive: the project's tip moved since the plan::" + said[len("hive: "):-1], flush=True)))
+        (write / "taken/verdicts/verdicts.json").write_text(json.dumps({**answers, "down": True}))
+        self.assertEqual(self.failing_step(write, *applying), (2, said[len("hive: "):] + f"hive: {hive.JUDGE_DOWN}\n"))
+        (write / "taken/verdicts/verdicts.json").write_text(json.dumps(answers))
+        self.assertEqual((self.w.tip(), self.written()), (moved, before), "nothing written, the project's branch left where it was")
+        rewritten = sh("git", "commit-tree", f"{moved}^{{tree}}", "-m", "another history", cwd=self.w.seed).stdout.strip()
+        sh("git", "push", "--quiet", "--force", "origin", f"{rewritten}:refs/heads/main", cwd=self.w.seed)
+        sh("git", "fetch", "--quiet", "origin", cwd=write / "project")
+        self.assertEqual(self.failing_step(write, *applying), (2, said), "a tip that does not hold the plan's is no move on")
+
     def test_a_plan_that_names_another_commit_than_the_published_branchs_tip_is_not_the_hives(self):
         """Whatever commit a plan names for the settings, the steps that write take it only if it is the one the
         project's published branch is at, as its repository says it: not the hive's own branch, not an older commit

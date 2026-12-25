@@ -7453,7 +7453,10 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
             ledger.append(settle(ledger, instant, landings(repo, current, ledger, instant), own=plan_["key"]))
             if checkpoint:
                 checkpoint()
-        raise HiveError("the project's tip moved since the plan: nothing is applied, the next run starts again")
+        # (A tip that holds the plan's moved on, a maintainer's merge or an earlier push of this very plan: the designed stop.
+        # One this clone does not hold, or that does not hold the plan's, stays an error: which of them it is cannot be told here.)
+        raise (TipMoved if is_sha(current) and ancestor(repo, tip, current) else HiveError)(
+            "the project's tip moved since the plan: nothing is applied, the next run starts again")
     ledger.append(settle(ledger, instant, landings(repo, tip, ledger, instant), own=plan_["key"]))
     # The questions about the tip that were due in this run, as the judging step chose them: worked out here, before
     # this step records anything, from the plan, its instant, the ledger as the judging step read it and the state.
@@ -8772,6 +8775,14 @@ class Moved(HiveError):
     as an error does, adds a notice to the run's summary on GitHub, and ends with exit code 0, so that a run shows red
     for a real failure alone (docs/hosting.md, "What a run reads, and when"). A plan that names a commit the tip does
     not hold is no such stop: it is not the hive's, and stays an error (exit code 2)."""
+    title = "the published branch moved since the plan"
+
+
+class TipMoved(Moved):
+    """The same stop of the step that applies (apply), for the branch the hive integrates into: its tip moved on since the
+    plan (a merge by the project's lead while the run went), and holds the plan's. The deals `record` wrote stay; the
+    candidates' answers are not applied, and the next run gives them again. What earlier runs promised is still settled."""
+    title = "the project's tip moved since the plan"
 
 
 def tip_of(repo, config):
@@ -9061,12 +9072,7 @@ def cmd_apply(args):
     try:
         config, tasks = pinned_settings(args.repo, args.remote, made, repository)
     except Moved as moved:
-        # The designed stop, unless the judging job said its judge failed on the project's own tip: that stays a failure
-        # a person sees, whatever else this run stopped for (nothing is written either way).
-        if verdicts_say_down(args.verdicts):
-            log(f"{moved}")
-            raise HiveError(JUDGE_DOWN) from None
-        raise
+        raise stopped_for_the_move(moved, args.verdicts) from None
     if paused(config) or (isinstance(made, dict) and made.get("paused")):
         return
     instant, made = read_plan(made, config)
@@ -9083,14 +9089,27 @@ def cmd_apply(args):
     handed = handed if isinstance(handed, dict) else {}
     state = Path(args.state)
     backlog, identity = tip_inputs(args.repo, planned_settings(made), config, tasks, args.registry, made)
-    outcomes, tip = apply(args.repo, args.remote, made, handed.get("answers"), config, tasks, Ledger(state), state, checkpoint=checkpoint,
-                          started=handed.get("started") or (), backlog=backlog, tip_answers=handed.get("tip"), identity=identity,
-                          hive=args.hive_commit, rebaseline=handed.get("rebaseline"), repository=repository)
+    try:
+        outcomes, tip = apply(args.repo, args.remote, made, handed.get("answers"), config, tasks, Ledger(state), state, checkpoint=checkpoint,
+                              started=handed.get("started") or (), backlog=backlog, tip_answers=handed.get("tip"), identity=identity,
+                              hive=args.hive_commit, rebaseline=handed.get("rebaseline"), repository=repository)
+    except Moved as moved:
+        raise stopped_for_the_move(moved, args.verdicts) from None
     print(f"{sum(1 for o in outcomes if o['result'] == 'accepted')} integrated, tip {tip}")
     if handed.get("down") is True:
         # Everything this run could decide is written. The run still ends as a failure, so that a person sees it: a
         # judge that fails on the project's own tip judges nothing, and nobody is refused for it.
         raise HiveError(JUDGE_DOWN)
+
+
+def stopped_for_the_move(moved, verdicts):
+    """What the write step raises for a designed stop (Moved): that stop, unless the judging job said its judge failed on
+    the project's own tip, which stays a failure a person sees, whatever else this run stopped for (no answer of the
+    judge's is written either way)."""
+    if not verdicts_say_down(verdicts):
+        return moved
+    log(f"{moved}")
+    return HiveError(JUDGE_DOWN)
 
 
 def verdicts_say_down(path):
@@ -24473,7 +24492,7 @@ def main(argv=None):
         if isinstance(error, Moved):
             # The designed stop of a run's step (Moved): said on its line, a notice on the run's summary on GitHub, no failure.
             if os.environ.get("GITHUB_ACTIONS") == "true":
-                print(f"::notice title=Hive: the published branch moved since the plan::{safe_text(error, 400)}", flush=True)
+                print(f"::notice title=Hive: {error.title}::{safe_text(error, 400)}", flush=True)
             sys.exit(0)
         sys.exit(3 if isinstance(error, NotPlain) else 2)
     except Exception as error:
