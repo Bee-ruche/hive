@@ -972,7 +972,7 @@ SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
-CLONER="" CLONING="" REFRESHER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
+CLONER="" CLONING="" REFRESHER="" OPENER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
 empty_slot() { rm -rf "$SLOT" && mkdir -p "$SLOT"; }
 # The two locks (a project's, the builder's) are folders that hold their run's process id.
 lock_line() { head -c 32 "$1" 2>/dev/null | tr -d '\r\n'; }
@@ -1027,6 +1027,7 @@ leave() {
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
   [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
   [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
+  [ -z "$OPENER" ] || "$DOCKER" rm -f "$OPENER" >/dev/null 2>&1
   [ -z "$REFRESHER" ] || "$DOCKER" rm -f "$REFRESHER" >/dev/null 2>&1
   # (A clone stopped as it was made: its container removed, then the folder it cloned into, once Docker lists that
   # container no more; one Docker does not say is gone leaves the folder, which the next clone names.)
@@ -1785,15 +1786,15 @@ alive() {  # <process number>: true if a process of that number runs, whoever's:
   ps -p "$1" >/dev/null 2>&1
 }
 sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
-  # gone), removed, once a run: its gate, its clone's, its state's and its watcher of Docker's disk, each held to its
-  # labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
+  # gone), removed, once a run: its gate, its clone's, its state's, its watcher of Docker's disk and its
+  # opening of the clone, each held to its labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
   # project's or another's, this account's or another's (alive), is left; Docker that does not answer here leaves them
   # all to the next run
   local role ids id name pid
   install_token
   [ -z "$SWEPT" ] || return 0
   SWEPT=1
-  for role in egress clone refresh disk; do
+  for role in egress clone refresh disk opened; do
     ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-$role-[0-9]+-[0-9]+\$" --filter "label=hive.role=$role" \
       --filter "label=hive.install=$INSTALL_TOKEN") || return 0
     for id in $ids; do
@@ -2662,17 +2663,29 @@ restore_writable() {  # the owner's rights on every folder of the clone given ba
   done
   return 0
 }
-opened() {  # <user>: on Windows, what that user owns in the clone (its .git apart) made writable by the sandbox's user too
+opened() {  # <user>: on Windows, what that user owns in the clone made writable by the sandbox's user too, but its .git and
+  # every guarded name at its root
   # (Docker Desktop shows the clone as root's, and keeps the modes a container gives a file: the tool, root there, leaves
   # its folders 755 and its files 644, and the sandbox, never root, could write in none of them; what the sandbox makes
   # is its own user's, and the tool, root without a capability, could then neither change nor remove it at the next start.
-  # So: as root before the command, as the sandbox's user after it. These modes are Docker's alone: Windows holds the
-  # clone by its own rights, which this changes in nothing. Elsewhere nothing is done: there they are the machine's own.)
-  # A pass that fails stops nothing: the command says itself what it may not write.
+  # So: as root before the command, as the sandbox's user after it and before a start. These modes are Docker's alone:
+  # Windows holds the clone by its own rights, which this changes in nothing. Elsewhere nothing is done: there they are
+  # the machine's own. The guarded names, in any case, keep the modes the tool left, beside their read-only mounts.)
+  # (A folder is opened before it is entered, by a chmod of its own; its sticky bit goes, which would keep what it holds
+  # from the tool. A pass that fails stops nothing, and is said: the command may then be refused a write.)
   [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
-  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=opened --user "$1" -w /tmp \
+  local name kept=(-ipath /work/.git)
+  for name in $GUARDED; do kept+=(-o -ipath "/work/$name"); done
+  install_token
+  OPENER="hive-opened-$$-$RANDOM"
+  GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$OPENER" --network none --label hive.role=opened \
+    --label "hive.install=$INSTALL_TOKEN" --user "$1" -w /tmp \
     --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" --mount "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$IMAGE" \
-    find /work -xdev -path /work/.git -prune -o -user "${1%%:*}" \( -type d ! -perm -a=rwx -o -type f ! -perm -a=rw \) -exec chmod a+rwX {} + >/dev/null 2>&1
+    find /work -xdev \( "${kept[@]}" \) -prune -o -user "${1%%:*}" \
+    \( -type d \( ! -perm -a=rwx -o -perm -1000 \) -exec chmod a+rwx,-t {} \; -o -type f ! -perm -a=rw -exec chmod a+rwX {} + \) >/dev/null 2>&1 \
+    || { "$DOCKER" rm -f "$OPENER" >/dev/null 2>&1
+         echo "local.sh: the clone's folders could not all be opened to the sandbox: a command there may be refused a write (Permission denied)" >&2; }
+  OPENER=""
   return 0
 }
 remove_checked() {  # <id> <name pattern>: the container of that id removed and waited for, once it is held to be this

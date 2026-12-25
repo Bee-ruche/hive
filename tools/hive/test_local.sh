@@ -511,10 +511,23 @@ case "$role" in
   # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it; or a clone that
   # runs on, STUB_CLONE_SLEEP, its process id said.)
   # (The watcher of Docker's disk: one Docker will not start, STUB_DISK_RUN_FAIL.)
-  opened) exit "${STUB_OPENED_FAIL:-0}" ;;
   disk) [ -z "${STUB_DISK_RUN_FAIL:-}" ] || { echo "docker: Error response from daemon: Conflict." >&2; exit 125; }; exit 0 ;;
   clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || { echo $$ > "$S/in-clone"; exec sleep "$STUB_CLONE_SLEEP"; }
          work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
+  opened)
+    # (The launcher's own find, played on the clone, as this machine's user in place of the container's; its words and its
+    # mounts kept by user. As on Docker Desktop, the tip's folders 755 and files 644 before the root's pass:
+    # STUB_OPENED_MODES names a folder of the clone to set so.)
+    who=$(printf '%s\n' "${full[@]}" | grep -A1 -x -- --user | sed -n '2s/:.*//p')
+    cp "$S/mounts" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
+    [ -z "${STUB_OPENED_FAIL:-}" ] || exit 1
+    work=$(source_of /work); words=()
+    [ "$1" = find ] || { echo "stub docker: the opening is not the launcher's find" >&2; exit 125; }
+    for w in "$@"; do
+      case "$w" in /work|/work/*) w="$work${w#/work}" ;; "$who") w=$(id -u) ;; esac
+      words+=("$w")
+    done
+    "${words[@]}" ;;
   links)
     # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
     # here by this machine's python3 on the place mounted at /work.
@@ -2175,23 +2188,46 @@ check "sandbox: its memory with no swap beyond it, its /tmp and its .git's tmpfs
 # On Windows, where Docker shows the clone as root's, what the sandbox's user may write (the first bee of a tests project
 # could not make its case in cases/): what root holds opened before the command, what the command made after it, by a
 # container with no network each, .git out of its reach; nothing of it elsewhere, nor where the owner is not root.
-opened_calls() { grep -n -- "--label hive.role=\(opened\|sandbox\) " "$STUB_DIR/calls" | sed 's/.*--label hive.role=\([a-z]*\) .*--user \([0-9:]*\) .*/\1 \2/' | tr '\n' ','; }
+opened_calls() { grep -- "--label hive.role=\(opened\|sandbox\) " "$STUB_DIR/calls" | sed 's/.*--label hive.role=\([a-z]*\) .*--user \([0-9:]*\) .*/\1 \2/' | tr '\n' ','; }
+modes_of() { (cd "$CLONE" && stat -c '%a %n' "$@" | tr '\n' ','); }
+# The clone as the tool leaves it on Docker Desktop, a folder the command could not enter nor empty, and guarded names.
+opened_scene() {
+  chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"; mkdir -p "$CLONE/open-me/shut/below" "$CLONE/open-me/sticky"
+  echo x > "$CLONE/open-me/file"; echo x > "$CLONE/open-me/shut/below/file"
+  chmod 644 "$CLONE/open-me/file" "$CLONE/open-me/shut/below/file" "$CLONE/bee/sandbox/Dockerfile" "$CLONE/.git/HEAD"
+  chmod 755 "$CLONE/open-me" "$CLONE/bee" "$CLONE/bee/sandbox" "$CLONE/.git"; chmod 1777 "$CLONE/open-me/sticky"
+  chmod 000 "$CLONE/open-me/shut/below" "$CLONE/open-me/shut"
+}
 printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-: > "$STUB_DIR/calls"; STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
-check "Windows, the clone shown as root's: opened as root before the command, as the sandbox's user after it, never its .git, with no network" eval \
+opened_scene
+STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
+check "Windows, the clone shown as root's: opened as root before the command, as the sandbox's user after it, with no network" eval \
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] \
-   && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$STUB_DIR/mounts.opened" && [ "$(wc -l < "$STUB_DIR/mounts.opened")" -eq 2 ] \
-   && grep -q "^run --rm --init --read-only --cap-drop ALL .* --network none --label hive.role=opened " "$STUB_DIR/calls" \
-   && grep -q "^find /work -xdev -path /work/.git -prune -o -user 65534 " "$STUB_DIR/args.opened"'
-: > "$STUB_DIR/calls"; STUB_OPENED_FAIL=1 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
-check "Windows: an opening that fails stops nothing, the command's exit code kept" eval '[ "$CODE" -eq 4 ]'
-: > "$STUB_DIR/calls"; STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
-check "Linux, root's clone: its modes are the machine's own, and left as they are" eval '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "sandbox 65534:65534," ]'
-: > "$STUB_DIR/calls"; STUB_UNAME=MINGW64_NT-10.0-26100 launch sandbox --project Bee-ruche/toy --login alice -- make check
+   && [ "$(grep -c "^run --rm --init --read-only --cap-drop ALL .* --name hive-opened-[0-9]*-[0-9]* --network none --label hive.role=opened --label hive.install=[0-9a-f]\{32\} --user " "$STUB_DIR/calls")" -eq 2 ]'
+check "Windows: each opening looks for what its own user holds, and sees the clone with an empty .git, nothing else" eval \
+  '(for who in 0 65534; do grep -A1 -x -- -user "$STUB_DIR/argv.opened.$who" | grep -qx "$who" && [ "$(wc -l < "$STUB_DIR/mounts.opened.$who")" -eq 2 ] \
+     && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$STUB_DIR/mounts.opened.$who" && grep -qx "type=bind,source=.*,target=/work" "$STUB_DIR/mounts.opened.$who" || exit 1; done)'
+check "Windows: folders and files opened, one below a folder nobody could enter too, a sticky bit gone" eval \
+  '[ "$(modes_of open-me open-me/file open-me/sticky open-me/shut open-me/shut/below open-me/shut/below/file)" = "777 open-me,666 open-me/file,777 open-me/sticky,777 open-me/shut,777 open-me/shut/below,666 open-me/shut/below/file," ]'
+check "Windows: .git and the guarded names keep their modes, and are left out whatever their case" eval \
+  '[ "$(modes_of .git .git/HEAD bee bee/sandbox bee/sandbox/Dockerfile)" = "755 .git,644 .git/HEAD,755 bee,755 bee/sandbox,644 bee/sandbox/Dockerfile," ] \
+   && (for name in .git bee hive .github .gitignore .gitattributes .gitmodules .vscode CLAUDE.md AGENTS.md; do for who in 0 65534; do grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.$who" | grep -qxF "/work/$name" || exit 1; done; done)'
+opened_scene
+STUB_OPENED_FAIL=1 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
+check "Windows: an opening that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
+  '[ "$CODE" -eq 4 ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls"'
+for system in Linux Darwin; do
+  STUB_UNAME=$system STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
+  check "$system, root's clone: its modes are the machine's own, and nothing opens them" eval '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "sandbox 65534:65534," ]'
+done
+STUB_UNAME=MINGW64_NT-10.0-26100 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows, the clone its owner's: nothing to open" eval '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "sandbox 1000:1000," ]'
 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "Windows: start first opens what an earlier command in the sandbox left as its own user's" eval \
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 65534:65534," ] && [ "$(grep -n "hive.role=opened " "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "hive.role=tool " "$STUB_DIR/calls" | cut -d: -f1)" ]'
+STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "Windows: next opens nothing" eval '[ -z "$(opened_calls)" ]'
+chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"
 # The sandbox's command from a file (--command-file), as an assistant whose shell is PowerShell writes it with a
 # single-quoted here-string: a BOM and a CRLF dropped, the CHECK line's fixed beginning taken off, and every byte of
 # the command, quotes curly or not, $( ), backquotes, '@, given to the sandbox's sh as one word.
