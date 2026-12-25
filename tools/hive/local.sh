@@ -2672,18 +2672,20 @@ opened() {  # <user>: on Windows, what that user owns in the clone made writable
   # Windows holds the clone by its own rights, which this changes in nothing. Elsewhere nothing is done: there they are
   # the machine's own. The guarded names, in any case, keep the modes the tool left, beside their read-only mounts.)
   # (A folder is opened before it is entered, by a chmod of its own; its sticky bit goes, which would keep what it holds
-  # from the tool. A pass that fails stops nothing, and is said: the command may then be refused a write.)
+  # from the tool. find ends well whatever one chmod answers: a false, given what it could not open, says it.
+  # A pass that fails stops nothing, and is said: the command may then be refused a write.)
   [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
   local name kept=(-ipath /work/.git)
-  for name in $GUARDED; do kept+=(-o -ipath "/work/$name"); done
+  # (What the command made under a guarded name is its own user's already: opened too, for the start that removes it.)
+  if [ "${1%%:*}" = 0 ]; then for name in $GUARDED; do kept+=(-o -ipath "/work/$name"); done; fi
   install_token
   OPENER="hive-opened-$$-$RANDOM"
   GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$OPENER" --network none --label hive.role=opened \
     --label "hive.install=$INSTALL_TOKEN" --user "$1" -w /tmp \
     --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" --mount "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$IMAGE" \
     find /work -xdev \( "${kept[@]}" \) -prune -o -user "${1%%:*}" \
-    \( -type d \( ! -perm -a=rwx -o -perm -1000 \) -exec chmod a+rwx,-t {} \; -o -type f ! -perm -a=rw -exec chmod a+rwX {} + \) >/dev/null 2>&1 \
-    || { "$DOCKER" rm -f "$OPENER" >/dev/null 2>&1
+    \( -type d \( ! -perm -a=rwx -o -perm -1000 \) \( -exec chmod a+rwx,-t {} \; -o -exec false {} + \) -o -type f ! -perm -a=rw -exec chmod a+rwX {} + \) >/dev/null 2>&1 \
+    || { docker_said rm -f "$OPENER" >/dev/null
          echo "local.sh: the clone's folders could not all be opened to the sandbox: a command there may be refused a write (Permission denied)" >&2; }
   OPENER=""
   return 0

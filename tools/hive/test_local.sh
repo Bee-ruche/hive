@@ -516,8 +516,7 @@ case "$role" in
          work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
   opened)
     # (The launcher's own find, played on the clone, as this machine's user in place of the container's; its words and its
-    # mounts kept by user. As on Docker Desktop, the tip's folders 755 and files 644 before the root's pass:
-    # STUB_OPENED_MODES names a folder of the clone to set so.)
+    # mounts kept by user.)
     who=$(printf '%s\n' "${full[@]}" | grep -A1 -x -- --user | sed -n '2s/:.*//p')
     cp "$S/mounts" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
     [ -z "${STUB_OPENED_FAIL:-}" ] || exit 1
@@ -2200,7 +2199,7 @@ opened_scene() {
 }
 printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 opened_scene
-STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
+STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_MAKES=open-me/made launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows, the clone shown as root's: opened as root before the command, as the sandbox's user after it, with no network" eval \
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] \
    && [ "$(grep -c "^run --rm --init --read-only --cap-drop ALL .* --name hive-opened-[0-9]*-[0-9]* --network none --label hive.role=opened --label hive.install=[0-9a-f]\{32\} --user " "$STUB_DIR/calls")" -eq 2 ]'
@@ -2209,10 +2208,12 @@ check "Windows: each opening looks for what its own user holds, and sees the clo
      && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$STUB_DIR/mounts.opened.$who" && grep -qx "type=bind,source=.*,target=/work" "$STUB_DIR/mounts.opened.$who" || exit 1; done)'
 check "Windows: folders and files opened, one below a folder nobody could enter too, a sticky bit gone" eval \
   '[ "$(modes_of open-me open-me/file open-me/sticky open-me/shut open-me/shut/below open-me/shut/below/file)" = "777 open-me,666 open-me/file,777 open-me/sticky,777 open-me/shut,777 open-me/shut/below,666 open-me/shut/below/file," ]'
-check "Windows: .git and the guarded names keep their modes, and are left out whatever their case" eval \
+check "Windows: what the command made is opened after it" eval '[ "$(modes_of open-me/made)" = "777 open-me/made," ]'
+check "Windows: .git and the guarded names keep their modes, and root's pass leaves them out whatever their case; the other, .git alone" eval \
   '[ "$(modes_of .git .git/HEAD bee bee/sandbox bee/sandbox/Dockerfile)" = "755 .git,644 .git/HEAD,755 bee,755 bee/sandbox,644 bee/sandbox/Dockerfile," ] \
-   && (for name in .git bee hive .github .gitignore .gitattributes .gitmodules .vscode CLAUDE.md AGENTS.md; do for who in 0 65534; do grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.$who" | grep -qxF "/work/$name" || exit 1; done; done)'
-opened_scene
+   && (for name in .git bee hive .github .gitignore .gitattributes .gitmodules .vscode CLAUDE.md AGENTS.md; do grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.0" | grep -qxF "/work/$name" || exit 1; done) \
+   && [ "$(grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.65534" | tr "\n" ,)" = "-ipath,/work/.git," ]'
+# (The clone stays as the case above left it, open: this stub refuses the sandbox a folder others cannot read.)
 STUB_OPENED_FAIL=1 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows: an opening that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
   '[ "$CODE" -eq 4 ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls"'
@@ -2226,7 +2227,7 @@ STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_TOOL_OUT="$(said "STARTED h
 check "Windows: start first opens what an earlier command in the sandbox left as its own user's" eval \
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 65534:65534," ] && [ "$(grep -n "hive.role=opened " "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "hive.role=tool " "$STUB_DIR/calls" | cut -d: -f1)" ]'
 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
-check "Windows: next opens nothing" eval '[ -z "$(opened_calls)" ]'
+check "Windows: next opens nothing" eval '[ "$CODE" -eq 0 ] && ran tool && [ -z "$(opened_calls)" ]'
 chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"
 # The sandbox's command from a file (--command-file), as an assistant whose shell is PowerShell writes it with a
 # single-quoted here-string: a BOM and a CRLF dropped, the CHECK line's fixed beginning taken off, and every byte of
@@ -2692,7 +2693,7 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # The gates a killed launcher of this install left running: removed by the next run that starts its own, a gate whose
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
-for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-clone-$$-2" \
+for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-opened-999999-1" "hive-opened-$$-3" "hive-clone-$$-2" \
     "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5" "hive-clone-999997-6"; do
   role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
   case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
@@ -2711,7 +2712,7 @@ DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
 check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
-  '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] \
+  '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-opened-999999-1" ] && [ -e "$STUB_DIR/container.hive-opened-$$-3" ] \
    && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
 check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
   '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
