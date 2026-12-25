@@ -1051,8 +1051,10 @@ it is.
   more often than a run lasts gets no run through; merge between runs.
 - **The branch the hive integrates into may move too**, by a merge of the project's lead while the run judges (from the
   published branch, say). `apply` then applies none of the judge's answers and stops the same way, with a notice, exit
-  code 0, where the new tip holds the plan's; the next run judges again on it. A tip that does not hold the plan's (the
-  branch rewritten), or that came after the step's own clone, stays an error, and the run is red.
+  code 0, where the new tip holds the plan's; the next run judges again on it. All it may write then is what became of earlier runs' pushes. The step run again by hand after a push of its own that landed ends
+  so too: the next run records that push. A tip that does not hold the plan's (the branch rewritten), or that came after
+  the step's own clone, stays an error, and the run is red. Here too, a branch that moves during every run gets no run
+  through, and the notices alone say it.
 - **A cut merged during a run reaches the bees at the next run.** That run's plan read the tasks before the cut, so
   its feed lists none of the new tasks, and may say no task is left. The feed names the commit its run read
   (« settings »), and the worker's tool compares the project's tasks, read at the published branch's tip, with the

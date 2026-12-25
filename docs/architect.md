@@ -780,7 +780,7 @@ Run the doctor again after a change of the settings, the pin or the judge's file
 the rest of the reading the routine did by hand: the tally, the window, the pull requests' checks.
 
 **Every merge between runs.** A merge to the published branch while a run goes stops that run green, judging nothing,
-and one to the hive's branch while the run writes it makes its push fail. `publish.sh` merges plainly (never `--admin`, never by a
+one to the hive's branch while it judges too, and one there while the run writes makes its push fail. `publish.sh` merges plainly (never `--admin`, never by a
 bypass of the published branch's rule), and only when no run plans, records, judges or writes (it reads the window again right before the merge), and `due` says `WAIT window` while one
 does; merge your other pull requests the same way, and slow down if runs keep ending on such a notice: merges more
 often than a run lasts let none through. A publication's own merge commit on your published branch is brought into the
