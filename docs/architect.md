@@ -367,8 +367,9 @@ Run it once your published branch, the hive's branch and `hive-state` are on Git
 your judge check has run on your published branch: the second run adds that check to the published branch's rule.
 Your AI prints this line for you and never runs it; it checks the result with `hive.py doctor --network --gh`.
 On a personal repository a ruleset's bypass list takes roles alone, not accounts: the command names the role
-"Repository admin", which is you. It leaves your own branches `hive-own/**` out of the ruleset on other branches,
-since you push there as your own bee.
+"Repository admin", which is you. The ruleset on other branches leaves out your published branch, the hive's branch,
+`hive-state`, `publish/*`, `cutter/*`, `revert/*`, your own `hive-own/**` (you push there as your own bee) and
+`hive-pr/**` (the branches the guide and `launch.sh` push for their own pull requests).
 
 The rule `settings.sh` sets on your published branch has no bypass list: your cutter, which runs with your account,
 opens a pull request for each cut, from a branch `cutter/<commit>` the other rulesets leave free (`tools/hive/cutter.sh`
