@@ -342,7 +342,7 @@ then says the project is larger than it reads.
 - **A task that is not completed costs a wait.** A candidate the judge examined and refused costs your account two
   hours before its next task, each time: on tasks that ask for a measured gain, that is ordinary. A task dealt and
   left, or a candidate refused before the judge (a file outside the task, a branch that does not merge), costs, by
-  default, the same two hours for the first three in a week, then four, then eight; one accepted task clears it. By
+  default, the same two hours for the first three in a week, then four, then eight, up to seven days; one accepted task clears it. By
   default an account is dealt five tasks a day, not counting those it completed.
 - **Where to look**: the project's page (progress, members, models, recent integrations, refusals by reason) and
   your card. `tools/hive/page.py` makes them from the ledger. A project may publish them on its GitHub Pages site, made

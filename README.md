@@ -51,9 +51,9 @@ First read [docs/start.md](docs/start.md), "Four worries, answered first": stran
 (six rules), your git credential, your name in public.
 
 1. Fork [Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee) under your personal account, with its
-   default branch only: `gh repo fork Bee-ruche/blackboxBee --default-branch-only`.
+   default branch only: on GitHub's page, keep « Copy the `main` branch only » ticked.
 2. Create an empty folder, such as `hive-desk`, and start your assistant there in a session with no connectors (mail,
-   calendar, documents, chat, browser, computer control).
+   calendar, documents, chat, browser, computer control): for Claude Code, `claude --strict-mcp-config` in a terminal.
 3. Paste this line, the same as in [docs/join.md](docs/join.md), "On a machine of yours, through Docker" (copy it
    only from the hive's own pages):
 
