@@ -525,10 +525,11 @@ case "$role" in
   opened)
     # (The launcher's own find, played on the clone, as this machine's user in place of the container's; its words and its
     # mounts kept by user, and the modes of .git and of a guarded folder as it leaves them: here one user holds all, and the
-    # pass after the command, which in truth finds only what the command made, opens the guarded names too.)
+    # pass after the command, which in truth finds only what the command made, opens the guarded names too. A pass that
+    # does not end well: STUB_OPENED_FAIL, the user whose pass it is, 0 or 65534.)
     who=$(printf '%s\n' "${full[@]}" | grep -A1 -x -- --user | sed -n '2s/:.*//p')
     cp "$S/mounts" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
-    [ -z "${STUB_OPENED_FAIL:-}" ] || exit 1
+    [ "${STUB_OPENED_FAIL:-}" != "$who" ] || exit 1
     work=$(source_of /work); words=()
     [ "$1" = find ] || { echo "stub docker: the opening is not the launcher's find" >&2; exit 125; }
     for w in "$@"; do
@@ -2335,9 +2336,17 @@ check "Windows, root's pass: the clone's root left open to all with its sticky b
    && grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.0" | grep -qxF "/work/bee/*" \
    && [ "$(modes_of .git .git/HEAD)" = "700 .git,644 .git/HEAD," ] && [ "$(grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.65534" | tr "\n" ,)" = "-ipath,/work/.git," ]'
 # (The clone stays as the case above left it, open: this stub refuses the sandbox a folder others cannot read.)
-STUB_OPENED_FAIL=1 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
-check "Windows: an opening that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
-  '[ "$CODE" -eq 4 ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls"'
+# Root's pass before the command is what closes the clone's root, its .git and its guarded names to the sandbox's user:
+# one that does not end well stops the launcher before the mark is written and before any container of the sandbox is
+# made. The pass after the command only opens what the command made: one that fails stops nothing, and is said.
+STUB_OPENED_FAIL=0 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
+check "Windows: root's pass before the command that does not end well: a stop, said, its container removed; no mark, no container of the sandbox made" eval \
+  'refused 2 "the clone'"'"'s root, its .git and its guarded names could not be closed to the sandbox'"'"'s user before the command" && [ "$(opened_calls)" = "opened 0:0," ] \
+   && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls" && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+STUB_OPENED_FAIL=65534 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
+check "Windows: the opening after the command that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
+  '[ "$CODE" -eq 4 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" \
+   && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls"'
 STUB_UNAME=Linux STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Linux, root's clone: its modes are the machine's own, and nothing opens them" eval '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "sandbox 65534:65534," ]'
 STUB_UNAME=MINGW64_NT-10.0-26100 launch sandbox --project Bee-ruche/toy --login alice -- make check
