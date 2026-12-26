@@ -2842,6 +2842,14 @@ rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$HOME/.hive
 mkdir -p "$T/com,ma"
 HOME="$T/com,ma" launch refresh --project Bee-ruche/toy
 check "refused: a home whose path holds a comma, before any container" eval 'refused 2 "the path of $T/com,ma/.hive (" && nothing_ran'
+# git reads its ceiling as a list, parted at « : »: a home whose path holds one would be read as two folders, and stop
+# nothing. Refused before git is asked for its credential.
+mkdir -p "$T/co:lon"; : > "$T/git.log"
+HOME="$T/co:lon" launch check --project Bee-ruche/toy
+check "refused: a home whose path holds the character that parts git's list of ceilings, before git is asked" eval \
+  'refused 2 "the path of $T/co:lon/.hive holds a « : »" && nothing_ran && ! grep -q "credential fill" "$T/git.log" \
+   && [ -z "$(ls -A "$T/co:lon/.hive" | grep "^\.ask\.")" ]'
+rm -rf "$T/co:lon"
 
 STUB_GATE_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: a gate that does not answer" eval 'refused 2 "the hive'"'"'s gate does not answer" && ! ran tool'

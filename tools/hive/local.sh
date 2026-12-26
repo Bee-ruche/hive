@@ -487,6 +487,14 @@ NET_OWN=(env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PR
   -u CURL_CA_BUNDLE -u CURL_HOME -u SSL_CERT_FILE -u SSL_CERT_DIR -u SSLKEYLOGFILE -u OPENSSL_CONF -u GH_DEBUG -u DEBUG -u GH_HOST
   -u GH_ENTERPRISE_TOKEN)
 LOGIN_ASK="" LOGIN_ANSWER=""  # found_login's temporaries, removed whatever happens (and by leave, later)
+git_ceiling() {  # <the folder git is asked from>: the ceiling git is given for it, printed: the folder above, as it
+  # resolves and in the form git takes. 1 if that folder cannot be read; 2 if its path holds the character that parts
+  # git's list of ceilings (« : », on Windows « ; »): read as two folders, it would stop nothing
+  local above
+  above=$(cd -P "$1/.." && pwd -P) && above=$(host_path "$above") && [ -n "$above" ] || return 1
+  case "$SYSTEM:$above" in windows:*';'*) return 2 ;; windows:*) ;; *:*:*) return 2 ;; esac
+  printf '%s' "$above"
+}
 found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as (LOGIN_VIA git), else gh's (LOGIN_VIA gh)
   # git's own credential for github.com, as the push signs in, asking nothing: no terminal, no askpass, no window of
   # the credential manager's. Its token stays in this function's variables: never printed, written, or in an argument.
@@ -499,9 +507,14 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
   # above that one, as it resolves and in the form git takes: git stops below a ceiling, never at the folder it starts in.)
   askdir=$(mktemp -d "$HIVE/.ask.XXXXXX") || die "no room under $HIVE"
   LOGIN_ASK="$askdir"
-  above=$(cd -P "$askdir/.." && pwd -P) || die "$HIVE cannot be read"
+  above=$(git_ceiling "$askdir")
+  case $? in
+    0) ;;
+    2) die "the path of $HIVE holds a « : » (on Windows, a « ; »), which parts the list of folders git is told to stop below: git is not asked for its credential from there. Run the launcher from a home folder whose path holds none (a home folder of its own, as for a second GitHub login, docs/local.md)" ;;
+    *) die "$HIVE cannot be read" ;;
+  esac
   printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
-  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$(host_path "$above")" GIT_TERMINAL_PROMPT=0 \
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$above" GIT_TERMINAL_PROMPT=0 \
     GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
   rm -rf "$askdir"; LOGIN_ASK=""
   token=$(printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1)
@@ -1938,9 +1951,9 @@ git_token() {  # the token this machine's git holds for github.com, read as foun
   local askdir above said
   { builtin set +x +v +a; } 2>/dev/null
   askdir=$(mktemp -d "$HIVE/.ask.XXXXXX") || return 0
-  above=$(cd -P "$askdir/.." && pwd -P) || { rm -rf "$askdir"; return 0; }
+  above=$(git_ceiling "$askdir") || { rm -rf "$askdir"; return 0; }
   printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
-  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$(host_path "$above")" GIT_TERMINAL_PROMPT=0 \
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$above" GIT_TERMINAL_PROMPT=0 \
     GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
   rm -rf "$askdir"
   printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1
