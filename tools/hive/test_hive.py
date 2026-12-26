@@ -4688,7 +4688,7 @@ exec {real} "$@"
         expected = {"protected_path": ("src/QWEN.md", "src/CRUSH.md", "src/WARP.md", "src/CONVENTIONS.md", "src/.opencode/agent/a.md",
                                        "src/.kilocode/rules/r.md", "src/.trae/rules/r.md", "src/.agents/skills/s.md", "src/.augment/rules/r.md",
                                        "src/.aiassistant/rules/r.md", "src/AGENTS.md.", "src/.claude./settings.json", "src/CLAUDE.md.",
-                                       "src/agents.md . ."),
+                                       "src/agents.md . .", "src/.roomodes", "src/opencode.json", "src/OpenCode.jsonc"),
                     "bad_path": ("src/--no-verify", "src/-x.c", "src/.hidden", "src/.new/x.c", "src/name.", "src/+x")}
         for reason, paths in expected.items():
             for path in paths:

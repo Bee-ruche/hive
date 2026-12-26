@@ -480,7 +480,8 @@ PROTECTED_NAMES = frozenset((
     ".gitattributes", ".gitmodules", ".envrc", ".mcp.json", "agents.md", "agent.md", "agents.override.md", "claude.md",
     "claude.local.md", "gemini.md", "copilot-instructions.md", ".cursorrules", ".windsurfrules", ".clinerules",
     ".continuerules", ".goosehints", ".rules", ".aider.conf.yml", "replit.md", "qwen.md", "crush.md", "warp.md",
-    "conventions.md", "opencode.md", "junie.md", "skill.md", ".roorules", ".augment-guidelines", "airules.md", "codex.md"))
+    "conventions.md", "opencode.md", "junie.md", "skill.md", ".roorules", ".augment-guidelines", "airules.md", "codex.md",
+    ".roomodes", "opencode.json", "opencode.jsonc"))
 PROTECTED_DIRS = frozenset((
     ".github", ".claude", ".cursor", ".codex", ".gemini", ".windsurf", ".roo", ".kiro", ".junie", ".vscode",
     ".devcontainer", ".continue", ".amazonq", ".clinerules", ".aider", ".zed", ".idea", ".opencode", ".kilocode", ".trae",
