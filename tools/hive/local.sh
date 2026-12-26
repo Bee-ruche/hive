@@ -2771,18 +2771,26 @@ opened() {  # <user>: on Windows, what that user owns in the clone made writable
   # - .git is root's alone (700): no other spelling of it is entered (the sandbox's own view of .git is a tmpfs, given
   #   the mode a .git has, for the binds below it to be reached); this pass alone sees the clone's own .git, to set it;
   # - the root's guarded names, and all they hold, lose the write right of group and others (a file this machine made
-  #   there is shown open to all), in place of being only left as found.
+  #   there is shown open to all), in place of being only left as found; and with them the placeholders of this run at
+  #   the clone's root (PLACEHOLDERS, which this machine has just made: sandbox_shown), whatever agent's name each has:
+  #   another spelling of such a name reaches the placeholder itself, beside the read-only mount over it.
   # What that refuses of a command's honest work, at the clone's root alone: removing or renaming a file or a folder of
   # the checkout's, and so replacing one by a rename over it (sed -i, a tool that writes a new file and renames it).
   # Writing such a file in place, and everything in the folders below, are as before.
   # Root's pass is what closes them: when it does not end well (Docker does not start it, a chmod is refused, or it is
-  # past its time on a large tree), the launcher stops there, before the mark of a sandbox command is written and before
-  # any container of the sandbox is made: no command runs beside a root, a .git or a guarded name left as found.
+  # past its time on a large tree), the launcher stops there, before any container of the sandbox is made: no command
+  # runs beside a root, a .git, a guarded name or a placeholder left as found. (The mark is written by then, and the
+  # placeholders made: as the launcher leaves they are removed, the clone listed, and the mark cleared.)
   [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
   local name kept=(-ipath /work/.git) names=() held=() hidden=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=65536")
   # (What the command made under a guarded name is its own user's already: opened too, for the start that removes it.)
   if [ "${1%%:*}" = 0 ]; then
     for name in $GUARDED; do names+=(${names[@]+-o} -ipath "/work/$name" -o -ipath "/work/$name/*"); done
+    # (A placeholder's name is one the listing gave as an agent's: it holds none of the characters find reads as a
+    # pattern's; one that did would be left out here.)
+    for name in ${PLACEHOLDERS[@]+"${PLACEHOLDERS[@]}"}; do
+      case "$name" in */*|*[\\*?[]*) ;; *) names+=(-o -ipath "/work/$name" -o -ipath "/work/$name/*") ;; esac
+    done
     hidden=()
     held=(-path /work \( -perm 1777 -o -exec chmod 1777 {} \; -o -exec false {} + \)
       -o -path /work/.git \( -perm 700 -o -exec chmod 700 {} \; -o -exec false {} + \) -prune
@@ -3707,12 +3715,14 @@ case "$COMMAND" in
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
     # run leaves it, and the next command removes that container, then lists the clone first, taking as the tip's only
     # what holds the tip's bytes.)
-    [ "$user" = "$OWNER_IDS" ] || opened "$OWNER_IDS"
     put_back_mark "made $TIP $sandboxing" || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
     # (sandbox_view's mounts, each from out of the clone: as many as the command line holds with every other word.)
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
-    SANDBOXING="$sandboxing"
     PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
+    # (Root's pass once the placeholders are made, so that it closes those at the clone's root with the guarded names;
+    # one that does not end well stops here, and the launcher leaves as after any stop: opened.)
+    [ "$user" = "$OWNER_IDS" ] || opened "$OWNER_IDS"
+    SANDBOXING="$sandboxing"
     # (From here on, a clone the launcher cannot list or clear is moved aside whole, as the launcher leaves too.)
     QUARANTINE_OK=1
     sandbox_run "${RUN[@]}" ${SHOWN_MOUNTS[@]+"${SHOWN_MOUNTS[@]}"} "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
