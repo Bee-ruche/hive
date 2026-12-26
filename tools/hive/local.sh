@@ -660,9 +660,9 @@ fi
 #   at its end dropped, each said by a LOCAL line after the fence: the project's text, data.
 SET_ASIDE_FOLDED=".agents .aiassistant .aider .aider.conf.yml .amazonq .augment .augment-guidelines .claude .clinerules .codex \
 .continue .continuerules .crush .cursor .cursorrules .devcontainer .envrc .gemini .github .gitmodules .goosehints .idea .idx .junie \
-.kilocode .kiro .mcp.json .opencode .openhands .qwen .roo .roorules .rules .trae .vscode .warp .windsurf .windsurfrules .zed \
+.kilocode .kiro .mcp.json .opencode .openhands .qwen .roo .roomodes .roorules .rules .trae .vscode .warp .windsurf .windsurfrules .zed \
 agent.md agents.md agents.override.md airules.md claude.local.md claude.md codex.md conventions.md copilot-instructions.md crush.md gemini.md \
-junie.md opencode.md qwen.md replit.md skill.md warp.md"
+junie.md opencode.json opencode.jsonc opencode.md qwen.md replit.md skill.md warp.md"
 READ_LINES=2000 READ_BYTES=262144 READ_WIDE=4000 READ_MOST=16777216 FILES_MOST=2000 FOUND_MOST=200 FOUND_WIDE=300
 WALK_SECONDS=120 SEARCH_SECONDS=300 FILES_COUNTED=100000 FOUND_FILES=5000 FOUND_BATCH=100 FOUND_BYTES=268435456
 name_refused() {  # <name>: 0 if it is .git or a name of SET_ASIDE_FOLDED, without case, or one followed by a dot or a space
