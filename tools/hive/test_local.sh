@@ -382,13 +382,19 @@ while [ $# -gt 0 ]; do
 done
 shift  # the image
 # As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
-# folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read (but a
-# .git at its top, which the launcher never has that user enter: a tmpfs covers it, or the listing passes it by).
+# folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read. The
+# clone's own .git, which root's pass leaves root's alone (opened), is passed by only where that user is truly kept out
+# of it: at the top of what is mounted at /work, under a tmpfs at /work/.git, or in the listing, whose script passes
+# the clone's own .git by; anywhere else it is refused as any folder is.
 case " ${full[*]} " in *" --user 65534:65534 "*)
   while IFS= read -r m; do
     src=$(printf '%s\n' "$m" | sed -n 's|^type=bind,source=\([^,]*\),.*|\1|p')
     [ -n "$src" ] && [ -e "$src" ] || continue
-    if [ -n "$(find "$src" -path "$src/.git" -prune -o \( \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) \) -print 2>/dev/null | head -n 1)" ]; then
+    passed=()
+    case "$m" in *,target=/work|*,target=/work,readonly)
+      if [ "$role" = links ] || grep -q '^type=tmpfs,target=/work/\.git,' "$S/mounts"; then passed=(-path "$src/.git" -prune -o); fi ;;
+    esac
+    if [ -n "$(find "$src" ${passed[@]+"${passed[@]}"} \( \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) \) -print 2>/dev/null | head -n 1)" ]; then
       echo "stub docker: permission denied: $src is not readable by 65534 (native Linux Docker reads it through its modes)" >&2; exit 126
     fi
   done < "$S/mounts" ;;
@@ -1300,7 +1306,7 @@ STUB_LINKS_FAIL=1 launch sandbox --project Bee-ruche/toy --login alice -- make
 Q=$(quarantined)
 check "the listing failing after a sandbox run, Docker answering: the clone moved aside whole, where its work now is said" eval \
   '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/.git" ] && [ ! -e "$PUT_BACK_MARK" ] \
-   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone could not be listed after the sandbox.s command, .* with the work done in it, nothing deleted. That folder is the user.s alone: it may hold files named as an agent.s instructions, and the assistant never opens nor reads anything of it. local.sh clone makes a fresh clone, and the task starts again$" \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone could not be listed after the sandbox.s command, .* with the work done in it, nothing deleted. That folder is the user.s alone: it may hold files named as an agent.s instructions, and settings or hooks that git would obey there: the assistant never opens nor reads anything of it, and no git command is run in it nor an editor opened on it. local.sh clone makes a fresh clone, and the task starts again$" \
    && [ "$(printf "%s\n" "$ERR" | grep -c "^hive: STOP")" -eq 1 ] && ! printf "%s\n" "$ERR" | grep -q "holds them now\|could not be listed again"'
 unquarantine
 # Every file shown by a mount, nothing put back, and the listing failing after the run and again as the launcher leaves,
@@ -1588,9 +1594,11 @@ check "a stop while the command runs, a link out of the clone under a name set a
    && grep -q "^hive: STOP: the clone ($CLONE) was listed as the launcher left, .* the record of the start was removed, " "$T/err"'
 [ -z "$SLEEPER" ] || kill -9 "$SLEEPER" 2>/dev/null
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+: > "$T/git.log"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
-check "the next command after it: the links held, none left to stop on: it runs, the mark cleared, no record of a start" eval \
-  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
+# (Held: the commit the mark names is listed for its links, which only the holding of the clone's links asks of git.)
+check "the next command after it: the links held, by the commit the mark names, none left to stop on: it runs, the mark cleared, no record of a start" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && grep -q " ls-tree -r -z $DEEP_TIP\$" "$T/git.log"'
 rm -rf "$CLONE/lib9"
 # A container that outlives its client, its command ended well (or killed before Docker made it, and made after): looked
 # for by its name once more after the run, removed by its id and waited for before the clone is listed.
@@ -1687,7 +1695,7 @@ Q=$(quarantined)
 check "a file that cannot be moved out as the next command sets aside: the clone moved aside whole, said, nothing deleted" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ "$(cat "$Q/clone/ro9/CLAUDE.md")" = foreign ] && [ -d "$Q/clone/.git" ] && [ -s "$Q/aside" ] \
    && [ -d "$Q/aside-files" ] && [ ! -e "$PUT_BACK_MARK" ] && ! ran tool \
-   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone; the clone was moved there whole with the work done in it, nothing deleted. That folder is the user.s alone: it may hold files named as an agent.s instructions, and the assistant never opens nor reads anything of it. local.sh clone makes a fresh clone, and the task starts again$" \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone; the clone was moved there whole with the work done in it, nothing deleted. That folder is the user.s alone: it may hold files named as an agent.s instructions, and settings or hooks that git would obey there: the assistant never opens nor reads anything of it, and no git command is run in it nor an editor opened on it. local.sh clone makes a fresh clone, and the task starts again$" \
    && printf "%s\n" "$ERR" | grep -q "^hive: STOP: a file named as an agent.s instructions (ro9/CLAUDE.md) could not be set aside out of the clone: the clone was moved aside whole"'
 launch clone --project Bee-ruche/toy --login alice
 check "after a quarantine, local.sh clone makes a fresh clone" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE" && ran clone'
@@ -3695,6 +3703,14 @@ Q=$(quarantined)
 check "the mark of a stopped command, an entry that reads as .git left in a folder: the next command moves the clone aside whole, its tool not run" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ -d "$Q/clone/deep/.git" ] && ! ran tool && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (deep/.git); "'
 unquarantine && rm -rf "$CLONE/deep"
+# Such an entry is listed further as any folder is: a listing that holds no links (after a start) still sets aside an
+# agent's file below it.
+mkdir -p "$CLONE/vendor/.Git/sub" && echo x > "$CLONE/vendor/.Git/sub/CLAUDE.md"
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "an agent's file below an entry that reads as .git, in a listing that holds no links: set aside as any other" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 1 ] && [ ! -e "$CLONE/vendor/.Git/sub/CLAUDE.md" ] && [ -d "$CLONE/vendor/.Git/sub" ] \
+   && grep -q "^vendor/.Git/sub/CLAUDE.md -> ~/.hive/aside-files/" "$HOME/.hive/set-aside/Bee-ruche/toy"'
+rm -rf "$CLONE/vendor" "$HOME/.hive/aside" "$ASIDE_FILES" "$HOME/.hive/set-aside" "$HOME/.hive/started/Bee-ruche/toy"
 # Such an entry in a folder, left together with what is only a miss at the root, which the listing names first (a name
 # that folds to a guarded one, a pipe): the listing is read to its end, and the clone is moved aside all the same.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"

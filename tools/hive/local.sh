@@ -2263,7 +2263,8 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # case, or keeps short names (Windows, macOS), answers for .git and for a guarded name under another spelling, beside
 # the read-only mount at the exact one. So the listing also says (links_held reads them):
 # - « g », at any depth: an entry that some system reads as .git (reads_as_dot_git) and is not the clone's own .git,
-#   one the command made in a folder included;
+#   one the command made in a folder included; it is listed further as any entry is, and what it holds with it (an
+#   agent's file, a link), unless the listing's user may not enter it (a .git that is root's alone, under another name);
 # - « h », at the root: the clone's own .git, and each of the root's guarded names (the listing's words: GUARDED) that
 #   is there under its exact spelling;
 # - « t », at the root: a name that folds to one of them and is spelled otherwise, with the name it folds to.
@@ -2288,7 +2289,8 @@ while waiting:
                 continue
             if b"\\" not in item.name and reads_as_dot_git(item.name):
                 out.write(b"g\0" + path + b"\0\0")
-                continue
+                if item.is_dir(follow_symlinks=False) and not os.access(item.path, os.R_OK | os.X_OK):
+                    continue
             if not prefix and folded(item.name) in guarded:
                 held = guarded[folded(item.name)]
                 out.write((b"h\0" if item.name == held else b"t\0") + path + b"\0" + held + b"\0")
@@ -3161,7 +3163,7 @@ quarantine_clone() {  # <what stopped>: the clone moved aside whole, with the re
   rm -rf "$HIVE/staged/$OWNER/$NAME"
   rm -f "$PUT_BACK_MARK"
   PUT_BACK_PENDING="" PLACEHOLDERS=()
-  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole with the work done in it, nothing deleted. That folder is the user's alone: it may hold files named as an agent's instructions, and the assistant never opens nor reads anything of it. local.sh clone makes a fresh clone, and the task starts again"
+  say "LOCAL quarantined ~/.hive/quarantine/$OWNER/$NAME/$stamp: $1; the clone was moved there whole with the work done in it, nothing deleted. That folder is the user's alone: it may hold files named as an agent's instructions, and settings or hooks that git would obey there: the assistant never opens nor reads anything of it, and no git command is run in it nor an editor opened on it. local.sh clone makes a fresh clone, and the task starts again"
   left_stop "$1: the clone was moved aside whole (LOCAL quarantined); make a fresh one with local.sh clone"
 }
 # For a command in the sandbox, the tip's files set aside stay aside: each is shown to the command, read-only, at its
