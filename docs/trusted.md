@@ -76,6 +76,6 @@ they say. With `TRUST … open`, the sandbox as local.md says: an account nobody
 
 GitHub lets no account fork its own repository: the owner has no fork. `go` clones the project itself; every push
 goes to branches `hive-own/hive/…` of the project (`PUSHED <commit> to <owner/project> hive-own/hive/submit/<id>`),
-and no step takes `--fork`. The hive reads those branches only where the project's file lists its members
-(`members.only`) and names the owner there, and counts a commit only where GitHub says the owner's own account left
+and no step takes `--fork`. The hive reads those branches where the project is open to any account, or its file lists
+its members (`members.only`) and names the owner, and counts a commit only where GitHub says the owner's own account left
 it ([join.md](join.md), "The project's owner, as its own bee"). The judge and the ledger are the same as for anyone.

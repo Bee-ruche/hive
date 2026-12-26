@@ -958,8 +958,8 @@ if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != statu
   if [ "$(lower "$LOGIN/$FORK")" = "$(lower "$PROJECT")" ]; then
     # The project's owner: GitHub lets that account fork nothing of its own, and it works from branches of the project's
     # own repository, under hive-own/ (docs/join.md, "The project's owner, as its own bee"). The login is the owner's
-    # name itself (GitHub's logins and organizations' names are one space); the tool holds the rest (the project's
-    # settings list their members), and the hive's run reads those branches for that account alone.
+    # name itself (GitHub's logins and organizations' names are one space); the tool holds the rest (on a project open to
+    # any account, that its run reads those branches), and the hive's run reads them for that account alone.
     [ "$(lower "$LOGIN")" = "$(lower "$OWNER")" ] || die "the fork named is the project's own repository: the worker pushes to their own fork only"
     OWN_PREFIX="hive-own/"
   fi

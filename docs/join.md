@@ -661,9 +661,9 @@ GitHub lets no account fork its own repository: when the project lives in your p
 `gh repo fork` stops on « A single user account cannot own both a parent and fork », and GitHub's API (`POST
 /repos/<owner>/<name>/forks`) answers 202 with the repository itself (`"fork": false`) and makes nothing. That answer
 is no fork: a script that forks checks that what comes back says `"fork": true` and names the project as its
-`parent`, and stops otherwise. You need none: where the project's file lists its members (`members.only`) and names
-your account there, the hive reads your asks, candidates and releases on branches of the project's own repository,
-`hive-own/hive/ready`, `hive-own/hive/submit/<task>` and `hive-own/hive/release/<task>` ([protocol.md](protocol.md),
+`parent`, and stops otherwise. You need none: where the project is open to any account, or its file lists its members
+(`members.only`) and names yours, the hive reads your asks, candidates and releases on branches of the project's own
+repository, `hive-own/hive/ready`, `hive-own/hive/submit/<task>` and `hive-own/hive/release/<task>` ([protocol.md](protocol.md),
 "Whose forks are read"), at a commit of the hive that reads them (the project's lead pins it; `hive.py doctor
 --network` says `members-owner`).
 
@@ -679,12 +679,11 @@ your account there, the hive reads your asks, candidates and releases on branche
 - **Your repository's rules** let your account create and update those branches (the rulesets of `docs/hosting.md`,
   "The repository's settings", keep the maintainers, you, in their bypass list), and the run's token writes none of
   them.
-- **Only while your project lists its members.** Once you open it to any account (`members.only` null: step 5 of
-  [architect.md](architect.md)), the hive reads none of those branches, and your account no longer works as your
-  project's bee, whatever its age: your tool says so and asks for no task (`CANNOT-ASK`), and what you pushed there is
-  read by no run (a task you hold then included: let your bee finish it before you open). Listing the members again,
-  your account among them, brings it back. Decide your opening knowing it: invited people (`members.only` naming them
-  and you) keep your bee.
+- **Open or by invitation, your bee works.** Opening your project to any account (`members.only` null: step 5 of
+  [architect.md](architect.md)) ends nothing of it, and no age floor, wait or day's count holds your account. Where
+  your project lists its members, your account must be among them. A project whose pin is older than this rule reads
+  those branches only while its file lists you: once it is open, your tool says so and asks for no task
+  (`CANNOT-ASK`), until the pin moves and a run follows.
 
 ## The prompt
 

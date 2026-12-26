@@ -5974,8 +5974,9 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(asked, [9001, 9002, 9003], "the most recent ask first, then the remembered fork")
             self.assertEqual((state["asking"], state["read"]), ({}, {}), "GitHub holds none of them: let go")
             state.update({"asking": {str(9000 + n): NOW for n in range(5)}})
-            for patches, calls in (({"KNOWN_FORKS_MOST": 2}, 2), ({"KNOWN_ASKS_MOST": 3}, 3), ({"KNOWN_SECONDS": 0}, 0), ({"API_CALLS_MOST": 103}, 2),
-                                   ({"API_CALLS_MOST": 3, "ACCOUNT_LOOKUPS_MOST": 0}, 2)):
+            # (Of the run's questions, one goes to the list's page and one to the project's own repository, its owner's place.)
+            for patches, calls in (({"KNOWN_FORKS_MOST": 2}, 2), ({"KNOWN_ASKS_MOST": 3}, 3), ({"KNOWN_SECONDS": 0}, 0), ({"API_CALLS_MOST": 104}, 2),
+                                   ({"API_CALLS_MOST": 4, "ACCOUNT_LOOKUPS_MOST": 0}, 2)):
                 asked.clear()
                 with mock.patch.multiple(hive, **patches), mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [])):
                     self.discovered(json.loads(json.dumps(state)))
@@ -5996,8 +5997,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(self.discovered(state, first={101: 1}), ([candidate], {101: True}), "asked by number, and read")
 
     def test_the_runs_questions_to_github_keep_their_part_for_the_accounts(self):
-        """The list's pages, then the forks of live deals and duties asked by number whatever is left, then the other
-        forks asked by number while ACCOUNT_LOOKUPS_MOST questions are left, then the accounts asked about with what is
+        """The list's pages, the project's own repository (its owner's place), then the forks of live deals and duties asked
+        by number whatever is left, then the other forks asked by number while ACCOUNT_LOOKUPS_MOST questions are left, then the accounts asked about with what is
         left. A complete list that leaves out the fork of a live deal has it asked by number all the same, and the plan
         does not ask GitHub about it again."""
         forks = [self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104))]
@@ -6017,10 +6018,11 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         state = {**hive.empty_forks(), "asking": {str(9000 + n): NOW for n in range(4)}}
         with mock.patch.object(self.w.api, "repository", side_effect=repository), mock.patch.object(self.w.api, "user", side_effect=user), \
                 mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("gh api: TimeoutExpired", given)), \
-                mock.patch.multiple(hive, API_CALLS_MOST=6, ACCOUNT_LOOKUPS_MOST=2):
+                mock.patch.multiple(hive, API_CALLS_MOST=7, ACCOUNT_LOOKUPS_MOST=2):
             hive.discover(self.w.harvest, self.w.load()[0], self.w.api, set(), hive.now(), allow_local=True, accounts={}, forks_state=state,
                           dealt_in={1101})
-        self.assertEqual((asked, len(users)), ([1101, 9000], 2), "two pages (the forks, then the one that failed), the deal's fork, one ask (two questions left), two accounts")
+        self.assertEqual((asked, len(users)), ([1101, 9000], 2), "two pages (the forks, then the one that failed), the project's own "
+                                                                    "repository, the deal's fork, one ask (two questions left), two accounts")
         # A complete list that leaves out the fork of a live deal: asked by number, read; the plan asks no more.
         candidate = self.alice.submit("toy-0001")
         asked.clear()
@@ -8051,9 +8053,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"WAIT: the hive has not published a feed for this project yet",
     r"WAIT: the hive's feed is not one this tool reads: update your copy of the hive's tool \(Bee-ruche/hive\)",
     r"WAIT: the hive's feed is larger than this tool reads \([0-9]+ bytes\): no update of this tool changes that; tell the user",
-    r"CANNOT-ASK: the project is open to any account \(members\.only is null\), and the hive reads its owner's branches hive-own/\.\.\. only "
-    r"where members\.only lists the members and names the owner \(docs/protocol\.md, \"The project's owner, as its own bee\"\): this account "
-    r"cannot work as the project's bee while it is so open: ask for no task; tell the user, who decides whether the project lists its members again",
+    r"CANNOT-ASK: the project is open to any account, and the run that wrote its feed reads no owner's branches hive-own/\.\.\. of such a project: "
+    r"the hive it pins is older than that rule \(docs/protocol\.md, \"The project's owner, as its own bee\"\): ask for no task; tell the user: "
+    r"the project's pin must move and a run follow, then take its state again",
     r"PASSED-OVER [1-9][0-9]*: new file\(s\) or folder\(s\) below the task's folders are not in the candidate: a \.gitignore of the work tree "
     r"passes over them \(a build's output is not the work\)\. If one of them is your work, tell the user",
     rf"WAIT until {INSTANT}: your last deal ended without an accepted candidate; the hive deals you nothing before then",
@@ -22314,7 +22316,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                       "for C;", guide)
         self.assertIn("never `hive/…` or `.github`, which the check refuses, `CANNOT same-paths`", guide)
         self.assertIn("**Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».**", guide)
-        self.assertIn("is held by no floor, wait or day's count while `members.only` lists the members and names it", guide)
+        self.assertIn("is held by no floor, wait or day's count, whether `members.only` names it or the project is open to any account", guide)
 
     def test_what_two_simulated_amateurs_met_on_18_december_is_said_before_it_is_met(self):
         """Two simulated journeys of 18 December 2026: a judge check's workflow that did not parse, its job named otherwise
@@ -22355,7 +22357,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "its session and its roles are `claude -p`, with Claude Code's own permission flags",
                      "three sessions, this one, the bee's and the controller's, need Claude Code", "never use an assistant you find on the machine without saying so",
                      "Where this very session's assistant has no file reader of its own, say so at step 1, before any work, and go no further",
-                     "Four things are said in it whatever its length", "with `--controller`, once the person means to run the controller, a missing "
+                     "Three things are said in it whatever its length", "with `--controller`, once the person means to run the controller, a missing "
                      "`claude` is MISSING", "`bash ~/.hive/architect/tools/hive/preflight.sh --controller` says MISSING where `claude` is not here"):
             self.assertIn(said, guide)
         self.assertIn("**Which assistants fit.**", architect)
@@ -22365,17 +22367,22 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn('exec "$ai" -p "$prompt"', run, "the session run as claude -p")
         self.assertIn('ai="claude"', role)
         self.assertIn("with no file reader, read, list and search through the launcher alone (`read`, `files`, `find`: section 3), and edit with your file editor by full path (Codex CLI's `apply_patch`); with neither, stop and tell your owner.", self.flat("docs/local.md"), "the bee's card, rule 4")
-        # Opening to any account ends the owner's own bee: said before it is decided, never promised after.
-        for said in ("**Announced at step 1: opening ends the owner's own bee.**", "Never promise the owner's bee for after an opening to any account",
-                     "a project opened to any account reads no work of its owner's own bee (invited people keep it)",
-                     "**opened to any account, a project reads no work of its owner's own bee**",
-                     "Opened to any account** (`members.only` null), the project reads none of those branches"):
+        # Opening to any account ends nothing of the owner's own bee (since 26 December 2026), except under a hive pinned
+        # before that rule: said before it is decided, with the check that tells it.
+        for said in ("**The opening ends nothing of the owner's own bee.**", "Their own bee works on, whichever way they open",
+                     "**A hive pinned before that rule (26 December 2026) still stops it at the opening**",
+                     "So run the doctor with `--network` before you propose the opening: where its `members-owner` line says that opening would end "
+                     "the owner's bee, have the pin moved first"):
             self.assertIn(said, guide)
-        self.assertNotIn("is never refused so once the doctor says `OK members-owner`", guide)
-        self.assertIn("**So the owner's account stops working as the project's bee once the project opens to any account**", self.flat("docs/protocol.md"))
-        self.assertIn("**Only while your project lists its members.**", self.flat("docs/join.md"))
-        self.assertIn("**Opening to any account ends your own bee**", architect)
-        self.assertIn('if config["members"]["only"]:', Path(hive.__file__).read_text(encoding="utf-8"), "the run reads hive-own/ only so")
+        self.assertIn("**So opening the project to any account** (`members.only` null) **ends nothing of its owner's bee**", self.flat("docs/protocol.md"))
+        self.assertIn("**Open or by invitation, your bee works.**", self.flat("docs/join.md"))
+        self.assertIn("**Your own bee works on after the opening**", architect)
+        self.assertIn("a hive pinned before that rule (26 December 2026) reads them only while `members.only` names you", architect)
+        for text in (guide, architect, *(self.flat(f"docs/{name}.md") for name in ("protocol", "join", "hosting", "trusted"))):
+            for old in ("opening ends the owner's own bee", "ends your own bee", "stops working as the project's bee", "reads no work of", "works as its bee no more"):
+                self.assertNotIn(old, text, "the rule of before")
+        self.assertTrue(hive.owner_taken({"repo": "lead/toy", "members": {**hive.DEFAULTS["members"], "only": None}}, 300), "the run reads hive-own/ so")
+        self.assertIn("opened to any account, its bee would end", hive.OWN_WHILE_LISTED, "what the doctor's line says under an older pin")
         # The project's licence, asked; the hive's never copied; .github/workflows/ for workflows alone.
         for said in ("**Asked at step 1: the project's licence.**", "**never copy it into the project**",
                      "ask **under which licence the project is published**", "`.github/workflows/` holds workflow files alone"):
@@ -31174,17 +31181,23 @@ class TestTheNeedsCommand(NeedsVolunteer):
 
 class TestTheOwnerAsItsOwnBee(Base):
     """The project's owner, as its own bee (OWN_PREFIX): GitHub lets no account fork its own repository, so where the
-    project's file lists its members and names the repository's owner, a person, the run reads that account's asks,
-    candidates and releases on branches hive-own/hive/... of the project's own repository; a commit there counts only at a
-    branch GitHub's activity says that account last left at it (owner_pushed). Nothing else of the repository is read so,
-    for no other account, and nothing changes where the file lists no members or the owner is an organization."""
+    project's file lists its members and names the repository's owner, a person, or is open to any account
+    (TestTheOwnerOfAProjectOpenToAnyAccount: the same tests, ONLY null), the run reads that account's asks, candidates
+    and releases on branches hive-own/hive/... of the project's own repository; a commit there counts only at a branch
+    GitHub's activity says that account last left at it (owner_pushed). Nothing else of the repository is read so, for no
+    other account, and nothing changes where the file's list does not name the owner, bans it, or the owner is an
+    organization."""
 
     OWNER = {"login": "Bee-ruche", "id": 300, "type": "User", "repo_id": 7}
+    ONLY = [300, 101]  # members.only, as the project's file gives it
+
+    def members(self, **more):
+        return {**hive.DEFAULTS["members"], "only": self.ONLY, **more}
 
     def setUp(self):
         super().setUp()
         self.w.own = dict(self.OWNER)
-        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}})
+        self.w.set_config({"members": self.members()})
         self.place = self.w.root / "owner"
         sh("git", "clone", "--quiet", str(self.w.upstream), str(self.place), cwd=self.w.root)
         self.asks = 0
@@ -31260,23 +31273,59 @@ class TestTheOwnerAsItsOwnBee(Base):
         self.assertEqual(([d["member"] for d in made["deals"]], self.owners_deals(made)), ([], []))
         self.assertNotIn(("pushed_by", "refs/heads/elsewhere/ready"), self.w.api.asked)
 
-    def test_nothing_is_read_there_where_the_file_lists_no_members_or_not_the_owner_or_the_owner_is_no_person(self):
-        self.ask()
-        # A live deal of the owner's in the project's repository (known by its number, asked of GitHub when its list leaves
-        # it out): read there only while the file lists that owner.
+    def live_deal(self, task="toy-0001"):
+        """A live deal of the owner's in the project's repository, an hour old: its instant."""
         at = hive.now() - hive.dt.timedelta(hours=1)
         hive.Ledger(self.w.state).append([{"type": "deal", "at": hive.iso(at), "until": hive.iso(at + hive.dt.timedelta(hours=3)), "run": "test1",
-                                           "task": "toy-0001", "member": "Bee-ruche", "member_id": 300, "repo_id": 7}])
-        for name, members, owner in (("open", None, self.OWNER), ("not listed", [101], self.OWNER),
-                                     ("an organization", [300, 101], {**self.OWNER, "type": "Organization"})):
-            with self.subTest(name):
-                self.w.own, self.w.api.asked = owner, []
-                self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": members}})
-                made = self.w.plan()
-                self.assertEqual(self.owners_deals(made), [])
-                self.assertFalse([a for a in self.w.api.asked if a[0] == "pushed_by"], "no branch of the project's repository read")
-                if members is None:
-                    self.assertFalse(self.w.api.asked, "the project's repository is not even asked about")
+                                           "task": task, "member": "Bee-ruche", "member_id": 300, "repo_id": 7}])
+        return hive.iso(at)
+
+    def test_nothing_is_read_there_where_the_file_does_not_name_the_owner_or_bans_it_or_the_owner_is_no_person(self):
+        """With a live deal of the owner's in the project's repository or none (one known by its number is asked of GitHub
+        when its list leaves it out): read there only while the file takes that owner."""
+        self.ask()
+        organization = {**self.OWNER, "type": "Organization"}
+        cases = (("not listed", {"only": [101]}, self.OWNER), ("nobody listed", {"only": []}, self.OWNER),
+                 ("banned by its number", {"banned": [300]}, self.OWNER), ("banned by its login, in any case", {"banned": ["bee-RUCHE"]}, self.OWNER),
+                 ("an organization", {}, organization))
+        for held in (False, True):
+            if held:
+                self.live_deal()
+            for name, members, owner in cases:
+                with self.subTest(name, held=held):
+                    self.w.own, self.w.api.asked = owner, []
+                    self.w.set_config({"members": self.members(**members)})
+                    made = self.w.plan()
+                    self.assertEqual((self.owners_deals(made), "owner" in made, made["queue"]), ([], False, []))
+                    self.assertFalse([a for a in self.w.api.asked if a[0] == "pushed_by"], "no branch of the project's repository read")
+        self.w.own = dict(self.OWNER)
+        self.w.set_config({"members": self.members()})
+        self.w.plan()
+        self.assertIn(("pushed_by", "refs/heads/hive-own/hive/ready"), self.w.api.asked, "the same branch, read once the file takes the owner again")
+
+    def test_a_live_deal_there_is_read_by_its_number_where_the_projects_repository_did_not_answer(self):
+        """GitHub gave no answer about the project's repository: the place of the owner's live deal, asked by its number, is
+        read all the same while the file takes that owner, its candidate judged; not once the file's list leaves it out."""
+        dealt = self.live_deal()
+        candidate = self.push(f"Hive submit: toy-0001\n\nHive-Task: toy-0001\nHive-Action: submit\nHive-Deal: {dealt}\nHive-Member: Bee-ruche\n",
+                              "hive-own/hive/submit/toy-0001", files={"lib.c": LIB + "/* FAST owner */\n"})
+        with mock.patch.object(self.w.api, "project", side_effect=hive.HiveError("gh api failed")):
+            self.assertEqual([c["sha"] for c in self.w.plan()["queue"]], [candidate])
+            self.w.set_config({"members": self.members(only=[101])})
+            self.assertEqual(self.w.plan()["queue"], [])
+
+    def test_a_young_owner_is_read_and_dealt_beyond_the_days_count_and_the_bound(self):
+        """None of the guards meant for unknown accounts holds the owner (unguarded): an account of two days, on a project
+        that asks for ninety, whose base covers one active member and has it, and that deals one task a day."""
+        self.w.own["created"] = "2026-11-10T00:00:00Z"
+        self.w.set_config({"members": self.members(min_account_age_days=90, most_active=1, deals_per_day=1)})
+        self.w.deal(self.alice, "toy-0001", fresh=True)
+        self.w.fork("young", 104, created="2026-11-10T00:00:00Z").ready()
+        self.ask()
+        made = self.w.plan()
+        self.assertEqual([(d["member"], d["member_id"], d["repo_id"]) for d in made["deals"]], [("Bee-ruche", 300, 7)], "the owner alone")
+        self.assertEqual(self.w.run(), [], "and the steps that write take such a plan")
+        self.assertIn(300, [deal["member_id"] for deal in self.w.load()[2].deals().values()])
 
     def test_the_owners_candidate_is_judged_and_integrated_in_its_name(self):
         self.ask()
@@ -31322,7 +31371,7 @@ class TestTheOwnerAsItsOwnBee(Base):
         self.assertIn(self.w.tip(), hive.upstream_tips(self.w.harvest, owners=False))
         self.assertTrue(hive.in_upstream(self.w.harvest, self.w.tip(), owners=False))
         # A fork that carries more of the owner's branches than a fork's bound is read as before: they are skipped there.
-        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}, "limits": {"heads_per_fork": 2}})
+        self.w.set_config({"members": self.members(), "limits": {"heads_per_fork": 2}})
         for number in range(3):
             self.push(f"Hive release {number}\n\nHive-Action: ready\nHive-Member: Bee-ruche\n", f"hive-own/hive/x{number}", pusher=555)
         sh("git", "fetch", "--quiet", str(self.w.upstream), "+refs/heads/hive-own/*:refs/heads/hive-own/*", cwd=self.alice.bare)
@@ -31333,7 +31382,7 @@ class TestTheOwnerAsItsOwnBee(Base):
     def test_what_another_account_pushes_there_is_never_held_against_the_owner(self):
         """More branches than a fork's bound, pushed by another account: the project's repository holds nothing for the
         hive while they stand, and its owner's account is struck for none of it."""
-        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}, "limits": {"heads_per_fork": 2}})
+        self.w.set_config({"members": self.members(), "limits": {"heads_per_fork": 2}})
         for number in range(3):
             self.push(f"junk {number}", f"hive-own/junk{number}", pusher=555)
         real = hive.owner_struck
@@ -31371,10 +31420,127 @@ class TestTheOwnerAsItsOwnBee(Base):
         self.assertIsNone(hive.owner_pushed(api, "o/p", sha, {}, 300))
 
 
+class TestTheOwnerOfAProjectOpenToAnyAccount(TestTheOwnerAsItsOwnBee):
+    """The same, whole, on a project open to any account (members.only null): opening ends nothing of the owner's bee
+    (docs/protocol.md, "The project's owner, as its own bee")."""
+
+    ONLY = None
+
+    def test_the_feed_of_an_open_project_says_its_run_reads_the_owner(self):
+        """« own_while_open », which the owner's tool, of another version, reads before it pushes anything (own_unread)."""
+        self.w.run()
+        self.assertIs(self.w.feed_file()["own_while_open"], True)
+        self.assertIn("own_while_open", (REGISTRY / "docs/protocol.md").read_text(encoding="utf-8"))
+
+    def test_the_file_takes_the_owner_unless_its_list_leaves_it_out_or_a_ban_names_it(self):
+        self.assertTrue(hive.owner_taken({"repo": "lead/proj", "members": self.members()}, 300))
+        self.assertTrue(hive.owner_taken({"repo": "lead/proj", "members": self.members(only=[300])}, 300))
+        for members in ({"only": [101]}, {"only": []}, {"banned": [300]}, {"banned": ["LEAD"]}, {"only": [300], "banned": ["lead"]}):
+            with self.subTest(members=members):
+                self.assertFalse(hive.owner_taken({"repo": "lead/proj", "members": self.members(**members)}, 300))
+
+
+class TestTheOwnersCommandsOnAnOpenProject(Volunteer):
+    """The worker's commands of the owner of a project open to any account, against the feed of a run that reads its own
+    branches there (« own_while_open ») and that of a run of an older hive, which writes no such key: the tool comes from
+    the hive's main and the run from the commit the project pins. With the key the owner works as anyone; without it, next
+    says CANNOT-ASK, never a wait that would not end, and release and submit stop on the same rule, nothing pushed."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.own = dict(TestTheOwnerAsItsOwnBee.OWNER)
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": None}})
+        self.place = self.w.root / "owner"
+        sh("git", "clone", "--quiet", str(self.w.upstream), str(self.place), cwd=self.w.root)
+        real = hive.own_fork
+
+        def as_owner(*args, **options):  # (the project's repository is a folder here, which names nobody)
+            address = real(*args, **options)
+            hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
+            return address
+        owner = mock.patch.object(hive, "own_fork", side_effect=as_owner)
+        owner.start()
+        self.addCleanup(owner.stop)
+        self.addCleanup(hive.OWN_BRANCHES.update, {"prefix": ""})
+        self.w.run()
+
+    def own(self, command, *more):
+        return self.run_cli(command, "--project", "Bee-ruche/toy", "--login", "Bee-ruche", *more, cwd=self.place)
+
+    def next(self, *more):
+        return self.own("next", "--state", self.state_root, *more)
+
+    def older_run(self):
+        """The feed as a run at a commit before the rule leaves it."""
+        feed = self.w.feed_file()
+        del feed["own_while_open"]
+        (self.w.state / "feed.json").write_text(json.dumps(feed))
+
+    def branches(self):
+        return sh("git", "for-each-ref", "--format=%(refname)", "refs/heads/hive-own", cwd=self.w.upstream).stdout.split()
+
+    def test_next_and_ready_with_the_feeds_key(self):
+        code, said = self.next()
+        self.assertEqual((code, said.startswith("ASK: you hold no task.")), (0, True), said + self.err)
+        code, said = self.next("--account", "300")
+        self.assertEqual((code, said.splitlines()[0]), (0, "TRUST owner open"), said + self.err)
+        self.assertEqual(self.own("ready")[0], 0, self.err)
+        self.assertEqual(self.branches(), ["refs/heads/hive-own/hive/ready"])
+        ready = sh("git", "rev-parse", "refs/heads/hive-own/hive/ready", cwd=self.w.upstream).stdout.strip()
+        self.w.pushers["refs/heads/hive-own/hive/ready"] = {"after": ready, "ref": "refs/heads/hive-own/hive/ready", "actor": 300}
+        self.w.run()
+        self.assertTrue(self.next()[1].startswith("TASK toy-"), "dealt at the next run")
+
+    def test_next_without_the_feeds_key_asks_for_nothing(self):
+        """Whatever the owner holds or asked before: no deal, no wait, no ask is said, for no run reads what would follow."""
+        cannot = f"CANNOT-ASK: {hive.OWN_UNREAD}: ask for no task; tell the user: {hive.OWN_UNREAD_THEN}\n"
+        self.older_run()
+        code, said = self.next()
+        self.assertEqual((code, said), (0, cannot), self.err)
+        self.spoken(said)
+        for word in ("open to any account", "is older than that rule", "the project's pin must move"):
+            self.assertIn(word, said)
+        self.assertEqual(self.own("ready")[0], 0, self.err)
+        self.assertEqual(self.next(), (0, cannot), "an ask pushed by hand all the same: never « your ask is pushed »")
+        at = hive.iso(hive.now() - hive.dt.timedelta(hours=1))
+        feed = self.w.feed_file()
+        for odd in ("yes", 1, False, None):
+            (self.w.state / "feed.json").write_text(json.dumps({**feed, "own_while_open": odd}))
+            self.assertEqual(self.next(), (0, cannot), odd)
+        feed["deals"] = {hive.member_mark("Bee-ruche"): {"task": "toy-0001", "at": at, "until": "2026-11-12T14:00:00Z"}}
+        (self.w.state / "feed.json").write_text(json.dumps(feed))
+        self.assertEqual(self.next(), (0, cannot), "a deal of before the opening: its candidate would be read by no run")
+        # Listed again, the owner is read as it always was, whatever the feed's age; and so is any other member, on its fork.
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}})
+        self.assertTrue(self.next()[1].startswith("TASK toy-0001"), self.err)
+
+    def test_release_and_submit_without_the_feeds_key_push_nothing(self):
+        at = hive.iso(hive.now() - hive.dt.timedelta(hours=1))
+        feed = self.w.feed_file()
+        feed["deals"] = {hive.member_mark("Bee-ruche"): {"task": "toy-0001", "at": at, "until": "2026-11-12T14:00:00Z"}}
+        (self.w.state / "feed.json").write_text(json.dumps(feed))
+        words = ("--state", self.state_root, "--task", "toy-0001", "--deal", at)
+        self.assertEqual(self.own("release", *words, "--because", "out_of_reach", "--no-push")[0], 0, self.err)
+        self.older_run()
+        stop = f"{hive.OWN_UNREAD}. Nothing was made or pushed. Tell the user: {hive.OWN_UNREAD_THEN}"
+        self.one_line(self.own("release", *words, "--because", "out_of_reach"), stop)
+        (self.place / "lib.c").write_text(LIB + "/* FAST */\n")
+        self.one_line(self.own("submit", *words), stop)
+        self.assertEqual(self.branches(), [])
+        self.assertLess(len(f"hive: {stop}"), 400, "said whole: an error line is cut at 400 characters")
+
+    def test_a_member_on_its_own_fork_is_not_stopped_by_an_older_feed(self):
+        self.older_run()
+        with mock.patch.object(hive, "own_fork", side_effect=lambda clone, *_: clone.settings["remote.origin.url"]):
+            hive.OWN_BRANCHES["prefix"] = ""
+            code, said = Volunteer.next(self)
+        self.assertEqual((code, said.startswith("ASK: ")), (0, True), said + self.err)
+
+
 class TestTheOwnersWorkerTool(unittest.TestCase):
     """The worker's tool for the project's owner: own_fork, fork_address and hand-over-check take the project's own
-    repository for its owner alone, every branch it pushes or reads then goes under OWN_PREFIX, the project's settings
-    must list its members, and duties and rulings are refused there."""
+    repository for its owner alone, every branch it pushes or reads then goes under OWN_PREFIX, the feed of a project open
+    to any account must say its run reads them (own_unread), and duties and rulings are refused there."""
 
     def setUp(self):
         hive.OWN_BRANCHES["prefix"] = ""
@@ -31417,41 +31583,27 @@ class TestTheOwnersWorkerTool(unittest.TestCase):
             with self.assertRaises(hive.HiveError):
                 hive.read_hand_over(folder)  # (no duty is read in the project's own repository)
 
-    def test_duties_rulings_and_a_project_open_to_all_are_refused_there(self):
+    def test_duties_and_rulings_are_refused_there(self):
         hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
         for command in ("duty", "admit"):
             with self.assertRaises(hive.HiveError):
                 hive.member_actions_only(command)
-        with self.assertRaises(hive.HiveError):
-            hive.own_branches_listed({"members": {"only": None}})
-        hive.own_branches_listed({"members": {"only": [300]}})
         hive.OWN_BRANCHES["prefix"] = ""
         hive.member_actions_only("duty")
-        hive.own_branches_listed({"members": {"only": None}})
 
-    def test_the_owner_of_a_project_opened_to_any_account_is_told_the_rule_plainly(self):
-        """Opened to any account (members.only null), a project's run reads none of its owner's own branches
-        (docs/protocol.md, "The project's owner, as its own bee"): next says so on a CANNOT-ASK line of its own, never a
-        wait that would not end nor an ask that is never served, and every other command stops on the same rule, said
-        whole within an error line."""
-        clone = self.clone("https://github.com/lead/proj")
-
-        def opened(*_, **__):
-            hive.own_branches_listed({"members": {"only": None}})
-        args = argparse.Namespace(project="lead/proj", login="lead", fork=None, upstream_url=None, state="nowhere", account=None)
-        out = io.StringIO()
-        with mock.patch.object(hive, "plain_clone", return_value=clone), mock.patch.object(hive, "hive_project", side_effect=opened), \
-                mock.patch("sys.stdout", out):
-            hive.cmd_next(args)
-        said = out.getvalue()
-        self.assertEqual(said, f"CANNOT-ASK: {hive.OWN_UNREAD}: ask for no task; tell the user, who decides whether the project lists its "
-                               "members again\n")
-        self.assertTrue(any(known.match(said.rstrip("\n")) for known in WORKER_LINES), said)
-        self.assertIn("open to any account", said)
-        with self.assertRaises(hive.OwnBranchesUnread) as stopped:
-            opened()
-        self.assertEqual(str(stopped.exception), f"{hive.OWN_UNREAD}. Nothing was made or pushed. Tell the user")
-        self.assertLess(len(f"hive: {stopped.exception}"), 400, "said whole: an error line is cut at 400 characters")
+    def test_the_owners_branches_are_unread_only_on_an_open_project_whose_feed_does_not_say_otherwise(self):
+        """own_unread: the owner alone, on a project open to any account, whose feed lacks « own_while_open » (a run of an
+        older hive writes none); a file that lists its members reads the owner it names whatever the feed's age."""
+        for prefix, only, feed, unread in ((hive.OWN_PREFIX, None, {}, True), (hive.OWN_PREFIX, None, {"own_while_open": True}, False),
+                                           (hive.OWN_PREFIX, None, {"own_while_open": "true"}, True), (hive.OWN_PREFIX, [300], {}, False),
+                                           ("", None, {}, False)):
+            with self.subTest(prefix=prefix, only=only, feed=feed), mock.patch.dict(hive.OWN_BRANCHES, {"prefix": prefix}):
+                self.assertIs(hive.own_unread({"members": {"only": only}}, feed), unread)
+                if unread:
+                    with self.assertRaises(hive.HiveError):
+                        hive.own_branches_read({"members": {"only": only}}, feed)
+                else:
+                    hive.own_branches_read({"members": {"only": only}}, feed)
 
     def test_main_starts_each_command_with_the_branches_own_names(self):
         hive.OWN_BRANCHES["prefix"] = hive.OWN_PREFIX
@@ -32861,6 +33013,21 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual((code, self.word(lines, "tasks"), self.said(lines, "members-age")),
                          (0, "OK", [("OK", "each of the 1 account(s) asked of GitHub is a person's, 30 day(s) old at least")]), lines)
 
+    def pin_of_before_the_opening_rule(self):
+        """A commit of the hive's main that reads its owner's branches (OWN_PATH_MARKER) and knows trust, and is older than
+        the rule by which an open project's owner is read too (OWN_OPEN_MARKER)."""
+        tool = self.registry / "tools/hive/hive.py"
+        today = tool.read_text(encoding="utf-8")
+        older = today.replace(hive.OWN_OPEN_MARKER, "def owner_not_taken_yet(")
+        self.assertNotIn(hive.OWN_OPEN_MARKER, older)
+        self.assertIn(hive.OWN_PATH_MARKER, older)
+        pins = []
+        for text, said in ((older, "a hive before the rule"), (today, "the hive, with the rule")):
+            tool.write_text(text, encoding="utf-8")
+            sh("git", "commit", "--quiet", "-am", said, cwd=self.registry)
+            pins.append(sh("git", "rev-parse", "HEAD", cwd=self.registry).stdout.strip())
+        return pins[0]
+
     def test_a_sole_member_who_owns_the_repository_is_said(self):
         self.healthy()
         self.members([101], floor=0)
@@ -32870,10 +33037,16 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertEqual((code, self.word(lines, "members-owner"), self.word(lines, "tasks")), (0, "OK", "OK"), lines)
         self.assertIn("the hive the project pins reads its work from the project's own branches (hive-own/hive/...)", self.text(lines, "members-owner"))
+        self.assertTrue(self.text(lines, "members-owner").endswith("or place in the bound on active members)"), "opening ends nothing: not a word of it")
+        self.assertNotIn("open", self.text(lines, "members-owner"))
+        # Pinned to a hive that reads them only while the file lists the owner: said whole before an opening, so that the
+        # architect decides it knowing so (a simulated trial of 18 December 2026 learnt it after).
+        self.published_file(self.CALLER, self.caller(ref=self.pin_of_before_the_opening_rule()))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual((code, self.word(lines, "members-owner")), (0, "OK"), lines)
         self.assertTrue(self.text(lines, "members-owner").endswith(
-            "; while members.only names it: opened to any account (members.only null), the project reads no hive-own/... branch, and its owner "
-            "works as its bee no more"), "said whole before an opening: the architect decides it knowing so (a simulated trial of 18 December "
-                                         "2026 learnt it after)")
+            "; while members.only names it: opened to any account, its bee would end, the pinned hive reading no hive-own/... branch then; move the "
+            "pin before opening"), lines)
         # Before the pin, with this doctor's own hive reading them: a note.
         self.published_file(self.CALLER, self.caller(ref="0" * 40))
         code, lines = self.run_doctor("--network")
@@ -32991,44 +33164,78 @@ class TestTheDoctorAndTheMembers(Base):
         code, lines = self.run_doctor("--network")
         self.assertIn("202 (38 day(s) old)", self.text(lines, "members-age"))
 
-    def test_open_to_every_account_the_owner_works_as_its_bee_no_more(self):
-        """Open to every account (members.only null), the run reads none of its owner's branches hive-own/... (discover,
-        OWN_UNREAD; docs/protocol.md, "The project's owner, as its own bee"): the repository's owner, a person's account,
-        which GitHub lets fork nothing of its own, works as its bee no more. The doctor says so, a NOTE, with --network where
-        the owner is a person's account the file does not ban, and wherever the clone holds such branches, counted, never
-        named. Simulated trial of 18 December 2026: the architect's AI promised the owner's bee for after the opening, and
-        found the rule only once the person could no longer choose."""
+    PERSONAL = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+
+    def test_open_to_every_account_the_owner_works_as_its_bee_by_the_pin(self):
+        """Open to every account (members.only null), a run reads its owner's branches hive-own/... from the hive's commit on
+        that holds OWN_OPEN_MARKER (docs/protocol.md, "The project's owner, as its own bee"): with --network, where the
+        owner is a person's account the file does not ban, the doctor says OK when the pinned hive holds it, a NOTE of what
+        the pin costs and what mends it when it is older, and a NOTE before the pin; CANNOT when it cannot tell. Simulated
+        trial of 18 December 2026: the architect's AI promised the owner's bee for after the opening, and found the rule of
+        then only once the person could no longer choose."""
         self.healthy()
         self.members(None)
         code, lines = self.run_doctor("--network")
         self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's")
-        self.repository = {"full_name": "Bee-ruche/toy", "owner": {"id": 101, "login": "lead", "type": "User"}}
+        self.repository = self.PERSONAL
         code, lines = self.run_doctor("--network")
-        self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
-        said = self.text(lines, "members-owner")
-        self.assertIn("the project is open to any account (members.only null), and the hive reads its owner's branches hive-own/... only where "
-                      "members.only lists the members and names the owner (docs/protocol.md, \"The project's owner, as its own bee\"): the "
-                      "repository's owner (account 101), which GitHub lets fork nothing of its own, works as its bee no more while the project is so "
-                      "open. Listing the members again, the owner's account among them, brings its bee back", said)
-        self.assertNotIn("members.trusted need not name it", said, "nothing promised of a bee no run reads")
+        self.assertEqual((code, self.said(lines, "members-owner")), (0, [("OK", "the project is open to any account, and the repository's owner "
+                         "(account 101), which GitHub lets fork nothing of its own, works as its bee all the same: the hive the project pins reads its "
+                         "work from the project's own branches (hive-own/hive/...), as docs/join.md, \"The project's owner, as its own bee\", says; the "
+                         "owner works with none of the guards meant for unknown accounts (no age floor, wait, day's count or place in the bound on "
+                         "active members)")]), lines)
+        self.assertFalse([line for line in lines if "[cut]" in line], "said whole")
         self.assertNotIn("user/101", self.asked, "its age is not asked: it does not matter")
-        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing said of it.
-        for banned in ([101], ["LEAD"], ["lead"]):
-            with self.subTest(banned=banned):
-                self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": None, "banned": banned}})
+        older = self.pin_of_before_the_opening_rule()
+        for pin in (older, self.old_pin):  # (one that reads a listed owner's branches, one that reads no owner's)
+            with self.subTest(pin=pin):
+                self.published_file(self.CALLER, self.caller(ref=pin))
                 code, lines = self.run_doctor("--network")
-                self.assertEqual(self.word(lines, "members"), "OK", lines)
-                self.assertIn("; 1 banned", self.text(lines, "members"), "the file loads, the ban read")
-                self.assertEqual(self.said(lines, "members-owner"), [], lines)
-        # The owner's branches of before, left in the repository: counted, without --network too; their names are not said.
+                self.assertEqual(self.said(lines, "members-owner"), [("NOTE", "the project is open to any account (members.only null), and the hive it "
+                                 "pins is older than the rule by which a run reads the owner's branches hive-own/... there (docs/protocol.md, \"The "
+                                 "project's owner, as its own bee\"): the repository's owner (account 101), which GitHub lets fork nothing of its own, "
+                                 "works as its bee no more. Moving the pin to a hive that reads them (this doctor's own does) brings its bee back")],
+                                 lines)
+                self.assertFalse([line for line in lines if "[cut]" in line], "said whole")
+        self.published_file(self.CALLER, self.caller(ref="0" * 40))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "members-owner"), "NOTE", lines)
+        self.assertIn("works as its bee once the pin names a hive that reads its work", self.text(lines, "members-owner"))
+        # A pin the hive's clone here does not hold: nothing is guessed.
+        self.published_file(self.CALLER, self.caller(ref="d" * 40))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.word(lines, "members-owner"), "CANNOT", lines)
+        self.assertIn("the doctor cannot tell whether the hive the project pins reads the owner's branches", self.text(lines, "members-owner"))
+        # Banned, by its number or by its login in any case, as barred() reads the file: no member, nothing said of it,
+        # whatever the pin.
+        for pin in (self.hive_commit, older):
+            self.published_file(self.CALLER, self.caller(ref=pin))
+            for banned in ([101], ["LEAD"], ["lead"]):
+                with self.subTest(banned=banned, pin=pin):
+                    self.w.set_config({"protected": ["tests/**", "bee/**"], "members": {**hive.DEFAULTS["members"], "only": None, "banned": banned}})
+                    code, lines = self.run_doctor("--network")
+                    self.assertEqual(self.word(lines, "members"), "OK", lines)
+                    self.assertIn("; 1 banned", self.text(lines, "members"), "the file loads, the ban read")
+                    self.assertEqual(self.said(lines, "members-owner"), [], lines)
+
+    def test_the_owners_branches_of_an_open_project_are_counted_where_its_pin_reads_them_no_more(self):
+        """The owner's branches left in the repository: read by no run under an older pin, which is said without --network
+        too, counted, their names never said; nothing to say of them under a pin that reads them, nor in an organization's."""
+        self.healthy()
         self.members(None)
         for branch in ("hive-own/hive/ready", "hive-own/hive/submit/toy-0001"):
             leads_git("push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", cwd=self.w.published)
         code, lines = self.run_doctor()
+        self.assertEqual(self.said(lines, "members-owner"), [], "the pinned hive reads them")
+        self.published_file(self.CALLER, self.caller(ref=self.pin_of_before_the_opening_rule()))
+        code, lines = self.run_doctor("--network")
+        self.assertEqual(self.said(lines, "members-owner"), [], "the repository is an organization's, says GitHub")
+        code, lines = self.run_doctor()
         self.assertEqual((code, self.word(lines, "members-owner")), (0, "NOTE"), lines)
         said = self.text(lines, "members-owner")
-        self.assertIn("its owner works as its bee no more while it is so open; 2 branch(es) hive-own/... of the clone, its work of before, are read "
-                      "by no run now", said)
+        self.assertIn("works as its bee no more; 2 branch(es) hive-own/... of the clone, its work, are read by no run now. Moving the pin to a hive "
+                      "that reads them", said)
+        self.assertNotIn("[cut]", said)
         self.assertNotIn("toy-0001", said)
         # Listed again, the owner among them: no such note.
         self.members([101], floor=0)
@@ -33188,7 +33395,7 @@ class TestThreeLevelsOfTrust(Base):
             hive.check_cover({**plan_, "deals": [owner]}, config, tasks, ledger, ledger)
         hive.check_cover({**plan_, "deals": [owner], "owner": 300}, config, tasks, ledger, ledger)
 
-    def test_a_plan_names_as_owner_only_an_account_the_file_lists(self):
+    def test_a_plan_names_as_owner_only_an_account_the_file_takes(self):
         world, _ = self.world({"only": [101, 300]})
         config = world.load()[0]
         made = world.plan()
@@ -33197,9 +33404,17 @@ class TestThreeLevelsOfTrust(Base):
         for owner in (102, "300", None):
             with self.subTest(owner=owner), self.assertRaises(hive.HiveError):
                 hive.read_plan({**made, "owner": owner}, config)
+        # Open to any account, the owner needs no list to be read; an owner the file bans is read for nothing, open or listed.
         world.set_config({"members": {**hive.DEFAULTS["members"], "only": None}})
-        with self.assertRaises(hive.HiveError):
-            hive.read_plan({**made, "owner": 300}, world.load()[0])
+        self.assertEqual(hive.read_plan({**made, "owner": 300}, world.load()[0])[1]["owner"], 300)
+        for members in ({"only": None, "banned": [300]}, {"only": None, "banned": ["bee-ruche"]}, {"only": [101, 300], "banned": ["Bee-ruche"]}):
+            world.set_config({"members": {**hive.DEFAULTS["members"], **members}})
+            with self.subTest(members=members), self.assertRaises(hive.HiveError):
+                hive.read_plan({**made, "owner": 300}, world.load()[0])
+        world.set_config({"members": {**hive.DEFAULTS["members"], "only": None}})
+        for owner in ("300", None, True):
+            with self.subTest(owner=owner), self.assertRaises(hive.HiveError):
+                hive.read_plan({**made, "owner": owner}, world.load()[0])
 
     def test_the_file_refuses_trust_it_cannot_read(self):
         world, _ = self.world({})
@@ -33222,7 +33437,7 @@ class TestTheTrustedWorker(Base):
 
     def trust(self, account, owner=False, **members):
         with mock.patch.dict(hive.OWN_BRANCHES, {"prefix": hive.OWN_PREFIX if owner else ""}):
-            return hive.worker_trust({"members": {**hive.DEFAULTS["members"], **members}}, account)
+            return hive.worker_trust({"repo": "lead/toy", "members": {**hive.DEFAULTS["members"], **members}}, account)
 
     def test_the_levels_and_whether_the_circle_is_closed(self):
         self.assertEqual(self.trust(101), ("unknown", False))
@@ -33241,7 +33456,10 @@ class TestTheTrustedWorker(Base):
         self.assertEqual(self.trust(300, owner=True, only=[300, 101]), ("owner", False))
         self.assertEqual(self.trust(None, owner=True, only=[300]), ("unknown", False), "its own number unknown: fail closed")
         self.assertEqual(self.trust(301, owner=True, only=[300]), ("unknown", False), "the owner's number not listed: no owner level")
-        self.assertEqual(self.trust(300, owner=True, only=None), ("unknown", False), "a project open to every account reads no owner's branch")
+        self.assertEqual(self.trust(300, owner=True, only=None), ("owner", False), "open to every account: the owner still, never a closed circle")
+        self.assertEqual(self.trust(None, owner=True, only=None), ("unknown", False), "its own number unknown: fail closed")
+        for banned in ([300], ["LEAD"]):
+            self.assertEqual(self.trust(300, owner=True, only=None, banned=banned), ("unknown", False), "an owner the file bans is read for nothing")
 
     def next_for(self, login, *more):
         self.w.publish()

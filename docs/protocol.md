@@ -188,24 +188,24 @@ holds anything else does not load. The two lists name 1000 accounts at most toge
 among people who are known.
 
 **The project's owner, as its own bee.** GitHub lets no account fork its own repository, so the lead of a project in
-their personal account has no fork. Where `members.only` names the repository's owner, a person's account (old enough,
-not banned, as any member), the run reads that account's asks, candidates and releases on branches of the project's
-own repository instead: its usual branches under `hive-own/` (`hive-own/hive/ready`, `hive-own/hive/submit/<task>`,
-`hive-own/hive/release/<task>`; a repository that holds the hive's branch `hive` can hold no branch `hive/…`). Every
-rule of a fork holds there, and one more: anyone who may write the repository may push such a branch, so a commit
-counts only at a branch GitHub's public activity of the repository says that very account last left at that very
-commit. One another account left counts for nothing; one the activity does not say yet waits, at no cost. Nothing
+their personal account has no fork. Where the project is open to any account, or `members.only` names the repository's
+owner, a person's account (not banned, as any member), the run reads that account's asks, candidates and releases on
+branches of the project's own repository instead: its usual branches under `hive-own/` (`hive-own/hive/ready`,
+`hive-own/hive/submit/<task>`, `hive-own/hive/release/<task>`; a repository that holds the hive's branch `hive` can
+hold no branch `hive/…`). Every rule of a fork holds there, and one more: anyone who may write the repository may push
+such a branch, so a commit counts only at a branch GitHub's public activity of the repository says that very account
+last left at that very commit. One another account left counts for nothing; one the activity does not say yet waits, at no cost. Nothing
 else of the repository is read so: no other branch, no other account, no ruling, duty or proposal. The deal and the
 ledger name the owner's account number and, as the fork, the repository's own number. Read so, those branches are
 the owner's work, not the project's history; for every other fork they are the project's, as any branch of it. What
 another account pushes there is never held against the owner (no strike), though while more branches stand there than
-a fork's bound the repository holds nothing for the hive, as a fork would not. A project open to any account, or one
-whose owner is an organization, reads no such branch. **So the owner's account stops working as the project's bee once
-the project opens to any account** (`members.only` null): GitHub lets it fork nothing of its own, and its branches
-`hive-own/…` are read by no run from then on, a deal it holds there included, however old the account and whatever the
-file trusts. Its tool says so and asks for nothing (`CANNOT-ASK`), and `hive.py doctor` notes it (`members-owner`). A
-file that lists its members again, the owner's account among them, brings it back. An architect who means to open
-their project decides it knowing so ([architect.md](architect.md), step 5).
+a fork's bound the repository holds nothing for the hive, as a fork would not. A project whose list does not name its
+owner, or whose owner is an organization, reads no such branch. **So opening the project to any account**
+(`members.only` null) **ends nothing of its owner's bee**, which the guards meant for accounts nobody knows hold no more
+than before ("Three levels of trust", below). A run at a commit of the hive older than this rule reads those branches
+only where the file lists the owner: of an open project it reads none, a deal the owner holds there included. The
+owner's tool learns it from the feed (`own_while_open`), says so and asks for nothing (`CANNOT-ASK`); `hive.py doctor`
+tells by the pin (`members-owner`), and moving the pin mends it.
 
 **A fork is read whole or not at all**: one with more new branch tips than the hive reads at once (30), or whose
 new branches hold more bytes than one fetch may write (four times what the project takes from one candidate: 128 MiB
@@ -319,8 +319,8 @@ occasion, one that takes tasks and leaves them, a flood of newcomers the project
 project's lead may know some of its members, or all of them; and the repository's owner works as its own bee. So the
 hive reads three levels, from the project's file and nothing else:
 
-- **The owner**: the repository's owner, a person listed in `members.only`, working from the project's own branches
-  (above, "Whose forks are read").
+- **The owner**: the repository's owner, a person, listed in `members.only` where the file lists its members, working
+  from the project's own branches (above, "Whose forks are read").
 - **Trusted members**: the accounts the file names in `members.trusted`, by their numbers (each one listed in
   `members.only` where the file lists its members), or every member where `members.all_trusted` is true. Not to be
   confused with `trusted.accounts`, which gives an account a role ("Trusted accounts and their duties") and lifts
@@ -342,8 +342,8 @@ from doing the same work); the order of the askers and the draws; the limits, th
 structural rule; the judge, in its container with no network, and its verdict, the same for the same candidate; the
 ledger; and what a run counts against a fork found costly, except the owner's own repository, as above. A trusted
 member's refusals and releases are written in the ledger as anyone's; the ledger says the wait it would have, and the
-run deals to it all the same. The plan names the owner it read (`owner`, an account the file lists), and the steps
-that write hold the plan to the same rules with it.
+run deals to it all the same. The plan names the owner it read (`owner`, an account the file takes: listed, or the
+project open to any account, and not banned), and the steps that write hold the plan to the same rules with it.
 
 On the member's side, the guards that protect a member's own machine from the project's files and code (the sandbox,
 and what an assistant sets aside unread) are the member's to keep: never lifted by the project's file alone.
@@ -1338,8 +1338,10 @@ The hive's files there:
   that changed its login since is found there again once it is dealt a task under the new one. `releases` lists the
   codes of a release the run reads (a run at an older commit lists none, and a worker's tool then gives nothing
   back). `probe_releases`, true, says the run takes a probe back as out of reach (a run at an older commit
-  writes no such key, and the tool then gives no probe back so). `cannot_run` lists, under the same hash, the members whose
-  latest deal that came to an end was given back for want of a machine that runs the project's sandbox: their tool
+  writes no such key, and the tool then gives no probe back so). `own_while_open`, true, says the run reads the owner's
+  branches `hive-own/…` on a project open to any account too ("Whose forks are read"; a run at an older commit writes
+  no such key, and the owner's tool then asks for nothing on an open project). `cannot_run` lists, under the same
+  hash, the members whose latest deal that came to an end was given back for want of a machine that runs the project's sandbox: their tool
   then asks for no task by itself (`CANNOT-ASK`) until their user asks again (a run at an older commit writes no such
   key). How often a task was given back is not in the feed: a worker reads the judge's word on a task, never
   another member's that it could not do it. `signals` lists, in the same way, the codes of a signal the run reads (a

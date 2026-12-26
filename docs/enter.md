@@ -277,7 +277,8 @@ and why.
   ```
 
   The project takes the account only if its type is `User` (a person's account, not an organization's); it was
-  created at least `min_account_age_days` days ago; it is not `banned`; and it is `invited` (`open` when the project
+  created at least `min_account_age_days` days ago (no such floor for the project's own owner, `<LOGIN>` the owner's
+  name in `<PROJECT>`); it is not `banned`; and it is `invited` (`open` when the project
   names no list). If one of these fails, say which and stop, at no cost; an account too young: say until when (its
   `created_at` and `min_account_age_days` days), and that the hive's home page, https://bee-ruche.github.io/hive/, lists
   its other projects, each with its own line (theirs to paste, not yours). Give that `created_at` to every `next`
