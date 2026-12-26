@@ -42516,16 +42516,29 @@ check_unit() {
         self.assertEqual(sorted(set(units)), ["lib2", "rstrip"], "each unit checked, the ignored path checked by none")
 
     def test_a_filled_part_that_reads_its_input_takes_no_unit_from_the_list(self):
-        """check_unit's standard input is none, never the list of the units its caller reads: a command of the filled part
-        that reads its input takes no unit's name from that list, and each unit the range changes is checked."""
+        """check_unit's standard input is none, never the list of the units its caller reads, and unit_of's is none, never
+        the list of the changed paths: a command of the filled part that reads its input takes no name from those lists,
+        each unit the range changes is checked, and the self-test still finds the unit's file that holds a digit."""
+        source = "fn rstrip() -> u8 { 17 }\n// the end\n"
         sh("git", "checkout", "--quiet", "-B", "two", self.accepted, cwd=self.repo)
         (self.repo / "port/src/lib2.rs").write_text("// another leaf\n")
+        (self.repo / "port/src/rstrip.rs").write_text(source)
         commit = self.commit("two units")
-        self.fill(filled=self.FILLED.replace("check_unit() {\n", "check_unit() {\n  cat > /dev/null\n"))
-        code, word, err = self.run_check(commit, self.published)
-        self.assertEqual((code, word), (0, "PASS ok\n"), err)
-        units = [c[-2] for c in self.docker_calls() if c[:1] == ["run"] and c[-3] == "unit"]
-        self.assertEqual(sorted(units), ["lib2", "rstrip"], "both units run, whatever the filled part read")
+        for function in ("check_unit", "unit_of"):
+            with self.subTest(function=function):
+                self.fill(filled=self.FILLED.replace(f"{function}() {{\n", f"{function}() {{\n  cat > /dev/null\n"))
+                self.assertIn(f"{function}() {{\n  cat > /dev/null\n", self.check.read_text())
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                code, word, err = self.run_check(commit, self.published)
+                self.assertEqual((code, word), (0, "PASS ok\n"), err)
+                units = [c[-2] for c in self.docker_calls() if c[:1] == ["run"] and c[-3] == "unit"]
+                self.assertEqual(sorted(units), ["lib2", "rstrip"], "both units run, whatever the filled part read")
+        # (its self-test, the filled unit_of still reading its input: the first changed path holds no digit, the second does)
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_BY_TREE": source}
+        ran = subprocess.run([shutil.which("bash"), str(self.check), "--self-test", commit, self.published], env=env, cwd=str(self.tmp),
+                             capture_output=True, text=True, timeout=300)
+        self.assertEqual(ran.returncode, 0, (ran.stdout, ran.stderr))
+        self.assertIn("self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a copy one digit wrong", ran.stdout)
 
     def test_what_it_refuses_to_check(self):
         for argv, more, filled, digest, word in (

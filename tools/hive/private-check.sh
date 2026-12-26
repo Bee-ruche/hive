@@ -126,7 +126,7 @@ main() {
   done
   bare diff --quiet "$published" "$commit" -- "${kept[@]}" 2>/dev/null || { word CANNOT sandbox-changed; return; }
   while IFS= read -r -d '' path; do
-    owned="$(unit_of "$path")" || owned=""   # (a unit_of whose last command fails names no unit)
+    owned="$(unit_of "$path" < /dev/null)" || owned=""   # (a unit_of whose last command fails names no unit; its input none, never the paths left to read)
     [ "$owned" != "-not-filled-" ] || { word CANNOT not-filled; return; }
     if [ -z "$owned" ]; then
       for pattern in ${ignored[@]+"${ignored[@]}"}; do [ "$path" = "$pattern" ] && { owned="-"; break; }; done
@@ -490,7 +490,7 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
   own -c core.quotePath=false diff --no-renames --name-only -z "$published...$commit" > "$scratch/changed" 2>/dev/null \
     || { echo "self-test: the range could not be read"; rm -rf "$scratch"; return 2; }
   while IFS= read -r -d '' path; do
-    [ -n "$(unit_of "$path")" ] || continue
+    [ -n "$(unit_of "$path" < /dev/null)" ] || continue
     mode="$(own ls-tree "$commit" -- "$path" | cut -d' ' -f1)"
     [ "$mode" = 100644 ] || [ "$mode" = 100755 ] || continue
     own cat-file blob "$commit:$path" > "$scratch/file" 2>/dev/null || continue
