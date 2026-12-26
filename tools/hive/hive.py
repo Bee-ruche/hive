@@ -22234,8 +22234,8 @@ def cmd_setup(args):
     print(f"PROJECT {config['repo']}")
     print(f"LOGIN {login}")
     print(f"UPSTREAM upstream/{branch}")
-    noted = [name for name in TOOL_FILES if os.path.lexists(clone.root / name)] if not OWN_BRANCHES["prefix"] else []  # (the owner's own
-    # project: its own settings, nothing to tell it of)
+    # (The owner's own project, its members listed: its own settings, nothing to tell it of; open to any account, their code may be there.)
+    noted = [name for name in TOOL_FILES if os.path.lexists(clone.root / name)] if not OWN_BRANCHES["prefix"] or config["members"]["only"] is None else []
     held = tool_files_held(lambda *words: clone.git(*words, check=False), f"refs/remotes/upstream/{branch}") if noted else []
     for name in noted:
         print(f"NOTE this fork holds {name} at its root: your tool may already have run something from it. Stop, and tell the user: "
@@ -23743,7 +23743,9 @@ def cmd_ready(args):
         print(f"ASKED {commit}")
     print("THEN: stop here. The hive deals at its next run (about an hour): the next run of this worker finds the task. If this "
           f"worker will not run again, take the ask back so that no task waits for it: hive.py ready --project {config['repo']} "
-          f"{said_again(args)} --withdraw")
+          f"{said_again(args)} --withdraw"
+          + (". The owner of a project open to any account: « next » says whether the project's run reads this ask (CANNOT-ASK: it does not)"
+             if OWN_BRANCHES["prefix"] and config["members"]["only"] is None else ""))
 
 
 DEAL_CLOCK_MINUTES = 10  # how far past this machine's clock a deal's instant may lie (the hive's clock and this one never agree to the second)

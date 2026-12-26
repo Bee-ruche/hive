@@ -31507,7 +31507,9 @@ class TestTheOwnersCommandsOnAnOpenProject(Volunteer):
         self.spoken(said)
         for word in ("open to any account", "is older than that rule", "the project's pin must move"):
             self.assertIn(word, said)
-        self.assertEqual(self.own("ready")[0], 0, self.err)
+        code, said = self.own("ready")
+        self.assertEqual(code, 0, self.err)
+        self.assertIn("« next » says whether the project's run reads this ask", said)
         self.assertEqual(self.next(), (0, cannot), "an ask pushed by hand all the same: never « your ask is pushed »")
         at = hive.iso(hive.now() - hive.dt.timedelta(hours=1))
         feed = self.w.feed_file()
@@ -31535,6 +31537,15 @@ class TestTheOwnersCommandsOnAnOpenProject(Volunteer):
         self.one_line(self.own("submit", *words), stop)
         self.assertEqual(self.branches(), [])
         self.assertLess(len(f"hive: {stop}"), 400, "said whole: an error line is cut at 400 characters")
+
+    def test_setup_tells_the_owner_of_the_tools_files_where_the_project_is_open(self):
+        (self.place / ".mcp.json").write_text("{}")
+        code, said = self.own("setup")
+        self.assertEqual(code, 0, self.err)
+        self.assertIn("NOTE this fork holds .mcp.json at its root", said)
+        self.w.set_config({"members": {**hive.DEFAULTS["members"], "only": [300, 101]}})
+        code, said = self.own("setup")
+        self.assertEqual((code, "NOTE this fork holds" in said), (0, False), "its members listed: the owner's own settings")
 
     def test_a_member_on_its_own_fork_is_not_stopped_by_an_older_feed(self):
         self.older_run()

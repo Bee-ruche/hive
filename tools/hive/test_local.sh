@@ -1176,8 +1176,8 @@ STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1
 check "submit after such a start: the files stay in the clone, nothing set aside" eval \
   '[ "$CODE" -eq 1 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ] && ! grep -q -- --account "$STUB_DIR/argv.tool"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
-check "start, the owner of a project open to every account: set aside as for anyone, and the line says why" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: this account owns the project, which is open to every account (accounts nobody named may have landed code): its files named as an agent'"'"'s instructions are set aside" \
+check "start, the owner of a project open to accounts it does not trust: set aside as for anyone, and the line says why" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: this account owns the project, which is open to accounts it does not trust (their code may have landed): its files named as an agent'"'"'s instructions are set aside" \
    && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, trusted by the project alone: set aside as before (LOCAL aside-kept)" eval \
@@ -1185,7 +1185,7 @@ check "start, trusted by the project alone: set aside as before (LOCAL aside-kep
    && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy
 check "start, trusted with the line's word, the project open to every account: set aside all the same, and the line says why without naming the word" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and is open to every account (accounts nobody named may have landed code): its files named as an agent'"'"'s instructions are set aside" \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and is open to accounts it does not trust (their code may have landed): its files named as an agent'"'"'s instructions are set aside" \
    && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy" && ! printf "%s\n" "$OUT" | grep -q -- "--trusted"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, trusted by a closed project, without the line's word: set aside, and the line does not name the word" eval \
@@ -2160,6 +2160,10 @@ STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive/ready "")" STU
   launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
 check "refused: the project's owner handing over a member's own branch name" eval \
   'refused 2 "the hand-over'"'"'s branch is not the one" && [ -n "$(git -C "$OWNERS" rev-parse --verify --quiet refs/heads/hive-own/hive/ready)" ] && slot_empty'
+STUB_API_LOGIN=Bee-ruche STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login Bee-ruche --task toy-0001 --deal d --message m --model x
+check "the owner's submit: --state given, with no signal, so that the feed says whether the project's run reads its branches" eval \
+  '[ "$CODE" -eq 1 ] && [ "$(grep -A1 -x -- --state "$STUB_DIR/argv.tool" | tail -n 1)" = /hive/state ]'
 STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive-own/hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive-own/hive/ready")" \
   launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
 check "the project's owner: its branch of the project's own repository deleted, WITHDRAWN" eval \
