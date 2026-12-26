@@ -1046,7 +1046,8 @@ the first check that fails:
 3. `trusted`: the project's file trusts the account with `cut` now;
 4. `fork`: GitHub says the fork the line names (`repo_id`) is that account's own, and a fork of the project itself;
    `branch`: that fork's `hive/cut` still names the proposal's commit; `fetch`: a clone that lacks the commit
-   fetches that branch, and takes what comes only if it is that very commit. **The forks of one project share their
+   fetches that branch, each object held to git's own checks (`transfer.fsckObjects`), and takes what comes only if it
+   is that very commit. **The forks of one project share their
    objects**: a commit may sit in a clone, or come from a fork that never pushed it. What binds the commit to its
    account is the account's own branch, which no other account can move, and the publisher takes the commit on
    nothing else of where it came from;

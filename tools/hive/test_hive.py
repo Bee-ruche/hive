@@ -30018,6 +30018,21 @@ class TestPublishCut(Base):
         with mock.patch.object(hive, "fetch_heads", side_effect=hive.Unfetched("no")):
             self.refused("fetch")
 
+    def test_a_proposal_that_does_not_pass_gits_own_checks_is_refused_and_none_of_it_kept(self):
+        """The run took it (it reads its files and its marker); the publisher, whose own commit takes the proposal's tree,
+        fetches it with each object held to git's checks (fsck): here a commit whose author's date begins with a zero."""
+        duty = TestCuts.dealt(self)
+        sound = cut_proposal(self.carol, duty, tasks=self.TEXT)
+        raw = sh("git", "cat-file", "commit", sound, cwd=self.carol.work).stdout
+        odd = sh("git", "hash-object", "-t", "commit", "--literally", "-w", "--stdin", cwd=self.carol.work,
+                 stdin=re.sub(r"(?m)^(author .*> )", r"\g<1>0", raw, count=1)).stdout.strip()
+        sh("git", "push", "--quiet", "--force", "origin", f"{odd}:refs/heads/{hive.CUT_BRANCH}", cwd=self.carol.work)
+        self.w.run()
+        end = self.lines("duty-end")[-1]
+        self.assertEqual((end["outcome"], end["proposal"]), ("cut", odd))
+        self.refused("fetch")
+        self.assertNotEqual(sh("git", "cat-file", "-e", odd, cwd=self.architect, check=False).returncode, 0, "nothing of it is in the clone")
+
     def test_a_marker_that_does_not_name_the_line_and_the_fork_is_refused(self):
         proposal, end = self.stood()
         self.forge(end, digests={"tasks": "a" * 64})
