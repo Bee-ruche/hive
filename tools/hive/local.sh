@@ -1007,8 +1007,9 @@ leave() {
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
   # What a command in the sandbox that was stopped left is held to the links' rule first, as after a command that ended
-  # (aside_now). On a miss nothing is set aside here, the mark and the record of the start stay, and one line says so:
-  # the next command lists the clone first, removes that record and stops (pending_aside), whether this line was read or not.
+  # (aside_now). On a miss, what is named as an agent's instructions is set aside all the same, the mark and the record
+  # of the start stay, and one line says so: the next hive or sandbox command lists the clone first, removes that
+  # record and stops (pending_aside), whether this line was read or not.
   local unremoved="" listed passed
   within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
@@ -1027,7 +1028,7 @@ leave() {
     ( trap 'rm -f ${LISTED:+"$LISTED" "$LISTED.tip"} ${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null
     passed=$?
     if [ "$passed" -eq 4 ]; then
-      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the next command of the launcher says what was found, and stops. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
+      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the next hive or sandbox command of the launcher says what was found, and stops. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
     elif [ "$passed" -ne 0 ] && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
       if [ "$pending" = back ]; then
         printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
@@ -2412,12 +2413,13 @@ said_aside() {  # <count> <of them, made> <file of lines>: the one line, its fen
   head -n 5 "$ASIDE_SAID" | sed 's/^/| /'
   say "=== END OF DATA ==="
 }
-protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made: as the tip's only if it is the tip's bytes)
+protected_aside() {  # <tip|made> [stays]: each path of PROTECTED_FOUND set aside (made: as the tip's only if it is the tip's bytes)
   # (PUT_BACK_PENDING and PUT_BACK_MARK are cleared once everything is set aside, and only then: a stop on the way
-  # leaves them to leave, or to the next command.)
+  # leaves them to leave, or to the next command. With « stays » they are left as they are: the clone's links did not
+  # pass, and the next pass holds them again, aside_now.)
   local path kind aside kept="" count=0 made=0 lines MADE="" stamp="$$-$RANDOM"
   while [ -e "$HIVE/$ASIDE_FILES/$stamp" ] || [ -L "$HIVE/$ASIDE_FILES/$stamp" ]; do stamp="$$-$RANDOM"; done  # (a folder of its own)
-  [ ${#PROTECTED_FOUND[@]} -gt 0 ] || { PUT_BACK_PENDING=""; rm -f "$PUT_BACK_MARK"; return 0; }
+  [ ${#PROTECTED_FOUND[@]} -gt 0 ] || { [ "${2:-}" = stays ] || { PUT_BACK_PENDING=""; rm -f "$PUT_BACK_MARK"; }; return 0; }
   lines=$(mktemp "$HIVE/.aside.XXXXXX") && SAME=$(mktemp "$HIVE/.same.XXXXXX") || die "no room under $HIVE"
   ASIDE_LINES="$lines"
   # Sorted with a « / » after each (the C locale: « a/ » before « a/b/ », and nothing between them that is not below
@@ -2460,6 +2462,7 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
   PROTECTED_FOUND=()
   said_aside "$count" "$made" "$lines"
   ASIDE_LINES=""
+  [ "${2:-}" != stays ] || return 0
   PUT_BACK_PENDING=""
   rm -f "$PUT_BACK_MARK"
 }
@@ -2585,10 +2588,11 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   # tip's (tip: after setup, start and submit, when nothing ran in the clone since they were put back), or as the tip's
   # only if it holds the tip's bytes (made: where a command in the sandbox may have run)
   # Where a command in the sandbox may have run and the record of the start stands (a command that was stopped: links_left
-  # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss nothing
-  # is set aside and the mark stays, the code is 4 and LINKS_MISS says what was found: the caller stops. (With no record
-  # of a start there is none to remove: the next start removes what the tip does not hold. Nor under the record of a
-  # task that ended, which a stop leaves as it is, left_stop: held there, a miss would stop every later command.)
+  # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss, what
+  # the listing names as an agent's instructions is set aside all the same, the mark stays, the code is 4 and LINKS_MISS
+  # says what was found: the caller stops. (With no record of a start there is none to remove: the next start removes
+  # what the tip does not hold. Nor under the record of a task that ended, which a stop leaves as it is, left_stop: held
+  # there, a miss would stop every later command.)
   local list_user="$OWNER_IDS" first="" held=""
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   [ "$2" != made ] || restore_writable
@@ -2598,11 +2602,15 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
     IFS= read -r first < "$STARTED"
     case "$first" in "ENDED "*) ;; *) held=1 ;; esac
   fi
-  if [ -n "$held" ]; then
-    links_held || { rm -f "$LISTED" "$LISTED.tip"; LISTED=""; return 4; }
-  else
+  if [ -n "$held" ] && ! links_held; then
+    # (The whole listing read again for those names: links_held stopped at the miss. The mark and what leave has to do
+    # stay as they are, so that the links are held again by the next pass, which is the one that clears them.)
     protected_listed
+    rm -f "$LISTED" "$LISTED.tip"; LISTED=""
+    protected_aside "$2" stays
+    return 4
   fi
+  [ -n "$held" ] || protected_listed
   rm -f "$LISTED" "$LISTED.tip"; LISTED=""
   protected_aside "$2"
 }
@@ -2629,8 +2637,8 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   # sandbox, and waited for: nothing writes in the clone once it is listed. A file that cannot be moved out of the clone,
   # or a listing past its bound, then moves the clone aside whole (quarantine_clone).
   # After a command in the sandbox, the clone's links are held first, as links_left holds them after a command that
-  # ended (aside_now): on a miss the record of the start goes and this command stops, exit code 3, before anything is
-  # set aside; leave then sets aside and clears the mark, so that the next start runs.
+  # ended (aside_now): on a miss, what is named as an agent's instructions is set aside all the same, the record of the
+  # start goes and this command stops, exit code 3; leave then clears the mark, so that the next start runs.
   local mode="" commit="" container="" label i
   [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ] || return 0
   [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ] && IFS=' ' read -r mode commit container < "$PUT_BACK_MARK"

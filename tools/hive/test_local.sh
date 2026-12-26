@@ -1505,10 +1505,13 @@ check "a stop with the trap run while the command runs on: its container removed
 [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER"
 # The same stop, its command having left a link out of the clone: as the launcher leaves, the clone's links are held as
-# after a command that ended. Nothing is set aside, the mark and the start's record stay, and one line says so. The next
-# command holds the links again first: the stop, that record removed, its tool not run; the mark goes as it leaves.
+# after a command that ended. What the command made named as an agent's instructions (a folder so named, and what it
+# wrote over a placeholder at the root) is set aside all the same; the mark and the start's record stay, and one line
+# says so. The next command holds the links again first: the stop, that record removed, its tool not run; the mark goes
+# as it leaves.
 rm -f "$STUB_DIR/in-sandbox"
-(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LINK="leak=>/etc/passwd" STUB_SANDBOX_SLEEP=60 bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make \
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LINK="leak=>/etc/passwd" STUB_SANDBOX_MAKES="lib8/AGENTS.md" STUB_SANDBOX_WRITE=CLAUDE.md \
+  STUB_SANDBOX_SLEEP=60 bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make \
   < /dev/null > "$T/out" 2> "$T/err") &
 termed=$!
 for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
@@ -1518,6 +1521,9 @@ check "a stop while the command runs, a link out of the clone left: the links he
   '[ -n "$SLEEPER" ] && gone "$SLEEPER" && [ -L "$CLONE/leak" ] && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" \
    && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] && [ "$(grep -c "^hive: STOP" "$T/err")" -eq 1 ] \
    && grep -q "^hive: STOP: the clone ($CLONE) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: .* Read nothing of the clone and run nothing more: tell the user$" "$T/err"'
+check "that stop: what the command made named as an agent's instructions set aside all the same, none of it recorded as the tip's" eval \
+  '[ ! -e "$CLONE/lib8/AGENTS.md" ] && [ ! -e "$CLONE/CLAUDE.md" ] && grep -q "^lib8/AGENTS.md -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy" \
+   && grep -q "^CLAUDE.md -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ "$(aside_entries)" -eq 48 ]'
 [ -z "$SLEEPER" ] || kill -9 "$SLEEPER" 2>/dev/null
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
@@ -1531,7 +1537,7 @@ mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP" > "$PUT_BACK_MARK"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "the mark of a stopped command under the record of a task that ended: the links not held, the mark cleared, that record kept, the command run" eval \
   '[ "$CODE" -eq 0 ] && ran tool && [ -L "$CLONE/leak" ] && [ ! -e "$PUT_BACK_MARK" ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "ENDED submit toy-0001" ]'
-rm -f "$CLONE/leak" "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$CLONE/leak" "$HOME/.hive/started/Bee-ruche/toy"; rm -rf "$CLONE/lib8"
 # A container that outlives its client, its command ended well (or killed before Docker made it, and made after): looked
 # for by its name once more after the run, removed by its id and waited for before the clone is listed.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
