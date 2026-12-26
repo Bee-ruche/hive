@@ -1020,7 +1020,11 @@ No job of the run publishes a trusted account's cut. The project's publisher, `h
 hand or on the architect's schedule with the project's own account. It needs:
 - Linux;
 - a full clone of the project whose `origin` is its `https://` address;
-- git settings that let that account push the published branch;
+- git settings that let that account push the published branch, and a rule on that branch that lets it too: the
+  publisher pushes its commit there directly, with no pull request, and the rule `settings.sh` sets (a pull request
+  for every change, no bypass list) refuses such a push (`REFUSED push`). Under that rule the account needs a place
+  in its bypass list, added on GitHub's site: it may then change anything there without a pull request, and a later
+  run of `settings.sh` takes it out again ([architect.md](architect.md), "6. The repository's settings");
 - `gh` signed in as that account.
 
 The cutter's guide runs it at the start of each of the architect's runs (`.claude/skills/bee-cutter/`, "For the
