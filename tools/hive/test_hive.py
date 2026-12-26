@@ -31129,6 +31129,11 @@ class TestTheNeedsCommand(NeedsVolunteer):
             self.assertEqual(hive.settings_from_github("Bee-ruche/toy", "c" * 40), b'{"protocol": 1}')
         self.assertEqual(host.asked, [(f"https://raw.githubusercontent.com/Bee-ruche/toy/{'c' * 40}/hive/project.json",
                                        [("Accept-encoding", "identity"), ("User-agent", hive.NEED_AGENT)], hive.NEED_READ_SECONDS)])
+        timed, ends = FakeHost(host.answers), []
+        timed.open = lambda request, timeout=None: ends.append(request.until - time.monotonic()) or FakeHost.open(timed, request, timeout)
+        with mock.patch.object(hive, "need_opener", return_value=timed):
+            hive.settings_from_github("Bee-ruche/toy", "c" * 40)
+        self.assertTrue(0 < ends[0] <= hive.NEED_READ_SECONDS, "its request says when every wait of its connection ends")
         for answer, said in ((404, "raw.githubusercontent.com answered 404"), (urllib.error.URLError("x"), "raw.githubusercontent.com could not be reached"),
                              (b"x" * (hive.SETTINGS_BYTES + 1), "the project's hive/project.json is larger than this tool reads")):
             with mock.patch.object(hive, "need_opener", return_value=FakeHost({host.asked[0][0]: answer})), self.assertRaisesRegex(hive.HiveError, said):

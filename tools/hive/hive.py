@@ -20439,9 +20439,11 @@ def cmd_needs_fetch(args):
 
 def settings_from_github(repository, commit):
     """The project's settings file at a commit, from GitHub's address for a repository's files (RAW_FILE), read as a
-    fetch of the needs reads (need_opener: no credential, no cookie), SETTINGS_BYTES at most."""
+    fetch of the needs reads (need_opener: no credential, no cookie), SETTINGS_BYTES at most, every wait of its
+    connection ending within NEED_READ_SECONDS of the start."""
     request = urllib.request.Request(RAW_FILE.format(repository=repository, commit=need_sha(commit)),
                                      headers={"User-Agent": NEED_AGENT, "Accept-Encoding": "identity"})
+    request.until = time.monotonic() + NEED_READ_SECONDS
     try:
         with need_opener().open(request, timeout=NEED_READ_SECONDS) as answer:
             raw = answer.read(SETTINGS_BYTES + 1)
