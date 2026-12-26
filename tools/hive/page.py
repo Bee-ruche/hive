@@ -795,7 +795,7 @@ def judge_runs(events):
 
       verdict, judged true     the judge examined the candidate, and the hive accepted or refused it on its answer
       error, kind « judge »    the judge failed on it (a line without a kind is read so, as the hive reads it)
-      error, kind « none »     the judging step had started the judge on it and gave no answer
+      error, kind « none »     the judging step had started the judge on it and gave no answer (its machine down included)
       error, kind « push »     the judge accepted it, and the project's repository declined its commit
       unused                   the judge ran on it, and the hive could not use the answer: an earlier push of the
                                same run did not land. It is judged again at a later run, which is another run

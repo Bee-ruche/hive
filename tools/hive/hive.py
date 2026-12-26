@@ -2366,7 +2366,7 @@ class Ledger:
         not for the commit: putting another commit in place of one that failed starts nothing afresh.
         kind: « judge » (the judge failed on it while its machine works), « push » (the project's repository declined
         it; unproven when no push of that run had landed before it), « hive » (the hive could not derive it), « none »
-        (the judging stopped while on it). A run spent on a commit a guardian admitted is counted for the ruling
+        (the judging stopped while on it, or went down there: its machine, or the tip at fault). A run spent on a commit a guardian admitted is counted for the ruling
         (ruling_marks), never for the deal the commit once answered."""
         return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.events
                 if e.get("type") == "error" and e.get("task") == task and e.get("member_id") == member_id and e.get("deal") == deal
@@ -5216,7 +5216,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             queue.append({"sha": entry["sha"], "repo_id": entry["repo_id"], "login": entry["login"], "member_id": member_id,
                           "task": task_id, "model": entry["model"] if entry["model"] in models else None, "deal": deal["at"],
                           "declined": any(kind == "push" for kind, _ in marks), **({"signals": said} if said else {})})
-            rank[entry["sha"]] = bool(marks)
+            rank[entry["sha"]] = len(marks)
     # 2a. rulings. Each is held against the project's file, its tasks and the ledger as it stands here, the deals just
     # found over included (admissible); of several that stand on one commit one is taken, by the draw, and the others
     # (`second`) are answered « duplicate » once that one's commit is among this plan's candidates (further down). A
@@ -5246,9 +5246,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         queue.append({**candidate_of(ruling, ledger, models), "declined": any(kind == "push" for kind, _ in marks),
                       "admit": {"ruling": ruling["ruling"], "guardian_id": ruling["guardian_id"], "guardian": ruling["guardian"],
                                 "waive": dict(ruling["waive"])}})
-        rank[ruling["sha"]] = bool(marks)
+        rank[ruling["sha"]] = len(marks)
     # Oldest deal first, so that a candidate the run's time left out moves up. After them: those a run already
-    # failed on (one that breaks the judging delays the others once).
+    # spent itself on without an answer, the fewest such runs first (one the judging stops on delays the others once).
     queue.sort(key=lambda c: (c["declined"], rank[c["sha"]], c["deal"], draw(key, c["sha"])))
     queue = queue[:config["limits"]["queue"]]
     # The time to weigh them: WEIGH_SECONDS, within what the plan's deadline leaves once the last candidate begun and the
@@ -6453,8 +6453,8 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     `started` is what the judging step says it started on). Errors are counted for the candidate's deal. Three that
     are the candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works,
     the hive could not derive it while it derives the project's own tip, the project declined it right after
-    another push landed. Six runs without an answer otherwise (the judging stopped while on it, the project declines
-    every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
+    another push landed. Six runs without an answer otherwise (the judging stopped while on it, its machine down or the
+    tip at fault included; the project declines every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
     tip, its machine is down: nobody is marked, and nothing more is tried in the run. Whatever else is raised while a
     candidate is processed (no failure of git's on it) is a fault of the hive's own: an error that counts against
     nobody, said on the log by its kind and the hive's own lines.
@@ -6748,7 +6748,9 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     candidate, it is asked about the project's own tip against itself. If that fails too, the machine is down:
     nothing is answered, nothing more is judged in this run, and no candidate is refused for the breakdown. The same
     holds, without the question, when the judge's own answer says the failure is on the tip's side (`"fault": "tip"`,
-    which a kind takes from the report its judge wrote: TIP_FAULT).
+    which a kind takes from the report its judge wrote: TIP_FAULT). The candidate it was on stays the one the judging
+    stopped on (`started`): the write step marks it « none », which is no fault of its own, and the next run begins with
+    the others (plan), so that no candidate heads run after run a judging it cannot be answered in.
 
     The judging has a total time allowed: no judgement is started that could end after `deadline` (on the
     monotonic clock), `longest` being what one judgement of the current judge may take (an older version's, its own
@@ -6844,11 +6846,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
                 "the deal ends at no cost")
             return keep(commit, dict(stale))
         if answer["code"] == 2 and (at_fault or not machine_works(tip, task)):
-            state["down"] = state["machine"] = True
-            if started is not None and commit in started:
-                started.remove(commit)  # the machine or the tip, not this candidate: it is not the one the judging stopped on
-                if save:
-                    save(verdicts, started)
+            state["down"] = state["machine"] = True  # (the candidate stays in `started`: marked « none », tried after the others)
             if at_fault:
                 log(f"the judge found the fault on the tip's side, for task {safe_text(task['id'], 40)}: nothing more is judged in this run")
             else:
@@ -9149,9 +9147,9 @@ def save_state(state_root, project, instant):
                     "than anything should: a person must look at it")
 
 
-JUDGE_DOWN = ("the judge failed on the project's own tip in this run: its machine is down, or the tip itself, as the last integrations "
-              "left it, no longer passes the project's own check. What was not judged waits for the next run, and nobody is refused "
-              "for it; if the next run says the same, a person must look at the machine and at the tip's last commits")
+JUDGE_DOWN = ("the judge failed on the project's own tip in this run: its machine is down, or the tip, as the last integrations left it, "
+              "no longer passes the project's own check. What was not judged waits for the next run, and nobody pays for it (six runs "
+              "end a deal at no cost); if the next run says the same, a person must look at the machine and at the tip's last commits")
 
 
 def cmd_apply(args):

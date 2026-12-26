@@ -338,11 +338,12 @@ the tip itself, which moves within a run: a program accepted earlier in the run 
 judged against.
 
 The hive takes that answer as it takes a judge that fails on the tip itself ([protocol.md](protocol.md), "How a
-candidate is judged and integrated"): the run stops judging, the candidate it was on is not charged, the log says the
+candidate is judged and integrated"): the run stops judging, the candidate it was on is not charged (it is marked, and
+tried after the others at the next run), the log says the
 judge found the fault on the tip's side and for which task, and the run ends as a failure, so that a person sees it.
 A project whose tip wavers (a program that fails one of its own runs one time in some, on purpose or not: rule 3
 tests determinism, it does not enforce it) therefore stalls, loudly, from the first judgement that meets such a
-failure: its candidates wait, and nobody pays for them. **The architect recovers** by one revert of the commit that
+failure: its candidates wait, nobody pays for them, and a deal that six runs were spent on so ends at no cost to its member. **The architect recovers** by one revert of the commit that
 brought the program in, on the hive's branch; the next run judges against the tip before it. A failure that was the
 machine's costs the run, and the next run on a sound machine judges again.
 

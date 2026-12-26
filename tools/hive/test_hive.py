@@ -851,8 +851,9 @@ class TestIntegration(Base):
         self.assertEqual(self.w.run(), [], "and it is answered: never read again")
 
     def test_a_judge_whose_machine_is_down_costs_no_candidate_anything(self):
-        """The judge fails on everything, the project's own tip included: that is the machine, not the candidates.
-        No mark, no place lost, nothing of anybody's day used."""
+        """The judge fails on everything, the project's own tip included: that is the machine, not the candidates. Each
+        run marks the one candidate the judging stopped on (« none »), the least marked first, so that no candidate pays
+        for the breakdown and both are judged once the machine is back."""
         bob = self.w.fork("bob", 102)
         self.alice.submit("toy-0001")
         bob.write("src/b.c", "int b;\n").commit().marker("toy-0002").push()
@@ -863,10 +864,14 @@ class TestIntegration(Base):
             raise OSError("no container runtime")
 
         for _ in range(hive.UNANSWERED_RUNS + 2):
-            self.assertEqual([o["result"] for o in self.w.run(down)], ["skipped", "skipped"])
-            self.assertEqual(self.w.started, [], "the judging step does not say it stopped on a candidate")
-        self.assertEqual(self.w.events(), [])
+            self.assertEqual([(o["result"], o.get("kind")) for o in self.w.run(down)], [("error", "none"), ("skipped", None)])
+            self.assertEqual(len(self.w.started), 1, "the judging step says the one candidate it stopped on")
+        self.assertEqual({(e["type"], e["kind"]) for e in self.w.events()}, {("error", "none")})
+        self.assertEqual([[e["task"] for e in self.w.events()].count(task) for task in ("toy-0001", "toy-0002")],
+                         [(hive.UNANSWERED_RUNS + 2) // 2] * 2, "each in its turn")
         self.assertEqual(len(calls), 2 * (hive.UNANSWERED_RUNS + 2), "one candidate and one check of the machine per run")
+        config, _, ledger = self.w.load()
+        self.assertEqual([ledger.standing(member, hive.now(), config)[1] for member in (101, 102)], [None, None], "nobody waits for it")
         self.assertEqual(sorted(o["result"] for o in self.w.run()), ["accepted", "accepted"], "judged once the machine is back")
 
     def test_a_candidate_the_judging_stopped_on_six_times_ends_at_no_cost_to_its_member(self):
@@ -7205,7 +7210,8 @@ class TestDealing(Base):
         """When the judge fails on a candidate and then on the project's own tip, nothing more is judged, and no
         candidate pays for it: neither when the judge was down from the start of the run, nor when it had answered
         for a candidate earlier in the run and fails from the next one on (which of the two left it failing, the
-        hive cannot tell). What was accepted before is integrated. The run says that its judge failed on the tip."""
+        hive cannot tell). The one it stopped on is marked « none », which is no fault of its own. What was accepted
+        before is integrated. The run says that its judge failed on the tip."""
         state = {"broken": False}
 
         def judge(base, candidate, task, tip, commit):
@@ -7229,11 +7235,51 @@ class TestDealing(Base):
         second = self.hold(self.alice, "toy-0001")[0]
         self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* LEAVES THE JUDGE FAILING */\n", deal=second)
         outcomes, down = run("12:00:00", broken=True)
-        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "skipped"), ("alice", "skipped")], True))
-        self.assertEqual((self.w.events(), self.w.load()[2].marks("toy-0001", self.alice.id, second)), ([], []))
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "error"), ("alice", "skipped")], True))
+        marks = lambda: [self.w.load()[2].marks(*held) for held in (("toy-0002", self.bob.id, first), ("toy-0001", self.alice.id, second))]  # noqa: E731
+        self.assertEqual(marks(), [[("none", False)], []])
+        with self.at("12:30:00"):  # (a run whose candidates reach no judge: nothing changes)
+            self.assertEqual([c["login"] for c in self.w.plan()["queue"]], ["alice", "bob"], "the one it stopped on goes after the other")
         outcomes, down = run("13:00:00")
-        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "accepted"), ("alice", "skipped")], True))
-        self.assertEqual((self.w.load()[2].marks("toy-0001", self.alice.id, second), self.w.deals()["toy-0001"]), ([], ("alice", "live")))
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("alice", "error"), ("bob", "skipped")], True))
+        outcomes, down = run("14:00:00")
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "accepted"), ("alice", "error")], True))
+        self.assertEqual((marks()[1], self.w.deals()["toy-0001"]), ([("none", False)] * 2, ("alice", "live")))
+
+    def test_a_candidate_the_judging_goes_down_on_goes_after_the_others_and_ends_at_no_cost(self):
+        """A fault the judge finds on the tip's side for one task alone (a unit whose reference fails, say) stops the
+        judging at that task's candidate, and at no other. The candidate, whose deal is the oldest, heads one run and
+        not the next: the other is judged there, and what is dealt after it too. Its member is charged nothing, whatever
+        the number of runs: after six its deal ends without an answer (not_answered), and the runs go on without it."""
+        judged = []
+
+        def judge(base, candidate, task, tip, commit):
+            if task["id"] == "toy-0002":
+                return {"code": 2, "fault": "tip"}
+            judged.append(task["id"])
+            return {"code": 0, "report": {"gain": 0.0, "outputs_compared": 1}}
+
+        def run(clock):
+            with self.at(clock):
+                self.w.plan()
+                self.w.record()
+                return {o["login"]: (o["result"], o.get("kind") or o.get("reason")) for o in self.w.apply(self.w.judge(judge)[0])[0]}
+
+        first = self.hold(self.bob, "toy-0002")[0]  # the older deal: judged first
+        self.bob.attempt("toy-0002", first)
+        second = self.hold(self.alice, "toy-0001")[0]
+        self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* a change */\n", deal=second)
+        self.assertEqual(run("12:00:00"), {"bob": ("error", "none"), "alice": ("skipped", None)})
+        self.assertEqual(run("12:10:00"), {"alice": ("accepted", None), "bob": ("error", "none")}, "the other candidate is judged")
+        self.assertEqual(judged, ["toy-0001"])
+        for n in range(2, hive.UNANSWERED_RUNS):
+            self.assertEqual(run(f"12:{n}5:00"), {"bob": ("error", "none")})
+            self.assertEqual(self.w.deals()["toy-0002"], ("bob", "live"), "it keeps its task meanwhile")
+        self.assertEqual(run("13:10:00"), {"bob": ("refused", "not_answered")}, "and it is answered")
+        config, _, ledger = self.w.load()
+        with self.at("13:10:00"):
+            self.assertEqual(ledger.standing(self.bob.id, hive.now(), config)[:2], (1, None), "no wait, no rank lost")
+        self.assertEqual((run("13:20:00"), self.w.notes["down"]), ({}, False), "the next run is sound")
 
     def test_the_run_says_the_judges_own_reason_for_the_tip_against_itself_alone(self):
         """When the judge fails on the tip against itself, the run's log says the reason the judge wrote in its report (a
@@ -7264,8 +7310,8 @@ class TestDealing(Base):
     def test_a_judge_that_finds_the_tip_at_fault_charges_nobody_and_stops_the_judging(self):
         """A failure to judge (2) whose answer says, as the judge's own report says it, that the failure is the tip's own
         doing (`"fault": "tip"`) is taken as the judge failing on the project's own tip: nothing more is judged in the
-        run, the candidate it was on gets no mark, the tip is not asked about (the judge has said), and the run says its
-        judge failed on the tip. Without the field a 2 is as before: the tip itself passes, a mark on the candidate; it
+        run, the candidate it was on is marked « none » (no fault of its own), the tip is not asked about (the judge has
+        said), and the run says its judge failed on the tip. Without the field a 2 is as before: the tip itself passes, a mark on the candidate; it
         fails, the judging stops. In an answer of 0 or 1 the field changes nothing, and no answer kept holds it."""
         said = {"candidate": None, "tip": 0}
         asked_about_the_tip = []
@@ -7288,9 +7334,10 @@ class TestDealing(Base):
         dealt = self.hold(self.alice, "toy-0001")[0]
         self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* a change */\n", deal=dealt)
         marks = lambda: self.w.load()[2].marks("toy-0001", self.alice.id, dealt)  # noqa: E731
-        # the tip at fault: down, no mark, no question about the tip, nothing kept
+        # the tip at fault: down, no question about the tip, no answer kept
         verdicts, outcomes, down = run("12:00:00", {"code": 2, "fault": "tip"})
-        self.assertEqual((verdicts, outcomes, down, marks(), asked_about_the_tip), ({}, {"alice": ("skipped", None)}, True, [], []))
+        self.assertEqual((verdicts, outcomes, down, marks(), asked_about_the_tip),
+                         ({}, {"alice": ("error", "none")}, True, [("none", False)], []))
         self.assertEqual(self.w.deals()["toy-0001"], ("alice", "live"))
         # a field of another spelling, or none: as before; the tip itself passes, a mark on the candidate
         for clock, candidate in (("13:00:00", {"code": 2}), ("14:00:00", {"code": 2, "fault": "Tip"})):
@@ -7298,10 +7345,10 @@ class TestDealing(Base):
                 verdicts, outcomes, down = run(clock, candidate)
                 self.assertEqual((outcomes, down, asked_about_the_tip), ({"alice": ("error", "judge")}, False, ["toy-0001"]))
                 self.assertNotIn("fault", json.dumps(verdicts))
-        self.assertEqual(len(marks()), 2)
-        # without the field, and the tip itself fails: the judging stops, no mark
+        self.assertEqual(marks(), [("none", False)] + [("judge", False)] * 2)
+        # without the field, and the tip itself fails: the judging stops, and no third mark counts against the candidate
         verdicts, outcomes, down = run("15:00:00", {"code": 2}, tip=2)
-        self.assertEqual((outcomes, down, len(marks())), ({"alice": ("skipped", None)}, True, 2))
+        self.assertEqual((outcomes, down, marks()[3:]), ({"alice": ("error", "none")}, True, [("none", False)]))
         # in a refusal the field changes nothing: refused by the judge, its deal over
         verdicts, outcomes, down = run("16:00:00", {"code": 1, "fault": "tip"})
         self.assertEqual((outcomes, down, asked_about_the_tip), ({"alice": ("refused", "judge_refused")}, False, []))

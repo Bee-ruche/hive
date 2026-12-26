@@ -667,7 +667,8 @@ the hive runs those git commands with an empty attribute source.
   project it is told about (its repository, as the user's prompt names it) and reads nothing of any other.
 - **A failure to judge is the candidate's doing only if the machine works and the tip is sound.** When the judge
   fails on a candidate, the hive asks it about the project's own tip against itself. If that fails too, the machine
-  is down: the run stops judging and no candidate pays for the breakdown. If it passes, the failure is counted
+  is down: the run stops judging and no candidate pays for the breakdown; the one it was on is marked as one the
+  judging stopped on, and the next run begins with the others ("What holds over time"). If it passes, the failure is counted
   against the deal, whose candidate is judged again at the next run, three times at most. A judge may also say, in
   its answer, that its failure is on the tip's side (`"fault": "tip"`: a kind that measures the tip in the same
   judgement as the candidate, before anything of the candidate's runs, takes it from the report its judge wrote;
@@ -677,12 +678,14 @@ the hive runs those git commands with an empty attribute source.
   statements did not compile or did not hold the task's statement as a theorem, before the candidate's file is judged;
   each is taken as the tip's, not as
   proof that its code is wrong): the hive then does as when the judge fails on the tip itself, without asking it: the run stops
-  judging, the candidate it was on pays nothing, and the log says that the judge found the fault on the tip's side,
-  and for which task. The field is read on a failure to judge alone, in that one spelling; a kind that never writes it
+  judging, the candidate it was on pays nothing and is marked the same way, and the log says that the judge found the
+  fault on the tip's side, and for which task. The field is read on a failure to judge alone, in that one spelling; a kind that never writes it
   is answered as before. A run whose judge failed on the project's own tip, or found it at fault, ends as a failure
   once everything it could decide is written, so that a person sees it: the machine may be down, or the tip itself
-  may no longer pass the project's check. A project whose tip is at fault stalls, its candidates waiting, until its
-  maintainers mend the tip (a revert of the commit that brought the fault in).
+  may no longer pass the project's check. A project whose tip is at fault for every task stalls until its
+  maintainers mend the tip (a revert of the commit that brought the fault in): its candidates wait, each run spent on one
+  of them in turn, and a deal that six runs were spent on so ends at no cost to its member. Where the fault shows for one task alone,
+  the others' candidates are judged first.
 - **A measure accepts no candidate alone, whatever the project and whatever its judge.** A judge gives measures (a
   gain, a count) and proofs. A proof is a figure named `sure_<measure>`: 1 when the judge saw, by a comparison it
   made from outside the two programs and beyond its noise, that the candidate is better, else 0. A task may add a
@@ -1139,21 +1142,24 @@ What makes them hold:
 - **Not being answered never keeps a place.** Each run the hive spends on a candidate without an answer is
   recorded as a *mark*: the judge failed on it (`judge`), the project's repository declined it (`push`), the hive
   could not derive it (`hive`), or the judging stopped while it was on it (`none`: the judging step says which
-  commit it starts on before it starts). A candidate the judging never reached is not marked: nobody pays for the
-  time the others used up. A marked candidate goes after the unmarked ones; those the project declined go last,
-  and nothing more is judged in the run once one of them is accepted.
+  commit it starts on before it starts; the job was stopped there, or the judge failed there and then on the project's
+  own tip, or said that the fault was the tip's). A candidate the judging never reached is not marked: nobody pays for the
+  time the others used up. A marked candidate goes after the unmarked ones, those with the fewest marks first; those the
+  project declined go last, and nothing more is judged in the run once one of them is accepted.
 - **Marks end in an answer**, and are counted for the deal, not for the commit. Three marks that are the
   candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works, the
   hive could not derive it while it can still do all of that for the project's own tip (a failure that is only
   slowness is never counted), or the project's repository declined it right after another push of the same run
   landed, or with GitHub's words that its content is why (a secret its scanning found, a file too large). Six runs without an answer for any other cause (the judging stopped
-  while on it; the project declines every push), and the deal is closed at no cost to its member. Taking a
+  while on it, the judge's machine down or the tip at fault included; the project declines every push), and the deal is closed
+  at no cost to its member. Taking a
   candidate away before its third failure and putting another in its place starts nothing afresh. And a candidate
   that git itself cannot read as it is written is refused at once.
 - **The judging has a time allowed** (four hours by default): no judgement is started that could end after it, and
   the answers are saved as they come, so that a judging job that is stopped leaves what it had.
 - **The hive's own faults cost members nothing.** A fork GitHub would not let the hive read decides nothing. The
-  judge's machine down, or the hive unable to derive even the project's own tip, marks nobody. What the judge ran
+  hive unable to derive even the project's own tip marks nobody; the judge's machine down marks the one candidate the
+  judging stopped on, at no cost: a `none` never counts among the three that refuse a candidate. What the judge ran
   on and the hive could not use is judged again.
 - **The state survives a run that stops**: its files are written whole or not at all, one cut short is read as
   empty, a ledger line cut short is removed before anything is added, and a line of one run is recorded once
