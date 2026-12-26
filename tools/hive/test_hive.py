@@ -1923,6 +1923,30 @@ class TestStructure(Base):
         world.fork("alice", 101).write("src/old name.c", "int older;\n").commit().marker("toy-0002").push()
         self.assertEqual(self.one(world.run())["result"], "accepted", "a file that already has such a name can still be changed")
 
+    def test_a_name_a_contribution_adds_is_one_every_disk_holds(self):
+        """A name Windows keeps for a device (aux.c, NUL, com1.txt), and one that differs from another name of its folder
+        by its case alone, are names a Linux disk holds and a Windows or a macOS disk does not (names_not_held): once
+        integrated, no clone on those disks would hold the tip. A candidate that adds one is refused, a folder as a
+        file; the names the project itself holds stay the project's."""
+        for paths in (("src/aux.c",), ("src/NUL",), ("src/Com1.txt",), ("src/lpt9.tar.gz",), ("src/con/x.c",), ("src/A.c",), ("Src/b.c",),
+                      ("src/new.c", "src/New.c")):
+            with self.subTest(paths):
+                world = World(tempfile.mkdtemp(dir=self.tmp.name))
+                alice = world.fork("alice", 101)
+                for path in paths:
+                    alice.write(path, "int x;\n")
+                alice.commit().marker("toy-0002").push()
+                result = self.one(world.run())
+                self.assertEqual((result["result"], result.get("reason")), ("refused", "bad_path"))
+        world = World(tempfile.mkdtemp(dir=self.tmp.name))
+        for path in ("src/aux.c", "src/Notes.md", "src/notes.md"):
+            world.upstream_commit(path, "the project's own\n")
+        world.fork("alice", 101).write("src/aux.c", "int changed;\n").write("src/console.c", "int c;\n").write("src/com10.h", "int h;\n") \
+            .commit().marker("toy-0002").push()
+        self.assertEqual(self.one(world.run())["result"], "accepted",
+                         "a file of the project's that has such a name can still be changed, and names that only begin as a device's are added "
+                         "beside two names of the project's own that differ by their case")
+
     def test_an_added_line_too_long(self):
         self.alice.write("lib.c", LIB + "/*" + "x" * 400 + "*/\n").commit().marker("toy-0001").push()
         self.assertEqual(self.refused("line_too_long")["detail"], {"bytes": 404})

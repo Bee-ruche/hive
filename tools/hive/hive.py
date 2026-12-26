@@ -3024,6 +3024,7 @@ def check_structure(repo, tip_tree, merged_tree, task, config):
     broken; returns the figures (files, lines) otherwise."""
     need_sha(tip_tree), need_sha(merged_tree)
     limits, changed = config["limits"], []
+    folders, beside = {"": merged_tree}, {}  # (the merged tree's folders that changed, by path; the names of those that gain one)
     for old_mode, new_mode, old_sha, new_sha, path in changed_entries(repo, tip_tree, merged_tree, 4 * limits["files"] + 100):
         if not plain_path(path):
             raise Refusal("bad_path")
@@ -3032,6 +3033,21 @@ def check_structure(repo, tip_tree, merged_tree, task, config):
             raise Refusal("protected_path")
         if added and not all(ADDED_PART.match(part) for part in path.split("/")):
             raise Refusal("bad_path")  # a new name is an identifier: later workers read the names they list
+        if new_mode == TREE_MODE:
+            folders[path] = new_sha  # (a folder is listed before what it holds: changed_entries)
+        if added:
+            # And a new name is one that every disk a bee works on holds (names_not_held): no name Windows keeps for a
+            # device (aux.c, NUL, com1.txt), and none that a disk which keeps no case apart reads as another name of its
+            # folder, as the merged tree holds that folder: once integrated, no clone on such a disk would hold the tip.
+            # Asked of the name the candidate adds, never of the project's own names: a folder in which the project
+            # itself holds two names such a disk reads as one was never held there, and the search may end on those two.
+            folder, _, name = path.rpartition("/")
+            if folder not in beside:
+                beside[folder] = [other.encode("utf-8", "surrogateescape") for other in folder_entries(repo, folders[folder])[0]]
+            mine = name.encode()
+            others = [other for other in beside[folder] if other != mine]
+            if names_not_held([mine], "windows") or names_not_held([mine, *others], "macos")[:1] == [mine]:
+                raise Refusal("bad_path")
         if TREE_MODE in (old_mode, new_mode):  # a folder: its files are judged one by one
             if (old_mode not in ("000000", TREE_MODE)) or (new_mode not in ("000000", TREE_MODE)):
                 raise Refusal("special_file")
