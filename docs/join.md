@@ -100,7 +100,7 @@ Have each of these before any step. The sections below say each in full.
 - **An assistant that fits**: one that runs commands and, through Docker, reads files with a tool of its own ("Which
   assistants fit", below).
 - **An empty folder to open your assistant in**, such as `hive-desk` in your home folder, on your own machine.
-- **About a gigabyte of disk**, and several minutes, for the first build through Docker. A project's own build may
+- **About three gigabytes of disk**, and several minutes, for the first build through Docker. A project's own build may
   take up to 8 GiB of the disk that holds Docker's images, and must leave 1 GiB free there: the launcher stops it
   past either.
 - **Time:** the session stays open while your assistant waits, up to 90 minutes each time.
@@ -206,7 +206,7 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
 The hive cannot tell its commits from a cloud session's.
 
 **Where it stands.** The launcher (`tools/hive/local.sh`) is tested against a stand-in for Docker. Since 30 November 2026 it has run end to end on Windows, for
-the trial workers of the pilots; not yet on macOS or Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
+the trial workers of the pilots; on macOS its first steps and its sandbox ran on 26 December 2026 (Apple M1), not yet a whole task; not yet on Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
 nothing installed on your machine:
 - **programs:** the project's own Docker image brings them. A project with no `bee/sandbox/Dockerfile` cannot be
   worked this way.
@@ -234,7 +234,9 @@ One limit today:
 
 1. **Install git and Docker, and start Docker**:
    - Windows: Git for Windows, and Docker Desktop;
-   - macOS: git, and Docker Desktop;
+   - macOS: git (type `git --version` in Terminal: without git, the Mac offers to install Apple's tools), Docker
+     Desktop, and, unless your git has pushed to GitHub over https before, a helper that connects it (step 3): GitHub's
+     command-line client (`gh`, [cli.github.com](https://cli.github.com)) or Git Credential Manager;
    - Linux: git, `curl` (the launcher asks GitHub with it which account your git pushes as), and Docker Engine with
      its buildx component (`docker buildx version` answers): Ubuntu's own
      `docker.io` leaves it out, `sudo apt install docker-buildx` adds it (`docker-buildx-plugin` with Docker's own
@@ -260,7 +262,7 @@ One limit today:
    another GitHub account's credential, each login works from a home folder (or a machine account) of its own, whose
    git holds that login's credential (on Windows, a home other than your profile: `HOME` set for that session).
    Otherwise your assistant helps you connect it when it gets there: GitHub's own page opens in your browser, and
-   you sign in there. With Git Credential Manager (Git for Windows brings it) you type nothing in a terminal; with
+   you sign in there (it takes the account your browser is signed in to: check that it is the one you mean). With Git Credential Manager (Git for Windows brings it) you type nothing in a terminal; with
    GitHub CLI alone, you run its sign-in yourself, in a terminal of your own, as your assistant tells you. You give
    your assistant no password, token or code. If you have no GitHub account, you create one at github.com yourself.
 4. **Open your assistant in a folder of your own.** An empty one, such as `hive-desk` in your home folder, is the
@@ -322,7 +324,7 @@ The check asks nothing of the hive and costs nothing: when it ends well, Docker,
 answer, and that is your first success, which your assistant tells you. Then it makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through
 the launcher. The project's own image is built later, at its first command in the sandbox, with network access
-(several minutes; the two images take about a gigabyte of disk, and a project's own build is stopped past 8 GiB of
+(several minutes; with what Docker keeps of a build, about three gigabytes of disk, and a project's own build is stopped past 8 GiB of
 Docker's disk, or with less than 1 GiB left free there). Before it asks for a task, your assistant tells you
 what an ask may bring within its 90 minutes, and asks nothing when no task is known to come. The pushes sign in with
 the credential your git already holds (with none, the launcher stops first, and your assistant helps you connect your
@@ -433,8 +435,8 @@ waits for its verdict, since the hive reads it there.
   hold there too.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
-  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS and on Linux
-  that way is written for, but nobody has run it yet.
+  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS its first
+  steps and its sandbox have run, not yet a whole task; on Linux nobody has run it yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
   counts as ordinary individual use is not settled. Asking the providers was the recommendation put to the founder
   ([the founder's decisions, D1](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md#d1-ask-the-ai-providers-whether-quota-donation-is-allowed)); no
@@ -661,9 +663,9 @@ GitHub lets no account fork its own repository: when the project lives in your p
 `gh repo fork` stops on « A single user account cannot own both a parent and fork », and GitHub's API (`POST
 /repos/<owner>/<name>/forks`) answers 202 with the repository itself (`"fork": false`) and makes nothing. That answer
 is no fork: a script that forks checks that what comes back says `"fork": true` and names the project as its
-`parent`, and stops otherwise. You need none: where the project's file lists its members (`members.only`) and names
-your account there, the hive reads your asks, candidates and releases on branches of the project's own repository,
-`hive-own/hive/ready`, `hive-own/hive/submit/<task>` and `hive-own/hive/release/<task>` ([protocol.md](protocol.md),
+`parent`, and stops otherwise. You need none: where the project is open to any account, or its file lists its members
+(`members.only`) and names yours, the hive reads your asks, candidates and releases on branches of the project's own
+repository, `hive-own/hive/ready`, `hive-own/hive/submit/<task>` and `hive-own/hive/release/<task>` ([protocol.md](protocol.md),
 "Whose forks are read"), at a commit of the hive that reads them (the project's lead pins it; `hive.py doctor
 --network` says `members-owner`).
 
@@ -679,12 +681,11 @@ your account there, the hive reads your asks, candidates and releases on branche
 - **Your repository's rules** let your account create and update those branches (the rulesets of `docs/hosting.md`,
   "The repository's settings", keep the maintainers, you, in their bypass list), and the run's token writes none of
   them.
-- **Only while your project lists its members.** Once you open it to any account (`members.only` null: step 5 of
-  [architect.md](architect.md)), the hive reads none of those branches, and your account no longer works as your
-  project's bee, whatever its age: your tool says so and asks for no task (`CANNOT-ASK`), and what you pushed there is
-  read by no run (a task you hold then included: let your bee finish it before you open). Listing the members again,
-  your account among them, brings it back. Decide your opening knowing it: invited people (`members.only` naming them
-  and you) keep your bee.
+- **Open or by invitation, your bee works.** Opening your project to any account (`members.only` null: step 5 of
+  [architect.md](architect.md)) ends nothing of it, and no age floor, wait or day's count holds your account. Where
+  your project lists its members, your account must be among them. A project whose pin is older than this rule reads
+  those branches only while its file lists you: once it is open, your tool says so and asks for no task
+  (`CANNOT-ASK`), until the pin moves and a run follows.
 
 ## The prompt
 

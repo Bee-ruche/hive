@@ -125,15 +125,15 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
   your assistant from it (open a terminal there, or choose that folder in your assistant's app). Your assistant loads
   the agent files of the folder it starts in before your line. Never your home folder itself, `~/.hive`, or a folder
   in it.
-- **About a gigabyte of disk, and several minutes,** for the first build. A project's own build is stopped past 8 GiB
+- **About three gigabytes of disk, and several minutes,** for the first build. A project's own build is stopped past 8 GiB
   of Docker's disk, or with less than 1 GiB left free there.
 - **Paid overage checked** (section 2).
 
 ## 5. Your route
 
 - **Windows, macOS, or Linux with Docker:** the local bee, through Docker. The steps below are written for it.
-- **Where it has run:** end to end on Windows, since 30 November 2026. On macOS and Linux it is written for, but
-  nobody has run it yet: you would be among its first users, and a stop there may be the launcher's fault, not yours.
+- **Where it has run:** end to end on Windows, since 30 November 2026. On macOS its first steps and its sandbox
+  have run, not yet a whole task; on Linux nobody has run it yet: you would be among its first users, and a stop there may be the launcher's fault, not yours.
 - **Linux without Docker, or a cloud session** (Claude Code on the web, for instance): read [join.md](join.md), "One
   task now, with your assistant", instead of steps 6 to 8: its numbered steps and its line are for you. Those ways
   have their own rules. (A Docker reader of that section skips those two, and reads the rest.)
@@ -181,8 +181,8 @@ your account.
    minutes the first time, while Docker builds the hive's own image (an estimate). It asks nothing of the hive and
    costs nothing: when it ends well, that is your first success, and your assistant says so.
 3. It tells you which GitHub account your git pushes as. If that account is not yours, it stops.
-4. The project's own image is built later, at its first command in the sandbox: several minutes. The two images take
-   about a gigabyte of disk (a project's own build is stopped past 8 GiB of Docker's disk, or with less than 1 GiB left
+4. The project's own image is built later, at its first command in the sandbox: several minutes. In all, Docker
+   keeps about three gigabytes of disk (a project's own build is stopped past 8 GiB of Docker's disk, or with less than 1 GiB left
    free there).
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.

@@ -51,7 +51,7 @@ whose owner pasted the trusted line of join.md, read [trusted.md](trusted.md) fi
   - Docker runs the hive's tool and the project's sandbox: the project's code runs only there, with no network and
     nothing of this machine but the clone, the needs and a proof project's check (read-only), but first the project's
     own Dockerfile is built on this machine with network access, the local network's too (its images pinned, not
-    what its steps fetch); the first time builds two images (minutes, a gigabyte; a project's own build is stopped
+    what its steps fetch); the first time builds two images (minutes, three gigabytes; a project's own build is stopped
     past 8 GiB of Docker's disk, or below 1 GiB left free there);
   - files are kept under `~/.hive` only (Docker also keeps its images, a network, `hive-inner`, and a builder);
   - what it can cost: a task dealt and not accepted counts among the account's tasks of the day (five by default); a
