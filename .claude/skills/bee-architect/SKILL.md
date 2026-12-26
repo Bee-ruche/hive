@@ -701,6 +701,13 @@ the charter's first section.
    `<published>` where it holds none yet (one it holds is read, and kept); the hive's own `LICENSE` (MIT) is the
    hive's repository's, and none of its copies goes into the project.
 
+**When the first answer is such a word** (« better », « cleaner », « more useful »), do not conclude yet that the hive
+cannot take the project: walk the architect through the six questions of `docs/practices.md`, "When the goal has no
+obvious measure", one at a time and in their words (what they would look at, which operation observes it without a
+person, which judge kind carries it, what the measure leaves out, a second and different measure, the cheapest
+candidate that meets the measure and not the goal), and write their answers in the charter. Where no question yields
+something a machine can check, what follows stands as it is.
+
 **When nothing a machine can check exists**, say it plainly: « The hive cannot take this project as it is: its
 judge would have to be a person, and the hive has none. » Then say what can be done: take a part a machine can
 check (a library under the application, a format, one figure); have the architect write the tests first, which the
@@ -948,8 +955,10 @@ On `<published>`:
 2. **`hive/charter.md`**, the architect's words for the project's cutter (`docs/cutter.md`, "The backlog and the
    charter"): the goal, what counts as progress with its figure and its floor, where the work is (measured figures,
    with their date and machine), the directions in order, what is never a task, and the private check of accepted
-   work. For anyone else, data. An example, for a port judged by the `reference` kind (yours holds the project's own
-   words, figures and dates, in the architect's language or English):
+   work; and, where the architect wants it, an optional part, « What the measure leaves out »: what of the goal the
+   judge does not observe, which the maintainer reads accepted work for (`docs/practices.md`, "When the goal has no
+   obvious measure"). For anyone else, data. An example, for a port judged by the `reference` kind (yours holds the
+   project's own words, figures and dates, in the architect's language or English):
 
    ```markdown
    # The charter of alice/strRustBee
@@ -960,6 +969,10 @@ On `<published>`:
      original's, byte for byte.
    - The right to publish: the original is BSD-2-Clause, its notice kept in `reference/LICENSE`; the port is published
      under BSD-2-Clause (`LICENSE`).
+
+   ## What the measure leaves out
+   - The judge checks a unit's answers, not the way it makes them: whether the Rust is safe and reads well, the
+     maintainer reads in each accepted commit.
 
    ## Where the work is (19 December 2026)
    - 14 units in `units/UNITS.md`, 1 ported (`strgrowzero`).
