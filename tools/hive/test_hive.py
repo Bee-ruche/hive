@@ -40772,7 +40772,7 @@ class TestTheRevert(unittest.TestCase):
         P, S = self.P, self.accepted
         base = {f"GET repos/{P}": {"default_branch": "stable", "permissions": {"push": True}}, f"GET repos/{P}/contents/hive/project.json?ref=stable": {"branch": "main"},
                 f"GET repos/{P}/branches/stable": {"commit": {"sha": self.base}},
-                f"GET repos/{P}/pulls?state=open&base=main&head=Bee-ruche:revert/{S}&per_page=100": []}
+                f"GET repos/{P}/pulls?state=all&base=main&head=Bee-ruche:revert/{S}&per_page=100": []}
         base.update(more)
         (self.tmp / "world.json").write_text(json.dumps(base))
 
@@ -40830,8 +40830,21 @@ class TestTheRevert(unittest.TestCase):
         self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
 
     def test_it_reverts_nothing_once_the_hives_branch_moved_and_opens_one_pull_request(self):
-        self.world(**{f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:revert/{self.accepted}&per_page=100": [{"number": 7}]})
+        listed = f"GET repos/{self.P}/pulls?state=all&base=main&head=Bee-ruche:revert/{self.accepted}&per_page=100"
+        closed = {"number": 6, "state": "closed", "merged_at": None}
+        self.world(**{listed: [closed, {"number": 7, "state": "open", "merged_at": None}]})
         self.assertEqual(self.revert(), (0, f"DONE revert pr=7 commit={self.accepted}: its pull request is open: the person merges it"))
+        self.world(**{listed: [closed]})
+        self.assertEqual(self.revert(), (10, f"PERSON revert pr=6 commit={self.accepted} state=closed: a person closed its pull request: no other is opened "
+                                             "for this commit"))
+        released = self.home / ".hive/controller/bee-ruche__toy.released" / self.accepted
+        released.parent.mkdir()
+        released.write_text("")
+        self.world()
+        self.assertEqual(self.revert(), (2, f"REFUSED revert commit={self.accepted} state=released: the person read this commit and released it "
+                                            "(controller.sh release): nothing to revert"))
+        released.unlink()
+        self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
         self.world()
         (self.work / "more.c").write_text("int y;\n")
         sh("git", "add", "-A", cwd=self.work)
@@ -40839,6 +40852,8 @@ class TestTheRevert(unittest.TestCase):
         sh("git", "push", "--quiet", str(self.upstream), "main", cwd=self.work)
         code, said = self.revert()
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON revert commit={self.accepted} state=moved"))
+        self.world(**{listed: [{**closed, "merged_at": "2026-11-12T10:00:00Z"}]})
+        self.assertIn("state=moved", self.revert()[1], "a revert that was merged is none a person closed: the branch says what stands")
         self.assertEqual(sh("git", "branch", "--list", "revert/*", cwd=self.upstream).stdout.strip(), "", "nothing pushed")
 
     def test_a_question_github_does_not_answer_is_a_wait_and_one_it_refuses_a_cannot(self):
