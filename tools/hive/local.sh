@@ -2587,13 +2587,18 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   # Where a command in the sandbox may have run and the record of the start stands (a command that was stopped: links_left
   # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss nothing
   # is set aside and the mark stays, the code is 4 and LINKS_MISS says what was found: the caller stops. (With no record
-  # of a start there is none to remove: the next start removes what the tip does not hold.)
-  local list_user="$OWNER_IDS"
+  # of a start there is none to remove: the next start removes what the tip does not hold. Nor under the record of a
+  # task that ended, which a stop leaves as it is, left_stop: held there, a miss would stop every later command.)
+  local list_user="$OWNER_IDS" first="" held=""
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   [ "$2" != made ] || restore_writable
   ASIDE_WHEN="$1" ASIDE_FATE="${3:-out of the clone the assistant reads}"
   clone_listing "$list_user" "$1"
   if [ "$2" = made ] && [ -f "$STARTED" ]; then
+    IFS= read -r first < "$STARTED"
+    case "$first" in "ENDED "*) ;; *) held=1 ;; esac
+  fi
+  if [ -n "$held" ]; then
     links_held || { rm -f "$LISTED" "$LISTED.tip"; LISTED=""; return 4; }
   else
     protected_listed

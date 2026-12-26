@@ -1524,7 +1524,14 @@ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login 
 check "the next command holds the links first: the stop that names the link, the start's record removed, nothing run, the mark gone as it leaves" eval \
   'refused 3 "STOP: the clone holds a link that leads out of the clone, or one below another link (leak)" && ! ran tool \
    && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
-rm -f "$CLONE/leak"
+# Under the record of a task that ended, which no stop removes, the links are not held (nothing is read of the clone
+# under it, and a miss there would stop every later command): the mark of a stopped command is cleared as before.
+echo "ENDED submit toy-0001" > "$HOME/.hive/started/Bee-ruche/toy"
+mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the mark of a stopped command under the record of a task that ended: the links not held, the mark cleared, that record kept, the command run" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ -L "$CLONE/leak" ] && [ ! -e "$PUT_BACK_MARK" ] && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "ENDED submit toy-0001" ]'
+rm -f "$CLONE/leak" "$HOME/.hive/started/Bee-ruche/toy"
 # A container that outlives its client, its command ended well (or killed before Docker made it, and made after): looked
 # for by its name once more after the run, removed by its id and waited for before the clone is listed.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
