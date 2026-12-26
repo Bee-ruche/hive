@@ -247,6 +247,20 @@ copy_in() {  # copy_in FILE NAME: a plain file of this machine, at most FILE_BYT
   [ "$(wc -c < "$work/in/$2" | tr -d ' ')" -le "$FILE_BYTES" ] || refused "a file given is larger than the hive reads ($FILE_BYTES bytes)"
 }
 
+bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a fetch, a push or a Docker that hangs blocks no later call)
+  local seconds_="$1" pid_ waited_=0 q_
+  shift
+  "$@" < /dev/null &
+  pid_=$!
+  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
+    [ $((waited_ % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
+    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
+    waited_=$((waited_ + 1))
+  done
+  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
+  wait "$pid_"
+}
+
 # The hive: the clone this script runs from, at its commit, which the container takes from GitHub; its image built here.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P)" || line CANNOT "" "the hive's clone this script runs from cannot be found" 2
 hive_commit="$(git -C "$here" rev-parse --verify --quiet 'HEAD^{commit}')" && [[ "$hive_commit" =~ ^[0-9a-f]{40}$ ]] \
@@ -254,20 +268,29 @@ hive_commit="$(git -C "$here" rev-parse --verify --quiet 'HEAD^{commit}')" && [[
 docker="$(command -v docker)" || line CANNOT "" "docker is not on this PATH" 2
 case "$docker" in /*|[A-Za-z]:*) ;; *) line CANNOT "" "docker is not found at a whole path on this PATH" 2 ;; esac
 # Docker's own context (~/.docker/config.json may name one): this machine's daemon alone.
-endpoint="$("$docker" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null | head -n 1)" || endpoint=""
+DOCKER_SECONDS=60 BUILD_SECONDS=1800  # (a question to Docker, and the image's build: a Docker that hangs holds no call past them)
+bounded "$DOCKER_SECONDS" "$docker" context inspect --format '{{.Endpoints.docker.Host}}' > "$work/context" 2>/dev/null
+[ $? != 124 ] || line CANNOT "" "Docker did not answer within $DOCKER_SECONDS seconds: start it again, then call again" 2
+endpoint="$(head -n 1 "$work/context")"
 case "$endpoint" in ""|unix://*|npipe://*) ;; *) refused "Docker's current context names a daemon that is not this machine's own" ;; esac
 image="hive-tool:$(git -C "$here" rev-parse HEAD:tools/hive/Dockerfile 2>/dev/null)"
 [[ "$image" =~ ^hive-tool:[0-9a-f]{40}$ ]] || line CANNOT "" "the hive's clone holds no tools/hive/Dockerfile" 2
 
 tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files, as one tar on the container's standard input,
   # run in the tool image; its standard output to OUT, the rest to ERR; sets code (13 → 3, 14 → 4, out of its time → 4)
-  local script="$1" out="$2" err="$3" name pid elapsed q_
+  local script="$1" out="$2" err="$3" name pid elapsed q_ ended
   shift 3
   printf '%s\n' "$script" > "$work/in/run.sh"
   tar -c -f "$work/in.tar" -C "$work/in" . 2>/dev/null || line CANNOT "" "the container's input could not be put together" 2
-  "$docker" image inspect "$image" > /dev/null 2>&1 \
-    || git -C "$here" show HEAD:tools/hive/Dockerfile | "$docker" build --tag "$image" - > "$notes/build.txt" 2>&1 \
-    || line CANNOT "" "the hive's tool image could not be built: $(tail -n 3 "$notes/build.txt" 2>/dev/null | tr -c ' -~' ' ' | cut -c1-300) (all of it: $notes/build.txt)" 2
+  bounded "$DOCKER_SECONDS" "$docker" image inspect "$image" > /dev/null 2>&1; ended=$?
+  [ "$ended" != 124 ] || line CANNOT "" "Docker did not answer within $DOCKER_SECONDS seconds: start it again, then call again" 2
+  if [ "$ended" != 0 ]; then
+    git -C "$here" show HEAD:tools/hive/Dockerfile > "$work/Dockerfile" 2>/dev/null || line CANNOT "" "the hive's clone holds no tools/hive/Dockerfile" 2
+    # (exec: the bound kills docker itself, whose input the recipe is)
+    bounded "$BUILD_SECONDS" "$BASH" -c 'exec "$1" build --tag "$2" - < "$3"' build "$docker" "$image" "$work/Dockerfile" > "$notes/build.txt" 2>&1; ended=$?
+    [ "$ended" != 124 ] || line CANNOT "" "the hive's tool image was not built within $BUILD_SECONDS seconds, and its build was stopped (all it said: $notes/build.txt): call again, once Docker and the network answer" 2
+    [ "$ended" = 0 ] || line CANNOT "" "the hive's tool image could not be built: $(tail -n 3 "$notes/build.txt" 2>/dev/null | tr -c ' -~' ' ' | cut -c1-300) (all of it: $notes/build.txt)" 2
+  fi
   local environment=()
   while [ $# -gt 0 ]; do environment+=(-e "$1"); shift; done
   name="hive-cutter-$$-$RANDOM$RANDOM"
@@ -512,19 +535,6 @@ read_pull() {  # sets pull and head from the file, or leaves them empty
   said="$(head -c 100 "$pull_file")"
   [[ "$said" =~ ^([1-9][0-9]{0,9}|pending)\ ([0-9a-f]{40})$ ]] || line CANNOT "" "$pull_file is not of the shape this script writes" 2
   pull="${BASH_REMATCH[1]}" head="${BASH_REMATCH[2]}"
-}
-bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a fetch or a push that hangs blocks no later call)
-  local seconds_="$1" pid_ waited_=0 q_
-  shift
-  "$@" < /dev/null &
-  pid_=$!
-  while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
-    [ $((waited_ % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
-    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
-    waited_=$((waited_ + 1))
-  done
-  if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
-  wait "$pid_"
 }
 read_pull
 

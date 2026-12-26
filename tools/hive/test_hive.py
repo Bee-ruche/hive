@@ -38385,13 +38385,16 @@ fake = os.environ["FAKE"]
 args = sys.argv[1:]
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
+if args[:1] == [os.environ.get("FAKE_HANG")]:  # (a Docker that does not answer)
+    time.sleep(300)
 if args[:2] == ["context", "inspect"]:
     print(os.environ.get("FAKE_CONTEXT", "npipe:////./pipe/docker_engine"))
     sys.exit(0)
 if args[:2] == ["image", "inspect"] and os.environ.get("FAKE_NO_IMAGE"):
     sys.exit(1)
 if args[:1] == ["build"]:
-    sys.stdin.buffer.read()
+    with open(os.path.join(fake, "recipe"), "wb") as f:
+        f.write(sys.stdin.buffer.read())
     print("Step 1/1 : FROM scratch\nERROR: failed to solve: no space left on device")
     sys.exit(int(os.environ.get("FAKE_BUILD_FAIL", "0")))
 if args[:1] != ["run"]:
@@ -39079,6 +39082,27 @@ sys.exit(int(mode("code", "0")))
         self.assertEqual((code, said.split(":")[0]), (10, f"PERSON cut pr=40 commit={cut} state=shape-unread"), "merged, but not read back: a person's")
         self.assertIn("merged as " + "d" * 40, said)
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/pull").exists())
+
+    def test_a_docker_that_hangs_holds_no_call_past_its_bound(self):
+        """Docker's context, the question whether the tool image is here, and its build are each bounded, as the container and
+        git's fetch and push are: past it, Docker's client is killed and the call says CANNOT and gives its lock back. A
+        context that does not answer is never taken for this machine's own."""
+        script = self.hive / "tools/hive/cutter.sh"
+        text = script.read_text()
+        self.assertIn("DOCKER_SECONDS=60 BUILD_SECONDS=1800 ", text)
+        script.write_text(text.replace("BUILD_SECONDS=1800 ", "BUILD_SECONDS=40 "))  # (rounds of a twentieth of a second: quick_sleep)
+        for asked, words in (("context", "Docker did not answer within 60 seconds"), ("image", "Docker did not answer within 60 seconds"),
+                             ("build", "the hive's tool image was not built within 40 seconds, and its build was stopped")):
+            with self.subTest(asked=asked):
+                started = time.monotonic()
+                code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), quiet=False,
+                                      more={"FAKE_HANG": asked, **({"FAKE_NO_IMAGE": "1"} if asked == "build" else {})})
+                self.assertEqual((code, said[:len(words) + 12]), (2, f"CANNOT cut: {words}"), said)
+                self.assertLess(time.monotonic() - started, 60, "killed past its bound")
+                self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/lock").exists(), "its lock given back")
+        self.assertEqual(self.docker_runs(), [], "no container run")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), more={"FAKE_NO_IMAGE": "1"}, lines=3)
+        self.assertEqual((code, (self.tmp / "recipe").read_text()), (0, "FROM scratch\n"), "built from the recipe at the hive's commit, then run")
 
     def test_a_container_past_its_time_is_killed(self):
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), "--timeout", "2", more={"FAKE_SLEEP": "30"}, quiet=False)
