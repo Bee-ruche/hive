@@ -2599,6 +2599,19 @@ launch status --project Bee-ruche/toy
 check "refused: status with no --login, before any container" eval 'refused 2 "local.sh status takes --login" && nothing_ran'
 launch status --project Bee-ruche/toy --login "not a login"
 check "refused: status with a --login of another shape" eval 'refused 2 "local.sh status takes --login" && nothing_ran'
+# A stopped command's mark standing: check, refresh and status settle nothing of the clone, say so in a line of their
+# own (the clone is read only after a hive or sandbox command), do their own work, and leave the mark.
+mkdir -p "${PUT_BACK_MARK%/*}" && echo tip > "$PUT_BACK_MARK"
+unsettled=""
+for words in "check --project Bee-ruche/toy" "refresh --project Bee-ruche/toy" "status --project Bee-ruche/toy --login alice"; do
+  # shellcheck disable=SC2086
+  STUB_STATUS_OUT="$T/status-out" launch $words
+  [ "$CODE" -eq 0 ] && printf '%s\n' "$OUT" | grep -q "^LOCAL clone-unsettled: .* and local.sh ${words%% *} settles nothing of it: read nothing of the clone until a hive or sandbox command of the launcher has run " \
+    || unsettled="$unsettled [$words]"
+done
+check "a stopped command's mark standing: check, refresh and status say that they settle nothing of the clone, do their work, and leave the mark" eval \
+  '[ -z "$unsettled" ] && [ "$(cat "$PUT_BACK_MARK")" = tip ] && printf "%s\n" "$OUT" | grep -qx "DEALT toy-0001 since 2026-11-28T09:00:00Z until 2026-11-28T12:00:00Z"'
+rm -f "$PUT_BACK_MARK"
 
 # ---------------------------------------------------------------------------------------------------------------
 # The second review: the login, the environment, the PATH, the lock, links, the gate, the order of the checks.

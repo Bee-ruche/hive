@@ -3213,6 +3213,16 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
   protected_aside made
 }
 
+# A stopped command's mark is cleared, and the clone it left settled, by a hive or a sandbox command alone
+# (pending_aside). Any other command says so while the mark stands, in a line before its own: an assistant told to
+# read nothing of the clone until the launcher's next command has run is not to take this one for it.
+case "$COMMAND" in
+  hive|sandbox) ;;
+  *) if [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ]; then
+       say "LOCAL clone-unsettled: a command of the launcher on this project was stopped before it had settled the clone (its mark: ~/.hive/put-back/$OWNER/$NAME), and local.sh $COMMAND settles nothing of it: read nothing of the clone until a hive or sandbox command of the launcher has run (it removes the sandbox's container, sets aside what is named as an agent's instructions, and stops on a link that leads out of the clone)"
+     fi ;;
+esac
+
 # Each place a container is shown is resolved and held to the place it names (placed) in the lines right before the
 # docker run that mounts it, after anything long (the gate, a build, the probe). What remains: a swap made between
 # those lines and Docker's mount, by something running at that very moment.
