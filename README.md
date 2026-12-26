@@ -63,8 +63,8 @@ Work for the hive on Bee-ruche/blackboxBee with me, one task now, on this machin
 ```
 
 For another project, put its `owner/name` in place of `Bee-ruche/blackboxBee`. A members-only project answers only
-the accounts it invites, and your assistant cannot tell beforehand: [docs/join.md](docs/join.md), "The limits of
-this way, today", says how to check first.
+the accounts it invites, and your assistant cannot tell beforehand: [docs/join.md](docs/join.md), "One task now,
+with your assistant", its list "The limits of this way, today", says how to check first.
 
 > **Before you paste the line:**
 > - **Consent.** Pasting it is your consent to one task and nothing more.

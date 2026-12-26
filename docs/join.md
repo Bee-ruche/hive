@@ -549,7 +549,7 @@ The limits of this way, today:
   nothing tells it:** for an account the project does not invite, or bans, it asks as for anyone, waits its 90
   minutes for a hive that reads nothing of your fork, and takes the ask back. So before you paste the line for a
   project that lists its members, check that it lists you: `members.only`, in the file `hive/project.json` on the
-  default branch of the project's repository, holds accounts' numbers (`null` there means any account;
+  default branch of the project's repository, holds accounts' numbers (`null` there, or no such key, means any account;
   `members.banned` holds those it bans), and yours is the `id` that `https://api.github.com/users/<your-login>` shows.
 - **Nothing may happen.** The hive must run between the ask and the deal, and again before the verdict. Where each
   run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), runs come at the project's

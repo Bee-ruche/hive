@@ -75,8 +75,8 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   ([Bee-ruche/blackboxBee](https://github.com/Bee-ruche/blackboxBee)), for a GitHub account at least as old as the
   project's minimum (90 days on blackbox). It takes at most 10 active members at once. The other pilots are
   members-only: such a project answers nothing to an account it does not invite, and through Docker your assistant
-  cannot tell. It would ask, and wait its 90 minutes for nothing. [join.md](join.md), "The limits of this way,
-  today", says how to check before you paste the line.
+  cannot tell. It would ask, and wait its 90 minutes for nothing. [join.md](join.md), "One task now, with your
+  assistant", its list "The limits of this way, today", says how to check before you paste the line.
 - **The hive deals at its runs.** A project's runs come at its own pace where each run asks for the next one (your
   assistant's estimate gives it), hours apart where GitHub's schedule alone starts them. The hive's home page lists
   only projects whose runs come by themselves.
