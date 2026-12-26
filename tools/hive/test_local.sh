@@ -566,18 +566,19 @@ case "$role" in
     script="${4//b\"\/work\/\"/b\"$work/\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" "${@:5}" ;;
   git-held)
-    # The tool's image reads the clone's own .git and says its digest: the launcher's own script (local.sh GIT_HELD_PY,
-    # the command's fourth word), run here by this machine's python3 on the place mounted at /work, read-only, with no
+    # The tool's image reads the clone's own .git and says its digest, then that of the root's guarded files its other
+    # words name: the launcher's own script (local.sh GIT_HELD_PY, the command's fourth word), run here by this machine's python3 on the place mounted at /work, read-only, with no
     # network. STUB_GIT_HELD_FAIL: a reading that does not end well, « before » the sandbox's container of this run is
     # made, or « after ».
-    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
+    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -ge 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
     case " ${full[*]} " in *" --network none "*) ;; *) echo "stub docker: the reading of .git has a network" >&2; exit 125 ;; esac
     grep -qx "type=bind,source=.*,target=/work,readonly" "$S/mounts" && [ "$(wc -l < "$S/mounts")" -eq 1 ] \
       || { echo "stub docker: the reading of .git is shown more than the clone, read-only" >&2; exit 125; }
     when=before; ! grep -q "^create .*hive.role=sandbox" "$S/calls" || when=after
     [ "${STUB_GIT_HELD_FAIL:-}" != "$when" ] || exit 1
     work=$(source_of /work)
-    exec python3 -I -c "${4//b\"\/work\/.git\"/b\"$work/.git\"}" ;;
+    script="${4//b\"\/work\/.git\"/b\"$work/.git\"}"
+    exec python3 -I -c "${script//b\"\/work\/\"/b\"$work/\"}" "${@:5}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -731,6 +732,12 @@ mkdir -p "$T/nodocker"
 ln -s "$(command -v git)" "$T/nodocker/git" && ln -s "$T/bin/curl" "$T/nodocker/curl"
 CASE_PATH="$T/nodocker:/usr/bin:/bin" launch hive next --project Bee-ruche/toy --login alice
 check "refused: no docker" eval '{ refused 2 "docker is not on this machine" || [ -x /usr/bin/docker ]; }'
+ln -s "$T/bin/uname" "$T/nodocker/uname"
+mkdir -p "$HOME/.docker/bin" && printf '#!/bin/sh\nexit 1\n' > "$HOME/.docker/bin/docker" && chmod +x "$HOME/.docker/bin/docker"
+CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_UNAME=Darwin launch hive next --project Bee-ruche/toy --login alice
+check "refused: docker on macOS in the person's own folder, off this shell's PATH: the line names that folder" eval \
+  '{ refused 2 "docker is installed, in $HOME/.docker/bin, and this shell" || [ -x /usr/bin/docker ]; }'
+rm -rf "$HOME/.docker"
 STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: Docker does not answer" eval 'refused 2 "Docker does not answer" && nothing_ran'
 STUB_OSTYPE=windows launch hive next --project Bee-ruche/toy --login alice
@@ -3860,6 +3867,42 @@ printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee src no-such-name" > "$PUT
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a mark whose line of names holds words that are no guarded name: those are not read, the guarded ones there pass" eval \
   '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+# The root's guarded files the command was shown read-only from the clone, held by a digest of their bytes: one it wrote
+# to all the same (as it can on macOS under another spelling of the name, .GITIGNORE, where the disk folds case: the
+# stand-in writes to the file itself) is a stop, the clone left where it is and no mark kept, so that the next start puts
+# the tip's back. So after a command that was stopped with no trap run, by the mark's « held » line.
+HELD_MISS="STOP: a guarded file at the clone's root, which the sandbox's command was shown read-only, does not hold what it held before that command"
+printf '*.o\n' > "$CLONE/.gitignore"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "a guarded file at the root the command left as it was: it passes, the start kept, no mark left" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ]'
+STUB_SANDBOX_WRITE=.gitignore launch "${SANDBOX[@]}"
+check "a guarded file at the root the command changed: a stop, the start's record removed, the clone left where it is, no mark left" eval \
+  'refused 3 "$HELD_MISS" && ran sandbox && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ] && [ ! -e "$PUT_BACK_MARK" ]'
+printf '*.o\n' > "$CLONE/.gitignore"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+killed_in_sandbox STUB_SANDBOX_WRITE=.gitignore STUB_SANDBOX_SLEEP=60
+check "killed while its command runs: the mark holds the digest of the root's guarded files, after that of .git" eval \
+  'sed -n 3p "$PUT_BACK_MARK" | grep -Eqx "git [0-9a-f]{64}" && sed -n 4p "$PUT_BACK_MARK" | grep -Eqx "held [0-9a-f]{64}"'
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command: a guarded file the stopped command changed is a stop, the start's record removed, nothing run" eval \
+  'refused 3 "$HELD_MISS" && ! ran tool && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names .gitignore" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark with no digest of the guarded files, as an older launcher wrote it: none is held, the command runs, the mark cleared" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names .gitignore" "held not-a-digest" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark whose line for that digest holds none: a stop, nothing run" eval 'refused 3 "$HELD_MISS" && ! ran tool'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+head -c 8400000 /dev/zero > "$CLONE/.gitignore"
+launch "${SANDBOX[@]}"
+check "guarded files at the root past their bound: a stop before the command, no container of the sandbox made, no mark, the start kept" eval \
+  'refused 2 "the guarded files at the clone'"'"'s root" && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+rm -f "$CLONE/.gitignore"
 # The clone's own .git, held by a digest of what git reads its settings from and of what it runs or takes rules from
 # (config, config.worktree, commondir, hooks, info: names, modes, bytes), taken by the tool's image right before the
 # command and again after it. What a command wrote there (as it could under another spelling of .git where the disk
@@ -3917,7 +3960,7 @@ unquarantine && rm -f "$CLONE/.git/hooks/post-checkout" "$CLONE/pipe"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 killed_in_sandbox STUB_SANDBOX_GIT=hooks/post-checkout STUB_SANDBOX_SLEEP=60
 check "killed while its command runs: the mark keeps, on a line of its own, the digest of the clone's .git taken before the command" eval \
-  'grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" && [ "$(grep -c . "$PUT_BACK_MARK")" -eq 3 ] && grep -qx planted "$CLONE/.git/hooks/post-checkout"'
+  'grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" && [ "$(grep -c . "$PUT_BACK_MARK")" -eq 4 ] && grep -qx planted "$CLONE/.git/hooks/post-checkout"'
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 Q=$(quarantined)
 check "the next command: the clone's .git is not what the mark's digest says: the clone moved aside whole, its tool not run" eval \
