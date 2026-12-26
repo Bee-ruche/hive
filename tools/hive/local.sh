@@ -2777,11 +2777,11 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   protected_aside "$2"
 }
 # The owner, and a user who trusts the project: the tip's files named as an agent's instructions stay in the clone
-# (docs/trusted.md). Decided at « start », from the tool's TRUST line (the project's file: hive.py worker_trust) and,
-# for a trusted member, the user's own word (--trusted <owner/name>, the project --project names, which only the
-# trusted line of docs/join.md asks for, on a start of its own: never through do) and a project closed to accounts it
-# does not trust (TRUST trusted closed: an open project may hold code by accounts nobody named): the owner's own
-# project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
+# (docs/trusted.md), on a project closed to accounts it does not trust alone (TRUST … closed: an open project may hold
+# code by accounts nobody named, its owner's own project too). Decided at « start », from the tool's TRUST line (the
+# project's file: hive.py worker_trust) and, for a trusted member, the user's own word (--trusted <owner/name>, the
+# project --project names, which only the trusted line of docs/join.md asks for, on a start of its own: never through
+# do); the owner's own project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
 # clone reads, until the next start. What a command in the sandbox makes or changes goes out of the clone all the same.
 aside_off_recorded() {
   ASIDE_OFF=""
@@ -3702,12 +3702,13 @@ case "$COMMAND" in
         circle=$(printf '%s\n' "$trust" | cut -d' ' -f3)
         trust=$(printf '%s\n' "$trust" | cut -d' ' -f2)
         off=""
-        # (A trusted member's project open to every account may hold code by accounts nobody named: its files stay
-        # aside whatever the user's line says. The owner's own project, open or closed, as before.)
-        if [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ "$circle" = closed ] && [ -n "$TRUSTED_GIVEN" ]; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
+        # (A project open to every account may hold code by accounts nobody named: its files stay aside whatever the
+        # user's line says, and on the owner's own project too.)
+        if [ "$circle" = closed ] && { [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
         mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"
         rm -f "$out"
         if [ -n "$off" ]; then say "LOCAL aside-off $trust: the tip's files that coding agents, editors or the CI read (instructions, settings, workflows) stay in the clone; for each command in the sandbox they are set aside, shown to it read-only and put back after it (docs/trusted.md)"
+        elif [ "$trust" = owner ]; then say "LOCAL aside-kept: this account owns the project, which is open to every account (accounts nobody named may have landed code): its files named as an agent's instructions are set aside"
         elif [ "$trust" = trusted ] && [ "$circle" = open ]; then say "LOCAL aside-kept: the project trusts this account, and is open to every account (accounts nobody named may have landed code): its files named as an agent's instructions are set aside"
         elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's own line did not say they trust the project: its files named as an agent's instructions are set aside"; fi
         aside_now "after start" tip

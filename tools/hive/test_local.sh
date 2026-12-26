@@ -1152,10 +1152,10 @@ check "setup: the tip's files put back for it (it looks at the root's), then set
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start again: put back first, then set aside again, nothing left twice" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(aside_count)" = 7 ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
-# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner (open or
-# closed), or TRUST trusted closed with --trusted <owner/name> (the trusted line's word, naming the project), the tip's
-# files named as an agent's instructions stay in the clone, for every later command on it until the next start; TRUST
-# trusted alone, TRUST trusted open whatever is given, or no TRUST line, sets them aside as before.
+# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner closed,
+# or TRUST trusted closed with --trusted <owner/name> (the trusted line's word, naming the project), the tip's files
+# named as an agent's instructions stay in the clone, for every later command on it until the next start; TRUST trusted
+# alone, TRUST … open whoever the account is and whatever is given, or no TRUST line, sets them aside as before.
 # The account's number goes to the tool (--account, from GitHub's answer); --trusted and an unnamed --fork do not.
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, the owner: put back, then left in the clone (LOCAL aside-off), and the record says so" eval \
@@ -1164,14 +1164,14 @@ check "start, the owner: put back, then left in the clone (LOCAL aside-off), and
    && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy" && [ ! -e "$PUT_BACK_MARK" ]'
 check "the tool is given the account's number, and no --fork the command line did not name" eval \
   '[ "$(grep -A1 -x -- --account "$STUB_DIR/argv.tool" | tail -n 1)" = 1001 ] && ! grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
-STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
-check "start, the owner of a project open to every account: left in the clone as before, with no word of the user's" eval \
-  '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off owner: " && [ -f "$CLONE/src/CLAUDE.md" ] \
-   && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
 check "submit after such a start: the files stay in the clone, nothing set aside" eval \
   '[ "$CODE" -eq 1 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ] && ! grep -q -- --account "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, the owner of a project open to every account: set aside as for anyone, and the line says why" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: this account owns the project, which is open to every account (accounts nobody named may have landed code): its files named as an agent'"'"'s instructions are set aside" \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, trusted by the project alone: set aside as before (LOCAL aside-kept)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-kept: " && [ ! -e "$CLONE/src/CLAUDE.md" ] \
