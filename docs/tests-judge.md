@@ -182,6 +182,10 @@ one. What could still differ between two plays is the outcome of one run; the ki
   bounded. When it ends, every process of its user is killed and reaped (the runner is their subreaper), and what its
   user owns at the top of `/tmp` and `/dev/shm` and in its `TMPDIR` is removed; the runner then makes sure no process of the user is left, not even a
   zombie, and finds none before a run either: else it fails, and the play with it (a failure to judge).
+- **A build says one date; a run reads the machine's clock.** Every compiler is given the same `SOURCE_DATE_EPOCH` (the
+  first second of 2000): `__DATE__` and `__TIME__` are the same in every judgement. Nothing fixes the clock a run reads:
+  a library whose answer shows the day or the time of its run is not for this kind, since a case that pins such an
+  answer is the tip's fault from the next day on.
 - **The coverage is the library's own runs'.** The library the kind plays is built with gcov's counters too: the first
   of its two runs on a case leaves them, in a folder of their own, and they are added to the cases' before (gcov-tool,
   as a user of its own). Root takes from that folder only the files the build names, each a plain file (no link, no

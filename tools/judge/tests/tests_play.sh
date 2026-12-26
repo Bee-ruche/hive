@@ -123,6 +123,9 @@ references_built() {
 
 build() {
     SRC=$1 PLAN=$2 KIND=$3 OUT=$4 STD=$5 STEPS=$6 JOBS=$7 LEVEL=${8:-data} REFERENCES=${9:-}
+    # Every compiler of this build is told the same date, the first second of 2000, whatever the day of the judgement:
+    # __DATE__ and __TIME__ say it in the library, in its sanitizers' build, in the mutants and in the references alike.
+    export SOURCE_DATE_EPOCH=946684800
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
     gcc -O2 -Wall -o "$OUT/runner" "$KIND/tests_run.c"

@@ -709,6 +709,15 @@ class TestWholeJudgements(unittest.TestCase):
         code, report = self.judge("overflow", case("2147483647+1", "error: overflow\n"), tip=tip)
         self.assertEqual((code, report["sanitizers"]), (0, 1), report)
 
+    def test_a_build_says_the_same_date_whatever_the_day(self):
+        """Every compiler of the build is told one date, the first second of 2000: a library that shows the year it was
+        built in (__DATE__) answers 2000 in every judgement, and a tip's case that expects it stays the library's."""
+        tip = self.library_with("dated", "", "    if (size == 1 && text[0] == '@') {\n        *value = atol(__DATE__ + 7);\n        return CALC_OK;\n    }\n",
+                                includes="#include <stdlib.h>\n")
+        (tip / "cases/dated.case").write_bytes(case("@", "2000\n"))
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual((code, report["cases"]), (0, 4), report)
+
     FORGING_DRIVER = r'''/* The toy's driver, hostile on an input that starts with « # », as a run taken over by a memory bug would be: it
    writes into every file of the play it reaches (found from its input's path, and the play's folders by their names) and
    makes the files the host reads; it leaves forged counters (a link, a pipe, a large file) where gcov's go, files in
