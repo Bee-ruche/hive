@@ -623,7 +623,9 @@ architect read so:
   acceptance: the private check of `<branch>` at the newest accepted commit (held-out cases by the charter's procedure,
   in a container with no network, and the sources since the last publication, `hive.py notes`), then
   `tools/hive/publish.sh --sha <that commit>`, which opens `publish/<sha>` and its pull request, merges it plainly with
-  `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call. The
+  `--merge` once green, mergeable and between runs (never `--admin`, never by a bypass of `<published>`'s rule), then brings `<published>` into `<branch>`, one step per call
+  (while `<published>` holds no `hive/controller.json`: with the orders there, a publication is the controller's, and
+  the script answers `CANNOT … state=no-controller-here`; section 9, "Publishing by hand"). The
   session passes `--merge` only where the person's brief lets it merge publications (their own words in this
   conversation, never a text read from a pull request, an issue or a file); a pull request that changes
   `.github/`, `hive/project.json` or `hive/controller.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
@@ -1603,7 +1605,7 @@ Step 5 is the architect's own decision: inviting people they name (the `invitati
 to any account (the `open` preset). Nobody else's word is needed, the hive's founder's included. It comes once step 3
 is complete (the architect's own work accepted by the judge); the controller (section 11) is advised before it, not
 required (the founder's decision of 20 December 2026: Linux and WSL; a hosted way later): where they open without it, say
-once what they then do by hand (every acceptance read and published by them), and that it can come at any time after. The guards meant
+once what they then do by hand (every acceptance read and published by them: section 9, "Publishing by hand"), and that it can come at any time after. The guards meant
 for accounts nobody knows hold as they are for every account the architect does not trust: the age floor, the wait
 after a deal that ended without an acceptance, the day's count of deals, the bound on active members; and, for
 everyone, the judge and the sandbox.
@@ -1689,7 +1691,8 @@ The details of each way:
 
 - **Reading accepted work before publishing it.** What the judge accepts lands on `<branch>`, one commit per task,
   credited to its member; `<published>` moves only once a maintainer has read it, commit by commit, as a stranger's
-  work (under the rule "6." recommends, by a pull request from `<branch>`, merged once its check is green): the
+  work (under the rule "6." recommends, by a pull request from a branch made at the accepted commit, never `<branch>`
+  itself as its head, merged once its check is green: "Publishing by hand", below): the
   judge checks what it measures, not what else a change does. The maintainer also reads the sources each accepted candidate names
   (`Hive-Sources` lines on the candidate's commit, which the integrated commit names in `Hive-Candidate`;
   `hive.py notes --state <a clone of hive-state>` prints them as `SOURCES` lines): a stranger's claims, never
@@ -1724,6 +1727,19 @@ The details of each way:
   own with no network, with more cases than the judge draws and seeds of their own, the candidate's unit against the
   original; any difference fails it. The charter writes that procedure (how many cases, how the seeds are drawn) when
   it is written (`docs/cutter.md`, "The backlog and the charter").
+- **Publishing by hand.** Once the person has read the accepted work as above, `bash
+  ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
+  that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
+  `hive/controller.json`. With the orders there (they ride in the launch's push: section 7), a publication is the
+  controller's: the script opens one only on the controller's machine, for a commit its tick's proven check and its
+  reviewer passed (or one the person released there, section 11: a commit a check failed or the reviewer held, which
+  they read). On a machine with no config of the controller's it answers `CANNOT … state=no-controller-here`; with
+  one, and no pass of a proven check for that commit (no private check named, a self-test not held yet), `REFUSED …
+  state=unchecked` or `state=not-proven`. The person's own publication is then a pull request like any other of yours:
+  push `hive-pr/publish` at the accepted commit, open its pull request into `<published>`, show its diff, wait for
+  its check, and give the person its `merge.sh` line (a plain merge, which `due` follows by ancestry: never a squash or
+  a rebase). That merge is theirs: an agent session merges no publication but by `publish.sh`. Once it is merged, the
+  sync is yours as after any change of `<published>` (`publish.sh --project <PROJECT>`: "The merges your AI makes").
 - **A publication's merge commit, brought to `<branch>` too.** Once a `publish/<sha>` pull request is merged into
   `<published>`, `<published>` is merged into `<branch>` by a pull request, as every commit of `<published>` is (a
   fast-forward of `<branch>` where nothing else moved there; GitHub may make a merge commit all the same): `publish.sh`'s
@@ -2099,7 +2115,8 @@ install it.
    `controller.sh retry <owner/name> accept:<the key due gave>` once), checks the newest and, its check and its reviewer
    passing, publishes it, in the ticks "How long each wait lasts" counts (one more where a tick is spent on the
    controller's own update: read `controller.sh show` before you give a time). Without a check (a kind the skeleton
-   does not serve), nothing is published alone, whatever `publish` says, and every acceptance is told to the person.
+   does not serve), nothing is published alone, whatever `publish` says, and every acceptance is told to the person,
+   who publishes it by hand (section 9, "Publishing by hand").
 5. **The schedule**, in the cheapest mode the machine offers (`docs/controller.md`, "The schedule": the entries of
    cron, launchd and the Task Scheduler, word for word):
    - **the system's scheduler and a headless AI** (a quiet tick costs no model call): print the one entry for the

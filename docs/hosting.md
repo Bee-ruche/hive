@@ -474,7 +474,9 @@ bash tools/hive/publish.sh --project <owner/name> [--merge]     # the published 
 ```
 
 `--sha` is a commit of the hive's branch that the architect's private check passed: the script never picks one, and
-refuses a commit that branch does not hold. Each call:
+refuses a commit that branch does not hold. Where the published branch holds `hive/controller.json`, a publication is
+the controller's ([controller.md](controller.md), "The publication gate"): on a machine with no config of the
+controller's the script opens nothing, `CANNOT publish … state=no-controller-here`. Each call:
 1. with no pull request yet, makes the branch `publish/<sha>` at that commit and opens its pull request to the
    published branch (never from the hive's branch itself, which moves with each acceptance);
 2. with its pull request open, merges it plainly (a merge commit, never a squash: `due` follows acceptances by
