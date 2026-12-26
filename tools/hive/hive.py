@@ -17707,10 +17707,24 @@ class DueOut:
     def __init__(self, told):
         self.told, self.lines, self.keys, self.levels = set(told), [], [], set()
 
+    @staticmethod
+    def keyed(key):
+        """A line's key as it is printed, and as the routine gives it back (--told): itself, or, of a value too long for a
+        key (a long task id), its item and its digest."""
+        return key if DUE_KEY.match(key) else f"{key.partition(':')[0]}:{hashlib.sha256(key.encode()).hexdigest()[:16]}"
+
+    def shown(self, things, key):
+        """(those printed, how many are left out) of the things of one item that are each a DUE line, `key(thing)` its
+        line's key: every one already told (HELD: its key kept for the next call, --told bounding them), then the first
+        DUE_SAME_MOST of the others, each in the order given. A told one never takes the place of a new one (as
+        due_pushes prints the pushes)."""
+        told = [thing for thing in things if self.keyed(key(thing)) in self.told]
+        untold = [thing for thing in things if self.keyed(key(thing)) not in self.told]
+        return told + untold[:DUE_SAME_MOST], max(0, len(untold) - DUE_SAME_MOST)
+
     def say(self, level, item, fields=(), hint="", key=None):
-        if key is not None and not DUE_KEY.match(key):  # (a value too long for a key, such as a long task id: its digest)
-            key = f"{key.partition(':')[0]}:{hashlib.sha256(key.encode()).hexdigest()[:16]}"
         if key is not None:
+            key = self.keyed(key)
             self.keys.append(key)
             if level == "DUE" and key in self.told:
                 level = "HELD"
@@ -18274,11 +18288,12 @@ def due_daily(out, args, project, repo):
             out.say("CANNOT", "doctor", [("cannot", len(unseen)), ("checks", "+".join(named(check) for check in unseen))], "checks the doctor could not see today (GitHub's answers with no "
                     "account, a file it could not read): the day is not read; the tick reads it again an hour later")
         failing = sorted({(check, word) for word, check in found.said if word in ("MISSING", "WRONG")})
-        for check, word in failing[:DUE_SAME_MOST]:
+        shown, more = out.shown(failing, lambda pair: f"doctor:{named(pair[0])}:{pair[1].lower()}")
+        for check, word in shown:
             out.say("DUE", "doctor", [("check", named(check)), ("word", word)], "the doctor finds the project lacks or holds wrongly what this check "
                     "reads: run the doctor, mend what is the project's own, tell the person what is theirs", key=f"doctor:{named(check)}:{word.lower()}")
-        if len(failing) > DUE_SAME_MOST:
-            out.say("NOTE", "doctor", [("more", len(failing) - DUE_SAME_MOST)], "more checks MISSING or WRONG: the doctor lists them all")
+        if more:
+            out.say("NOTE", "doctor", [("more", more)], "more checks MISSING or WRONG: the doctor lists them all")
     day = at.date().isoformat()
     out.say("DUE", "report", [("day", day)], "the day's short report to the person (docs/controller.md)", key=f"report:{day}")
     try:
@@ -18383,12 +18398,13 @@ def due(out, args, project, repo):
             waiting.append((line, event["task"], commit))
         elif commit not in reachable:
             lost.append((line, event["task"], commit))
-    for line, task, commit in lost[:DUE_SAME_MOST]:
+    lost, more = out.shown(lost, lambda one: f"lost:{one[2][:12]}")
+    for line, task, commit in lost:
         out.say("DUE", "lost", [("task", task), ("commit", commit), ("line", line)], "an accepted commit neither branch holds (the hive's "
                 "branch was rewritten?): tell the person", key=f"lost:{commit[:12]}")
     out.say("NOTE", "verdicts", [("new", accepted + refused), ("accepted", accepted), ("refused", refused), ("errors", errors)])
-    if len(lost) > DUE_SAME_MOST:
-        out.say("NOTE", "lost", [("more", len(lost) - DUE_SAME_MOST)], "more accepted commits neither branch holds")
+    if more:
+        out.say("NOTE", "lost", [("more", more)], "more accepted commits neither branch holds")
     for line, task, reason in trouble[:DUE_SAME_MOST]:
         out.say("DUE", "trouble", [("task", task), ("line", line), ("reason", reason)], "a refusal of the hive's or the judge's trouble, not the "
                 "member's: read the tally and the run's log, and tell the person if it is not the project's to mend", key=f"trouble:{line}")
@@ -18576,17 +18592,18 @@ def due(out, args, project, repo):
     # counts the first alone).
     stuck = [task for task in result["stuck"] if isinstance(task, str) and TASK_ID.match(task)]
     released = [task for task in result["released_by_all"] if isinstance(task, str) and TASK_ID.match(task) and task not in result["stuck"]]
-    for task in stuck[:DUE_SAME_MOST]:
+    (stuck, more_stuck), (released, more_released) = out.shown(stuck, "stuck:{}".format), out.shown(released, "released:{}".format)
+    for task in stuck:
         out.say("DUE", "stuck", [("task", task)], "stuck: members with an acceptance failed on it (the tally's stuck), and the cut halves only "
                 "a floored goal the judge refused a candidate on: cut it again smaller or clearer, or close it (docs/cutter.md, \"Deals "
                 "given back\")", key=f"stuck:{task}")
-    for task in released[:DUE_SAME_MOST]:  # (a person decides: one account's give-backs may mark many tasks, and none is cut by rule)
+    for task in released:  # (a person decides: one account's give-backs may mark many tasks, and none is cut by rule)
         out.say("DUE", "released", [("task", task)], "given back as out of reach by every member active now with an acceptance (the tally's "
                 "released_by_all), which may be one account: a person decides whether to cut it again or close it (docs/cutter.md, "
                 "\"Deals given back\"); tell the person", key=f"released:{task}")
-    for item, tasks in (("stuck", stuck), ("released", released)):
-        if len(tasks) > DUE_SAME_MOST:
-            out.say("NOTE", item, [("more", len(tasks) - DUE_SAME_MOST)], "more tasks of this item than due prints: the tally lists them all")
+    for item, more in (("stuck", more_stuck), ("released", more_released)):
+        if more:
+            out.say("NOTE", item, [("more", more)], "more tasks of this item than due prints: the tally lists them all")
     # The tightening of the grace (the tally's grace_tightened): due once while it holds, keyed on the instant it began,
     # whatever it holds again before its end; a tightening that begins later is another.
     tight = result.get("grace_tightened")

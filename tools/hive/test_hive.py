@@ -35895,6 +35895,13 @@ class TestWhatIsDue(Base):
             found.append((head[0], head[1], dict(word.split("=", 1) for word in head[2:] if "=" in word)))
         return found
 
+    def held_and_new(self, lines, item, told, new):
+        """Of one item: each key told is HELD and given again for the next call (NEXT), and the one new key is DUE."""
+        self.assertEqual([fields["key"] for _, name, fields in self.items(lines, "DUE") if name == item], [new], lines)
+        self.assertEqual(sorted(fields["key"] for _, name, fields in self.items(lines, "HELD") if name == item), sorted(told), lines)
+        self.assertEqual([e for e in self.items(lines, "NOTE") if e[1] == item], [], "none left out: no NOTE of more")
+        self.assertTrue(all(f" --told {key}" in lines[-1] + " " for key in told), lines[-1])
+
     def due_with_answers(self, folder, *more):
         """(exit code, lines, what it said on its error stream) of due given GitHub's answers as files (--answers), as the
         tick's --gh hands them: due_github is not stood in for, and nothing reaches the network."""
@@ -36014,6 +36021,20 @@ class TestWhatIsDue(Base):
         with refused:
             code, lines = self.due("--daily", "--told", "measure:10")
         self.assertIn(("HELD", "measure", {"key": "measure:10", "accepted": "12"}), self.items(lines), "and is held by the next daily call")
+
+    def test_told_checks_of_the_doctors_never_take_the_place_of_a_new_one(self):
+        """--daily: eight checks told and still failing are each HELD, their keys kept, and a ninth that fails is DUE."""
+        self.quiet_project()
+
+        def reading(args, project, repo, listed, out=None):
+            for number in range(hive.DUE_SAME_MOST + 1):
+                out.say("WRONG", f"check-{number}", "not as the hive reads it")
+            return False
+        told = [f"doctor:check-{number}:wrong" for number in range(hive.DUE_SAME_MOST)]
+        with mock.patch.object(hive, "doctor", side_effect=reading):
+            code, lines = self.due("--daily", "--told", "report:2026-11-12", *[word for key in told for word in ("--told", key)])
+        self.assertEqual(code, hive.DUE_ACT, lines)
+        self.held_and_new(lines, "doctor", told, f"doctor:check-{hive.DUE_SAME_MOST}:wrong")
 
     def test_a_doctor_that_could_not_see_a_check_today_is_a_cannot(self):
         """--daily: a check the doctor could not see (but the repository's settings, which need an account) is CANNOT doctor,
@@ -36521,6 +36542,18 @@ class TestWhatIsDue(Base):
         self.assertEqual(([e[1] for e in self.items(lines, "DUE")].count("released"), [e[2] for e in self.items(lines, "NOTE") if e[1] == "released"]),
                          (hive.DUE_SAME_MOST, [{"more": "2"}]), "eight at most, then how many more")
 
+    def test_told_stuck_and_released_tasks_never_take_the_place_of_a_new_one(self):
+        """Eight tasks told and still stuck (or still given back by all) are each HELD, their keys kept, and a ninth is DUE."""
+        self.quiet_project()
+        real, tasks = hive.tally_of, [f"toy-{n:04d}" for n in range(10, 11 + hive.DUE_SAME_MOST)]
+        for item, name in (("stuck", "stuck"), ("released", "released_by_all")):
+            told = [f"{item}:{task}" for task in tasks[:-1]]
+            with self.subTest(item=item), \
+                    mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [], "released_by_all": [], name: tasks}):
+                code, lines = self.due(*[word for key in told for word in ("--told", key)])
+                self.assertEqual(code, hive.DUE_ACT, lines)
+                self.held_and_new(lines, item, told, f"{item}:{tasks[-1]}")
+
     def test_the_tightening_of_the_grace_is_due_once_keyed_on_the_instant_it_began(self):
         """members.grace_tightening: once three accounts with no acceptance each ended two deals given back, left to run
         out or refused before the judge within a day, due says it (the tally's grace_tightened), with its since and its
@@ -36752,6 +36785,15 @@ class TestWhatIsDue(Base):
         code, lines = self.due()
         self.assertEqual(([e[1] for e in self.items(lines, "DUE")], [e for e in self.items(lines, "NOTE") if e[1] == "lost"]),
                          (["lost"] * hive.DUE_SAME_MOST, [("NOTE", "lost", {"more": "2"})]), "eight lines of one item at most, then how many more")
+
+    def test_told_lost_commits_never_take_the_place_of_a_new_one(self):
+        """Eight lost commits told are each HELD, their keys kept, and a ninth is DUE."""
+        commits = [f"{n:x}" * 40 for n in range(1, 2 + hive.DUE_SAME_MOST)]
+        self.quiet_project("".join(self.verdict("toy-0001", commit) for commit in commits))
+        told = [f"lost:{commit[:12]}" for commit in commits[:-1]]
+        code, lines = self.due(*[word for key in told for word in ("--told", key)])
+        self.assertEqual(code, hive.DUE_ACT, lines)
+        self.held_and_new(lines, "lost", told, f"lost:{commits[-1][:12]}")
 
     def test_offline_it_asks_github_nothing(self):
         self.quiet_project()
