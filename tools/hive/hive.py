@@ -274,7 +274,8 @@ ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 JUDGE_ATTEMPTS = 3  # a deal whose candidates fail the judge, or the hive's own reading, this many times is answered: judge_failed
 RUN_KEY = re.compile(r"[0-9a-f]{32}\Z")
 PLAN_MAX_AGE_HOURS = 24  # the write step applies no plan older than this
-UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer, for no fault it can pin on the candidate: not_answered
+UNANSWERED_RUNS = 6  # a deal the hive spent this many runs or more on without an answer, for no fault it can pin on the candidate...
+UNANSWERED_HOURS = 24  # ... over this long at least from the first of them, is closed (Ledger.given_up): not_answered
 # What the write step says, once, when a deal ends so and the one before it, of the same member on the same task, did too:
 # the task is then kept from that member for BACKOFF_MAX_HOURS (Ledger.kept_awhile), and dealt to others meanwhile.
 UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row ended without an answer (not_answered): it goes to "
@@ -667,7 +668,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "judge_refused": "the judge refused the candidate",
     "judge_failed": "three times the judge failed on this deal's candidates, or the hive could not derive them, while both worked on the project itself",
     "push_refused": "the project's repository declined the commit, three times (a rule on its content)",
-    "not_answered": "the hive spent six runs on this deal's candidates without an answer, for no fault it can pin on them",
+    "not_answered": "the hive spent six runs or more, over at least a day, on this deal's candidates without an answer, for no fault it can "
+                    "pin on them",
     "requirement_not_met": "correct, but a figure the project requires of every contribution is not met",
     "goal_not_met": "correct, but the task's goal is not met",
     "not_proven": "correct, and the figure the task asks for is reached, but the proof the project takes of it is missing or did not "
@@ -2361,22 +2363,34 @@ class Ledger:
                 kept[task] = iso(parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS))
         return kept
 
+    def spent(self, task, member_id, deal, ruling=None):
+        """The ledger's lines of the runs the hive spent without an answer on a deal's candidates, or on the commit a
+        ruling admits (`ruling`, which alone then counts)."""
+        return [e for e in self.events if e.get("type") == "error" and (e.get("ruling") == ruling if ruling is not None else (
+            e.get("ruling") is None and e.get("task") == task and e.get("member_id") == member_id and e.get("deal") == deal))]
+
+    def given_up(self, entry, instant):
+        """True where the runs spent without an answer on a candidate of the plan end its deal (or, of a commit a
+        guardian admitted, its ruling) at `instant`, for no fault the hive can pin on it: UNANSWERED_RUNS of them or more,
+        the first UNANSWERED_HOURS old at least. A machine down for some hours, however close its runs, ends no deal."""
+        spent = self.spent(entry["task"], entry["member_id"], entry["deal"], entry["admit"]["ruling"] if entry.get("admit") else None)
+        return len(spent) >= UNANSWERED_RUNS and instant - parse_iso(min(e["at"] for e in spent)) >= dt.timedelta(hours=UNANSWERED_HOURS)
+
     def marks(self, task, member_id, deal):
         """The runs the hive spent on a deal's candidates without an answer: [(kind, unproven)]. Counted for the deal,
         not for the commit: putting another commit in place of one that failed starts nothing afresh.
         kind: « judge » (the judge failed on it while its machine works), « push » (the project's repository declined
         it; unproven when no push of that run had landed before it), « hive » (the hive could not derive it), « none »
-        (the judging stopped while on it, or went down there: its machine, or the tip at fault). A run spent on a commit a guardian admitted is counted for the ruling
-        (ruling_marks), never for the deal the commit once answered."""
-        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.events
-                if e.get("type") == "error" and e.get("task") == task and e.get("member_id") == member_id and e.get("deal") == deal
-                and e.get("ruling") is None]
+        (the judging stopped while on it, or went down there: its machine, or the tip at fault). A run spent on a
+        commit a guardian admitted is counted for the ruling (ruling_marks), never for the deal the commit once
+        answered."""
+        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.spent(task, member_id, deal)]
 
     def ruling_marks(self, ruling):
         """The runs the hive spent, without an answer, on the commit a ruling admits: [(kind, unproven)], as marks
         gives them for a deal. Counted for the ruling: what the commit cost before it was refused is not held
         against its second judgement, and another ruling on the same commit starts its own count."""
-        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.events if e.get("type") == "error" and e.get("ruling") == ruling]
+        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.spent(None, None, None, ruling)]
 
     def promises(self):
         """(open, voided): the pushes the hive promised and has not closed (neither a verdict on the candidate nor a
@@ -6453,11 +6467,12 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     `started` is what the judging step says it started on). Errors are counted for the candidate's deal. Three that
     are the candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works,
     the hive could not derive it while it derives the project's own tip, the project declined it right after
-    another push landed. Six runs without an answer otherwise (the judging stopped while on it, its machine down or the
-    tip at fault included; the project declines every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
-    tip, its machine is down: nobody is marked, and nothing more is tried in the run. Whatever else is raised while a
-    candidate is processed (no failure of git's on it) is a fault of the hive's own: an error that counts against
-    nobody, said on the log by its kind and the hive's own lines.
+    another push landed. Six runs or more without an answer otherwise, over at least a day (the judging stopped while on
+    it, its machine down or the tip at fault included; the project declines every push), and the deal is closed at no
+    cost to its member (Ledger.given_up). When the hive cannot even derive the project's own tip, its machine is down:
+    nobody is marked, and nothing more is tried in the run. Whatever else is raised while a candidate is processed (no
+    failure of git's on it) is a fault of the hive's own: an error that counts against nobody, said on the log by its
+    kind and the hive's own lines.
 
     A COMMIT A GUARDIAN ADMITTED (an entry with « admit ») goes through all of it as any candidate does, on the tip as
     it stands when its turn comes: the limits, the merge, the structure's rules, the judge, the project's
@@ -6516,7 +6531,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             strikes = [kind for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven]
             if len(strikes) >= JUDGE_ATTEMPTS:
                 raise Refusal("push_refused" if "push" in strikes else "judge_failed")
-            if len(marks) >= UNANSWERED_RUNS:
+            if ledger.given_up(entry, instant):
                 raise Refusal("not_answered")
             if entry["long"]:  # the plan counted its commits: its objects were not carried to this step
                 raise Refusal("too_many_commits", {"commits": config["limits"]["commits"] + 1})
@@ -9148,8 +9163,9 @@ def save_state(state_root, project, instant):
 
 
 JUDGE_DOWN = ("the judge failed on the project's own tip in this run: its machine is down, or the tip, as the last integrations left it, "
-              "no longer passes the project's own check. What was not judged waits for the next run, and nobody pays for it (six runs "
-              "end a deal at no cost); if the next run says the same, a person must look at the machine and at the tip's last commits")
+              "no longer passes the project's own check. What was not judged waits for the next run, and nobody pays for it (six runs or "
+              "more, over at least a day, end a deal at no cost); if the next run says the same, a person must look at the machine and at "
+              "the tip's last commits")
 
 
 def cmd_apply(args):
@@ -10857,13 +10873,13 @@ def older_judges(ledger, plan_, config, tasks=None):
     """The older versions this run rebuilds (judged_under): those its candidates were dealt under, the latest deal's
     first, OLDER_JUDGES_MOST at most. The image step builds their images and the judging step judges with them; a
     candidate under any other is answered as one whose judge could not be rebuilt (judge_retired)."""
-    current, latest, done = plan_.get("judge"), {}, ledger.done()
+    current, latest, done, now = plan_.get("judge"), {}, ledger.done(), instant(plan_.get("at"))
     for entry in plan_.get("queue", ()):
         marks = ledger.ruling_marks(entry["admit"]["ruling"]) if entry.get("admit") else ledger.marks(entry["task"], entry["member_id"], entry["deal"])
         strikes = sum(1 for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven)
         task = tasks.get(entry["task"]) if tasks is not None else {}
         if entry.get("long") or entry.get("heavy") or entry.get("large") or entry["task"] in done or strikes >= JUDGE_ATTEMPTS \
-                or len(marks) >= UNANSWERED_RUNS or task is None or task.get("closed"):
+                or (now is not None and ledger.given_up(entry, now)) or task is None or task.get("closed"):
             continue  # (refused before the judge, as process refuses it: it needs no judge rebuilt)
         version, _ = judged_under(ledger, plan_, entry, config)
         if version is not None and version["id"] != current["id"]:

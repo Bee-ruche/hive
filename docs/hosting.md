@@ -1171,9 +1171,10 @@ November. So the example caller asks three times an hour, at minutes 17, 37 and 
 one run at a time still holds, and a run that finds nothing new costs the project a few minutes of its Actions (and,
 with the page's caller, one more deployment of the page). While a run judges for hours, GitHub keeps one request of
 the group waiting and drops the older ones: nothing is lost, since each run reads everything afresh, and a run starts
-soon after a long one ends. The counts the protocol keeps in runs then come sooner: six runs without an answer,
-which close a deal at no cost to its member, and three failures of a candidate's own doing while the judge's machine
-works, which refuse it and may now come within an hour ("What holds over time" in `docs/protocol.md`). When GitHub
+soon after a long one ends. A count the protocol keeps in runs then comes sooner: three failures of a candidate's own
+doing while the judge's machine works, which refuse it, may now come within an hour; six runs or more without an
+answer close a deal, at no cost to its member, only over at least a day ("What holds over time" in
+`docs/protocol.md`). When GitHub
 drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
 the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
 run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`). Later, GitHub

@@ -685,6 +685,11 @@ class Base(unittest.TestCase):
             os.chdir(here)
         return "".join(c.args[0] for c in out.write.call_args_list), seen
 
+    @staticmethod
+    def when(at):
+        """The runs' clock, at this instant."""
+        return mock.patch.dict(os.environ, {"HIVE_NOW": at})
+
     def refused(self, reason, results=None):
         result = self.one(results if results is not None else self.w.run())
         self.assertEqual((result["result"], result.get("reason")), ("refused", reason), result)
@@ -880,11 +885,41 @@ class TestIntegration(Base):
         for _ in range(hive.UNANSWERED_RUNS):
             _, _, outcomes = self.w.sweep()
             self.assertEqual(self.one(self.w.apply({}, started=[self.one(outcomes)["commit"]])[0])["kind"], "none")
-        self.assertEqual(self.refused("not_answered")["sha"], candidate)
-        self.assertEqual(self.w.run(), [])
+        with self.when("2026-11-13T12:00:00Z"):
+            self.assertEqual(self.refused("not_answered")["sha"], candidate)
+            self.assertEqual(self.w.run(), [])
+            config, _, ledger = self.w.load()
+            self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "the hive's own failure costs its member nothing")
+            self.assertEqual(self.w.deals()["toy-0001"], ("alice", "closed"), "and the task can be dealt again")
+
+    def answer_at(self, at, judge=None):
+        """What a run at this instant says of its one candidate, its judge's machine down unless a judge is given."""
+        def down(base, candidate, task, tip, commit):
+            raise OSError("no container runtime")
+
+        with self.when(at):
+            outcome = self.one(self.w.run(judge or down))
+        return outcome["result"], outcome.get("kind") or outcome.get("reason")
+
+    def test_a_machine_down_for_two_hours_leaves_a_lone_candidate_its_deal(self):
+        """However close the runs that found it down: the candidate is judged once the machine is back."""
+        self.alice.submit("toy-0001")
+        for minutes in range(0, 120, 120 // (hive.UNANSWERED_RUNS + 2)):
+            self.assertEqual(self.answer_at(f"2026-11-12T{12 + minutes // 60}:{minutes % 60:02d}:00Z"), ("error", "none"))
+        self.assertEqual(self.w.deals()["toy-0001"], ("alice", "live"), "it keeps its task meanwhile")
+        self.assertEqual(self.answer_at("2026-11-12T14:00:00Z", judge_by_content), ("accepted", None))
+
+    def test_a_machine_down_for_a_day_ends_a_lone_candidates_deal_at_no_cost(self):
+        """Six runs or more without an answer, and a day since the first of them: the one and the other."""
+        self.alice.submit("toy-0001")
+        for hour in range(12, 12 + hive.UNANSWERED_RUNS - 2):
+            self.assertEqual(self.answer_at(f"2026-11-12T{hour}:00:00Z"), ("error", "none"))
+        self.assertEqual(self.answer_at("2026-11-13T11:30:00Z"), ("error", "none"), "the fifth")
+        self.assertEqual(self.answer_at("2026-11-13T11:45:00Z"), ("error", "none"), "the sixth")
+        self.assertEqual(self.answer_at("2026-11-13T11:59:59Z"), ("error", "none"), "six before it, and not yet a day")
+        self.assertEqual(self.answer_at("2026-11-13T12:00:00Z"), ("refused", "not_answered"))
         config, _, ledger = self.w.load()
-        self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "the hive's own failure costs its member nothing")
-        self.assertEqual(self.w.deals()["toy-0001"], ("alice", "closed"), "and the task can be dealt again")
+        self.assertEqual(ledger.standing(101, hive.parse_iso("2026-11-13T12:00:00Z"), config)[:2], (1, None), "no wait, no rank lost")
 
     def test_a_candidate_the_hive_cannot_derive_is_refused_only_if_the_hive_derives_the_project_itself(self):
         """The same rule as for the judge: a failure is the candidate's doing only if the machine works."""
@@ -4020,7 +4055,7 @@ class TestSecondReview(Base):
         lines = [(e["type"], e.get("kind"), e.get("reason")) for e in events if e["sha"] == declined]
         self.assertEqual(set(lines[:-1]), {("error", "push", None)}, "each run that met it has its line")
         self.assertIn(lines[-1], (("verdict", None, "push_refused"), ("verdict", None, "not_answered")),
-                      "three times declined right after another push of the run landed, or six runs in all: it ends in an answer")
+                      "three times declined right after another push of the run landed, or six runs in all by the next day: it ends in an answer")
         self.assertLessEqual(len(lines), hive.UNANSWERED_RUNS + 1)
         self.assertEqual([e["result"] for e in events if e["sha"] == honest and e["type"] == "verdict"], ["accepted"], "the others are served")
         self.assertNotIn("AKIA", sh("git", "log", "-p", "main", cwd=self.w.upstream).stdout)
@@ -4050,12 +4085,14 @@ class TestSecondReview(Base):
         for _ in range(hive.UNANSWERED_RUNS):
             self.assertIn("no push of this run landed before it", self.attempt()[1])
         self.assertEqual({(e["type"], e["kind"], e["unproven"]) for e in self.w.events()}, {("error", "push", True)})
-        self.assertEqual(self.refused("not_answered")["sha"], first, "six runs: the candidate is told to come back")
-        config, _, ledger = self.w.load()
-        self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "nothing is held against its member: no wait, no rank lost")
-        hook.unlink()
-        self.alice.fresh("again").submit("toy-0001", content=LIB + "int again;\n")
-        self.assertEqual(self.one(self.w.run())["result"], "accepted", "pushed again once the project takes pushes, it is integrated")
+        with self.when("2026-11-13T12:00:00Z"):
+            self.assertEqual(self.refused("not_answered")["sha"], first, "six runs, over a day: the candidate is told to come back")
+            config, _, ledger = self.w.load()
+            self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "nothing is held against its member: no wait, no rank lost")
+            hook.unlink()
+            self.w.deal(self.alice, "toy-0001", at="2026-11-13T11:00:00Z", fresh=True)
+            self.alice.fresh("again").submit("toy-0001", content=LIB + "int again;\n")
+            self.assertEqual(self.one(self.w.run())["result"], "accepted", "pushed again once the project takes pushes, it is integrated")
 
     def test_a_first_candidate_the_project_declines_does_not_stop_a_new_project(self):
         hook = self.w.upstream / "hooks/pre-receive"
@@ -6674,8 +6711,9 @@ class TestDealing(Base):
         self.w.set_config({"members": {"deals_per_day": 50}})
         self.answered(self.alice, "toy-0001", "not_answered", at="2026-11-10T10:00:00Z")
         self.assertEqual(self.w.load()[2].kept_awhile(self.alice.id, hive.now()), {}, "once keeps nothing")
-        dealt = self.w.deal(self.alice, "toy-0001", fresh=True)  # the second deal: its runs without an answer are spent
-        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": NOW, "run": f"test-error-{n}", "task": "toy-0001",
+        dealt = self.w.deal(self.alice, "toy-0001", at="2026-11-11T11:00:00Z", fresh=True)  # the second deal: its runs without an answer are spent
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": f"2026-11-11T1{n + 1}:30:00Z",
+                                           "run": f"test-error-{n}", "task": "toy-0001",
                                            "deal": dealt, "member_id": self.alice.id, "repo_id": self.alice.id + 1000, "sha": f"{n + 1:040x}"}
                                           for n in range(hive.UNANSWERED_RUNS)])
         self.alice.submit("toy-0001")
@@ -7192,9 +7230,9 @@ class TestDealing(Base):
         accepted. A candidate that the run refuses, even at no cost to its member (the hive never could answer it),
         leaves the ask where it is: the member is dealt at a later run, as any asker."""
         self.answered(self.alice, "toy-0003")
-        dealt = self.hold(self.alice, "toy-0002")[0]
+        dealt = self.w.deal(self.alice, "toy-0002", at="2026-11-11T11:00:00Z", fresh=True)
         sha = self.alice.write("src/a2.c", "int a;\n").commit().marker("toy-0002", deal=dealt).push()
-        hive.Ledger(self.w.state).append([{"type": "error", "kind": "none", "at": "2026-11-12T11:30:00Z", "run": f"r{number}", "task": "toy-0002",
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "none", "at": "2026-11-11T11:30:00Z", "run": f"r{number}", "task": "toy-0002",
                                            "deal": dealt, "member_id": self.alice.id, "repo_id": 1101, "sha": sha} for number in range(6)])
         ask = self.alice.ready()
         self.assertEqual(len(self.w.plan()["conditional"]), 1)
@@ -7250,7 +7288,8 @@ class TestDealing(Base):
         """A fault the judge finds on the tip's side for one task alone (a unit whose reference fails, say) stops the
         judging at that task's candidate, and at no other. The candidate, whose deal is the oldest, heads one run and
         not the next: the other is judged there, and what is dealt after it too. Its member is charged nothing, whatever
-        the number of runs: after six its deal ends without an answer (not_answered), and the runs go on without it."""
+        the number of runs: after six or more, over a day, its deal ends without an answer (not_answered), and the runs go
+        on without it."""
         judged = []
 
         def judge(base, candidate, task, tip, commit):
@@ -7259,8 +7298,8 @@ class TestDealing(Base):
             judged.append(task["id"])
             return {"code": 0, "report": {"gain": 0.0, "outputs_compared": 1}}
 
-        def run(clock):
-            with self.at(clock):
+        def run(clock, day="12"):
+            with self.at(clock, day):
                 self.w.plan()
                 self.w.record()
                 return {o["login"]: (o["result"], o.get("kind") or o.get("reason")) for o in self.w.apply(self.w.judge(judge)[0])[0]}
@@ -7275,11 +7314,13 @@ class TestDealing(Base):
         for n in range(2, hive.UNANSWERED_RUNS):
             self.assertEqual(run(f"12:{n}5:00"), {"bob": ("error", "none")})
             self.assertEqual(self.w.deals()["toy-0002"], ("bob", "live"), "it keeps its task meanwhile")
-        self.assertEqual(run("13:10:00"), {"bob": ("refused", "not_answered")}, "and it is answered")
+        self.assertEqual(run("13:10:00"), {"bob": ("error", "none")}, "six runs within an hour end nothing")
+        self.assertEqual(run("11:59:59", "13"), {"bob": ("error", "none")})
+        self.assertEqual(run("12:00:00", "13"), {"bob": ("refused", "not_answered")}, "a day after the first, it is answered")
         config, _, ledger = self.w.load()
-        with self.at("13:10:00"):
+        with self.at("12:00:00", "13"):
             self.assertEqual(ledger.standing(self.bob.id, hive.now(), config)[:2], (1, None), "no wait, no rank lost")
-        self.assertEqual((run("13:20:00"), self.w.notes["down"]), ({}, False), "the next run is sound")
+        self.assertEqual((run("12:10:00", "13"), self.w.notes["down"]), ({}, False), "the next run is sound")
 
     def test_the_run_says_the_judges_own_reason_for_the_tip_against_itself_alone(self):
         """When the judge fails on the tip against itself, the run's log says the reason the judge wrote in its report (a
@@ -16939,6 +16980,17 @@ class TestGuardians(Base):
         line = self.one(self.lines(world))
         self.assertEqual((line["ruling"], line["result"], line["reason"], self.standing(world=world)), (ruling, "refused", "judge_failed", before))
 
+        world, alice, gina = self.another()  # and the runs whose machine is down, as a deal's: six or more, over a day
+        ruling = gina.rule(alice, "toy-0001", self.flagged(alice, world=world), {"suspects": 1})
+
+        def down(base, tree, task, tip, commit):
+            raise OSError("no container runtime")
+        self.assertEqual([(o["result"], o.get("kind")) for o in (self.one(self.hour(world, down)) for _ in range(hive.UNANSWERED_RUNS + 1))],
+                         [("error", "none")] * (hive.UNANSWERED_RUNS + 1), "seven runs within the hour end nothing")
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T12:00:00Z"}):
+            result = self.one(self.hour(world, down))
+        self.assertEqual((result["result"], result["reason"], self.one(self.lines(world))["ruling"]), ("refused", "not_answered", ruling))
+
     def test_a_ruling_is_answered_once_whatever_number_of_times_a_step_runs(self):
         candidate = self.flagged()
         never = self.alice.fresh("claude/other").write("lib.c", LIB + "int other;\n").commit().push()
@@ -25356,6 +25408,13 @@ class TestJudgeVersions(Base):
         queue[3]["long"] = True
         older = hive.older_judges(ledger, {"judge": current, "queue": queue}, config, tasks)
         self.assertEqual([version["id"] for version in older], ["0" * 12])
+        # One whose deal the runs without an answer end needs none either, by the plan's instant, as the judging counts them.
+        ledger.append([{"type": "error", "at": NOW, "run": f"n{n}", "sha": "a" * 40, "task": "toy-0001", "member_id": 101,
+                        "deal": queue[0]["deal"], "kind": "none"} for n in range(hive.UNANSWERED_RUNS)])
+        for at, rebuilt in ((NOW, ["0" * 12]), ("2026-11-13T11:59:59Z", ["0" * 12]), ("2026-11-13T12:00:00Z", [])):
+            with self.subTest(plan=at):
+                older = hive.older_judges(ledger, {"at": at, "judge": current, "queue": queue}, config, tasks)
+                self.assertEqual([version["id"] for version in older], rebuilt)
         self.assertEqual(ledger.live_judges(), {f"{n}" * 12: {"deals": 1, "until": "2026-11-12T14:00:00Z"} for n in range(4)})
 
     def test_an_older_pin_runs_its_own_judge_code_fetched_from_the_hives_main(self):

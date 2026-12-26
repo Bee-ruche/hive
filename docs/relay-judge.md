@@ -343,7 +343,8 @@ tried after the others at the next run), the log says the
 judge found the fault on the tip's side and for which task, and the run ends as a failure, so that a person sees it.
 A project whose tip wavers (a program that fails one of its own runs one time in some, on purpose or not: rule 3
 tests determinism, it does not enforce it) therefore stalls, loudly, from the first judgement that meets such a
-failure: its candidates wait, nobody pays for them, and a deal that six runs were spent on so ends at no cost to its member. **The architect recovers** by one revert of the commit that
+failure: its candidates wait, nobody pays for them, and a deal that six runs or more were spent on so, over at least a
+day, ends at no cost to its member. **The architect recovers** by one revert of the commit that
 brought the program in, on the hive's branch; the next run judges against the tip before it. A failure that was the
 machine's costs the run, and the next run on a sound machine judges again.
 
