@@ -551,7 +551,7 @@ case "$command" in
     # The self-test, once the entry is in: it holds the tick's busy mark, so that a tick of the entry only waits meanwhile.
     proved="" proven_done=1
     if [ -n "$check" ]; then
-      sum="$(file_sha256 "$check")"
+      sum="$(file_sha256 "$shown")"  # (of the bytes shown, the copy read once: the file itself may have changed since)
       record="$( { [ ! -f "$base.check-proven" ] || [ -L "$base.check-proven" ] || head -c 400 "$base.check-proven"; } | head -n 1)"
       if [[ "$record" =~ ^proven\ at=([0-9TZ:-]{20})\ check=$sum\ commit=([0-9a-f]{40})\ published=([0-9a-f]{40})\ wrong=[0-9a-f]{40}$ ]] \
          && { [ -z "$st_commit" ] || [ "${BASH_REMATCH[2]}:${BASH_REMATCH[3]}" = "$st_commit:$st_published" ]; }; then
@@ -563,7 +563,7 @@ case "$command" in
         # included, taken away first, as the check takes its own work folders; removed again after)
         for old_ in "$dir"/self-test.*; do [ ! -d "$old_" ] || [ -L "$old_" ] || { chmod -R u+rwX "$old_" 2> /dev/null; rm -rf "$old_" 2> /dev/null; }; done
         fresh_="$(mktemp -d "$dir/self-test.XXXXXX")" || stop "the config and the entry are written, but no folder for the self-test could be made in $dir"
-        ( cd "$fresh_" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$check" --self-test "$st_commit" "$st_published" < /dev/null )
+        ( cd "$fresh_" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$shown" --self-test "$st_commit" "$st_published" < /dev/null )
         held_=$?
         chmod -R u+rwX "$fresh_" 2> /dev/null; rm -rf "$fresh_" 2> /dev/null
         if [ "$held_" = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"

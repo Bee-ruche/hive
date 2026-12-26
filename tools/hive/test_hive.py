@@ -44096,6 +44096,28 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn("but your crontab could not be kept aside", err)
         self.assertEqual((self.tmp / "crontab").read_text(), table, "no entry written")
 
+    def test_installs_self_test_runs_the_bytes_it_showed_whatever_the_file_holds_by_then(self):
+        """Between the person's yes and the self-test come the crontab, GitHub's runs and the AI's sign-in. The self-test
+        runs the copy install read once and showed, and its record names those bytes: a file rewritten meanwhile (here as
+        crontab takes the entry) is neither run nor called proven."""
+        if subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip() not in ("Linux", "Darwin"):
+            self.skipTest("install writes cron's entry: Linux, WSL, macOS")
+        rewrites = self.CRONTAB.replace('  *) [ -f "$1" ]', '  *) echo "# rewritten since the yes" >> "$FAKE/toy.check"; [ -f "$1" ]')
+        self.assertNotEqual(rewrites, self.CRONTAB)
+        for name, text in (("crontab", rewrites), ("pgrep", "#!/bin/sh\n[ \"$2\" = cron ]\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        check = self.tmp / "toy.check"
+        check.write_text(self.SELF_TEST)
+        os.chmod(check, 0o755)
+        code, out, err = self.tool("install", self.P, "--private-check", str(check), "--self-test", "c" * 40, "d" * 40)
+        self.assertEqual(code, 0, (out, err))
+        self.assertEqual(check.read_text(), self.SELF_TEST + "# rewritten since the yes\n", "the file, rewritten once the yes was given")
+        shown = hashlib.sha256(self.SELF_TEST.encode()).hexdigest()
+        self.assertEqual((self.dir / "bee-ruche__toy.check-confirmed").read_text().strip(), shown)
+        self.assertIn(f" check={shown} ", (self.dir / "bee-ruche__toy.check-proven").read_text(), "the bytes shown, run and proven: never the file as it then is")
+        self.assertIn("the self-test: DONE: held", out)
+
     def test_install_writes_a_first_config_checks_the_sign_in_as_cron_runs_it_and_runs_the_self_test_apart(self):
         """(the founder's decision of 20 December 2026: controller.sh install in one command.) Where no config is yet, install
         writes a first one of the advised values, the account the person names; it asks whether the AI is signed in as cron
