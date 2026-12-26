@@ -50,9 +50,9 @@ Two accounts run this guide, and the prompt says which:
 4. **You write two files, through the gate, and nothing else**: `hive/tasks.jsonl` and `hive/backlog.jsonl`, on the
    branch the project publishes, in one commit whose parent is the commit the gate checked. Never
    `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a pull request made
-   by hand, or `cutter/<commit>`, which `cutter.sh` makes, and deletes once it says `MERGED` or `CLOSED`: where a
-   person merged or closed the cut, or it says `PERSON … state=merged-moved`, that branch stays, the person's to
-   delete), a tag, a release, a pull
+   by hand, or `cutter/<commit>`, which `cutter.sh` makes, and deletes once it says `MERGED`, `CLOSED` or
+   `state=shape-unread`: where a person merged or closed the cut, or it says `PERSON … state=merged-moved`, that
+   branch stays, the person's to delete), a tag, a release, a pull
    request (but that one), an issue, a comment, a message. No force-push, no other deletion. A trusted account
    writes the same commit but pushes it to its own fork's `hive/cut` alone, and `hive duty` pushes its asks to that
    fork's `hive/duty` ("For a trusted account: the cut duty"). It never pushes to the project. Its push to `hive/cut`
@@ -413,9 +413,9 @@ a push declined is final (rule 5).
   below. Its pull request is merged as step 5 says: by `cutter.sh merge --merge` only where the architect's prompt
   says the cutter merges its own cuts and the charter asks no person to read each cut, by a person otherwise. Take
   this way unless the architect's prompt says the other. It needs Docker and `gh` on this machine. Without Docker,
-  make the commit with the block below, push it to `cutter/<the date>` in place of the block's last line, and open
-  one pull request to `<published>` with `gh`, as for a charter's review. Without `gh` either, push that branch and
-  report it: the architect opens the pull request. Never merge such a pull request yourself.
+  or without `gh`, make the commit with the block below and push it to `cutter/<the date>` in place of the block's
+  last line; then open one pull request to `<published>` with `gh`, as for a charter's review, or, without `gh`,
+  report the branch: the architect opens the pull request. Never merge such a pull request yourself.
 - **The architect's account may push the branch**, and the architect's prompt says so: the block below.
 
 On the commit the gate checked, and nowhere else (`<published>` and `<commit>` as above):
@@ -675,8 +675,9 @@ unless the architect's prompt says the project's account may push the published 
 - your own run cuts only if the architect's prompt says it should (the last paragraph of this section): say in your
   report that the architect decides whether it cuts meanwhile.
 
-**A charter that asks a person to read each cut** ("Publish") holds for the trusted accounts' cuts too. The publisher
-pushes straight to the published branch and opens no pull request. On such a project:
+Where the account may push the branch, **a charter that asks a person to read each cut** ("Publish") holds for the
+trusted accounts' cuts too. The publisher pushes straight to the published branch and opens no pull request. On such a
+project:
 - do not run it unless the architect's prompt says to;
 - report instead that the trusted cuts wait for the architect, who runs `hive publish-cut` by hand after reading
   the cut that stands;

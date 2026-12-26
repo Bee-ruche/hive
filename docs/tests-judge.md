@@ -503,8 +503,8 @@ sh -c 'printf "a = \"\303\251\"\n" > /tmp/in && sh bee/check.sh try /tmp/in'
   backquote typed without its backslash is taken by the shell: the name after a dollar sign is replaced by its value,
   and what stands between two backquotes is run as a command.
 - As one format, for any byte, a single quote included (the second): `\n` is a line feed and `\303` a byte in
-  octal; a backslash of the input is typed `\\\\`, a percent sign `%%`, a single quote `\047`, a dollar
-  sign `\044`, a backquote `\140`.
+  octal; a backslash of the input is typed `\\\\`, a percent sign `%%`, a double quote `\"`, a
+  single quote `\047`, a dollar sign `\044`, a backquote `\140`.
 
 **A task that asks for a bug** has its file under the folder of the bugs. The judge does not look for bugs, and nobody can
 promise that there is one: such a task may never be done.
