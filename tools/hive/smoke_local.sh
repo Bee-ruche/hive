@@ -44,11 +44,12 @@ real_git=$(command -v git) && case "$real_git" in *"'"*) false ;; /*) true ;; *)
   || { echo "smoke: git is not on PATH by a plain place"; exit 2; }
 printf '#!/bin/sh\nexec '\''%s'\'' -c credential.helper= "$@"\n' "$real_git" > "$home/bin/git" && chmod +x "$home/bin/git" || exit 2
 # Before the launcher: that git is the one found, and it finds no password for github.com (what it would say is
-# never shown: only whether a password line came back).
-mkdir -p "$home/ask" || exit 2
+# never shown: only whether a password line came back). Asked from a folder of the smoke's own, the folder above it,
+# as it resolves, git's ceiling: git stops below a ceiling, never at the folder it starts in.
+mkdir -p "$home/ask" && above=$(cd -P "$home" && pwd -P) || exit 2
 [ "$(PATH="$home/bin:$PATH" command -v git)" = "$home/bin/git" ] \
   && ! (cd "$home/ask" && printf 'protocol=https\nhost=github.com\n\n' | HOME="$home" PATH="$home/bin:$PATH" \
-        env -u GIT_ASKPASS -u SSH_ASKPASS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u XDG_CONFIG_HOME GIT_CEILING_DIRECTORIES="$home/ask" \
+        env -u GIT_ASKPASS -u SSH_ASKPASS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u XDG_CONFIG_HOME GIT_CEILING_DIRECTORIES="$above" \
         GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never timeout 30 git -c core.askPass= credential fill 2>/dev/null | grep -q '^password=') \
   || { echo "smoke: this machine's git would still give a credential: nothing was run"; exit 2; }
 

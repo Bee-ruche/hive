@@ -126,7 +126,9 @@ mkdir -p "$T/gitbin"
 cat > "$T/gitbin/git" <<GIT
 #!/usr/bin/env bash
 # The tests' git: what this machine's git is asked, logged, then git itself (a fetch that runs on, STUB_GIT_FETCH_SLEEP).
+# Asked for its credential, the ceiling it is given and the folder it is asked from, as it resolves, kept in git.asked.
 printf '%s\n' "\$*" >> "$T/git.log"
+case " \$* " in *" credential fill "*) printf '%s\n%s\n' "\${GIT_CEILING_DIRECTORIES-}" "\$(pwd -P)" > "$T/git.asked" ;; esac
 case " \$* " in *" fetch "*) [ -z "\${STUB_GIT_FETCH_SLEEP:-}" ] || exec sleep "\$STUB_GIT_FETCH_SLEEP" ;; esac
 exec $(command -v git) "\$@"
 GIT
@@ -2535,12 +2537,18 @@ check "the login read from git's credential and asked of GitHub: no --login need
 check "the token: sent on curl's standard input, never in an argument, an output, a log or a file, its temporaries removed" eval \
   '[ "$(cat "$STUB_DIR/curl-token")" = "$TOKEN" ] && ! grep -q "$TOKEN" "$STUB_DIR/curl-args" "$T/git.log" "$STUB_DIR/calls" \
    && ! printf "%s%s" "$OUT" "$ERR" | grep -q "$TOKEN" && [ -z "$(grep -rl "$TOKEN" "$HOME/.hive" "$T/tmpd" 2>/dev/null)" ] \
-   && [ -z "$(ls -A "$T/tmpd")" ] \
+   && [ -z "$(ls -A "$T/tmpd")" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.ask\.")" ] \
    && grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o $T/tmpd/hive-user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"'
+# git is asked from a folder of the launcher's own under ~/.hive, the folder above it, as it resolves, its ceiling:
+# git stops below a ceiling, never at the folder it starts in, so that folder as its own ceiling would stop nothing.
+check "git asked for its credential from a folder of its own under ~/.hive, the folder above it git's ceiling" eval \
+  '[ -n "$(sed -n 2p "$T/git.asked")" ] && [ "$(sed -n 1p "$T/git.asked")" = "$(dirname "$(sed -n 2p "$T/git.asked")")" ] \
+   && [ "$(sed -n 1p "$T/git.asked")" = "$(cd -P "$HOME/.hive" && pwd -P)" ]'
 : > "$STUB_DIR/curl-args"
 TMPDIR="$T/tmpd" STUB_UNAME=MINGW64_NT-10.0-26100 STUB_CYGPATH_MARK=1 launch check --project Bee-ruche/toy
 check "on Windows, curl given the answer's place in Windows' form (the launcher turns Git Bash's conversion off: curl.exe wrote nothing, the real smoke)" \
   grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o W:$T/tmpd/hive-user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"
+check "on Windows, git given its ceiling in Windows' form too" eval '[ "$(sed -n 1p "$T/git.asked")" = "W:$(cd -P "$HOME/.hive" && pwd -P)" ]'
 rm -f "$T/tmpd"/hive-user.*
 # The token traced by nothing, in no program's environment: bash -x, bash -v, SHELLOPTS (xtrace, verbose, allexport),
 # bash -a, and given to no function exported under a program's name.
@@ -2582,21 +2590,21 @@ check "a session in the home folder, with the user's own ~/bin on the PATH: not 
 rmdir "$HOME/bin"
 # found_login's temporaries removed when the launcher is stopped (TERM) while a program it waits on runs: the stub
 # says when it runs, the launcher is stopped, then the stub's sleep, so that the launcher goes on to its trap.
-stopped_while() {  # <the stub's knob> <its marker> <the temporary that must be there then>
-  local pid i
-  rm -rf "$T/tmpd2"; mkdir -p "$T/tmpd2"; rm -f "$STUB_DIR/$2"
+stopped_while() {  # <the stub's knob> <its marker> <the temporary that must be there then> [<the folder it lies in>]
+  local pid i where="${4:-$T/tmpd2}"
+  rm -rf "$T/tmpd2" "$HOME/.hive"/.ask.*; mkdir -p "$T/tmpd2"; rm -f "$STUB_DIR/$2"
   (cd "$T/desk" && exec env PATH="$BASE_PATH" TMPDIR="$T/tmpd2" "$1=1" bash "$LAUNCHER" check --project Bee-ruche/toy < /dev/null > /dev/null 2>&1) &
   pid=$!
   for i in $(seq 150); do [ -s "$STUB_DIR/$2" ] && break; sleep 0.2; done
-  if ! ls "$T/tmpd2" | grep -q "^$3"; then kill -9 "$pid" 2>/dev/null; [ ! -s "$STUB_DIR/$2" ] || kill "$(cat "$STUB_DIR/$2")" 2>/dev/null; wait "$pid"; return 1; fi
+  if ! ls -A "$where" | grep -q "^$3"; then kill -9 "$pid" 2>/dev/null; [ ! -s "$STUB_DIR/$2" ] || kill "$(cat "$STUB_DIR/$2")" 2>/dev/null; wait "$pid"; return 1; fi
   kill -TERM "$pid"
   sleep 0.5
   kill "$(cat "$STUB_DIR/$2")" 2>/dev/null
   wait "$pid"
-  [ -z "$(ls -A "$T/tmpd2")" ]
+  [ -z "$(ls -A "$T/tmpd2")" ] && ! ls -A "$where" | grep -q "^$3"
 }
 check "found_login's answer removed when the launcher is stopped while GitHub is asked" stopped_while STUB_API_SLOW in-curl hive-user.
-check "found_login's folder removed when the launcher is stopped while git is asked for its credential" stopped_while STUB_CRED_SLOW in-cred hive-ask.
+check "found_login's folder removed when the launcher is stopped while git is asked for its credential" stopped_while STUB_CRED_SLOW in-cred '\.ask\.' "$HOME/.hive"
 check "git asked for its credential asking nothing (no terminal, no askpass, no window)" \
   grep -q -- "-c core.askPass= -c credential.interactive=never credential fill" "$T/git.log"
 printf '[core]\n\taskPass = %s\n' "$T/bin/askpass-stub" >> "$HOME/.gitconfig"
@@ -2612,6 +2620,16 @@ STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy
 check "the session's folder a repository with a helper of its own: never read, the account is git's own" eval \
   '[ "$CODE" -eq 0 ] && grep -q -- "--login alice " "$STUB_DIR/args.tool"'
 rm -rf "$T/desk/.git"
+# The same above the folder git is asked from: ~/.hive itself a repository with a helper of its own, and the temporary
+# folder too, where an older launcher asked.
+for planted in "$HOME/.hive" "$T/tmpd"; do
+  git -C "$planted" init -q && git -C "$planted" config credential.https://github.com.helper "" \
+    && git -C "$planted" config --add credential.https://github.com.helper '!f() { test "$1" = get && printf "username=mallory\npassword=gho_mallory_aaaaaaaaaaaaaaaaaaaaaaaa\n"; }; f'
+done
+TMPDIR="$T/tmpd" STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy
+check "a repository with a helper of its own above the folder git is asked from (~/.hive, the temporary folder): never read, the account is git's own" eval \
+  '[ "$CODE" -eq 0 ] && grep -q -- "--login alice " "$STUB_DIR/args.tool"'
+rm -rf "$HOME/.hive/.git" "$T/tmpd/.git"
 PAT="github_pat_$(printf "A%.0s" $(seq 82))"
 STUB_TOKEN="$PAT" STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy
 check "a fine-grained token (github_pat_, 93 characters) taken" eval '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/curl-token")" = "$PAT" ]'
@@ -2702,10 +2720,11 @@ for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-r
   echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
   printf '%s\n' "hive.role=$role" "hive.install=$token" > "$STUB_DIR/labels.$c"
 done
-mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
+mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1" \
+  "$HOME/.hive/.ask.old1"
 touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
 touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
-  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1"
+  "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1" "$HOME/.hive/.ask.old1"
 # (Of a process of another account's, kill -0 says « not permitted »: 999997 as ps cannot see it, /proc mounted hidepid,
 # and 999998 as ps sees it.)
 STUB_KILL_EPERM=999997 STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
@@ -2718,7 +2737,7 @@ check "a clone's, a state's and a disk watcher's container a killed launcher lef
 check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
   '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
-  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
+  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.ask.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
    && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
 rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"

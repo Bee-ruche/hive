@@ -484,16 +484,18 @@ LOGIN_ASK="" LOGIN_ANSWER=""  # found_login's temporaries, removed whatever happ
 found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as (LOGIN_VIA git), else gh's (LOGIN_VIA gh)
   # git's own credential for github.com, as the push signs in, asking nothing: no terminal, no askpass, no window of
   # the credential manager's. Its token stays in this function's variables: never printed, written, or in an argument.
-  local askdir said token curl answer code login gh why=""
+  local askdir above said token curl answer code login gh why=""
   { builtin set +x +v +a; } 2>/dev/null  # (and again here, whatever ran before: a trace would print the token)
   FOUND_LOGIN="" LOGIN_VIA=""
   command -v "$GIT" >/dev/null 2>&1 || die "git is not on this machine's PATH: install git (Git for Windows on Windows)"
-  # (In an empty folder of its own, which git does not climb out of: no repository's settings are read, the session's
-  # folder's or any above it, which could name another helper.)
-  askdir=$(mktemp -d "${TMPDIR:-/tmp}/hive-ask.XXXXXX") || die "no room for a temporary folder"
+  # (In an empty folder of its own under ~/.hive, which git does not climb out of: no repository's settings are read,
+  # the session's folder's or any above it, which could name another helper. The ceiling git is given is the folder
+  # above that one, as it resolves and in the form git takes: git stops below a ceiling, never at the folder it starts in.)
+  askdir=$(mktemp -d "$HIVE/.ask.XXXXXX") || die "no room under $HIVE"
   LOGIN_ASK="$askdir"
+  above=$(cd -P "$askdir/.." && pwd -P) || die "$HIVE cannot be read"
   printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
-  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$askdir" GIT_TERMINAL_PROMPT=0 \
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$(host_path "$above")" GIT_TERMINAL_PROMPT=0 \
     GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
   rm -rf "$askdir"; LOGIN_ASK=""
   token=$(printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1)
@@ -1068,9 +1070,10 @@ find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
-find "$HIVE_REAL" -maxdepth 1 -type d -name '.within.*' -mtime +0 -exec rm -rf {} + 2>/dev/null
-# (And found_login's, in the temporary folder: GitHub's answer about the account, older than a day; another account's
-# there, if any, stays, as rm leaves it.)
+# (And the folders of the commands within runs, and those git was asked its credential from: found_login, git_token.)
+find "$HIVE_REAL" -maxdepth 1 -type d \( -name '.within.*' -o -name '.ask.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
+# (And found_login's, in the temporary folder: GitHub's answer about the account, and the folder an older launcher
+# asked git from, older than a day; another account's there, if any, stays, as rm leaves it.)
 find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || WITHIN_RUN=""  # (within, within_stop)
 true
@@ -1917,11 +1920,12 @@ state_free() { free_kb "$STATE"; }  # (the room free on the disk that holds the 
 clone_free() { free_kb "$HIVE/work"; }  # (the room free on the disk that holds the clones)
 git_token() {  # the token this machine's git holds for github.com, read as found_login reads it (asking nothing: no
   # terminal, no askpass, no window), on the standard output, never in an argument nor a file; nothing if none
-  local askdir said
+  local askdir above said
   { builtin set +x +v +a; } 2>/dev/null
-  askdir=$(mktemp -d "${TMPDIR:-/tmp}/hive-ask.XXXXXX") || return 0
+  askdir=$(mktemp -d "$HIVE/.ask.XXXXXX") || return 0
+  above=$(cd -P "$askdir/.." && pwd -P) || { rm -rf "$askdir"; return 0; }
   printf 'protocol=https\nhost=github.com\n\n' > "$askdir/ask"
-  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$askdir" GIT_TERMINAL_PROMPT=0 \
+  said=$(cd "$askdir" && GIT_MEMORY_KB="" within 30 "$askdir/ask" env GIT_CEILING_DIRECTORIES="$(host_path "$above")" GIT_TERMINAL_PROMPT=0 \
     GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.interactive=never credential fill 2>/dev/null)
   rm -rf "$askdir"
   printf '%s\n' "$said" | sed -n 's/^password=//p' | tr -d '\r' | head -n 1
