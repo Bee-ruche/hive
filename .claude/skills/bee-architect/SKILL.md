@@ -1664,16 +1664,16 @@ beside it, when they ask for it, is a block of its own too.
 **Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».** The repository's owner, a
 person's account working from the project's own branches (`hive-own/hive/...`), is held by no floor, wait or day's
 count, whether `members.only` names it or the project is open to any account (the doctor's `OK members-owner`, with
-`--network`; a banned owner is no member). **A hive pinned before that rule (26 December 2026) still stops it at the
-opening**: it reads those branches only while `members.only` names the owner (`docs/protocol.md`, "The project's owner,
-as its own bee"). So run the doctor with `--network` before you propose the opening: where its `members-owner` line says
-that opening would end the owner's bee, have the pin moved first, or say in the proposal, in plain words, that their own
-bee stops from the opening until the pin moves and a run follows (a simulated trial of 18 December 2026: the AI promised
-the bee, and found what stopped it when the person could no longer choose). The accounts `members.trusted` names, or
-every member with `members.all_trusted`, are not held by the floor. Anyone else is, the architect included where the
-project is an organization's and their own account works from a fork: read its age before you propose the values
-(`created_at` at `https://api.github.com/users/<login>`), and where it is younger than the floor, say so with the date it reaches it, and propose `members.trusted` with that
-account's number in the opening's same pull request.
+`--network`; a banned owner is no member). **A hive pinned before that rule still stops it at the opening**: it reads
+those branches only while `members.only` names the owner (`docs/protocol.md`, "The project's owner, as its own bee").
+So run the doctor with `--network` before you propose the opening: where its `members-owner` line says that opening
+would end the owner's bee, have the pin moved first, or say in the proposal, in plain words, that their own bee stops
+from the opening until the pin moves and a run follows (a simulated trial of 18 December 2026: the AI promised the bee,
+and found what stopped it when the person could no longer choose). The accounts `members.trusted` names, or every
+member with `members.all_trusted`, are not held by the floor. Anyone else is, the architect included where the project
+is an organization's and their own account works from a fork: read its age before you propose the values (`created_at`
+at `https://api.github.com/users/<login>`), and where it is younger than the floor, say so with the date it reaches it,
+and propose `members.trusted` with that account's number in the opening's same pull request.
 **Listing** the project in the hive's list (`hive/projects.json`) is optional: it serves the hive's health alone
 (`hive health`), and no project needs it to run, to invite or to open.
 

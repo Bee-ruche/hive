@@ -22370,14 +22370,14 @@ class TestTheArchitectsGuide(unittest.TestCase):
         # Opening to any account ends nothing of the owner's own bee (since 26 December 2026), except under a hive pinned
         # before that rule: said before it is decided, with the check that tells it.
         for said in ("**The opening ends nothing of the owner's own bee.**", "Their own bee works on, whichever way they open",
-                     "**A hive pinned before that rule (26 December 2026) still stops it at the opening**",
+                     "**A hive pinned before that rule still stops it at the opening**",
                      "So run the doctor with `--network` before you propose the opening: where its `members-owner` line says that opening would end "
                      "the owner's bee, have the pin moved first"):
             self.assertIn(said, guide)
         self.assertIn("**So opening the project to any account** (`members.only` null) **ends nothing of its owner's bee**", self.flat("docs/protocol.md"))
         self.assertIn("**Open or by invitation, your bee works.**", self.flat("docs/join.md"))
         self.assertIn("**Your own bee works on after the opening**", architect)
-        self.assertIn("a hive pinned before that rule (26 December 2026) reads them only while `members.only` names you", architect)
+        self.assertIn("a hive pinned before that rule reads them only while `members.only` names you", architect)
         for text in (guide, architect, *(self.flat(f"docs/{name}.md") for name in ("protocol", "join", "hosting", "trusted"))):
             for old in ("opening ends the owner's own bee", "ends your own bee", "stops working as the project's bee", "reads no work of", "works as its bee no more"):
                 self.assertNotIn(old, text, "the rule of before")
@@ -31314,11 +31314,18 @@ class TestTheOwnerAsItsOwnBee(Base):
             self.w.set_config({"members": self.members(only=[101])})
             self.assertEqual(self.w.plan()["queue"], [])
 
-    def test_a_young_owner_is_read_and_dealt_beyond_the_days_count_and_the_bound(self):
+    def test_a_young_owner_is_read_and_dealt_beyond_the_wait_the_days_count_and_the_bound(self):
         """None of the guards meant for unknown accounts holds the owner (unguarded): an account of two days, on a project
-        that asks for ninety, whose base covers one active member and has it, and that deals one task a day."""
+        that asks for ninety, whose base covers one active member and has it, and that deals one task a day; it had its deal
+        of the day, which ran out an hour ago, and the ledger says the wait it would have."""
         self.w.own["created"] = "2026-11-10T00:00:00Z"
         self.w.set_config({"members": self.members(min_account_age_days=90, most_active=1, deals_per_day=1)})
+        dealt, over = "2026-11-12T08:00:00Z", "2026-11-12T11:00:00Z"
+        hive.Ledger(self.w.state).append([
+            {"type": "deal", "at": dealt, "until": over, "run": "test0", "task": "toy-0002", "member": "Bee-ruche", "member_id": 300, "repo_id": 7},
+            {"type": "expired", "at": over, "run": "u" * 32, "task": "toy-0002", "member_id": 300, "deal": dealt, "fault": False}])
+        config, _, ledger = self.w.load()
+        self.assertEqual(ledger.standing(300, hive.now(), config)[1:], ("2026-11-12T13:00:00Z", 1), "a wait, and the day's one deal, for anyone else")
         self.w.deal(self.alice, "toy-0001", fresh=True)
         self.w.fork("young", 104, created="2026-11-10T00:00:00Z").ready()
         self.ask()

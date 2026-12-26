@@ -481,9 +481,9 @@ waive ([guardians.md](guardians.md)), your cutter run by your controller when th
 
 **Your own bee works on after the opening**, where the repository is your personal account's: the hive reads your
 branches `hive-own/…` on a project open to any account as on one that lists you ([protocol.md](protocol.md), "The
-project's owner, as its own bee"). One case still stops it: a hive pinned before that rule (26 December 2026) reads them
-only while `members.only` names you, so that your bee stops at the opening until the pin moves and a run follows. The
-doctor, with `--network`, says it on its `members-owner` line, before the opening and after it: move the pin first.
+project's owner, as its own bee"). One case still stops it: a hive pinned before that rule reads them only while
+`members.only` names you, so that your bee stops at the opening until the pin moves and a run follows. The doctor, with
+`--network`, says it on its `members-owner` line, before the opening and after it: move the pin first.
 
 ### Three levels of trust
 
