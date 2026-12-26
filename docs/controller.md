@@ -157,7 +157,7 @@ tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each ti
    - `DUE doctor key=doctor:<check>:<word>` for each check the doctor's whole reading (with `--network`) says MISSING or
      WRONG: every one the session was already told, and eight new ones at most, twelve told and new together (a NOTE says
      how many more). Once the session holds 56 keys told, whatever their items, no new line of `due` is a DUE: it is printed as
-     a NOTE that says it is held back, and is due once a told key is gone. When the tick could not see some checks (but the repository's
+     a NOTE that says it is held back, and is due once a told key is gone. When the reading could not see some checks (but the repository's
      settings, which need an account), `CANNOT doctor`, and the day is read again every hour, over six hours from its first try (`.daily-first`); past them, the day is closed with those lines said as `NOTE doctor` (not seen that day, never fine);
    - `DUE report key=report:<day>`: the day's short report to the person (the day in UTC);
    - `DUE measure key=measure:<n>` once ten more acceptances were made (a proposal to measure the tip again).

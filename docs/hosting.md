@@ -440,11 +440,11 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   its main changed the judges or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
   more behind, by the clock of the machine due runs on, `why=old`; a NOTE otherwise, and offline; the key names why and
   what, so that it moves only when that does; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
-  is. Eight new lines of one item at most
-  (the doctor's checks, `lost`, `stuck`, `released`, `trouble`, the publications opened), then a NOTE says how many more.
-  Of the first four, every line already told is printed too, and the told and the new together are twelve at most: the
-  others are due as those told go. Once 56 keys are told, whatever their items, no new line is DUE: it is printed as a
-  NOTE that says it is held back, until a told key is gone.
+  is. Eight lines of one item at most (`trouble`, the
+  publications opened), then a NOTE says how many more. Of the doctor's checks, `lost`, `stuck` and `released`: every line
+  already told and eight new ones at most, twelve told and new together; the others are due as those told go. Once 56 keys
+  are told, whatever their items, no new line is DUE: it is printed as a NOTE that says it is held back, until a told key
+  is gone.
 - `HELD <item> key=<key> …`: a DUE line whose key the routine gave with `--told`: it acted on it, and it now waits on
   a person or on time. A HELD line wakes nobody; once its item changes (another state, another commit) its key changes
   and it is due again.
