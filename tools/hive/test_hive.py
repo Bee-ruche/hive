@@ -47321,6 +47321,14 @@ sys.exit(0)
         self.assertEqual(rehearse.programs_of(".", "HEAD", {"needs": [{"kind": "program", "name": "lean"}], "check": "cargo test"},
                                               {"t": {"files": ["a/b.rs", "c.py"]}, "u": {"files": ["d.c"], "closed": True}}),
                          ["lean", "cargo", "cargo|rustc", "+python3|python"], "a script's suffix: a guess")
+        # The check's own script, read at its path of the commit: « ./ » before it taken off, the dot of its folder kept.
+        def dotted(root):
+            (root / ".ci").mkdir()
+            (root / ".ci/check.sh").write_text("#!/bin/sh\nset -eu\ncargo test\n")
+        self.make_clone(mutate=dotted)
+        for check in ("sh ./.ci/check.sh {unit}", "sh .ci/check.sh", "sh .//./.ci/check.sh"):
+            self.assertEqual(rehearse.programs_of(str(self.clone), "main", {"check": check}, {}), ["sh", "cargo"], check)
+        self.assertEqual(rehearse.programs_of(str(self.clone), "main", {"check": "./bee/check.sh"}, {}), ["sh", "make"])
         self.assertEqual(rehearse.dockerfile_lines(b"# syntax=docker/dockerfile:1\nFROM scratch\n"),
                          ["a « # syntax= » or « # escape= » line (a frontend of its own, or another escape character)"])
         self.assertEqual(rehearse.dockerfile_lines(b"FROM x@sha256:" + b"c" * 64 + b" AS base\nFROM base\nCOPY --from=base /a /a\n"), [])
