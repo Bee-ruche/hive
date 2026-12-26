@@ -873,8 +873,8 @@ Everything in this guide holds, with these changes and no others:
     or `submit`, or what a sandbox command wrote, its container still running: the next `hive` or `sandbox` command
     removes that container and sets them aside first. So after any time limit or kill of the launcher, run a `hive` or
     `sandbox` command of the launcher before you read anything of the clone. A project's code can force this: where
-    one cannot be moved out, the clone cannot be listed, or a sandbox command left in it another entry named `.git`, in
-    any case (as `git init` or `git clone` does), or changed the settings, the hooks or the info of the clone's own, the
+    one cannot be moved out, the clone cannot be listed, or a sandbox command left in it another git repository, bare
+    or not (an entry named `.git` in any case, as `git init` or `git clone` makes), or changed the settings, the hooks or the info of the clone's own, the
     launcher moves the clone aside whole with its work (`LOCAL quarantined` names the folder, for the user: it may hold
     files named as an agent's instructions, and settings or hooks git would obey: you never open nor read anything of it,
     and run no git there) and stops. Tell the user. `clone` makes a fresh one, and the task starts again from `start`; the
@@ -930,7 +930,7 @@ Everything in this guide holds, with these changes and no others:
     which sees none of this machine's images. It runs the command there with no network, as an unprivileged user,
     with the project's guarded files read-only.
   - A command that needs a git repository of its own (`git init`, `git clone`) makes it under the sandbox's `/tmp`, which
-    goes with the command, never in the clone: an entry named `.git` left there moves the clone aside with its work.
+    goes with the command, never in the clone: one left there, bare or not, moves the clone aside with its work.
   - On Windows, at the clone's root alone, a command can neither remove nor rename a file or a folder the project
     holds there, nor replace one by a rename over it (`sed -i`, a tool that writes a new file and renames it): the
     system answers « Operation not permitted », and the rest of the command goes on or stops as it is written. Change

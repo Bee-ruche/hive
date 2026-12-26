@@ -3714,6 +3714,64 @@ Q=$(quarantined)
 check "the mark of a stopped command, an entry that reads as .git left in a folder: the next command moves the clone aside whole, its tool not run" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ -d "$Q/clone/deep/.git" ] && ! ran tool && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (deep/.git); "'
 unquarantine && rm -rf "$CLONE/deep"
+# A folder below the root that git reads as a repository of its own (a bare one, by its names: a HEAD that is no folder,
+# with objects and refs, in any case, or with a commondir): the clone moved aside whole too, after the command as after a
+# stop; one whose HEAD, settings and hooks are the tip's own passes, until the command changes or adds one; so does a
+# folder that lacks one of those names, or whose HEAD is a folder.
+BARE_REPO="the clone holds a folder that git reads as a repository of its own"
+for made in "HEAD objects refs" "head Objects REFS" "HEAD commondir"; do
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  mkdir -p "$CLONE/deep/bare" && for name in $made; do
+    case "$name" in [Hh]*|commondir) echo "ref: refs/heads/main" > "$CLONE/deep/bare/$name" ;; *) mkdir "$CLONE/deep/bare/$name" ;; esac
+  done
+  launch "${SANDBOX[@]}"
+  Q=$(quarantined)
+  check "a folder that git reads as a repository of its own ($made): the clone moved aside whole, said, the start's record removed" eval \
+    '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/deep/bare" ] && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] \
+     && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: $BARE_REPO (deep/bare); "'
+  unquarantine && rm -rf "$CLONE/deep"
+done
+mkdir -p "$CLONE/deep/objects" "$CLONE/deep/refs" "${PUT_BACK_MARK%/*}" && echo "ref: refs/heads/main" > "$CLONE/deep/HEAD" && echo "made $BASE" > "$PUT_BACK_MARK"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "the mark of a stopped command, a folder that git reads as a repository of its own: the next command moves the clone aside whole, its tool not run" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ -d "$Q/clone/deep/refs" ] && ! ran tool && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $BARE_REPO (deep); "'
+unquarantine && rm -rf "$CLONE/deep"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+mkdir -p "$CLONE/deep/objects" "$CLONE/models/head" "$CLONE/models/objects" "$CLONE/models/refs" && echo "ref: refs/heads/main" > "$CLONE/deep/HEAD"
+launch "${SANDBOX[@]}"
+check "a folder that holds a HEAD and objects and no refs, one whose HEAD is a folder: no repository of its own, the command's end as any" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(quarantined)" ] && [ -d "$CLONE/deep/objects" ] && [ -d "$CLONE/models/head" ]'
+rm -rf "$CLONE/deep" "$CLONE/models"
+git -C "$MAKER" checkout -q --detach "$BASE"
+mkdir -p "$MAKER/data/kept.git/objects" "$MAKER/data/kept.git/refs" "$MAKER/data/kept.git/hooks" && echo "ref: refs/heads/main" > "$MAKER/data/kept.git/HEAD" \
+  && echo x > "$MAKER/data/kept.git/objects/x" && echo x > "$MAKER/data/kept.git/refs/x" \
+  && printf '[core]\n\tbare = true\n' > "$MAKER/data/kept.git/config" && echo : > "$MAKER/data/kept.git/hooks/post-update"
+git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "a repository as a test's data"
+KEPT_BARE=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/kept-bare"
+git -C "$MAKER" checkout -q --detach "$BASE"
+kept_bare() {  # that folder in the clone, as the tip holds it, and the start on that tip
+  echo "STARTED hive/work/toy-0001 at $KEPT_BARE" > "$HOME/.hive/started/Bee-ruche/toy"
+  mkdir -p "$CLONE/data/kept.git/objects" "$CLONE/data/kept.git/refs" "$CLONE/data/kept.git/hooks" && echo "ref: refs/heads/main" > "$CLONE/data/kept.git/HEAD" \
+    && printf '[core]\n\tbare = true\n' > "$CLONE/data/kept.git/config" && echo : > "$CLONE/data/kept.git/hooks/post-update"
+}
+kept_bare
+echo y > "$CLONE/data/kept.git/objects/y"
+launch "${SANDBOX[@]}"
+check "such a folder whose HEAD, settings and hooks are the tip's own (a test's data): the project's, the command's end as any" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(quarantined)" ] && [ -d "$CLONE/data/kept.git/refs" ]'
+for changed in config config.worktree commondir hooks/post-update hooks/pre-commit HEAD linked; do
+  rm -rf "$CLONE/data" && kept_bare
+  case "$changed" in linked) rm "$CLONE/data/kept.git/config" && ln -s objects/x "$CLONE/data/kept.git/config" ;; *) echo "x = y" >> "$CLONE/data/kept.git/$changed" ;; esac
+  launch "${SANDBOX[@]}"
+  Q=$(quarantined)
+  check "such a folder of the tip's, what git obeys in it changed or added by the command ($changed): the clone moved aside whole" eval \
+    '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $BARE_REPO (data/kept.git); "'
+  unquarantine
+done
+rm -rf "$CLONE/data"
 # Such an entry is listed further as any folder is: a listing that holds no links (after a start) still sets aside an
 # agent's file below it.
 mkdir -p "$CLONE/vendor/.Git/sub" && echo x > "$CLONE/vendor/.Git/sub/CLAUDE.md"

@@ -2267,8 +2267,11 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 #   agent's file, a link), unless the listing's user may not enter it (a .git that is root's alone, under another name);
 # - « h », at the root: the clone's own .git, and each of the root's guarded names (the listing's words: GUARDED) that
 #   is there under its exact spelling;
-# - « t », at the root: a name that folds to one of them and is spelled otherwise, with the name it folds to.
-LINKS_PY='import os, sys
+# - « t », at the root: a name that folds to one of them and is spelled otherwise, with the name it folds to;
+# - « b », below the root: a folder whose names git takes for a repository's own folder (a HEAD that is no folder, with
+#   objects and refs or with a commondir), then a « c » for each of its entries that git obeys (HEAD, config,
+#   config.worktree, commondir, what its hooks holds), with the id git gives that file, or « - » for what is no plain file.
+LINKS_PY='import hashlib, os, sys
 sys.path.insert(0, "/hive/protocol/tools/hive")
 from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS, HFS_IGNORED, reads_as_dot_git
 named = SET_ASIDE_NAMES | SET_ASIDE_DIRS
@@ -2277,13 +2280,27 @@ def folded(name):
         return "".join(c for c in name.decode("utf-8") if c not in HFS_IGNORED).casefold().rstrip(". ")
     except UnicodeDecodeError:
         return name.lower().rstrip(b". ").decode("latin-1")
+def blob(item):
+    try:
+        if item.is_file(follow_symlinks=False) and item.stat(follow_symlinks=False).st_size <= 1000000:
+            with open(item.path, "rb") as file:
+                data = file.read()
+            return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest().encode()
+    except OSError:
+        pass
+    return b"-"
 guarded = dict((folded(os.fsencode(name)), os.fsencode(name)) for name in sys.argv[1:])
+obeyed = ("head", "config", "config.worktree", "commondir", "hooks")
 out, waiting = sys.stdout.buffer, [b""]
 while waiting:
-    prefix = waiting.pop()
+    prefix, names, held_there = waiting.pop(), set(), []
     with os.scandir(b"/work/" + prefix) as listed:
         for item in listed:
             path = prefix + item.name
+            if folded(item.name) != "head" or not item.is_dir(follow_symlinks=False):
+                names.add(folded(item.name))
+            if folded(item.name) in obeyed:
+                held_there.append(item)
             if path == b".git":
                 out.write(b"h\0.git\0\0")
                 continue
@@ -2301,7 +2318,17 @@ while waiting:
             elif item.is_dir(follow_symlinks=False):
                 waiting.append(path + b"/")
             elif not item.is_file(follow_symlinks=False):
-                out.write(b"o\0" + path + b"\0\0")'
+                out.write(b"o\0" + path + b"\0\0")
+    if prefix and "head" in names and ("commondir" in names or {"objects", "refs"} <= names):
+        out.write(b"b\0" + prefix[:-1] + b"\0\0")
+        for item in held_there:
+            if not item.is_dir(follow_symlinks=False):
+                out.write(b"c\0" + prefix + item.name + b"\0" + blob(item) + b"\0")
+            elif folded(item.name) == "hooks":
+                with os.scandir(item.path) as hooks:
+                    for hook in hooks:
+                        if not hook.is_dir(follow_symlinks=False):
+                            out.write(b"c\0" + prefix + item.name + b"/" + hook.name + b"\0" + blob(hook) + b"\0")'
 LISTED_BYTES=8000000  # what that listing may say, at most
 LINKS_MOST=2000       # how many links of the clone, and of the tip's, are held one by one to the rule above, at most (links_held)
 
@@ -3373,17 +3400,23 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
   # A link of the tip's changed, one that leads out, one below a link: a stop. (The listing follows no link, so each
   # path is the place itself: the depth link_inside counts from is real folders.)
-  # And the names as the container lists them (LINKS_PY: g, h, t). An entry that reads as .git and is not the clone's
+  # And the names as the container lists them (LINKS_PY: g, b, c, h, t). An entry that reads as .git and is not the clone's
   # own, or that .git gone from under its name: the clone is moved aside whole (quarantine_clone), for a stop alone
-  # would leave such an entry where any tool that runs git in the clone reads its settings and runs its hooks. A name
+  # would leave such an entry where any tool that runs git in the clone reads its settings and runs its hooks. So is a
+  # folder below the root whose names git takes for a repository's own folder (a bare one: HEAD with objects and refs,
+  # or with a commondir), for git started in it obeys it as it would a .git; one whose HEAD, settings and hooks are each
+  # the tip's own there, byte for byte, is the project's (a test's data) and passes. A name
   # at the root that folds to a guarded one and is spelled otherwise, unless the tip holds that very spelling, or a
   # guarded name the command was shown read-only from the clone (HELD_NAMES) that is there no more: a miss.
-  local paths=() targets=() other under tipped j here=" "
+  local paths=() targets=() other under tipped j here=" " bare="" folder=""
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
     case "$kind" in
       g) quarantine_clone "the clone holds an entry that reads as .git and is not its own .git ($(shown "$path"))" ;;
+      b) folder="$path"; continue ;;
+      c) [ -n "$bare" ] || [ "$(store_git rev-parse -q --verify "$TIP:$path" 2>/dev/null)" = "$target" ] || bare="$folder"
+         continue ;;
       h) here="$here$path "; continue ;;
       t) if store_git cat-file -e "$TIP:$path" 2>/dev/null; then here="$here$target "; continue; fi
          [ -n "$miss" ] || miss="the clone's root holds a name that reads as the guarded name $(shown "$target") and is spelled otherwise ($(shown "$path"))"
@@ -3400,6 +3433,8 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
     *" .git "*) ;;
     *) quarantine_clone "the clone's own .git is not there under its name, as the tool's image lists the clone" ;;
   esac
+  # (Held after it: the clone's own .git under another name is such a folder too, and is said as what it is.)
+  [ -z "$bare" ] || quarantine_clone "the clone holds a folder that git reads as a repository of its own ($(shown "$bare"))"
   [ -z "$miss" ] || { LINKS_MISS="$miss"; return 1; }
   for other in ${HELD_NAMES[@]+"${HELD_NAMES[@]}"}; do
     case "$here" in

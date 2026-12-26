@@ -410,7 +410,11 @@ shares `~/.hive`. In this order:
    Set `DOCKER_CONFIG` for that one command only: the launcher refuses to run while it is set. Once the folder is
    gone, Docker no longer finds the builder by that name;
 2. the folder `~/.hive` in your home folder (on Windows, `.hive` in your user folder): the hive's protocol, the
-   project's state, the clone of your fork, the launcher's store and its Docker settings;
+   project's state, the clone of your fork, the launcher's store and its Docker settings. On Windows, a link that a
+   project's code made there in Docker (some builds make them) cannot be deleted from Windows, which says that the
+   system cannot access the file, or that the folder is not empty. While Docker's images are still there, this command,
+   pasted in Git Bash as one line, deletes those links and nothing else; the folder can then be deleted as usual:
+   `MSYS_NO_PATHCONV=1 docker run --rm --network none --user 0:0 -v "$(cygpath -m ~/.hive):/hive" "$(docker images --format '{{.Repository}}:{{.Tag}}' hive-tool | head -n 1)" find /hive -type l -delete`;
 3. Docker's images named `hive-tool`, `hive-sandbox` and, for a proof project, `hive-proof-checker`;
 4. Docker's network `hive-inner`.
 
