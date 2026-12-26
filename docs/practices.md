@@ -283,8 +283,9 @@ is named, and write the answers in the charter. Six questions, for the architect
 2. **Which operation observes each** without a person: outputs compared, a figure measured beside the tip's, a count,
    a proof checked, a mutant killed. Name more than one where you can.
 3. **Which judge kind carries it**, as its page says and no further. A thing no kind carries stays outside the hive.
-4. **What does the measure leave out** of the goal? A line of the charter says it, and the maintainer reads accepted
-   work for it before publishing.
+4. **What does the measure leave out** of the goal? A line of the charter says it. No machine reads for it: where
+   accepted work must be read for it before it is published, the charter names who reads, and the controller's
+   orders say `publish` no (with `publish` yes, the controller publishes before any person reads).
 5. **Is there a second, different measure?** An instruction count beside a stopwatch, a second reference. Where the
    two disagree, the architect decides by the goal.
 6. **What is the cheapest candidate that meets the measure and not the goal**, and what guards against it: cases
