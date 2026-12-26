@@ -2243,6 +2243,30 @@ class TestStructure(Base):
                     hive.merge_tree(repo, tip, naming(file + "z"), {"commits": 5, "files": 3})
                 self.assertEqual(refusal.exception.reason, "bad_path", "one byte more")
 
+    def test_a_folder_whose_path_is_longer_than_a_plain_one_is_refused_and_never_opened(self):
+        """Folders written by hand, one inside the other, may each have a long name: the path of what lies below them
+        grows with every level, and a few small objects name paths of any length. The hive lists what a candidate
+        changes folder by folder, and refuses (bad_path) the first name of the candidate's tree whose path is longer
+        than a plain one may be: it keeps no such path, and opens no folder below it."""
+        def mktree(lines):
+            return sh("git", "mktree", cwd=self.alice.work, stdin="".join(line + "\n" for line in lines)).stdout.strip()
+        blob = sh("git", "hash-object", "-w", "--stdin", cwd=self.alice.work, stdin="int x;\n").stdout.strip()
+        levels = [mktree([f"100644 blob {blob}\tx.c"])]
+        for _ in range(4):  # (each folder holds the one before it, under a name of 120 letters)
+            levels.append(mktree([f"040000 tree {levels[-1]}\t{'d' * 120}"]))
+        src = mktree(self.listing("HEAD:src") + [f"040000 tree {levels[-1]}\t{'d' * 120}"])
+        self.crafted([f"040000 tree {src}\tsrc" if line.endswith("\tsrc") else line for line in self.listing("HEAD")], "toy-0002")
+        real, opened = hive.folder_entries, []
+
+        def watched(repo, tree, theirs=False):
+            opened.append(tree)
+            return real(repo, tree, theirs)
+
+        with mock.patch.object(hive, "folder_entries", side_effect=watched):
+            self.refused("bad_path")
+        self.assertIn(levels[4], opened, "the folder src holds, whose path is a plain one (124 characters), is opened")
+        self.assertEqual([tree for tree in levels[:4] if tree in opened], [], "what it holds has a path of 245 characters: no folder below is opened")
+
     def test_a_git_that_cannot_start_is_a_failure_that_names_its_call(self):
         """A git the system does not start (none on the machine, a command line longer than it takes, a bound it cannot
         set) ends the call as a git that fails does: a HiveError that names the call and the error's kind, which the

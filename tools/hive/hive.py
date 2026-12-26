@@ -3005,6 +3005,11 @@ def changed_entries(repo, old_tree, new_tree, most):
             (old_mode, old_sha), (new_mode, new_sha) = before.get(name, ("000000", none)), after.get(name, ("000000", none))
             if (old_mode, old_sha) == (new_mode, new_sha):
                 continue
+            # A path the new tree holds, longer than a plain one may be (PLAIN_PATH_CHARS), is refused here, as merge_tree
+            # and check_structure refuse it, before it is kept and before its folder is opened: folders written by hand,
+            # one in the other, give the paths below them any length, and the list holds none of them.
+            if new_mode != "000000" and len(prefix) + len(name) > PLAIN_PATH_CHARS:
+                raise Refusal("bad_path")
             found.append((old_mode, new_mode, old_sha, new_sha, prefix + name))
             if len(found) > most:
                 raise Refusal("too_many_files")  # far too many entries, folders included: not listed to the end
