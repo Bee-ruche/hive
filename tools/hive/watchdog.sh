@@ -73,7 +73,7 @@ iso() {  # iso VAR <seconds since 1970>: the instant as the ledger writes it, in
 
 # ---- read: the clone alone, no token, no question to GitHub ----------------------------------------------------------
 read_clone() {
-  local clone="$1" facts="$2" scratch published from feed signal entry mode type id size path got
+  local clone="$1" facts="$2" scratch published paused from feed signal entry mode type id size path got
   [ -d "$clone" ] && [ ! -L "$clone" ] || clone=""
   [ ! -e "$facts" ] && [ ! -L "$facts" ] || fail "the file for what was read exists already: $facts"
   scratch="$(mktemp -d)" || fail "no scratch folder"
@@ -135,7 +135,9 @@ else:
     fi
   fi
   # The branches' names, for write's reading of GitHub's activity: the published one (the clone's origin/HEAD) and the
-  # hive's (« branch » in hive/project.json there, main when it says none), each of the shape the hive takes, or unreadable.
+  # hive's (« branch » in hive/project.json there, main when it says none), each of the shape the hive takes, or unreadable;
+  # and whether that file pauses the project (« paused »: true).
+  paused=no
   if [[ "$published" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
     head="$(timeout 60 git -C "$clone" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" || head=""
     head="${head#refs/remotes/origin/}"
@@ -148,7 +150,9 @@ try:
 except (ValueError, RecursionError, OSError):
     settings = None
 branch = settings.get("branch", "main") if isinstance(settings, dict) else None
-print(branch if isinstance(branch, str) else "unreadable")' "$scratch/blob" 2>/dev/null)" || got=unreadable
+print("yes" if isinstance(settings, dict) and settings.get("paused") is True else "no")
+print(branch if isinstance(branch, str) else "unreadable")' "$scratch/blob" 2>/dev/null)" || got=$'no\nunreadable'
+      paused="${got%%$'\n'*}" got="${got#*$'\n'}"
       if name_ok "$head" && name_ok "$got" && [ "$head" != "$got" ]; then names="$head $got"; fi
     fi
   fi
@@ -179,6 +183,8 @@ print(int(at.replace(tzinfo=dt.timezone.utc).timestamp()) if at is not None and 
       esac
     fi
   fi
+  # (a paused project's runs write no feed: the time of its last one says nothing; a feed that does not read is said still)
+  if [ "$paused" = yes ] && [[ "$feed" =~ ^[0-9]+$ ]]; then feed=paused; fi
   printf 'hours=%s from=%s\nfeed=%s\nsignal=%s\nnames=%s\n' "$HOURS" "$from" "$feed" "$signal" "$names" > "$facts" || fail "the file could not be written: $facts"
   echo "watchdog: alarm_hours $HOURS ($from); the feed's time: $feed; a workflow that calls the signal: $signal"
   exit 0
@@ -218,7 +224,7 @@ if [ -f "$facts" ] && [ ! -L "$facts" ]; then
       HOURS="${BASH_REMATCH[1]}"
       [ "${BASH_REMATCH[2]}" != unreadable ] || notes="${notes}NOTE orders hours=$HOURS: hive/controller.json on the published branch holds no alarm_hours this watchdog reads (a whole number of hours, 1 to $HOURS_MOST): it waits $HOURS"$'\n'
       got_facts=$((got_facts + 1))
-    elif [[ "$said" =~ ^feed=([1-9][0-9]{8,10}|none|unreadable)$ ]]; then
+    elif [[ "$said" =~ ^feed=([1-9][0-9]{8,10}|none|paused|unreadable)$ ]]; then
       feed="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
     elif [[ "$said" =~ ^signal=(yes|no|unreadable|unread)$ ]]; then
       signal="${BASH_REMATCH[1]}"; got_facts=$((got_facts + 1))
@@ -274,7 +280,9 @@ case "$code" in
 esac || add "cannot:due" "CANNOT due code=$([[ "$code" =~ ^[0-9]{1,3}$ ]] && echo "$code" || echo none): hive.py due did not end as it ends after a reading: the job's log holds its output"
 
 # The feed: no run wrote it for longer than alarm_hours (failing runs, a schedule GitHub disabled, a broken chain of runs).
+# A project its architect paused has no run that writes it: said as a note, whose words never change, and alarms nobody.
 case "$feed" in
+  paused) notes="${notes}NOTE paused: hive/project.json on the published branch pauses the project: its runs write no feed while it does, and the age of the last is not looked at"$'\n' ;;
   unreadable) add "cannot:feed" "CANNOT feed: the feed on the branch hive-state holds no time this watchdog reads, or one more than an hour ahead" ;;
   [0-9]*)
     if [ "$feed" -gt $((now + 3600)) ]; then
