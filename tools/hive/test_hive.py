@@ -11311,7 +11311,9 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/run.yml").read_text()
         for words in ("--registry protocol --project \"$REPOSITORY\" --repo project --state state", "--out plan.json --bundle candidates.bundle",
                       "--plan taken/plan/plan.json", "--bundle taken/candidates/candidates.bundle --workdir work",
-                      "--judge-workdir judge-work --out verdicts.json", "--verdicts taken/verdicts/verdicts.json", "mkdir -p work judge-work",
+                      "--judge-workdir judge-work --out verdicts.json --pins pins", "--verdicts taken/verdicts/verdicts.json", "mkdir -p work judge-work",
+                      "hive.py image --registry protocol --project \"$REPOSITORY\" --repo project --state state",
+                      '--plan taken/plan/plan.json --plan-sha256 "$PLAN_SHA256" --pins pins',
                       '--hive-commit "$HIVE_COMMIT"', "HIVE_COMMIT: ${{ steps.protocol.outputs.commit }}"):
             self.assertIn(words, workflow, "the words this test runs are the workflow's own")
         sha = self.w.fork("bob", 102).submit("toy-0001", content=LIB + "/* FAST */\n")
@@ -11331,11 +11333,39 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
             shutil.copy(plan / "candidates.bundle", job / "taken/candidates/candidates.bundle")
 
         self.step(record, "record", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest)
+        # The image step, the judging job's first: the folder for older pins of the hive is named from the job's folder too.
+        # An older pin is fetched into it here as the step fetches one for a deal made under it (fetch_pin, from a hive
+        # that is a folder of this machine): git runs inside that folder, and still finds it.
+        place = self.w.root / "hive-repo"
+        sh("git", "init", "--quiet", "-b", "main", str(place), cwd=self.w.root)
+        (place / "tools/hive").mkdir(parents=True)
+        (place / "tools/hive/hive.py").write_text(OLDER_HIVE)
+        sh("git", "add", "-A", cwd=place)
+        sh("git", "commit", "--quiet", "-m", "older pin", cwd=place)
+        older = sh("git", "rev-parse", "HEAD", cwd=place).stdout.strip()
+        sh("git", "commit", "--quiet", "--allow-empty", "-m", "the run's pin", cwd=place)
+        current = sh("git", "rev-parse", "HEAD", cwd=place).stdout.strip()
+        fetched, given, real_run, real_older = [], [], subprocess.run, hive.older_judge
+
+        def run(command, **options):  # (the image's own command is not run here: the tests hold no Docker)
+            return subprocess.CompletedProcess(command, 0) if command[:1] == [sys.executable] else real_run(command, **options)
+
+        def older_image(registry, pins, *rest, **named):
+            fetched.append(hive.fetch_pin(pins, older, current, address=str(place), allow_local=True))
+            return True
+        with mock.patch.object(hive.subprocess, "run", side_effect=run), mock.patch.object(hive, "older_image", side_effect=older_image), \
+                mock.patch.object(hive, "older_judges", return_value=[{"id": "a" * 12, "tip": sha, "settings": sha, "hive": older}]):
+            self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
+        self.assertEqual(fetched, [judge / "pins" / older], "the older pin's tree is in the job's own folder for pins")
+        self.assertTrue((judge / "pins" / older / "tools/hive/hive.py").is_file())
+        self.assertFalse((judge / "pins/pins").exists(), "and git, run inside that folder, made no second one under it")
         (judge / "work").mkdir(), (judge / "judge-work").mkdir()  # (the workflow's own line, before the judging)
-        printed, seen = self.step(judge, "judge", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
-                                  "--bundle", "taken/candidates/candidates.bundle", "--workdir", "work", "--judge-workdir", "judge-work",
-                                  "--out", "verdicts.json")
+        with mock.patch.object(hive, "older_judge", side_effect=lambda registry, pins, *rest: given.append(pins) or real_older(registry, pins, *rest)):
+            printed, seen = self.step(judge, "judge", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
+                                      "--bundle", "taken/candidates/candidates.bundle", "--workdir", "work", "--judge-workdir", "judge-work",
+                                      "--out", "verdicts.json", "--pins", "pins")
         self.assertEqual(printed, "1 candidate(s), 1 judged, 1 accepted\n")
+        self.assertEqual(given, [str(judge / "pins")], "the judging step reads the older pins where the image step left them")
         self.assertEqual(seen["judge"], (str(judge / "protocol"), str(judge / "judge-work")), "the judge is given whole paths too")
         self.assertFalse((judge / "project/work").exists(), "the judging's own folder is the job's, not one inside the clone")
         self.assertEqual(set(seen["trees"]), {(True, True)}, "and the trees it judges are named by whole paths")
@@ -11362,10 +11392,10 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
             self.assertEqual(hive.whole("link/.."), str(folder) + "/link/..", "left to the system, which goes up from where the link leads")
             self.assertTrue(os.path.samefile(hive.whole("link/.."), folder / "real"))
             self.assertEqual(hive.whole("/x/../y"), "/x/../y")
-            args = hive.argparse.Namespace(repo="project", judge_workdir="", remote="origin", out=None, state="/s", tip="t")
+            args = hive.argparse.Namespace(repo="project", judge_workdir="", remote="origin", out=None, state="/s", tip="t", pins="pins")
             hive.whole_paths(args)
             self.assertEqual(vars(args), {"repo": str(folder / "project"), "judge_workdir": "", "remote": "origin", "out": None, "state": "/s",
-                                          "tip": "t"}, "paths only, and only those that name something")
+                                          "tip": "t", "pins": str(folder / "pins")}, "paths only, and only those that name something")
         finally:
             os.chdir(here)
 

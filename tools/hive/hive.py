@@ -24138,7 +24138,7 @@ def of_the_clone(entry):
     return root is not None and (place == root or place.startswith(root.rstrip(os.sep) + os.sep))
 
 
-HIVE_PATHS = ("registry", "state", "repo", "out", "bundle", "plan", "workdir", "judge_workdir", "verdicts", "proofs")
+HIVE_PATHS = ("registry", "state", "repo", "out", "bundle", "plan", "workdir", "judge_workdir", "verdicts", "proofs", "pins")
 
 
 def whole_paths(args):
