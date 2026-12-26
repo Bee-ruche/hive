@@ -36,7 +36,7 @@ def clean(data, maximum=1500):
     """Text from the container, safe to show: truncated, control characters removed."""
     text = data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
     text = re.sub("[^\x20-\x7e\n\xa0-\ud7ff\ue000-\uffff]", "?", text[-maximum:])  # nor a lone surrogate
-    return text.replace("::", ": :")  # no GitHub workflow command
+    return re.sub(":(?=:)", ": ", text).replace("##[", "# #[")  # no GitHub workflow command, in either of its spellings
 
 
 def plain(data, maximum=1500):

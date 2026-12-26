@@ -656,6 +656,10 @@ class TestSafeReading(unittest.TestCase):
 
     def test_clean(self):
         self.assertEqual(reading.clean(b"::error::x\x1b[31m"), ": :error: :x?[31m")
+        for text, shown in ((":::x", ": : :x"), ("a\n::::", "a\n: : : :"), ("##[error]x\n##[endgroup]", "# #[error]x\n# #[endgroup]"),
+                            ("###[x", "## #[x"), ("a:b #[x] ## [y", "a:b #[x] ## [y")):
+            with self.subTest(text=text):
+                self.assertEqual(reading.clean(text), shown)
 
     def test_plain(self):
         """What a judged program wrote, as a reason quotes it: one line, no mention, no link, clean's otherwise; the reasons
