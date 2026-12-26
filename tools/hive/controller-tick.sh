@@ -538,7 +538,7 @@ take_busy() {
 
 main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
-  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode seconds private_check=""
+  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode session=ai seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
   local hive_repository
@@ -677,6 +677,7 @@ main() {
       docker_max_containers) [[ "$value" =~ ^[1-9][0-9]{0,2}$ ]] || { refuse "conf" "docker_max_containers: a whole number above 0"; return 2; }; max_containers="$value" ;;
       pace_minutes) [[ "$value" =~ ^[0-9]{1,4}$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 1440 ] || { refuse "conf" "pace_minutes: 5 to 1440"; return 2; }; pace="$value" ;;
       mode) case "$value" in os-scheduler|ai-scheduler) mode="$value" ;; *) refuse "conf" "mode: os-scheduler or ai-scheduler"; return 2 ;; esac ;;
+      session) case "$value" in ai|code) session="$value" ;; *) refuse "conf" "session: ai or code"; return 2 ;; esac ;;  # (controller-run.sh reads it)
       model_routine|model_cutter|model_reviewer) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { refuse "conf" "$key: a model's name"; return 2; } ;;
       ai) [[ "$value" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "ai: the headless AI's command, a name on the PATH or a whole path"; return 2; } ;;
       hive_clone) refuse "conf" "hive_clone: no longer read: the hive's clone is ~/.hive/controller/hive, the one the session's rules and prompt name (take the line out of the config, then controller.sh digest)"; return 2 ;;
@@ -690,6 +691,7 @@ main() {
   for key in project account gh docker_cpus docker_memory docker_max_containers pace_minutes mode tick_timeout machine_id; do
     case "$seen_keys" in *" $key "*) ;; *) refuse "conf" "the config lacks $key"; return 2 ;; esac
   done
+  [ "$mode:$session" != ai-scheduler:code ] || { refuse "conf" "session: code needs mode=os-scheduler (under ai-scheduler the AI's own scheduler starts the session)"; return 2; }
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }
   if [ "$print" = 1 ]; then  # (printed for a config that holds, alone, and to a person at a terminal: controller.sh asks their yes)

@@ -432,5 +432,5 @@ jobs:
           for tool in python3 git jq timeout sed awk find taskkill; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
       - name: The controller, its tool, its roles, publish, revert, the cutter and due's tick on the host
         run: >-
-          python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerTool TestTheControllerTable
+          python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerStep TestTheControllerTool TestTheControllerTable
           TestTheBound TestTheRoles TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestTheLaunch TestThePreflight

@@ -12,7 +12,8 @@ It has two tiers:
   image and ends with a code. A quiet tick costs no model call where the machine has a headless AI (the schedule runs
   the tick, and wakes the session only on 10).
 - **The session** (tier 2): the architect's AI, woken when the tick ends with 10. It reads due's lines and the orders,
-  and acts on each item, one step each.
+  and acts on each item, one step each. Or, where the config says `session=code`, a script of the hive's in its place,
+  with no AI of its own ("The session in plain code").
 
 `tools/hive/due-tick.sh` and the routine of [architect.md](architect.md) ("Working alone") stay for one release: a
 project with a controller does not run them.
@@ -35,6 +36,7 @@ not know, one said twice, or one missing.
 | `docker_max_containers` | the most containers the machine runs at once: a tick that finds as many waits (`WAIT docker`, exit 11) |
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
+| `session` | optional: `ai` (unless given), the headless AI takes the session, or `code`, the hive's script does ("The session in plain code"; with `mode=os-scheduler` alone); the roles call the `ai` either way |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
 | `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
@@ -278,7 +280,8 @@ bash ~/.hive/controller/hive/tools/hive/controller-run.sh <owner/name> --digest 
 
 [`controller-run.sh`](../tools/hive/controller-run.sh) runs the tick and, only when it ends with 10, the session: the
 headless AI (the config's `ai`, which the digest covers; where the config names none, `--ai <command>` or `claude`; an
-entry's `--ai` that differs from the config's is refused; called as `<command> -p <prompt>`), its prompt read from this
+entry's `--ai` that differs from the config's is refused; called as `<command> -p <prompt>`; with `session=code`, the
+script of "The session in plain code" instead, which has no prompt), its prompt read from this
 document in the hive's clone at the commit the tick took, the project and the digest put in its place-holders. The
 prompt is never written into the entry nor into a file of the person's: the entry carries only the project, the digest,
 and, where the scheduler's PATH lacks them, the folders of `docker` and of the AI (`--path <folder>`, given once for
@@ -370,13 +373,15 @@ neither adds to the count nor forgets it (the first counts with the sessions tha
 key: "Told keys, and trying again"). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
 `CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
 with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
-`role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time): under the controller's session,
+`role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time), or is no program of the
+entry's PATH: under the controller's session,
 `role.sh` prints `WAIT role <role>: …` (exit 11) and leaves `.role-ai-failed`, the session gives the item no word
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
 spell of failures (once more if it turns into an AI not signed in, or from that into errors), the journal at each, and once more, in `.replies` and the
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
 An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third (the acceptances
-count as one item: `due` names the newest, whose diff holds those before it): `role.sh`
+count as one item: `due` names the newest, whose diff holds those before it; with `session=code`, only sessions where
+another role answered count: "The session in plain code"): `role.sh`
 answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
 thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
 item, another digest, `controller.sh retry` or, for the acceptances, `controller.sh release` forgets its count
@@ -789,6 +794,51 @@ and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/con
 Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
 alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is
 `CANNOT state=controller-unread`. `revert.sh` reverts only a commit whose newest word in `.checked/` is the tick's FAIL.
+
+## The session in plain code
+
+With `session=code` in the machine's config (the `os-scheduler` mode), `controller-run.sh` wakes no AI on 10: it runs
+[`controller-step.sh`](../tools/hive/controller-step.sh) in its place, which takes the table above item by item, in its
+order, by plain code. The person sets it as any other key: `controller.sh set <owner/name> session=code`, their yes, the
+new digest in their entry; `session=ai`, or no such key, is the AI's session, as before.
+
+**What stays the same.** The same scripts, with the same arguments, under the same config's account and
+`HIVE_CONTROLLER_PROJECT`; the same gates (`publish.sh` reads the orders live, and publishes only a commit the tick's
+check and the reviewer passed); the same bound of 45 minutes, lock, `.replies`, journal and told keys: its last line is a
+`JOURNAL` line, which `controller-run.sh` holds to its shape and to this tick's DUE lines as it does an AI's. The roles
+(reviewer, pin reader, cutter) are still a headless AI, run by `role.sh`, with its waits when that AI fails or
+is not on the entry's PATH, and `controller.sh set` still asks for one.
+
+**What differs.** No model is called for the session itself, and no text can steer it: it reads due's lines, the orders and
+one line of each script, puts into a command only values that have their own shape (a commit, a task's id, a word of a
+list), and has no command but those of the table. What it tells the person is in fixed words, with the item's fields and
+the hive's own hint, printable ASCII alone. And, where the table leaves a session to judge:
+
+- an answer whose word and exit code disagree, or that does not read, is a failure (`failed`), never a success;
+- a word that asks nothing of anybody now (`DONE`, `WAIT`, and `READY` before the next tick's `--merge`) is `none`; a cut's
+  `WAIT` under `cut=no` too, so that its `READY` is told when it comes;
+- the word of a private check is taken only from a tick of this very digest; otherwise the item is left, with no word, to
+  the next tick's session;
+- one cut at a time: no cutter runs while a cut's pull request stands, nor after one this session opened;
+- no role is begun once the session has run 10 minutes: the next session takes it up. That is a guard, no promise of its
+  whole time: a role's AI may take 30 minutes, what `role.sh` makes ready before it (the clone, the notes, `cutter.sh
+  read`) has bounds of its own, and the session is stopped at 45, a role in it begun again by the next;
+- no item is begun once 19 have their word, but the day's report: the next session takes them up (those a day's tick alone
+  prints, `doctor` and `measure`, the next day's);
+- a role's AI that fails is no strike of its item ("The AI signed in, for the scheduler") unless another role answered in the
+  same session: the session has no AI of its own to show that the AI works, and with no quota, no sign-in or no such program
+  every role fails alike. What was accepted is then waited for, and goes through once the AI is back. Its cost: an item that
+  always breaks its role, alone, is never `failed`; it is tried again after each wait, four hours at most, told when it
+  begins, then counted in each day's report;
+- the day's report counts the journal since the last report told, not since midnight, so that no hour of the journal goes
+  unsaid;
+- an item it does not know (a later `due`'s) is told, with its fields.
+
+If the script itself fails, nothing it said is acted on, the journal says `controller-step.sh ended in error`, and no AI's
+wait begins: two such sessions in a row, and the next waits an hour. `tools/hive/test_hive.py` (`TestTheControllerStep`) runs
+it on every fixture of `controller-fixtures/`, the commands and the words held one by one to the table.
+
+**Tried.** On the fixtures and with stand-ins for the hive's scripts alone: no real project has run with it yet.
 
 ## The roles
 

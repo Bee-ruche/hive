@@ -116,7 +116,7 @@ case "$role" in
     guide=".claude/skills/bee-cutter/SKILL.md" ;;
 esac
 [ -f "$hive_dir/$guide" ] || cannot "the hive's clone holds no $guide"
-command -v "$ai" > /dev/null 2>&1 || cannot "$ai is not on this PATH"
+command -v "$ai" > /dev/null 2>&1 || ai_failed "$ai is not on this PATH"  # (the machine's doing, never the item's: waited for)
 # (on Windows, the role's shell (the cutter has one): Claude Code runs its Bash tool with Git for Windows' bash, which it does
 # not find by itself where Git is installed for one person, in %LOCALAPPDATA%\Programs\Git. Where the person has named
 # none, the bash that runs this very script, as Windows writes it, once it is a file; Git Bash and Cygwin known by
