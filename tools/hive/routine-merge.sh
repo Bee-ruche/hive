@@ -316,6 +316,10 @@ now="$(date -u +%s)"
 [[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT "pr=$number" "the date of this machine does not give the time" 2
 RED_JQ='[.check_runs[] | select(.conclusion as $end | ["success", "neutral", "skipped"] | index($end) | not)] | length | tostring'
 GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started_at | fromdateiso8601)) < 21600)] | length | tostring"
+# The statuses of a commit, which GitHub counts in that word as its checks, read alike: how many failed (failure, error), and
+# how many are pending since less than six hours.
+STATUS_RED_JQ='[.statuses[] | select(.state == "failure" or .state == "error")] | length | tostring'
+STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length | tostring"
 
 # mergeable: GitHub's word on it, with the rules of its base (clean: the checks it requires passed); read at each reading
 mergeable() {
@@ -328,8 +332,11 @@ mergeable() {
       asked red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
       asked waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
       asked runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
-      [[ "$red $waits $runs" =~ ^[0-9]{1,3}\ [0-9]{1,3}\ [0-9]{1,3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
-      if [ "$red" = 0 ] && [ "$waits $runs" != "0 0" ]; then
+      # (and the commit's statuses, counted with them: a failed one as a check that failed, a pending one as one that runs)
+      asked dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
+      asked pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
+      [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
+      if [ "$red $dark" = "0 0" ] && [ "$waits $runs $pends" != "0 0 0" ]; then
         line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
       fi
       refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
