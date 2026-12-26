@@ -15259,16 +15259,17 @@ WHO_PUSHES = "docs/architect.md, \"Who pushes and merges\""
 
 def ruleset_names(pattern, ref):
     """Whether a ruleset's ref pattern names `ref` (a full name, refs/heads/...), as GitHub reads its patterns: ~ALL every
-    branch; ~DEFAULT_BRANCH the default one, never a branch the hive makes; otherwise fnmatch, * and ? within one level
-    of the name, ** across levels."""
+    branch; ~DEFAULT_BRANCH the default one, never a branch the hive makes; otherwise fnmatch by levels: * and ? within one
+    level of the name, **/ any number of whole levels, none included, and a ** that no / follows one level, as * does
+    (x/** takes x/a and not x/a/b, which x/**/* takes: read from the rules GitHub applies to such branches)."""
     if pattern == "~ALL":
         return True
     if not isinstance(pattern, str) or pattern.startswith("~"):
         return False
     regex, i = "", 0
     while i < len(pattern):
-        if pattern.startswith("**", i):
-            regex, i = regex + ".*", i + 2
+        if pattern.startswith("**/", i) and pattern[i - 1:i] in ("", "/"):
+            regex, i = regex + "(?:[^/]+/)*", i + 3
         elif pattern[i] == "*":
             regex, i = regex + "[^/]*", i + 1
         elif pattern[i] == "?":
@@ -15369,7 +15370,8 @@ OWN_BRANCH_PROBE = OWN_PREFIX + "hive/doctor-probe"  # a branch the owner's own 
 OTHER_BRANCH_RULES = ("creation", "update", "deletion")  # what the ruleset on every other branch restricts
 # What that ruleset leaves out, besides the published branch, the hive's and hive-state (settings.sh's « hive: other branches »):
 # a ruleset that leaves out any other branch is not the one on every other branch.
-OTHER_BRANCH_LEFT_OUT = ("publish/*", "cutter/*", "revert/*", OWN_PREFIX + "**", GUIDE_PREFIX + "**")
+# (The owner's own twice: ** takes the first level alone, and its bee pushes deeper, hive-own/hive/ready.)
+OTHER_BRANCH_LEFT_OUT = ("publish/*", "cutter/*", "revert/*", OWN_PREFIX + "**", OWN_PREFIX + "**/*", GUIDE_PREFIX + "**")
 TAG_RULES = ("creation", "update", "deletion")  # what the ruleset on every tag restricts (settings.sh's « hive: tags »)
 WRITTEN_BRANCH_RULES = ("non_fast_forward", "deletion")  # what the rulesets on the hive's branch and hive-state hold
 # The rules the hive's branch and hive-state may hold: any other may refuse the run's own pushes (an update restricted, a
@@ -15523,7 +15525,7 @@ def rule_word(rule):
 def ruleset_whole(ruleset, known, published=None):
     """Whether a ruleset (GitHub's answer about it) covers every branch but some of `known` (full names and patterns,
     refs/heads/...), as settings.sh's « hive: other branches » does: (True, ""); (False, why) when it names some
-    branches only (no ~ALL, nor refs/heads/**) or leaves out another one too; (None, why) when its branches do not read.
+    branches only (no ~ALL, nor refs/heads/**/*) or leaves out another one too; (None, why) when its branches do not read.
     Each name is read as GitHub takes it before it is compared: a bare one (x) as refs/heads/x, and ~DEFAULT_BRANCH as
     the published branch's own name where `published` names it (the repository's default branch is the published one:
     doctor_repository's default-branch line holds it so), and as itself otherwise."""
@@ -15538,7 +15540,7 @@ def ruleset_whole(ruleset, known, published=None):
         if pattern == "~DEFAULT_BRANCH" and published:
             return f"refs/heads/{published}"
         return pattern if pattern.startswith(("refs/", "~")) else f"refs/heads/{pattern}"
-    if "~ALL" not in include and "refs/heads/**" not in include:
+    if "~ALL" not in include and "refs/heads/**/*" not in include:
         return False, "names some branches only (" + ", ".join(safe_text(p, 60) for p in include[:5]) + ")"
     extra = sorted({p for p in exclude if full(p) not in known})
     if extra:
@@ -15603,7 +15605,7 @@ def doctor_branch_rules(out, seen, repository, published, fix, default=None):
             partial.update((number, why) for number, (_, why) in verdicts.items())
     if lacking:
         wrong.append(f"no active ruleset restricts the {', '.join(lacking)} of a branch the hive does not name (any branch but {published}, "
-                     f"{branch}, {STATE_BRANCH}, publish/*, cutter/*, revert/*, {OWN_PREFIX}** and {GUIDE_PREFIX}**)")
+                     f"{branch}, {STATE_BRANCH}, publish/*, cutter/*, revert/*, {OWN_PREFIX}**/* and {GUIDE_PREFIX}**)")
     if partial:
         wrong.append("the rulesets that restrict other branches do not take every branch the hive does not name: "
                      + "; ".join(f"{named(number)} {why}" for number, why in sorted(partial.items(), key=lambda item: str(item[0])))
@@ -15638,8 +15640,8 @@ def doctor_branch_rules(out, seen, repository, published, fix, default=None):
     if "update" in on_published or "pull_request" in on_published:
         guards.append((f"the pull request or the restricted updates of {published}", holders("published", "pull_request", "update"), True))
     if set(applied["own"]) & set(OTHER_BRANCH_RULES):
-        notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there; leave refs/heads/{OWN_PREFIX}** out "
-                     "of that ruleset, as settings.sh does (a push that passes only by a bypass list is one the architect's guide stops at)")
+        notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there; leave refs/heads/{OWN_PREFIX}**/* out "
+                     "of that ruleset, as settings.sh does (refs/heads/" + OWN_PREFIX + "** takes one level alone) (a push that passes only by a bypass list is one the architect's guide stops at)")
     if set(applied["revert"]) & {"creation", "deletion"}:
         notes.append("the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted: leave "
                      "refs/heads/revert/* out of that ruleset, as settings.sh does")
@@ -15661,7 +15663,7 @@ def doctor_branch_rules(out, seen, repository, published, fix, default=None):
             continue
         ids.add(entry["id"])
         include, exclude = names.get("include") or [], names.get("exclude") or []
-        if isinstance(include, list) and any(pattern in ("~ALL", "refs/tags/**") for pattern in include) and not exclude:
+        if isinstance(include, list) and any(pattern in ("~ALL", "refs/tags/**/*") for pattern in include) and not exclude:
             for kind in kinds:
                 on_tags.setdefault(kind, []).append(entry["id"])
         else:

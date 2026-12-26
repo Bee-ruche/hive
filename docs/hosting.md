@@ -310,8 +310,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   request or checks asked, linear history, signatures); on the published branch, a pull request asked or its updates
   restricted; on every tag, "Restrict creations", "Restrict updates" and "Restrict deletions". Each
   ruleset that restricts the other branches is read: one counts where it takes every branch (`~ALL`) and leaves out none
-  but the published branch, the hive's, `hive-state`, `publish/*`, `cutter/*`, `revert/*`, `hive-own/**` and `hive-pr/**`
-  (one on `refs/heads/*` alone misses every name with a `/`); on tags, one on `~ALL` or `refs/tags/**`, with no exclusion.
+  but the published branch, the hive's, `hive-state`, `publish/*`, `cutter/*`, `revert/*`, `hive-own/**/*` and `hive-pr/**`
+  (one on `refs/heads/*` or `refs/heads/**` misses every name with a `/`: a `**` that no `/` follows takes one level); on
+  tags, one on `~ALL` or `refs/tags/**/*`, with no exclusion.
   WRONG for what lacks, with `tools/hive/settings.sh` as its fix ("The repository's settings", below; a project it set
   before it restricted more than the creation of tags runs it again); CANNOT for a ruleset it cannot read, and for more
   than 20 rulesets on tags. A NOTE where the published branch restricts updates (every merge then needs a bypass), and
@@ -864,7 +865,7 @@ not show; run as a command, it always asks its own. `--plan` prints its plan alo
 It reads the project's settings on GitHub's default branch (`--published <branch>` names the published branch where
 the default one is another, as after a first push GitHub refused but for `hive-state`), then sets: the default branch
 to the published one; a ruleset « hive: other branches » (every branch but the published one, the hive's branch,
-`hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert), the owner's own `hive-own/**` and
+`hive-state`, `publish/*`, `cutter/*`, `revert/*` (the controller's revert), the owner's own `hive-own/**/*` and
 `hive-pr/**` (the branches the architect's guide and `launch.sh` push for their own pull requests, so that none goes
 through the admin's bypass; any account with the write role may push there too, so the guide merges such a pull request
 only at the head it showed, `--match-head-commit`): their
@@ -924,7 +925,7 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
     "Repository admin": a personal repository's bypass list takes roles alone) and GitHub Actions not in it (`hive.py
     doctor --network --gh` says WRONG of another role, a team, an app or a deploy key there, and of a ruleset that leaves
     out other branches than these). The
-    branches `hive-own/**` a project's owner pushes as its own bee ([join.md](join.md), "The project's owner, as its own
+    branches `hive-own/**/*` a project's owner pushes as its own bee ([join.md](join.md), "The project's owner, as its own
     bee") are left out too, by pattern: the run reads there only what the owner's account pushed. The branches the hive's tools make on the project and
     delete once merged are left out by pattern, in the ruleset's exclusions: `refs/heads/publish/*` (`publish.sh`, an
     architect working alone), `refs/heads/cutter/*` (the cutter) and `refs/heads/hive-pr/**` (the architect's guide's own pull
@@ -941,7 +942,7 @@ Pages' own environment, `github-pages`, and holds no secret either: "The project
   What a job's token could do if it leaked, while its job runs, is therefore what those rules let it: write the
   branch `hive-state` (the project's ledger and feed) and the hive's own branch (where accepted work lands, which
   the maintainers read before they publish it); make, move or delete the branches the first rule leaves out
-  (`publish/*`, `cutter/*`, `revert/*`, `hive-own/**` and `hive-pr/**`), whose content reaches the published branch only
+  (`publish/*`, `cutter/*`, `revert/*`, `hive-own/**/*` and `hive-pr/**`), whose content reaches the published branch only
   by a pull request its owner merges at the head they read, and which the run reads as no one's work (a push of the run's
   account there is a `bot-push` of the watchdog's); and what the contents permission gives beyond branches and tags: a
   release's notes and files (no tag, which the rule on tags keeps). No other branch, and no tag. The steps that hold a

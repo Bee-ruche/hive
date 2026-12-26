@@ -1315,8 +1315,8 @@ the person types to mend it. What the command sets, and the two items it only re
   session", publishes from branches `publish/<sha>`, which `publish.sh` creates and deletes), `refs/heads/cutter/*`
   (the cutter's branches, which `cutter.sh` creates and deletes), `refs/heads/revert/*` (the controller's revert),
   `refs/heads/hive-pr/**` (the branches of your own pull requests, and the launch's), and, for a project whose owner works
-  as its own bee, `refs/heads/hive-own/**` (the owner pushes, updates and deletes them; or its account in the bypass list, as the
-  maintainers are). Its rules "Restrict creations", "Restrict updates" and "Restrict deletions", the role Repository
+  as its own bee, `refs/heads/hive-own/**/*` (every level, where `hive-own/**` takes one; the owner pushes, updates and
+  deletes them; or its account in the bypass list, as the maintainers are). Its rules "Restrict creations", "Restrict updates" and "Restrict deletions", the role Repository
   admin alone in the bypass list (no Write role, team, app or deploy key: `hive.py doctor --network --gh` says WRONG of
   them) and GitHub Actions never. On `<branch>` and `hive-state`, another ruleset: "Block force pushes" and
   "Restrict deletions", and nothing that restricts their updates or asks for a pull request: the run writes them; on

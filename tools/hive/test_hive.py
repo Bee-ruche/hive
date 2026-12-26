@@ -31671,7 +31671,7 @@ class TestTheDoctorAndTheMembers(Base):
                                                           "conditions": {"ref_name": {"include": ["~ALL"], "exclude": []}}, "rules": [{"type": kind} for kind in ("creation", "update", "deletion")]}
         # (each ruleset the rules come from, read for its branches: the one on other branches takes ~ALL, and leaves out the hive's own alone)
         left_out = ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/revert/*",
-                    "refs/heads/hive-own/**", "refs/heads/hive-pr/**"]
+                    "refs/heads/hive-own/**", "refs/heads/hive-own/**/*", "refs/heads/hive-pr/**"]
         for number, name, include, exclude, kinds in ((1, "hive: other branches", ["~ALL"], left_out, ("creation", "update", "deletion")),
                                                       (2, "hive: the hive's branches", ["refs/heads/main", "refs/heads/hive-state"], [], ("non_fast_forward", "deletion")),
                                                       (4, "hive: the published branch", ["refs/heads/stable"], [], ("deletion", "non_fast_forward", "pull_request"))):
@@ -31722,6 +31722,9 @@ class TestTheDoctorAndTheMembers(Base):
                 # (a tag's name may hold a /: refs/tags/* takes none of those)
                 (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"]["conditions"]["ref_name"].__setitem__("include", ["refs/tags/*"]), "WRONG",
                  "(one restricts some of them only)"),
+                # (nor does refs/tags/**: ** at a pattern's end takes one level)
+                (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"]["conditions"]["ref_name"].__setitem__("include", ["refs/tags/**"]), "WRONG",
+                 "(one restricts some of them only)"),
                 # (the tags' ruleset a project set before: its creation alone; settings.sh run again adds the two others)
                 (lambda: self.github["repos/Bee-ruche/toy/rulesets/3"].__setitem__("rules", [{"type": "creation"}]), "WRONG",
                  "no active ruleset restricts the update, deletion of every tag (settings.sh's \"hive: tags\" restricts all three: a project it "
@@ -31747,6 +31750,8 @@ class TestTheDoctorAndTheMembers(Base):
                                "stable: updates are restricted, so every merge, a publication included, needs a bypass (--admin)"),
                               (lambda: self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1),
                                "the owner's own branches (hive-own/...) are restricted"),
+                              (lambda: self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1),
+                               "leave refs/heads/hive-own/**/* out of that ruleset, as settings.sh does (refs/heads/hive-own/** takes one level alone)"),
                               (lambda: self.rules(hive.REVERT_BRANCH_PROBE, "creation", "update", "deletion", number=1),
                                "the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted")):
             with self.subTest(words=words):
@@ -31792,14 +31797,32 @@ class TestTheDoctorAndTheMembers(Base):
             return {"conditions": {"ref_name": {"include": include, "exclude": exclude}}}
         for include, exclude in ((["~ALL"], ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state"]),
                                  (["~ALL"], ["stable", "main", "hive-state", "publish/*", "hive-own/**"]),
-                                 (["refs/heads/**"], ["~DEFAULT_BRANCH", "refs/heads/main", "hive-state"])):
+                                 (["~ALL"], ["stable", "main", "hive-state", "publish/*", "hive-own/**", "hive-own/**/*"]),
+                                 (["refs/heads/**/*"], ["~DEFAULT_BRANCH", "refs/heads/main", "hive-state"])):
             with self.subTest(include=include, exclude=exclude):
                 self.assertEqual(hive.ruleset_whole(ruleset(include, exclude), known, "stable"), (True, ""))
         self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], ["~DEFAULT_BRANCH", "main"]), known),
                          (False, "leaves out ~DEFAULT_BRANCH too"), "the default branch is not the published one: never taken for it")
         self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], ["main", "dev/**"]), known, "stable"), (False, "leaves out dev/** too"))
+        self.assertEqual(hive.ruleset_whole(ruleset(["refs/heads/**"], ["main"]), known, "stable"),
+                         (False, "names some branches only (refs/heads/**)"), "one level: a/b is not among them")
         self.assertEqual(hive.ruleset_whole(ruleset(["refs/heads/*"], []), known, "stable"), (False, "names some branches only (refs/heads/*)"))
         self.assertEqual(hive.ruleset_whole(ruleset(["~ALL"], [3]), known, "stable"), (None, "its branches could not be read"))
+
+    def test_a_rulesets_pattern_takes_the_branches_github_takes(self):
+        """ruleset_names, held to what GitHub answered for a repository's branches (rules/branches/<name>, 2026-12-26):
+        hive-own/** left hive-own/x out of a ruleset on ~ALL and not hive-own/hive/ready; with hive-own/**/* beside it, every
+        level was left out, and neither hive-ownx/a nor other/hive-own/x."""
+        for pattern, name, taken in (("hive-own/**", "hive-own/x", True), ("hive-own/**", "hive-own/hive/ready", False),
+                                     ("hive-own/**/*", "hive-own/x", True), ("hive-own/**/*", "hive-own/hive/ready", True),
+                                     ("hive-own/**/*", "hive-own/hive/submit/t-1/z", True), ("hive-own/**/*", "hive-own", False),
+                                     ("hive-own/**/*", "hive-ownx/a", False), ("hive-own/**/*", "other/hive-own/x", False),
+                                     ("publish/*", "publish/abc", True), ("publish/*", "publish/a/b", False), ("hive-pr/**", "hive-pr/a/b", False),
+                                     ("a**/b", "a/x/b", False), ("**", "a/b", False), ("**/*", "a/b", True)):
+            with self.subTest(pattern=pattern, name=name):
+                self.assertEqual(hive.ruleset_names(f"refs/heads/{pattern}", f"refs/heads/{name}"), taken)
+        self.assertTrue(hive.ruleset_names("~ALL", "refs/heads/a/b"))
+        self.assertFalse(hive.ruleset_names("~DEFAULT_BRANCH", "refs/heads/a"))
 
     def test_with_gh_the_settings_an_admin_sees_are_read(self):
         # (--gh: the caller's own gh, its account; the doctor reads no token. GitHub shows the Actions settings and the bypass
@@ -45707,7 +45730,7 @@ answer(None, 404)
         self.assertEqual((other["target"], other["enforcement"], other["bypass_actors"]), ("branch", "active", admin))
         self.assertEqual(other["conditions"]["ref_name"], {"include": ["~ALL"], "exclude": [
             "refs/heads/main", "refs/heads/hive", "refs/heads/hive-state", "refs/heads/publish/*", "refs/heads/cutter/*", "refs/heads/revert/*", "refs/heads/hive-own/**",
-            "refs/heads/hive-pr/**"]})
+            "refs/heads/hive-own/**/*", "refs/heads/hive-pr/**"]})
         self.assertEqual([rule["type"] for rule in other["rules"]], ["creation", "update", "deletion"])
         written = rulesets["hive: the hive's branches"]
         self.assertEqual((written["conditions"]["ref_name"]["include"], [rule["type"] for rule in written["rules"]], written["bypass_actors"]),
@@ -45752,6 +45775,30 @@ answer(None, 404)
         self.assertIn("the ruleset \"hive: the published branch\" (104), set again as it is:", out)
         self.assertEqual(self.by_name()["hive: the published branch"]["rules"][3]["parameters"]["required_status_checks"],
                          [{"context": "judge", "integration_id": 15368}])
+
+    def test_the_other_branches_ruleset_set_before_with_the_owners_branches_out_at_one_level_is_set_again(self):
+        """« hive: other branches » as this script set it before (hive-own/** left out, which GitHub reads as one level): said
+        so before the yes, set again with every level left out, never taken for one the person changed; one that leaves
+        out another branch too is."""
+        self.assertEqual(self.settings(self.P)[0], 0)
+        state = self.github()
+        other = next(n for n, r in state["rulesets"].items() if r["name"] == "hive: other branches")
+        now = list(state["rulesets"][other]["conditions"]["ref_name"]["exclude"])
+        before = [pattern for pattern in now if pattern != "refs/heads/hive-own/**/*"]
+        self.assertEqual(len(before), len(now) - 1)
+        state["rulesets"][other]["conditions"]["ref_name"]["exclude"] = before
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"the ruleset \"hive: other branches\" ({other}), as this script set it before (the owner's own branches left out at one "
+                      "level alone), set again with them left out at every level:", out)
+        self.assertNotIn("REPLACED WHOLE", out)
+        self.assertEqual(self.github()["rulesets"][other]["conditions"]["ref_name"]["exclude"], now)
+        state = self.github()
+        state["rulesets"][other]["conditions"]["ref_name"]["exclude"] = [*before, "refs/heads/dev/*"]
+        self.github(state)
+        code, out, err = self.settings(self.P)
+        self.assertIn(f"the ruleset \"hive: other branches\" ({other}), REPLACED WHOLE", out)
 
     def test_the_tags_ruleset_set_before_with_the_creation_alone_is_set_again_whole(self):
         """« hive: tags » as this script set it before (the creation of tags alone): said so before the yes, set again with
@@ -46810,6 +46857,8 @@ if bare == repo and method == "GET":''')
         state["heads"]["hive"] = ahead
         tags = next(n for n, r in state["rulesets"].items() if r["name"] == "hive: tags")
         state["rulesets"][tags]["rules"] = [{"type": "creation"}]
+        other = next(n for n, r in state["rulesets"].items() if r["name"] == "hive: other branches")
+        state["rulesets"][other]["conditions"]["ref_name"]["exclude"].remove("refs/heads/hive-own/**/*")
         self.github(state)
         before = len(self.writes())
         code, out, err = self.launch()
@@ -46819,6 +46868,8 @@ if bare == repo and method == "GET":''')
         self.assertFalse([w for w in self.writes()[before:] if "PATCH" in w], "never moved back")
         self.assertIn(f"the ruleset \"hive: tags\" ({tags}), as this script set it before (the creation of tags alone), set again", out)
         self.assertEqual([rule["type"] for rule in self.github()["rulesets"][tags]["rules"]], ["creation", "update", "deletion"])
+        self.assertIn(f"the ruleset \"hive: other branches\" ({other}), as this script set it before (the owner's own branches left out at one level alone)", out)
+        self.assertIn("refs/heads/hive-own/**/*", self.github()["rulesets"][other]["conditions"]["ref_name"]["exclude"])
         # Diverged: each holds commits the other lacks. A stop, with the mend; nothing moved.
         state = self.github()
         state["commits"][aside] = {"parent": state["commits"][main]["parent"], "files": ["src/y.c"]}

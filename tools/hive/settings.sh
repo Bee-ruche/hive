@@ -7,7 +7,8 @@
 # in a shell of its own, after the yes typed there (« . settings.sh », never run as a command), it asks no second yes:
 # launch.sh's list held this plan, or what it makes on a repository not yet there; and it stops, setting nothing, where a
 # ruleset of its names holds anything else than what it sets (or than what it set before: for the published branch's,
-# before the check was required; for the tags', their creation alone), or where it would drop a required check: run alone, it says what it would replace and asks.
+# before the check was required; for the tags', their creation alone; for the other branches', the owner's own left out
+# at one level), or where it would drop a required check: run alone, it says what it would replace and asks.
 # Run as a command, it always asks its own yes, whatever its environment holds. (A guard against a run by mistake, as the
 # yes is: not against an agent that holds the person's gh and goes round its guide, which could call GitHub itself.)
 #
@@ -18,7 +19,7 @@
 # its guide, which forbids it), then sets, with that gh:
 #   - GitHub's default branch: the published branch;
 #   - « hive: other branches »: every branch but the published one, the hive's branch, hive-state, publish/*, cutter/*,
-#     revert/*, the owner's own hive-own/** and hive-pr/** (the branches the architect's guide and launch.sh push for their
+#     revert/*, the owner's own hive-own/**/* and hive-pr/** (the branches the architect's guide and launch.sh push for their
 #     own pull requests: never through the admin's bypass): their creation, update and deletion restricted, the Repository admin role in its
 #     bypass list (a personal repository's bypass list takes roles alone);
 #   - « hive: the hive's branches »: the hive's branch and hive-state, no force-push, no deletion (the run writes them);
@@ -145,7 +146,7 @@ for one in A B C D; do
   case "$same" in *" "*" "*) stop "several rulesets are named \"$name\", with the target $(target_of "$one") (ids$same): delete the one you do not keep (gh api -X DELETE repos/$project/rulesets/<its id>), then run this again" ;; esac
 done
 ADMIN='{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}'
-printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\",\"refs/heads/hive-pr/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
+printf '%s' "{\"name\":\"$A\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[\"refs/heads/$published\",\"refs/heads/$branch\",\"refs/heads/hive-state\",\"refs/heads/publish/*\",\"refs/heads/cutter/*\",\"refs/heads/revert/*\",\"refs/heads/hive-own/**\",\"refs/heads/hive-own/**/*\",\"refs/heads/hive-pr/**\"]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/A"
 printf '%s' "{\"name\":\"$B\",\"target\":\"branch\",\"enforcement\":\"active\",\"bypass_actors\":[],\"conditions\":{\"ref_name\":{\"include\":[\"refs/heads/$branch\",\"refs/heads/hive-state\"],\"exclude\":[]}},\"rules\":[{\"type\":\"non_fast_forward\"},{\"type\":\"deletion\"}]}" > "$scratch/B"
 printf '%s' "{\"name\":\"$C\",\"target\":\"tag\",\"enforcement\":\"active\",\"bypass_actors\":[$ADMIN],\"conditions\":{\"ref_name\":{\"include\":[\"~ALL\"],\"exclude\":[]}},\"rules\":[{\"type\":\"creation\"},{\"type\":\"update\"},{\"type\":\"deletion\"}]}" > "$scratch/C"
 # The published branch's ruleset, made before: what of it this script keeps is read first (the check already required,
@@ -186,7 +187,10 @@ printf '%s' "{\"name\":\"$D\",\"target\":\"branch\",\"enforcement\":\"active\",\
 joined() { local IFS=,; printf '%s' "$*"; }
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | { local all=() one; while IFS= read -r one; do all+=("$one"); done; joined "${all[@]}"; }; }
 CANON='[.name, .target, .enforcement, (.conditions.ref_name.include|sort|join(",")), ((.conditions.ref_name.exclude // [])|sort|join(",")), ([.rules[].type]|sort|join(",")), ([(.bypass_actors // [])[] | "\(.actor_type):\(.actor_id):\(.bypass_mode)"]|sort|join(",")), ([.rules[] | select(.type=="required_status_checks") | .parameters | "strict=\(.strict_required_status_checks_policy // false):create=\(.do_not_enforce_on_create // false):" + ([(.required_status_checks // [])[] | "\(.context)@\(.integration_id // "any")"]|sort|join(","))] | join("")), ([.rules[] | select(.type=="pull_request") | .parameters as $p | (["dismiss_stale_reviews_on_push","require_code_owner_review","require_last_push_approval","required_approving_review_count","required_review_thread_resolution"] | map("\(.)=\($p[.])")) + ["reviewers=\(($p.required_reviewers // []) | length)", "merges=" + (($p.allowed_merge_methods // ["merge","rebase","squash"]) | sort | join(","))] | join(";")] | join(""))] | join("|")'
-expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**' 'refs/heads/hive-pr/**')|creation,deletion,update|RepositoryRole:5:always||"
+expect_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**' 'refs/heads/hive-own/**/*' 'refs/heads/hive-pr/**')|creation,deletion,update|RepositoryRole:5:always||"
+# (The ruleset on other branches as this script set it before it left out the owner's own branches at every level:
+# GitHub's ** at a pattern's end takes one level, and the owner's bee pushes hive-own/hive/ready.)
+before_A="$A|branch|active|~ALL|$(sorted "refs/heads/$published" "refs/heads/$branch" refs/heads/hive-state 'refs/heads/publish/*' 'refs/heads/cutter/*' 'refs/heads/revert/*' 'refs/heads/hive-own/**' 'refs/heads/hive-pr/**')|creation,deletion,update|RepositoryRole:5:always||"
 expect_B="$B|branch|active|$(sorted "refs/heads/$branch" refs/heads/hive-state)||deletion,non_fast_forward|||"
 expect_C="$C|tag|active|~ALL||creation,deletion,update|RepositoryRole:5:always||"
 # (The tags' ruleset as this script set it before it restricted their updates and deletions: what a project
@@ -213,11 +217,12 @@ for one in A B C D; do
       unseen="$unseen \"$name\""
     elif [ "$reads" = "$wanted" ]; then echo "  - the ruleset \"$name\" ($number), set again as it is:"
     elif [ "$one" = D ] && [ "$reads" = "$before_D" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before its check had run, set again:"
+    elif [ "$one" = A ] && [ "$reads" = "$before_A" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before (the owner's own branches left out at one level alone), set again with them left out at every level:"
     elif [ "$one" = C ] && [ "$reads" = "$before_C" ]; then echo "  - the ruleset \"$name\" ($number), as this script set it before (the creation of tags alone), set again with their update and deletion restricted too:"
     else unseen="$unseen \"$name\""; echo "  - the ruleset \"$name\" ($number), REPLACED WHOLE: what it holds now and these do not set (a rule, a bypass, a check or a pull request's setting added since) is dropped. It reads now: $(shown_whole "$reads")"; fi
   fi
   case "$one" in
-    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*, hive-own/** and hive-pr/** (the architect's guide's own pull requests): creation, update and deletion restricted; bypass: Repository admin. (An account with the write role passes none of these, but pushes the branches left out, $branch and hive-state, and merges its own pull requests into $published, its workflows included, once their check is green: give that role only to whom you trust as yourself)" ;;
+    A) echo "      every branch but $published, $branch, hive-state, publish/*, cutter/*, revert/*, hive-own/**/* and hive-pr/** (the architect's guide's own pull requests): creation, update and deletion restricted; bypass: Repository admin. (An account with the write role passes none of these, but pushes the branches left out, $branch and hive-state, and merges its own pull requests into $published, its workflows included, once their check is green: give that role only to whom you trust as yourself)" ;;
     B) echo "      $branch and hive-state: no force-push, no deletion; no bypass" ;;
     C) echo "      every tag: creation, update and deletion restricted; bypass: Repository admin" ;;
     D) echo "      $published: changed by pull request (no approval asked), no deletion, no force-push; no bypass: you merge your own pull requests plainly"
