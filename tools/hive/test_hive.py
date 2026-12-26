@@ -36693,6 +36693,24 @@ class TestWhatIsDue(Base):
                 self.assertEqual(code, hive.DUE_ACT, lines)
                 self.held_and_new(lines, item, told, f"{item}:{tasks[-1]}")
 
+    def test_many_tasks_given_back_never_fill_what_the_routine_can_hold(self):
+        """Seventy tasks given back by all: eight are due; those told, four more; those told too, none, and nobody is woken:
+        the item holds DUE_HELD_MOST keys, each still HELD, and the others wait, counted, until one of them is gone."""
+        self.quiet_project()
+        real, tasks, told = hive.tally_of, [f"toy-{n:04d}" for n in range(100, 170)], []
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [], "released_by_all": tasks}):
+            for due, more, ended in ((8, 62, hive.DUE_ACT), (4, 58, hive.DUE_ACT), (0, 58, 0)):
+                with self.subTest(told=len(told)):
+                    code, lines = self.due(*[word for key in told for word in ("--told", key)])
+                    new = [fields["key"] for _, item, fields in self.items(lines, "DUE") if item == "released"]
+                    self.assertEqual((code, len(new), [fields for _, item, fields in self.items(lines, "NOTE") if item == "released"]),
+                                     (ended, due, [{"more": str(more)}]), lines)
+                    self.assertEqual(sorted(fields["key"] for _, _, fields in self.items(lines, "HELD")), sorted(told), "each key told is held")
+                    self.assertEqual(lines[-1].count(" --told "), len(told), "and kept for the next call")
+                    told += new
+        self.assertEqual((len(told), hive.DUE_HELD_MOST * 4 < hive.DUE_TOLD_MOST), (hive.DUE_HELD_MOST, True),
+                         "four such items leave room among the keys a controller holds")
+
     def test_the_tightening_of_the_grace_is_due_once_keyed_on_the_instant_it_began(self):
         """members.grace_tightening: once three accounts with no acceptance each ended two deals given back, left to run
         out or refused before the judge within a day, due says it (the tally's grace_tightened), with its since and its

@@ -17568,6 +17568,10 @@ DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older tha
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
 DUE_TOLD_MOST = 64  # the most --told keys due takes
 DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
+# The most keys of one item whose told lines all stay printed (DueOut.shown: the doctor's checks, lost, stuck, released) that
+# the routine holds at once, told and new together: four such items then take 48 at most of the 64 keys a controller holds
+# (tools/hive/controller-tick.sh; a key it cannot hold wakes its session at every tick), and leave the others their room.
+DUE_HELD_MOST = 12
 DUE_PIN_DAYS = 14  # a pin this many days behind the hive's main is due a look, whatever main changed
 DUE_PIN_PATHS = ("tools/judge/", ".github/workflows/run.yml", ".github/workflows/next.yml", ".github/workflows/signal.yml",
                  ".github/workflows/page.yml")  # what a project's run and judge are, beside hive.py itself (the days count for it)
@@ -17754,12 +17758,14 @@ class DueOut:
 
     def shown(self, things, key):
         """(those printed, how many are left out) of the things of one item that are each a DUE line, `key(thing)` its
-        line's key: every one already told (HELD: its key kept for the next call, --told bounding them), then the first
-        DUE_SAME_MOST of the others, each in the order given. A told one never takes the place of a new one (as
-        due_pushes prints the pushes)."""
+        line's key: every one already told (HELD: its key kept for the next call), then the first of the others, each in
+        the order given: DUE_SAME_MOST of them at most, and no more than leave the told and the new together at
+        DUE_HELD_MOST. A told one never takes the place of a new one while the item holds fewer keys than that; past it
+        the others wait, counted, until a told one is gone: many items of one kind never fill what the routine can hold."""
         told = [thing for thing in things if self.keyed(key(thing)) in self.told]
         untold = [thing for thing in things if self.keyed(key(thing)) not in self.told]
-        return told + untold[:DUE_SAME_MOST], max(0, len(untold) - DUE_SAME_MOST)
+        new = untold[:max(0, min(DUE_SAME_MOST, DUE_HELD_MOST - len(told)))]
+        return told + new, len(untold) - len(new)
 
     def say(self, level, item, fields=(), hint="", key=None):
         if key is not None:
