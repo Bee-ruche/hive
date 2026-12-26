@@ -2892,10 +2892,11 @@ opened() {  # <user>: on Windows, what that user owns in the clone made writable
   # What that refuses of a command's honest work, at the clone's root alone: removing or renaming a file or a folder of
   # the checkout's, and so replacing one by a rename over it (sed -i, a tool that writes a new file and renames it).
   # Writing such a file in place, and everything in the folders below, are as before.
-  # Root's pass is what closes them: when it does not end well (Docker does not start it, a chmod is refused, or it is
-  # past its time on a large tree), the launcher stops there, before any container of the sandbox is made: no command
-  # runs beside a root, a .git, a guarded name or a placeholder left as found. (The mark is written by then, and the
-  # placeholders made: as the launcher leaves they are removed, the clone listed, and the mark cleared.)
+  # Root's pass is what closes them: when it does not end well (Docker does not start it, a chmod is refused, a folder
+  # cannot be entered, or it is past its time on a large tree), it answers 1 and says nothing, and its caller stops
+  # before any container of the sandbox is made: no command runs beside a root, a .git, a guarded name or a placeholder
+  # left as found. (The mark is written by then, and the placeholders made: as the launcher leaves they are removed, the
+  # clone listed, and the mark cleared.)
   [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
   local name kept=(-ipath /work/.git) names=() held=() hidden=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=65536")
   # (What the command made under a guarded name is its own user's already: opened too, for the start that removes it.)
@@ -2919,8 +2920,8 @@ opened() {  # <user>: on Windows, what that user owns in the clone made writable
     find /work -xdev ${held[@]+"${held[@]}"} \( "${kept[@]}" \) -prune -o -user "${1%%:*}" \
     \( -type d \( ! -perm -a=rwx -o -perm -1000 \) \( -exec chmod a+rwx,-t {} \; -o -exec false {} + \) -o -type f ! -perm -a=rw -exec chmod a+rwX {} + \) >/dev/null 2>&1 \
     || { docker_said rm -f "$OPENER" >/dev/null
-         [ "${1%%:*}" != 0 ] \
-           || die "the clone's root, its .git and its guarded names could not be closed to the sandbox's user before the command (the pass that sets their modes did not end well, within 10 minutes at most): no command was run in the sandbox. Run the command again; if it fails again, tell the user"
+         OPENER=""
+         [ "${1%%:*}" != 0 ] || return 1
          echo "local.sh: the clone's folders could not all be opened to the sandbox: a command there may be refused a write (Permission denied)" >&2; }
   OPENER=""
   return 0
@@ -3852,8 +3853,14 @@ case "$COMMAND" in
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
     # (Root's pass once the placeholders are made, so that it closes those at the clone's root with the guarded names;
-    # one that does not end well stops here, and the launcher leaves as after any stop: opened.)
-    [ "$user" = "$OWNER_IDS" ] || opened "$OWNER_IDS"
+    # one that does not end well stops here, and the launcher leaves as after any stop: opened. Before it stops, once:
+    # what an earlier command left as its own user's, its launcher stopped before it opened it, may be a folder root
+    # cannot enter; it is opened as that user, as before a start, and root's pass runs again.)
+    if [ "$user" != "$OWNER_IDS" ] && ! opened "$OWNER_IDS"; then
+      opened "$user"
+      opened "$OWNER_IDS" \
+        || die "the clone's root, its .git and its guarded names could not be closed to the sandbox's user before the command (the pass that sets their modes did not end well, twice, within 10 minutes each at most): no command was run in the sandbox. Run the command again; if it fails again, tell the user"
+    fi
     SANDBOXING="$sandboxing"
     # (From here on, a clone the launcher cannot list or clear is moved aside whole, as the launcher leaves too.)
     QUARANTINE_OK=1

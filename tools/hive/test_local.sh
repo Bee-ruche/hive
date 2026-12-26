@@ -540,7 +540,11 @@ case "$role" in
     # STUB_OPENED_LOOSE, the names.)
     who=$(printf '%s\n' "${full[@]}" | grep -A1 -x -- --user | sed -n '2s/:.*//p')
     cp "$S/mounts" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
-    [ "${STUB_OPENED_FAIL:-}" != "$who" ] || exit 1
+    case "${STUB_OPENED_FAIL:-}" in
+      "$who") exit 1 ;;
+      # (root's pass that cannot end well until the sandbox's user has opened what it holds, in this run)
+      0-first) [ "$who" != 0 ] || grep -q -- "--label hive.role=opened .*--user 65534:65534 " "$S/calls" || exit 1 ;;
+    esac
     work=$(source_of /work); words=()
     [ "$1" = find ] || { echo "stub docker: the opening is not the launcher's find" >&2; exit 125; }
     [ "$who" != 0 ] || for p in ${STUB_OPENED_LOOSE:-}; do chmod a+rwx "$work/$p" 2>/dev/null; done
@@ -2365,13 +2369,20 @@ check "Windows, root's pass: the clone's root left open to all with its sticky b
    && [ "$(modes_of .git .git/HEAD)" = "700 .git,644 .git/HEAD," ] && [ "$(grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.65534" | tr "\n" ,)" = "-ipath,/work/.git," ]'
 # (The clone stays as the case above left it, open: this stub refuses the sandbox a folder others cannot read.)
 # Root's pass before the command is what closes the clone's root, its .git, its guarded names and the run's placeholders
-# there to the sandbox's user: one that does not end well stops the launcher before any container of the sandbox is made,
-# and the mark, written by then, is cleared as the launcher leaves, the clone listed. The pass after the command only
-# opens what the command made: one that fails stops nothing, and is said.
+# there to the sandbox's user: one that does not end well is run once more, after a pass as the sandbox's user (what an
+# earlier command left as that user's, its launcher stopped before it opened it, may be a folder root cannot enter); one
+# that does not end well then stops the launcher before any container of the sandbox is made, and the mark, written by
+# then, is cleared as the launcher leaves, the clone listed. The pass after the command only opens what the command
+# made: one that fails stops nothing, and is said.
 STUB_OPENED_FAIL=0 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
-check "Windows: root's pass before the command that does not end well: a stop, said, its container removed; no container of the sandbox made, no mark left" eval \
-  'refused 2 "the clone'"'"'s root, its .git and its guarded names could not be closed to the sandbox'"'"'s user before the command" && [ "$(opened_calls)" = "opened 0:0," ] \
+check "Windows: root's pass before the command that does not end well, twice: a stop, said, its container removed; no container of the sandbox made, no mark left" eval \
+  'refused 2 "the clone'"'"'s root, its .git and its guarded names could not be closed to the sandbox'"'"'s user before the command" \
+   && [ "$(opened_calls)" = "opened 0:0,opened 65534:65534,opened 0:0," ] \
    && ! ran sandbox && ran links && [ ! -e "$PUT_BACK_MARK" ] && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls" && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+STUB_OPENED_FAIL=0-first STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
+check "Windows: root's pass that ends well only once the sandbox's user has opened what it holds: run again after that pass, then the command" eval \
+  '[ "$CODE" -eq 4 ] && [ "$(opened_calls)" = "opened 0:0,opened 65534:65534,opened 0:0,sandbox 65534:65534,opened 65534:65534," ] \
+   && ! printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not be closed\|could not all be opened" && [ ! -e "$PUT_BACK_MARK" ]'
 STUB_OPENED_FAIL=65534 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows: the opening after the command that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
   '[ "$CODE" -eq 4 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" \
@@ -3727,17 +3738,6 @@ check "an entry that reads as .git in a folder, with a pipe at the root: the clo
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/src/.git/hooks" ] && [ -p "$Q/clone/pipe" ] \
    && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (src/.git); " && ! printf "%s\n" "$ERR" | grep -q "neither a file, a folder nor a link"'
 unquarantine && rm -rf "$CLONE/src/.git" "$CLONE/pipe"
-# With no such entry, the first miss of the listing is the one said, whatever misses after it.
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_LINK="deep/leak=>/etc/passwd" launch "${SANDBOX[@]}"
-check "a pipe at the root and a link out of the clone in a folder: the stop names the pipe, the listing's first miss" eval \
-  'refused 3 "STOP: the sandbox'"'"'s command left in the clone what is neither a file, a folder nor a link (pipe)" && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ]'
-rm -rf "$CLONE/deep" "$CLONE/pipe"
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_SANDBOX_MAKES="Bee/sandbox" launch "${SANDBOX[@]}"
-check "the sandbox's command made a name at the root that folds to a guarded one and is spelled otherwise: a stop, the start's record removed" eval \
-  'refused 3 "STOP: the clone'"'"'s root holds a name that reads as the guarded name bee and is spelled otherwise (Bee)" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -d "$CLONE/.git" ]'
-rm -rf "$CLONE/Bee"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_MOVES=".git=>moved-git" launch "${SANDBOX[@]}"
 Q=$(quarantined)
@@ -3763,6 +3763,17 @@ Q=$(quarantined)
 check "such a tip, and an entry that reads as .git left in a folder: the clone moved aside whole, not the stop alone" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/src/.git/hooks" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (src/.git); "'
 unquarantine && rm -rf "$CLONE/src/.git"
+# With no such entry, the first miss of the listing is the one said, whatever misses after it.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_LINK="deep/leak=>/etc/passwd" launch "${SANDBOX[@]}"
+check "a pipe at the root and a link out of the clone in a folder: the stop names the pipe, the listing's first miss" eval \
+  'refused 3 "STOP: the sandbox'"'"'s command left in the clone what is neither a file, a folder nor a link (pipe)" && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ]'
+rm -rf "$CLONE/deep" "$CLONE/pipe"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MAKES="Bee/sandbox" launch "${SANDBOX[@]}"
+check "the sandbox's command made a name at the root that folds to a guarded one and is spelled otherwise: a stop, the start's record removed" eval \
+  'refused 3 "STOP: the clone'"'"'s root holds a name that reads as the guarded name bee and is spelled otherwise (Bee)" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -d "$CLONE/.git" ]'
+rm -rf "$CLONE/Bee"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_MOVES="bee=>eeb" launch "${SANDBOX[@]}"
 check "a guarded name the command was shown read-only, gone from the clone's root after it: a stop, the start's record removed" eval \
@@ -3822,6 +3833,13 @@ for wrote in config config.worktree commondir HEAD hooks/post-checkout info/attr
   unquarantine && rm -f "$CLONE/.git/$wrote" && rm -rf "$CLONE/.git/modules" "$CLONE/.git/remotes" \
     && cp "$T/git-config.kept" "$CLONE/.git/config" && cp "$T/git-head.kept" "$CLONE/.git/HEAD" && echo "# nothing" > "$CLONE/.git/info/exclude"
 done
+# What makes git pass a .git over for the folder that holds it: its refs no longer a folder there.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MOVES=".git/refs=>.git/refs-moved" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the sandbox's command renamed the refs of the clone's own .git: the clone moved aside whole" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/.git/refs-moved" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine && mv "$CLONE/.git/refs-moved" "$CLONE/.git/refs"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_CHMOD=".git/info/exclude" launch "${SANDBOX[@]}"
 Q=$(quarantined)
@@ -3833,13 +3851,6 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_GIT=hooks/post-checkout launch "${SANDBOX[@]}"
 Q=$(quarantined)
 check "the sandbox's command wrote a hook in the clone's .git and left a pipe at the root: the clone moved aside whole, not the stop alone" eval \
-# What makes git pass a .git over for the folder that holds it: its refs no longer a folder there.
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_SANDBOX_MOVES=".git/refs=>.git/refs-moved" launch "${SANDBOX[@]}"
-Q=$(quarantined)
-check "the sandbox's command renamed the refs of the clone's own .git: the clone moved aside whole" eval \
-  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/.git/refs-moved" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
-unquarantine && mv "$CLONE/.git/refs-moved" "$CLONE/.git/refs"
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -p "$Q/clone/pipe" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
 unquarantine && rm -f "$CLONE/.git/hooks/post-checkout" "$CLONE/pipe"
 # After a command that was stopped with no trap run, the mark keeps the digest, and the next command holds the clone's
@@ -3856,17 +3867,6 @@ check "the next command: the clone's .git is not what the mark's digest says: th
    && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
 unquarantine && rm -f "$CLONE/.git/hooks/post-checkout"
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
-echo "ENDED submit toy-0001" > "$HOME/.hive/started/Bee-ruche/toy"
-printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee" "git not-a-digest" > "$PUT_BACK_MARK"
-STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
-Q=$(quarantined)
-check "a mark whose line for the digest holds none, under the record of a task that ended: the clone moved aside whole all the same, that record kept" eval \
-  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && ! ran tool && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "ENDED submit toy-0001" ] \
-   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
-unquarantine
-# A digest that cannot be taken: before the command, nothing runs and no mark is written; after it, the clone is moved
-# aside whole where Docker answers, and with Docker not answering the launcher stops, the mark kept.
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 # The launcher stopped with its trap run while such a command runs: as it leaves, the clone's .git is held to the digest
 # of this run, and the clone is moved aside whole.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -3884,6 +3884,17 @@ check "a stop while the command runs, a hook written in the clone's .git: as the
 [ -z "$SLEEPER" ] || kill -9 "$SLEEPER" 2>/dev/null
 unquarantine && rm -f "$CLONE/.git/hooks/post-checkout"
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "ENDED submit toy-0001" > "$HOME/.hive/started/Bee-ruche/toy"
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee" "git not-a-digest" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "a mark whose line for the digest holds none, under the record of a task that ended: the clone moved aside whole all the same, that record kept" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && ! ran tool && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "ENDED submit toy-0001" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine
+# A digest that cannot be taken: before the command, nothing runs and no mark is written; after it, the clone is moved
+# aside whole where Docker answers, and with Docker not answering the launcher stops, the mark kept.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_GIT_HELD_FAIL=before launch "${SANDBOX[@]}"
 check "the clone's .git that cannot be read before the command: a stop, said, no container of the sandbox made, no mark, the start kept" eval \
   'refused 2 "the clone'"'"'s own .git could not be read before the sandbox'"'"'s command" && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
