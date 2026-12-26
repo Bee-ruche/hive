@@ -943,8 +943,12 @@ On the architect's side: the cutter is an agent of the architect's own, run by t
 backlog runs low ([controller.md](controller.md)), with the architect's own subscription, like a volunteer's worker ([join.md](join.md)), with a guide of its own in
 `.claude/skills/bee-cutter/`. The hive holds no key and no secret for it, and pays for nothing. It publishes with
 the architect's account, which may change the published branch: the project's trusted base decides alone, and the
-gate, the bound on each cycle and one commit to go back are what hold if it errs. A project that wants a person to
-read each cut before it lands says so in its charter: the cutter then opens a pull request instead of publishing.
+gate, the bound on each cycle and one commit to go back are what hold if it errs. How a cut lands is the published
+branch's rule on GitHub: where the branch takes pull requests alone, as `tools/hive/settings.sh` sets it (a pull
+request to change it, and no bypass), GitHub declines every push to it, and the cut lands by a pull request, which
+`cutter.sh` opens and merges (below), on Linux too; a push lands only where that rule lets the account push the branch.
+A project that wants a person to read each cut before it lands says so in its charter: the cutter then opens a pull
+request and leaves its merge to that person.
 
 On any machine with Docker, Windows and macOS included, the architect's cutter runs its cycle with
 [`tools/hive/cutter.sh`](../tools/hive/cutter.sh) (the guide's "On any machine with Docker"): the tally, the outline,
@@ -966,7 +970,10 @@ Or on a trusted account's side: an account the project trusts with `cut` cuts du
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of
 the project and one of its own fork, every hour while it works for the project. It pushes its cut to its own fork,
 and the project's publisher (`hive.py publish-cut`), run with the project's own account, publishes the cut that
-stands. The guide says both sides: the account's ("For a trusted account: the cut duty") and the architect's ("For the
+stands. It pushes that cut to the published branch and opens no pull request: where the branch takes pull requests
+alone, as `tools/hive/settings.sh` sets it, GitHub declines the push (`REFUSED push`) and a trusted account's cut is
+not published today ([protocol.md](protocol.md), "Publishing a cut").
+The guide says both sides: the account's ("For a trusted account: the cut duty") and the architect's ("For the
 architect: the trusted accounts' cuts"). A charter that asks a person to read each cut holds for these cuts too: the publisher
 opens no pull request, so the architect then runs it by hand, after reading the cut that stands. No schedule
 runs the publisher on such a project.

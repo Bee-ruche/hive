@@ -18,7 +18,9 @@ own repository** (not a fork), whose `origin` is the project and which can push 
 that is where you are. `<PROJECT>` is the project's repository as `owner/name`, from the architect's prompt and from
 nothing else. If the prompt names none, stop and say so. The commands below are for Linux. On any machine with Docker
 (Windows, macOS, Linux), the architect's own account runs the same cycle with `tools/hive/cutter.sh` ("On any machine
-with Docker", below), which runs the hive's tool in its container; a trusted account's cut duty runs on Linux only.
+with Docker", below), which runs the hive's tool in its container and publishes by a pull request: on Linux too, that
+is how a cut lands where the published branch takes pull requests alone ("Publish"). A trusted account's cut duty runs
+on Linux only.
 
 Two accounts run this guide, and the prompt says which:
 - **The architect's own account**: you publish what passes the gate yourself ("Publish"). When the project trusts
@@ -381,6 +383,18 @@ report the refusals. Never remove a refusal by another way than mending the line
 
 ## Publish
 
+Which way a cut lands is decided by the rule GitHub holds on the published branch, and you choose it before any push:
+a push declined is final (rule 5).
+
+- **The branch takes pull requests alone.** That is the rule `tools/hive/settings.sh` sets on it: a pull request to
+  change it, and no bypass, for the owner's account as for any other. GitHub declines every push to it, the last line
+  of the block below included. Publish with `cutter.sh publish`, then `cutter.sh merge` ("On any machine with Docker",
+  steps 4 and 5), on Linux too, from the files you wrote: `/tmp/proposal.jsonl`, `/tmp/backlog.jsonl` if you changed
+  the backlog, and the message below. Take this way unless the architect's prompt says the other. It needs Docker and
+  `gh` on this machine; without them, publish as for a charter's review, below: the pull request from
+  `cutter/<the date>`, which a person merges.
+- **The architect's account may push the branch**, and the architect's prompt says so: the block below.
+
 On the commit the gate checked, and nowhere else (`<published>` and `<commit>` as above):
 
 ```bash
@@ -611,8 +625,15 @@ proposal's commit (or that you gave the duty back), and the `CHECKED` line.
 When `hive/project.json` trusts accounts with `cut`, their cuts reach the published branch only through the
 project's publisher, `hive publish-cut`, run with the project's own account. It needs:
 - a full clone of the project (this one);
-- git settings that let that account push the published branch;
+- git settings that let that account push the published branch, and a rule on that branch that lets it (below);
 - `gh` signed in as that account.
+
+**Where the published branch takes pull requests alone**, as `tools/hive/settings.sh` sets it (a pull request to change
+it, and no bypass: "Publish"), GitHub declines the publisher's push: for a cut that stands it prints `REFUSED push`, at
+every run, and nothing is published. The publisher opens no pull request, and no other command of the hive publishes a
+trusted account's cut: on such a project these cuts are not published today. Report that line as the branch's rule, no
+fault of the cut; what rule the published branch holds is the architect's decision (`docs/architect.md`, "6. The
+repository's settings").
 
 **A charter that asks a person to read each cut** ("Publish") holds for the trusted accounts' cuts too. The publisher
 pushes straight to the published branch and opens no pull request. On such a project:

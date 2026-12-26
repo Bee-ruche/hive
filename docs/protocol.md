@@ -1026,7 +1026,10 @@ when every one was: run after run, that is a fault of the hive's own side, which
 **Publishing a cut.** `hive.py publish-cut --project <owner/name> --repo <clone>` is the project's publisher. It is
 run on Linux with the project's own account, in a full clone of the project whose `origin` is its `https://` address
 (as `cut-check` reads it), and whose git settings (a credential helper) let that account push the published branch:
-by hand, or on the architect's schedule. No run calls it, and the run's token never writes the published branch. It
+by hand, or on the architect's schedule. It pushes to that branch and opens no pull request: where the branch takes
+pull requests alone, as `tools/hive/settings.sh` sets it (a pull request to change it, and no bypass:
+[hosting.md](hosting.md), "The repository's settings"), GitHub declines its push (`push`, below), and a trusted
+account's cut is not published there today. No run calls it, and the run's token never writes the published branch. It
 reads the state on the project's branch `hive-state` as the project's repository holds it when it runs, its latest
 commit alone and within a bound in bytes (never a clone of it that may be behind: `state` when it cannot). A deal a
 run records after that read may find its task closed by the published cut, and it then ends at no cost, as a deal
