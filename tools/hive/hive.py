@@ -20000,21 +20000,32 @@ def resolved_addresses(host, port):
     return addresses
 
 
-class HeldResponse(http.client.HTTPResponse):
-    """An answer that keeps the socket it is read from (`socket`), so that what reads it can say anew, before each
-    read, how long the host may stay silent (keep_need)."""
+class TimedSocket(ssl.SSLSocket):
+    """The TLS socket of a fetch that has an instant to end by (`until`, time.monotonic's, which the connection that
+    made it sets; None: no such instant). Before each wait for bytes, its timeout is what is left before that instant,
+    NEED_READ_SECONDS at most; once the instant is past, the wait ends at once, as one timed out. However many
+    waits the reading of one answer makes (its headers line by line, a chunk's size, the pieces of a body), the last of
+    them ends by `until`."""
+    until = None
 
-    def __init__(self, sock, *args, **named):
-        super().__init__(sock, *args, **named)
-        self.socket = sock
+    def recv_into(self, *args, **named):
+        if self.until is not None:
+            left = self.until - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the time of the fetch is spent")
+            self.settimeout(min(NEED_READ_SECONDS, left))
+        return super().recv_into(*args, **named)
 
 
 class CheckedConnection(http.client.HTTPSConnection):
     """An https connection to the addresses the name was resolved to and held to (resolved_addresses), made anew at
     each connection, so at each redirection: each address in turn until one answers (a machine with an IPv6 address
     and no IPv6 route reaches the next), each within the connection's timeout. TLS is still given the name, for the
-    host's certificate and its check. Its answer keeps its socket (HeldResponse)."""
-    response_class = HeldResponse
+    host's certificate and its check. `until`: the instant its socket's waits end by (TimedSocket), or None."""
+
+    def __init__(self, *args, until=None, **named):
+        super().__init__(*args, **named)
+        self.until = until
 
     def connect(self):
         failed = None
@@ -20031,23 +20042,26 @@ class CheckedConnection(http.client.HTTPSConnection):
         except BaseException:
             sock.close()
             raise
+        self.sock.until = self.until
 
 
 class CheckedHTTPS(urllib.request.HTTPSHandler):
-    """urllib's https, through CheckedConnection."""
+    """urllib's https, through CheckedConnection, which is given the instant the request says its fetch ends by
+    (`until`, an attribute fetch_need gives its request), if it says one."""
 
     def https_open(self, request):
-        return self.do_open(CheckedConnection, request, context=self._context)
+        return self.do_open(CheckedConnection, request, context=self._context, until=getattr(request, "until", None))
 
 
 def need_opener():
     """What fetches a file of the needs: https alone, to the address its name was resolved to once that address is
     held global (CheckedConnection), with the system's certificates (SSL_CERT_FILE and SSL_CERT_DIR are read, as
     OpenSSL reads them); no proxy (the address the tool held is the one it connects to), no cookie, no credential,
-    and no header but those fetch_need gives."""
-    opener = urllib.request.OpenerDirector()
+    and no header but those fetch_need gives. Its sockets are TimedSocket: a fetch that says when it ends is held to it."""
+    opener, context = urllib.request.OpenerDirector(), ssl.create_default_context()
+    context.sslsocket_class = TimedSocket
     for handler in (urllib.request.ProxyHandler({}), urllib.request.UnknownHandler(), urllib.request.HTTPDefaultErrorHandler(), NoRedirect(),
-                    urllib.request.HTTPErrorProcessor(), CheckedHTTPS(context=ssl.create_default_context())):
+                    urllib.request.HTTPErrorProcessor(), CheckedHTTPS(context=context)):
         opener.add_handler(handler)
     opener.addheaders = []
     return opener
@@ -20098,6 +20112,7 @@ def fetch_need(entry, folder, opener=None, until=None):
         if left <= 0:
             return "unreached", late
         request = urllib.request.Request(url, headers={"User-Agent": NEED_AGENT, "Accept-Encoding": "identity"})
+        request.until = deadline  # (every wait of this request's connection ends by then: CheckedHTTPS, TimedSocket)
         try:
             answer = opener.open(request, timeout=min(NEED_READ_SECONDS, left))
         except urllib.error.HTTPError as error:
@@ -20116,6 +20131,8 @@ def fetch_need(entry, folder, opener=None, until=None):
             if isinstance(getattr(error, "reason", None), HostRefused) or isinstance(error, HostRefused):
                 return "wrong", ((f"{host} leads" if hop == 0 else f"{host} sends the file on to a host that leads")
                                  + " to an address a fetch never reaches (one of a private network, of this machine, or kept)")
+            if isinstance(error, TimeoutError) and time.monotonic() >= deadline:  # (the host was answering, too slowly)
+                return "unreached", late
             return "unreached", f"{host} could not be reached ({type(error).__name__})"
         with answer:
             return keep_need(entry, folder, answer, host, deadline, late)
@@ -20124,18 +20141,15 @@ def fetch_need(entry, folder, opener=None, until=None):
 
 def keep_need(entry, folder, answer, host, deadline, late):
     """The bytes of an answer, held to the entry and put in place (fetch_need). Each read takes what has arrived
-    (read1), never waits for a whole piece, and lets the host stay silent NEED_READ_SECONDS at most and never past the
-    deadline (the timeout of the answer's socket, set anew before each read): the deadline is looked at after each."""
+    (read1) and never waits for a whole piece: the deadline is looked at after each. The waits themselves end by the
+    deadline where the answer comes from the tool's own opener (TimedSocket)."""
     partial = os.path.join(folder, f".partial-{entry['name']}-{secrets.token_hex(8)}")
     digest, size, kept = hashlib.sha256(), 0, False
     try:
         with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600), "wb") as out:
             while size <= entry["bytes"]:
-                left = deadline - time.monotonic()
-                if left <= 0:
+                if time.monotonic() >= deadline:
                     return "unreached", late
-                if not answer.isclosed():  # (an answer read to its end has let go of its socket)
-                    answer.socket.settimeout(min(NEED_READ_SECONDS, left))
                 piece = answer.read1(min(PIECE_BYTES, entry["bytes"] + 1 - size))
                 if not piece:
                     break

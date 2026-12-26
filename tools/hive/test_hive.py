@@ -30159,7 +30159,6 @@ class FakeHost:
 class FakeAnswer:
     def __init__(self, host, data):
         self.host, self.data, self.at = host, data, 0
-        self.socket = mock.Mock()  # (the timeouts a fetch sets on it are kept: socket.settimeout's calls)
 
     def read(self, size):
         piece = self.data[self.at:self.at + size]
@@ -30169,9 +30168,6 @@ class FakeAnswer:
 
     def read1(self, size):  # (what has arrived: here, whatever read gives)
         return self.read(size)
-
-    def isclosed(self):
-        return False
 
     def __enter__(self):
         return self
@@ -30705,59 +30701,73 @@ class TestTheNeedsFetch(NeedsMachine):
             def read(self, size):
                 time.sleep(0.2)
                 return super().read(min(size, 1000))
-        slow, given = FakeHost({}), []
-        slow.open = lambda request, timeout=None: given.append(Slow(slow, CORPUS)) or given[-1]
+        slow = FakeHost({})
+        slow.open = lambda request, timeout=None: Slow(slow, CORPUS)
         began = time.monotonic()
         self.assertEqual(hive.fetch_need(NEED_FILE, str(self.folder()), slow, until=time.monotonic() + 0.5),
                          ("unreached", "github.com did not give the file within the 1800 s all the fetches of one check have together"))
         self.assertLess(time.monotonic() - began, 1.5)
         self.assertLess(slow.read, len(CORPUS), "stopped in the middle of the file")
-        waits = [call.args[0] for call in given[0].socket.settimeout.call_args_list]
-        self.assertTrue(waits and all(0 < wait <= 0.5 for wait in waits), "before each read, the host's silence is bounded by what is left of the time")
 
-    def test_a_host_that_drips_its_bytes_is_left_at_the_deadline(self):
-        """A host that gives a byte now and then, never silent for long: the fetch takes what has arrived and looks at
-        its deadline after each read, where a read that waits for a whole piece would look at it only once the host
-        has given everything. The answer is http.client's own, read from a socket of this machine that a thread feeds."""
-        body = CORPUS[:100]
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("openssl"), "no openssl here to make the certificate of the test's host")
+    def test_a_host_that_drips_is_left_when_the_time_is_spent_whatever_it_drips(self):
+        """Through the tool's own opener and TLS, to a host of this machine (its certificate made here for the name asked,
+        its address given by the test): a host that gives a byte now and then, of its headers, of a chunk's size or of
+        the file, never silent for long, is left when the fetch's time is spent, well before it has given everything;
+        the same host giving the file at once is fetched."""
+        place = self.folder()
+        made = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(place / "key.pem"), "-out",
+                               str(place / "cert.pem"), "-days", "2", "-subj", "/CN=github.com", "-addext", "subjectAltName=DNS:github.com"],
+                              capture_output=True, timeout=120)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        served = hive.ssl.SSLContext(hive.ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(place / "cert.pem", place / "key.pem")
+        listener = hive.socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        body, over = CORPUS[:100], hive.threading.Event()
+        self.addCleanup(over.set)
         entry = {**NEED_FILE, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
-        ours, theirs = hive.socket.socketpair()
-        over, sent = hive.threading.Event(), []
+        length, chunked = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body), b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        # (what the host gives at once, then what it gives a byte at a time, every twentieth of a second: 20 s in all)
+        gives = {"its headers": (b"", b"HTTP/1.1 200 OK\r\nX-Slow: " + b"a" * 400), "a chunk's size": (chunked, b"0" * 400),
+                 "the file": (length, body * 4), "nothing": (length + body, b"")}
 
-        def drip():
+        def host(at_once, dripped, sent):
             try:
-                theirs.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body))
-                for byte in body:
-                    if over.wait(0.1):
-                        return
-                    theirs.sendall(bytes([byte]))
-                    sent.append(byte)
+                with served.wrap_socket(listener.accept()[0], server_side=True) as peer:
+                    asked = b""
+                    while b"\r\n\r\n" not in asked:
+                        asked += peer.recv(65536) or b"\r\n\r\n"
+                    peer.sendall(at_once)
+                    for byte in dripped:
+                        if over.wait(0.05):
+                            return
+                        peer.sendall(bytes([byte]))
+                        sent.append(byte)
+                    over.wait(30)
             except OSError:
                 pass
-        host = hive.threading.Thread(target=drip, daemon=True)
-        self.addCleanup(lambda: (over.set(), host.join(5), ours.close(), theirs.close()))
-        host.start()
-        answer = hive.HeldResponse(ours)
-        answer.begin()
-        ours.close()  # (as urllib does once it holds the answer: the socket then lives for as long as the answer reads from it)
-        folder, began = self.folder(), time.monotonic()
-        with answer:
-            said = hive.keep_need(entry, str(folder), answer, "github.com", time.monotonic() + 0.5, "late")
-        self.assertEqual(said, ("unreached", "late"))
-        self.assertLess(len(sent), len(body) // 2, "left in the middle of the file, not once the host had given it all")
-        self.assertLess(time.monotonic() - began, 5)
-        self.assertTrue(0 < ours.gettimeout() <= 0.5, "the host's silence at a read is bounded by what is left of the time")
-        self.assertEqual(os.listdir(folder), [], "nothing kept, not even the partial file")
-        # A host that gives the file at once: whole, and kept; the answer, read to its end, has let go of its socket.
-        mine, hosts = hive.socket.socketpair()
-        self.addCleanup(lambda: (mine.close(), hosts.close()))
-        hosts.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
-        answer = hive.HeldResponse(mine)
-        answer.begin()
-        mine.close()
-        with answer:
-            self.assertIsNone(hive.keep_need(entry, str(folder), answer, "github.com", time.monotonic() + 30, "late"))
-        self.assertEqual((folder / entry["name"]).read_bytes(), body)
+        real_context, real_connect = hive.ssl.create_default_context, hive.socket.create_connection
+        late = "github.com did not give the file within the 1800 s all the fetches of one check have together"
+        with mock.patch.object(hive.ssl, "create_default_context", side_effect=lambda: real_context(cafile=str(place / "cert.pem"))), \
+                mock.patch.object(hive, "resolved_addresses", return_value=["127.0.0.1"]), \
+                mock.patch.object(hive.socket, "create_connection", side_effect=lambda address, timeout: real_connect(listener.getsockname(), timeout)):
+            for what, (at_once, dripped) in gives.items():
+                with self.subTest(drips=what):
+                    over.clear()
+                    sent, folder, began = [], self.folder(), time.monotonic()
+                    serving = hive.threading.Thread(target=host, args=(at_once, dripped, sent), daemon=True)
+                    serving.start()
+                    said = hive.fetch_need(entry, str(folder), until=time.monotonic() + (1 if dripped else 60))
+                    spent = time.monotonic() - began
+                    over.set()
+                    serving.join(10)
+                    if dripped:
+                        self.assertEqual((said, os.listdir(folder)), (("unreached", late), []), "left at its time, nothing kept")
+                        self.assertLess(len(sent), len(dripped) // 2, "well before the host had given everything")
+                        self.assertLess(spent, 8)
+                    else:
+                        self.assertEqual((said, (folder / entry["name"]).read_bytes()), (None, body))
 
     def folder(self):
         folder = Path(tempfile.mkdtemp(dir=self.tmp.name))
