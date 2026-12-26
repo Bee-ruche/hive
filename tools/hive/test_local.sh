@@ -180,11 +180,13 @@ exit 1
 STUBS
 # Another run that takes the project's lock over between the launcher's reading of it and its rename (STUB_MV_RETAKE: that
 # run's process number, written in the lock the first time it is renamed).
+# A lock over the builder that will not be renamed, so cannot be set aside (STUB_MV_STUCK).
 cat > "$T/bin/mv" <<STUBS
 #!/usr/bin/env bash
 case "\${STUB_MV_RETAKE:-}:\$1" in
   [0-9]*:*/locks/Bee-ruche/toy) [ -e "\$STUB_DIR/retaken" ] || { : > "\$STUB_DIR/retaken"; echo "\$STUB_MV_RETAKE" > "\$1/pid"; } ;;
 esac
+[ -z "\${STUB_MV_STUCK:-}" ] || case "\$1" in */locks/.builder) exit 1 ;; esac
 exec $(command -v mv) "\$@"
 STUBS
 chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill" "$T/bin/mv"
@@ -3102,6 +3104,16 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 check "the project's build: a lock over the builder whose process number is 0 taken over, then given back, nothing left aside" eval \
   '[ "$CODE" -eq 0 ] && grep -qx "buildx rm hive-project-builder" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/locks/.builder" ] && ! ls -A "$HOME/.hive/locks" | grep -q "^+builder\.stale\."'
+# A lock over the builder whose process has ended, and that cannot be set aside (its rename refused): tried again after
+# a pause, as one whose holder runs, and a stop past the bound (the tests' copy: 3 s), nothing of this run left beside it.
+: > "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
+mkdir -p "$HOME/.hive/locks/.builder" && sh -c 'echo $$ > "$1/pid"' sh "$HOME/.hive/locks/.builder"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_MV_STUCK=1 launch "${SANDBOX[@]}"
+check "the project's build: a lock over the builder that cannot be set aside: a stop past the bound, nothing left beside it" eval \
+  'refused 2 "another launcher of this machine (process " && ! grep -q "^buildx rm\|^buildx create" "$STUB_DIR/calls" \
+   && [ -d "$HOME/.hive/locks/.builder" ] && ! ls -A "$HOME/.hive/locks" | grep -q "^+builder\."'
+rm -rf "$HOME/.hive/locks/.builder"
 rm -f "$HOME/.hive/docker-config/buildx-hive-project-builder" "$HOME/.hive/docker-config/buildx-hive-project-builder.opts"
 STUB_BUILDX_NO_OPTS=1 launch "${SANDBOX[@]}"
 UNBOUNDED_SAID="LOCAL builder-unbounded: this Docker's buildx sets no bound on the processors and memory of the builder of the projects' images (a newer Docker may): the project's image is built without one"

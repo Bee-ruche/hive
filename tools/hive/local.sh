@@ -1394,10 +1394,11 @@ builder_lock() {
     if [ "$(cat "$BUILDER_LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$BUILDER_LOCK/$(basename "$aside")" ]; then BUILDER_LOCKED=1; return 0; fi
     rm -rf "$BUILDER_LOCK/$(basename "$aside")" "$aside"
     holder=$(lock_line "$BUILDER_LOCK/pid")
-    # (A holder that has ended, or no process number at all (0 included: kill -0 0 asks this very group): taken over.)
+    # (A holder that has ended, or no process number at all (0 included: kill -0 0 asks this very group): taken over.
+    # Then, as for a holder that runs, the bound and a pause before the lock is tried again: a lock that cannot be set
+    # aside is tried once a second, until the bound.)
     if ! [[ $holder =~ ^[0-9]{1,10}$ ]] || [ "$((10#$holder))" -lt 1 ] || ! kill -0 "$((10#$holder))" 2>/dev/null; then
       lock_aside "$BUILDER_LOCK" "$HIVE/locks/+builder.stale.$$.$RANDOM" "$holder" ""
-      continue
     fi
     [ $((SECONDS - start)) -lt "$BUILD_SECONDS" ] \
       || die "another launcher of this machine (process $holder) holds the builder of the projects' images ($BUILDER_LOCK) and did not give it back: wait for it to end, then run the command again. If no launcher is running on this machine, remove that folder, then run the command again"
