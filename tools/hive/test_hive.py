@@ -38133,7 +38133,7 @@ class TestTheSignalWorkflow(unittest.TestCase):
     The file is held by its SHA-256: whoever changes a line changes this test in the same commit."""
 
     PATH = REGISTRY / ".github/workflows/signal.yml"
-    SHA256 = "3f8ddd401b007643d3f274e7cd66be444b7c87f2631b9ba5f4bedcbc833d38b3"
+    SHA256 = "31293b14d7d7cf2bf2d27b76cba18aa444efac3dfa70293e3b1c8e116e85bcbc"
 
     def test_the_file_is_this_one(self):
         self.assertEqual(hashlib.sha256(self.PATH.read_bytes()).hexdigest(), self.SHA256)
@@ -38165,6 +38165,28 @@ class TestTheSignalWorkflow(unittest.TestCase):
         self.assertNotIn("github.token", due[0])
         self.assertIn("due --offline", due[0])
         self.assertNotIn("uses:", text, "no action: git and gh alone")
+
+    def test_due_runs_with_no_count_when_the_issue_gave_none(self):
+        """The step that runs due, run as GitHub runs it (bash -e), with stand-ins for git and python3: signal.sh « since »
+        writes no file when GitHub does not answer it, and due then runs with no --since."""
+        (step,) = [step for step in self.PATH.read_text(encoding="utf-8").split("      - name: ")[1:] if "hive.py due" in step]
+        script = "".join(line[10:] + "\n" for line in step.split("        run: |\n")[1].splitlines())
+        for case, count, given in (("no file", None, []), ("an empty one", "", []), ("a count", "37\n", ["--since", "37"]), ("another shape", "x\n", [])):
+            with self.subTest(case):
+                folder = Path(tempfile.mkdtemp(prefix="signal-step-"))
+                self.addCleanup(shutil.rmtree, folder, True)
+                (folder / "bin").mkdir()
+                for name, text in (("git", "#!/bin/sh\nexit 0\n"), ("python3", '#!/bin/sh\necho "$@"\nexit 10\n')):
+                    (folder / "bin" / name).write_text(text)
+                    os.chmod(folder / "bin" / name, 0o755)
+                if count is not None:
+                    (folder / "since.txt").write_text(count)
+                env = {"PATH": f"{folder / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}", "REPOSITORY": "Bee-ruche/toy", "GITHUB_OUTPUT": str(folder / "output")}
+                ran = subprocess.run([shutil.which("bash"), "-e", "-c", script], env=env, capture_output=True, text=True, timeout=60, cwd=folder)
+                self.assertEqual((ran.returncode, ran.stderr), (0, ""), ran.stdout)
+                self.assertEqual((folder / "output").read_text(), "code=10\n", "due ran, and its exit code is handed on")
+                self.assertEqual(ran.stdout.split(), ["-I", "protocol/tools/hive/hive.py", "due", "--offline", "--project", "Bee-ruche/toy", "--repo", "project",
+                                                      "--registry", "protocol", *given])
 
 
 
