@@ -19208,7 +19208,7 @@ def folder_listing(raw):
     while at < len(raw):
         space, nul = raw.find(b" ", at), raw.find(b"\0", at)
         mode, name = raw[at:space], raw[space + 1:nul]
-        if nul < space or nul + 21 > len(raw) or not re.fullmatch(rb"[0-7]{1,7}", mode) or not name or b"/" in name or name in entries:
+        if space < at or nul < space or nul + 21 > len(raw) or not re.fullmatch(rb"[0-7]{1,7}", mode) or not name or b"/" in name or name in entries:
             raise HiveError(NOT_GITS)
         entries[name] = (int(mode, 8), raw[nul + 1:nul + 21].hex())
         at = nul + 21

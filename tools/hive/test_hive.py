@@ -16046,7 +16046,8 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertEqual(hive.folder_listing(b"040000 src\0" + two), {b"src": (0o40000, two.hex())}, "a mode spelt with a zero is the same mode")
         for odd in (listing[:-1], listing + b"x", b"100644 a.c" + one, b"100644a.c\0" + one, b"100644 \0" + one, b" a.c\0" + one, b"10x644 a.c\0" + one,
                     b"100644 a/c\0" + one, b"100644 a.c\0" + one + b"100644 a.c\0" + two, b"\0" + one, b"100644 a.c\0" + one[:19],
-                    b"100644 " + b"a" * 13, b"100644 " + b"a" * 40, b"1234", b"1234\0"):
+                    b"100644 " + b"a" * 13, b"100644 " + b"a" * 40, b"1234", b"1234\0",
+                    b"100644 aaaaaaaaaaaa\0" + b"7 q\0" + bytes(16) + b"123x"):  # (the last: an end with neither a space nor a NUL)
             with self.subTest(folder=odd[:30]), self.assertRaises(hive.HiveError) as error:
                 hive.folder_listing(odd)
             self.assertEqual(str(error.exception), "this clone holds a commit or a folder that is not written as git writes them: tell the user")
