@@ -37484,6 +37484,14 @@ sys.exit(done.returncode)
         got, said, asked = self.publish({**world, **listed, **self.open_pull(), **self.live({"publish": "yes"})}, "--project", self.P, "--sha", S, "--merge",
                                         controller=passed)
         self.assertEqual(said.split(":")[0], f"MERGED publish pr=12 commit={S}", said)
+        # (no orders at the gate, GitHub's 404, and orders that say no merged a moment after: read again before the merge all
+        # the same, and no merge; none at either reading is still the architect's own call)
+        alone = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n"}
+        appeared = {path: {"__seq__": [{"__fail__": 404}, self.live({"publish": "no"})[path]]}}
+        got, said, asked = self.publish({**world, **listed, **self.open_pull(), **appeared}, "--project", self.P, "--sha", S, "--merge", controller=alone)
+        self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"REFUSED publish commit={S} state=orders-no", []), said)
+        got, said, asked = self.publish({**world, **listed, **self.open_pull()}, "--project", self.P, "--sha", S, "--merge", controller=alone)
+        self.assertEqual(said.split(":")[0], f"MERGED publish pr=12 commit={S}", said)
 
     def test_the_gates_lists_of_orders_are_hive_pys(self):
         """ORDERS_JQ in publish.sh holds hive.py's own lists (CONTROLLER_ORDERS, CONTROLLER_ALARM, CONTROLLER_BYTES): one

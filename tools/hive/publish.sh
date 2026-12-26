@@ -290,10 +290,10 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
       window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
-      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it; and, where
-      # the controller runs the project here, read for the published branch brought to the hive's, which under publish no or
-      # paused yes the person merges)
-      if [ "$item" = publish ]; then [ -z "$ORDERS_READ" ] || orders_live publish "$head"
+      # (the orders too, read live once more right before the merge: a merge of publish no a moment ago stops it, also where
+      # the gate found no orders yet (GitHub's 404) and they were merged since; and, where the controller runs the project
+      # here, read for the published branch brought to the hive's, which under publish no or paused yes the person merges)
+      if [ "$item" = publish ]; then [ -z "$ORDERS_READ$ORDERS_NONE" ] || orders_live publish "$head"
       elif [ -n "${HOME:-}" ] && [ -f "$CONTROLLER_BASE.conf" ]; then orders_live sync "$head"; fi
       # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
       # and the branches again, and finds it merged if it was)
