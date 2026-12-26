@@ -38030,13 +38030,28 @@ class TestTheSignal(unittest.TestCase):
         _, said, writes, _ = self.signal(self.issue(state="closed", keys=both), "write", "due.txt", "10")
         self.assertEqual([(m, sorted(f)) for m, _, f in writes], [("PATCH", ["body"])], "closed by a person while the same items are due: left closed")
         _, said, writes, _ = self.signal(self.issue(keys=f"pin:{self.B[:12]}"), "write", "due.txt", "10")
-        self.assertEqual([(m, p) for m, p, _ in writes], [("PATCH", f"repos/{self.P}/issues/3"), ("POST", f"repos/{self.P}/issues/3/comments")])
-        self.assertEqual(writes[0][2]["state"], "open")
-        comment = writes[1][2]["body"].split("```\n")[1].split("```")[0].splitlines()
+        self.assertEqual([(m, p, sorted(f)) for m, p, f in writes], [("POST", f"repos/{self.P}/issues/3/comments", ["body"]),
+                                                                     ("PATCH", f"repos/{self.P}/issues/3", ["body"])], "the comment, then the text")
+        comment = writes[0][2]["body"].split("```\n")[1].split("```")[0].splitlines()
         self.assertEqual(comment, [self.DUE.splitlines()[1]], "the comment names what is newly due, alone")
         _, said, writes, _ = self.signal(self.issue(state="closed", keys=""), "write", "due.txt", "10")
-        self.assertEqual(([m for m, _, _ in writes], writes[0][2]["state"]), (["PATCH", "POST"], "open"))
+        self.assertEqual(([m for m, _, _ in writes], writes[0][2]), (["PATCH", "POST", "PATCH"], {"state": "open"}))
         self.assertIn("reopened and commented on", said)
+
+    def test_a_comment_that_failed_is_posted_again_by_the_next_run(self):
+        """The issue's text lists a key only once its comment is posted: GitHub failing on the comment leaves the text, so the
+        next run finds the item newly due still."""
+        failing = {f"POST repos/{self.P}/issues/3/comments": {"__error__": "gh: Server Error (HTTP 502)"}}
+        for state, before in (("open", []), ("closed", [("PATCH", ["state"])])):
+            with self.subTest(state=state):
+                world = self.issue(state=state, keys=f"pin:{self.B[:12]}")
+                _, said, writes, _ = self.signal({**world, **failing}, "write", "due.txt", "10")
+                self.assertEqual([(m, sorted(f)) for m, _, f in writes], before + [("POST", ["body"])], "asked, and the text left as it was")
+                self.assertIn("::warning::signal: GitHub's API did not answer", said)
+        _, said, writes, _ = self.signal(self.issue(keys=f"pin:{self.B[:12]}"), "write", "due.txt", "10")
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"])
+        self.assertIn(f"accept:{self.A[:12]}", writes[0][2]["body"])
+        self.assertTrue(writes[1][2]["body"].endswith(f"keys=accept:{self.A[:12]} pin:{self.B[:12]} -->"), "listed once said")
 
     def test_nothing_due_closes_the_issue_or_says_nothing(self):
         quiet = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=12\nNEXT --since 12\n"

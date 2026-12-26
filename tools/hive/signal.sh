@@ -137,6 +137,11 @@ while IFS= read -r said; do
 done <<EOF
 $lines
 EOF
-api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text" -f state=open
+# The comment first, then the text that lists its keys: a comment that failed leaves them unlisted, and the next run posts it
+# again (as tools/hive/watchdog.sh does; a closed issue is reopened before it, which notifies too).
+if [ "$state" = closed ]; then
+  api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f state=open
+fi
 api done_ --method POST "repos/$REPOSITORY/issues/$number/comments" -f "body=Newly due as of $when:"$'\n\n```\n'"$fresh"$'```'
+api done_ --method PATCH "repos/$REPOSITORY/issues/$number" -f "body=$text"
 echo "signal: issue $number $( [ "$state" = closed ] && echo "reopened and " )commented on: newly due$new"
