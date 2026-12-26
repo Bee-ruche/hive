@@ -175,12 +175,17 @@ static void clean_top(const char *folder)
     closedir(listing);
 }
 
+/* The killers' own users (sweep): the 3,000 from KILLERS up, above every user a run is given (tests_play.sh: 30000 to
+   62000), so that no run is one of them. KILLER_SECONDS: the most a killer is waited for. */
+#define KILLERS 62001
+#define KILLER_SECONDS 60
+
 static int sweep(uid_t uid, pid_t group, const char *scratch)
 {
-    /* Every process of UID killed, by a process of UID (root here holds no capability to signal another user), until
-       none is left alive; what UID left in its scratch folder, /tmp and /dev/shm, removed by UID; then every child of
-       the runner (the run's descendants are, the runner being their subreaper) reaped, and no process of UID left, not
-       even a zombie. 0 when so; -1 when not, which fails the runner. */
+    /* Every process of UID killed, by a process whose effective user is UID (root here holds no capability to signal
+       another user), until none is left alive; what UID left in its scratch folder, /tmp and /dev/shm, removed by that
+       process; then every child of the runner (the run's descendants are, the runner being their subreaper) reaped,
+       and no process of UID left, not even a zombie. 0 when so; -1 when not, which fails the runner. */
     int tries;
     if (getuid() != 0) {
         kill(-group, SIGKILL);
@@ -192,13 +197,19 @@ static int sweep(uid_t uid, pid_t group, const char *scratch)
         int status = 1;
         if (killer == 0) {
             int round, descriptor, nothing = open("/dev/null", O_RDWR);
+            /* Its real and saved users are a killer's own, one for each run's user (the shards' users, whose runs are
+               swept side by side, are in a row: no two killers share one, and none ends another). So no process of UID
+               may signal it, to stop it or to end it; UID as its effective user is what lets it signal them and remove
+               their files. */
+            uid_t own = KILLERS + uid % 3000;
             /* Nothing of the runner's in its hands: a process of UID could otherwise write into the runner's own word
                through /proc/<killer>/fd before it is killed. */
             if (nothing < 0 || dup2(nothing, 0) < 0 || dup2(nothing, 1) < 0 || dup2(nothing, 2) < 0)
                 _exit(2);
             for (descriptor = 3; descriptor < 1024; descriptor++)
                 close(descriptor);
-            if (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid)
+            if (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setresuid(own, uid, own) != 0 || getuid() != own
+                || geteuid() != uid)
                 _exit(2);
             for (round = 0; round < 100; round++) {
                 kill(-1, SIGKILL);
@@ -218,8 +229,16 @@ static int sweep(uid_t uid, pid_t group, const char *scratch)
             pause_ms(50);
             continue;
         }
-        while (waitpid(killer, &status, 0) < 0 && errno == EINTR)
+        /* The killer's end, or its stop, waited for no longer than KILLER_SECONDS: at that, the alarm ends the runner
+           itself (SIGALRM, as the system handles it: no word is said, and the play fails). A killer that was stopped
+           has not done its work, and root here cannot end it: the runner fails. */
+        signal(SIGALRM, SIG_DFL);
+        alarm(KILLER_SECONDS);
+        while (waitpid(killer, &status, WUNTRACED) < 0 && errno == EINTR)
             ;
+        alarm(0);
+        if (WIFSTOPPED(status))
+            return -1;
         if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
             break;
         pause_ms(50);
@@ -308,8 +327,8 @@ int main(int argc, char **argv)
     seconds = number(argv[2]);
     file_bytes = number(argv[3]);
     memory_bytes = number(argv[4]);
-    if (uid == 0 || seconds == 0 || pipe(marker) != 0 || pipe(answer) != 0 || pipe2(setup, O_CLOEXEC) != 0) {
-        fprintf(stderr, "tests_run: a run is never root's, and has a time bound\n");
+    if (uid == 0 || uid >= KILLERS || seconds == 0 || pipe(marker) != 0 || pipe(answer) != 0 || pipe2(setup, O_CLOEXEC) != 0) {
+        fprintf(stderr, "tests_run: a run is never root's, nor a user from %d up (the killers' own), and has a time bound\n", KILLERS);
         return 3;
     }
     if (getuid() == 0) {

@@ -348,6 +348,13 @@ int main(void)
         printf("left");
         return 0;
     }
+    if (!strncmp(what, "stop", 4)) {
+        /* a child out of its session that outlives it, and then stops every process it may signal, without end */
+        int parent = getpid();
+        if (fork() == 0) { setsid(); close(1); while (getppid() == parent) usleep(1000); for (;;) kill(-1, SIGSTOP); }
+        printf("stopping");
+        return 0;
+    }
     printf("%s", what);
     return 0;
 }
@@ -489,6 +496,17 @@ int main(void)
         finally:  # (as its user: root here holds no capability to signal another user)
             subprocess.run(["setpriv", "--reuid=61007", "--regid=61007", "--clear-groups", "sh", "-c", "kill -KILL -1"], capture_output=True)
             before.wait()
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
+    def test_as_root_a_run_cannot_stop_what_ends_it(self):
+        """A run that leaves, out of its session, a process that stops every process it may signal, without end: the
+        runner's own process that ends the run's is none of those (its real user is no run's), so each such run ends as
+        any other, and nothing of its user is left."""
+        for _ in range(30):
+            self.assertEqual(self.ran("stop\n"), ("exit:0", b"stopping"))
+        alive = subprocess.run(["sh", "-c", "grep -l '^Uid:[[:space:]]*61000[[:space:]]' /proc/[0-9]*/status 2>/dev/null || true"],
+                               capture_output=True, text=True).stdout.split()
+        self.assertEqual(alive, [], "no process of the run's user left")
 
 
 @unittest.skipUnless(COMPILERS, "gcc and gcov are needed to build and play the toy")
