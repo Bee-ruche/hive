@@ -42969,7 +42969,7 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                      {"FAKE_AI_SAY": "OAuth token is expired", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "OAuth refresh token revoked\n", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "OAuth token has been revoked", "FAKE_AI_CODE": "1"},
-                     # (the same said with no « OAuth »: a session that expired, anything revoked)
+                     # (the same said with no « OAuth »: a session that expired, an access revoked)
                      {"FAKE_AI_SAY": "Your session has expired. Please sign in again.", "FAKE_AI_CODE": "1"},
                      {"FAKE_AI_SAY": "", "FAKE_AI_ERR": "Error: access revoked\n", "FAKE_AI_CODE": "1"}):
             with self.subTest(more=more):
@@ -42994,8 +42994,9 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
                            ({"FAKE_AI_SAY": "Told: their OAuth access token is revoked."}, 0),
                            ({"FAKE_AI_SAY": "JOURNAL none", "FAKE_AI_ERR": "OAuth token is expired\n"}, 0),
                            ({"FAKE_AI_SAY": "Told: their OAuth refresh token has expired.\nJOURNAL none", "FAKE_AI_CODE": "1"}, 1),
-                           # (something else that expired is no sign-in's; nor those words of a session that ended well)
+                           # (something else that expired or was revoked is no sign-in's; nor those words of a session that ended well)
                            ({"FAKE_AI_SAY": "Told: the deal of toy-0007 has expired.", "FAKE_AI_CODE": "1"}, 1),
+                           ({"FAKE_AI_SAY": "Told: the mirror's certificate has been revoked.", "FAKE_AI_CODE": "1"}, 1),
                            ({"FAKE_AI_SAY": "Told: your session has expired, and their access is revoked."}, 0)):
             with self.subTest(more=more):
                 code, out, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)
