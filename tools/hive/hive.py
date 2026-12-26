@@ -13613,12 +13613,20 @@ def progress_unlaunched(out, seen):
     return not any(check == "settings" and word in ("WRONG", "CANNOT") for word, check, _ in out.lines)
 
 
+def progress_unpushed(out, seen):
+    """The project not launched yet (progress_unlaunched) of which the launch has pushed nothing either: GitHub's copy
+    holds no branch hive-state, which the launch pushes with the two others before it lifts the pause. Only then are the
+    pin and the pause lifted shown as ready on the person's machine (progress_ready): for a project the launch has
+    pushed, or one paused since, each is a pull request the person merges, whatever the clone's own branches say."""
+    return progress_unlaunched(out, seen) and not is_sha((seen.branches or {}).get(STATE_BRANCH))
+
+
 def progress_ready(steps, local, unlaunched=False):
     """{sub-step: True} for the sub-steps the doctor read as not done on GitHub's copy but as done on the clone's own
     branches (progress_local): ready on the person's machine, not yet published. Never counted in a percentage, and
     never one of the person's own hands or of GitHub's alone (PROGRESS_NEVER_READY; a sub-step the doctor could not
     read, or that waits for the person's merge), whatever the clone says; the pin and the pause lifted only before the
-    launch (`unlaunched`: progress_unlaunched)."""
+    launch has pushed anything (`unlaunched`: progress_unpushed)."""
     if not local:
         return {}
     here = {label: state for _, subs in local[0] for label, state, _ in subs}
@@ -13684,7 +13692,7 @@ def progress_summary(out, seen, lang="en", found=None, local=None):
     the machine, not yet published (`local`: progress_local's)."""
     steps, current, _ = found or progress_steps(out, seen)
     step, done, total = progress_where(steps, current)
-    ready = len(progress_ready(steps, local, progress_unlaunched(out, seen)))
+    ready = len(progress_ready(steps, local, progress_unpushed(out, seen)))
     return (PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
                                                  pct=progress_way(steps), done=done, total=total)
             + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else ""))
@@ -13789,7 +13797,7 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
     say, index_of = PROGRESS_SAY[lang], 0 if lang == "en" else 1
     steps, current, repository = found or progress_steps(out, seen)
     name = progress_name(repository)
-    ready = progress_ready(steps, local, progress_unlaunched(out, seen))
+    ready = progress_ready(steps, local, progress_unpushed(out, seen))
     e = lambda value: html.escape(str(value), quote=True)  # noqa: E731
     label_of = lambda label: PROGRESS_LABELS[label][index_of]  # noqa: E731
     title_of = lambda title: PROGRESS_STEP_SAID[title][lang][0]  # noqa: E731

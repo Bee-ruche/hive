@@ -32471,6 +32471,20 @@ class TestTheDoctorAndTheMembers(Base):
         everything = ([("A", [(label, "done", None) for label, _, _ in steps[0][1]])], 0, "a/b")
         self.assertEqual(hive.progress_ready(steps, everything), {"The hive's branch and hive-state": True})
         self.assertEqual(sorted(hive.progress_ready(steps, everything, unlaunched=True)), ["The hive's branch and hive-state", "The pause lifted", "The pin"])
+        # Once GitHub's copy holds hive-state (the launch pushed its branches, or the project was paused since), neither is
+        # ready, though the project's file is paused there: the launch's line is still given, the two marks are not.
+        pushed_out, pushed = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
+        pushed.config = {"repo": "Bee-ruche/toy", "paused": True, "judge": {"kind": "common"}, "members": {"only": [101]}}
+        shown = hive.progress_steps(pushed_out, pushed)
+        prepared = ([(title, [(label, "done", action) for label, _, action in subs]) for title, subs in shown[0]], 0, "Bee-ruche/toy")
+        said = lambda: int(re.search(r"; ([0-9]+) more ready on your machine", hive.progress_summary(pushed_out, pushed, found=shown, local=prepared)).group(1))  # noqa: E731
+        before = said()
+        self.assertTrue(hive.progress_unlaunched(pushed_out, pushed) and hive.progress_unpushed(pushed_out, pushed))
+        pushed.branches = {"main": "a" * 40, hive.STATE_BRANCH: "b" * 40}
+        self.assertTrue(hive.progress_unlaunched(pushed_out, pushed), "paused: the launch's line is still the one given")
+        self.assertFalse(hive.progress_unpushed(pushed_out, pushed))
+        self.assertEqual(before - said(), 2, "the pin and the pause lifted are no longer counted as ready")
+        self.assertNotIn("The pin", hive.progress_ready(shown[0], prepared, hive.progress_unpushed(pushed_out, pushed)))
         # A hive/project.json GitHub's copy holds but the doctor cannot read is not a project not launched: no launch line.
         unread_out, unread_seen = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
         unread_out.lines = [("OK", "published", "fine"), ("WRONG", "settings", "hive/project.json: not the JSON the hive reads (ValueError)")]
