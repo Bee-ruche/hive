@@ -677,6 +677,7 @@ main() {
       docker_max_containers) [[ "$value" =~ ^[1-9][0-9]{0,2}$ ]] || { refuse "conf" "docker_max_containers: a whole number above 0"; return 2; }; max_containers="$value" ;;
       pace_minutes) [[ "$value" =~ ^[0-9]{1,4}$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 1440 ] || { refuse "conf" "pace_minutes: 5 to 1440"; return 2; }; pace="$value" ;;
       mode) case "$value" in os-scheduler|ai-scheduler) mode="$value" ;; *) refuse "conf" "mode: os-scheduler or ai-scheduler"; return 2 ;; esac ;;
+      session) case "$value" in ai|code) ;; *) refuse "conf" "session: ai or code"; return 2 ;; esac ;;  # (controller-run.sh reads it)
       model_routine|model_cutter|model_reviewer) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { refuse "conf" "$key: a model's name"; return 2; } ;;
       ai) [[ "$value" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "ai: the headless AI's command, a name on the PATH or a whole path"; return 2; } ;;
       hive_clone) refuse "conf" "hive_clone: no longer read: the hive's clone is ~/.hive/controller/hive, the one the session's rules and prompt name (take the line out of the config, then controller.sh digest)"; return 2 ;;
