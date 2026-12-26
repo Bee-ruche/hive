@@ -37492,6 +37492,15 @@ sys.exit(done.returncode)
         self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"REFUSED publish commit={S} state=orders-no", []), said)
         got, said, asked = self.publish({**world, **listed, **self.open_pull()}, "--project", self.P, "--sha", S, "--merge", controller=alone)
         self.assertEqual(said.split(":")[0], f"MERGED publish pr=12 commit={S}", said)
+        # (the whole gate is run again there: orders that say yes, merged since a gate that found none, are read as the next
+        # call would read them: no pass of the check kept, no merge; and on a machine without the controller's config, a
+        # project that has orders by then is its controller's to publish)
+        came = {path: {"__seq__": [{"__fail__": 404}, self.live({"publish": "yes"})[path]]}}
+        got, said, asked = self.publish({**world, **listed, **self.open_pull(), **came}, "--project", self.P, "--sha", S, "--merge", controller=alone)
+        self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"REFUSED publish commit={S} state=unchecked", []), said)
+        for orders in (came, appeared):
+            got, said, asked = self.publish({**world, **listed, **self.open_pull(), **orders}, "--project", self.P, "--sha", S, "--merge")
+            self.assertEqual((got, said.split(":")[0], self.writes(asked)), (2, f"CANNOT publish commit={S} state=no-controller-here", []), said)
 
     def test_the_gates_lists_of_orders_are_hive_pys(self):
         """ORDERS_JQ in publish.sh holds hive.py's own lists (CONTROLLER_ORDERS, CONTROLLER_ALARM, CONTROLLER_BYTES): one
