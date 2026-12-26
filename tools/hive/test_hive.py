@@ -16931,6 +16931,27 @@ class TestGuardians(Base):
         self.assertEqual((verdict["guardian"], verdict["waived"]), by[verdict["ruling"]])
         self.assertEqual((line["result"], line["reason"], line["guardian"], line["sha"]), ("void", "duplicate", by[line["ruling"]][0], candidate))
 
+    def test_a_ruling_read_twice_is_one_ruling_with_one_answer(self):
+        """A guardian's account may have two forks the run reads, both with the ruling at the task's ruling branch, and
+        GitHub's list may name one fork twice: the plan is handed the ruling twice. It is one ruling: answered void
+        once when it does not stand, and admitted once when it does, never « duplicate » of itself."""
+        real = hive.discover
+
+        def doubled(*args, **kwargs):
+            entries, ignored, reads = real(*args, **kwargs)
+            return entries + [dict(entry) for entry in entries], ignored, reads
+
+        candidate = self.flagged()
+        beyond = self.gina.rule(self.alice, "toy-0001", candidate, {"suspects": 3})  # further than the project's file lets a ruling go
+        with mock.patch.object(hive, "discover", side_effect=doubled):
+            self.assertEqual((self.hour(), [void["ruling"] for void in self.w.made["rulings"]]), ([], [beyond]))
+        self.assertEqual([(line["ruling"], line["result"], line["reason"]) for line in self.lines()], [(beyond, "void", "beyond_bound")])
+        ruling = self.gina.rule(self.alice, "toy-0001", candidate, {"suspects": 1})
+        with mock.patch.object(hive, "discover", side_effect=doubled):
+            result = self.one(self.hour())
+        self.assertEqual((result["result"], result["sha"], "rulings" in self.w.made), ("accepted", candidate, False))
+        self.assertEqual((self.verdicts()[-1]["ruling"], len(self.lines())), (ruling, 1), "one verdict under the ruling, and no line more")
+
     def test_a_ruling_that_lost_the_draw_waits_unanswered_while_the_push_of_the_one_that_won_is_unsure_or_declined(self):
         """« duplicate » is the answer of a ruling that lost the draw to one that has its own answer. A run that judged
         the commit under the ruling that won and could not tell whether its push landed, or was declined it, has

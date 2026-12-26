@@ -5086,7 +5086,11 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             continue
         deal = deals.get(entry["task"])
         if entry["action"] == ADMIT:
-            rulings.append(entry)  # a guardian's ruling: neither a candidate nor an ask (below, once the deals whose time is up are known)
+            # A guardian's ruling: neither a candidate nor an ask (below, once the deals whose time is up are known). The
+            # ruling itself, read twice (two forks of its guardian, or a list that named one fork twice), is one ruling,
+            # which has one answer: its double, which comes right after it in this order, is not kept.
+            if not (rulings and rulings[-1]["sha"] == entry["sha"]):
+                rulings.append(entry)
         elif entry["action"] in ("submit", "release") and not (deal and deal["member_id"] == entry["member_id"] and deal["at"] == entry["deal"]
                                                                and deal["state"] == "live"):
             # Not the task's holder, or not for the deal it holds, or for a deal that is over: neither a candidate nor
