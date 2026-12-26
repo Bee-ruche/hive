@@ -2859,6 +2859,14 @@ class TestExactThroughTheJudge(unittest.TestCase):
         self.assertIn("exact: the same", self.table(report_))
         self.assertNotIn("exact", report_["metrics"]["ratio"]["sign_test"])
 
+    def test_a_suspicious_construct_is_one_line_of_the_log(self):
+        """A detail and a « where » are text of the judged code: each construct is one line, with no mention and no link."""
+        found, said = {"type": "bytes", "detail": "a\njudge: b @octocat", "where": ".text+0x1 (c\n::d https://x.example)"}, []
+        with mock.patch.object(judge, "analysed", return_value=[found]), mock.patch.object(judge, "log", side_effect=said.append):
+            self.judged(self.toy("suspect"))
+        self.assertEqual([line for line in said if "octocat" in line or "x.example" in line],
+                         ["suspicious construct: a judge: b @ octocat; where: .text+0x1 (c : :d hxxps://x.example)"])
+
     @staticmethod
     def table(report_):
         with contextlib.redirect_stderr(io.StringIO()) as shown:

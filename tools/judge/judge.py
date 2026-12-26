@@ -973,7 +973,7 @@ def judged(args, parser, beginning):
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
         omitted, suspects = max(0, len(suspects) - SUSPICIOUS_MAX), suspects[:SUSPICIOUS_MAX]
         for s in suspects:
-            log(f"suspicious construct: {clean(s['detail'], 300)}" + (f"; where: {clean(s['where'], 600)}" if "where" in s else ""))
+            log(f"suspicious construct: {plain(s['detail'], 300)}" + (f"; where: {plain(s['where'], 600)}" if "where" in s else ""))
 
         # The seed is drawn now, after compilation: nothing that was compiled knows it.
         seed = bytes.fromhex(args.seed) if args.seed else secrets.token_bytes(16)
