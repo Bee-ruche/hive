@@ -309,6 +309,8 @@ class TestThePlayContainers(unittest.TestCase):
         self.assertGreaterEqual(tests.results_megabytes(MANIFEST, 0, 50000) << 20, 50000 * 40 + tests.COVERAGE_BYTES)
         self.assertGreaterEqual(tests.results_files({**MANIFEST, "cases_most": 20000}, 20000), 3 * 20000 + 3 * MANIFEST["jobs"] + 1,
                                 "three files a case, and the shards' own, whatever the number of cases")
+        self.assertEqual(tests.results_files({**MANIFEST, "jobs": 9}, 0) - tests.results_files({**MANIFEST, "jobs": 8}, 0), 3,
+                         "a shard leaves three files: its outcomes, its control's words, the mark of its end")
 
 
 @unittest.skipUnless(COMPILERS, "gcc is needed to build the runner")
@@ -322,6 +324,7 @@ class TestTheRunner(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 int main(void)
 {
@@ -348,6 +351,22 @@ int main(void)
         close(open(path, O_WRONLY | O_CREAT, 0600));
         if (fork() == 0) { setsid(); if (fork() == 0) { close(1); sleep(60); } _exit(0); }
         printf("left");
+        return 0;
+    }
+    if (!strncmp(what, "shut", 4)) {
+        /* in its TMPDIR, a folder closed to its own user, which holds a file and another such folder with a file */
+        char inner[600], file[700];
+        snprintf(path, sizeof path, "%s/shut", getenv("TMPDIR") ? getenv("TMPDIR") : "/nowhere");
+        snprintf(inner, sizeof inner, "%s/shut", path);
+        mkdir(path, 0700);
+        mkdir(inner, 0700);
+        snprintf(file, sizeof file, "%s/file", path);
+        close(open(file, O_WRONLY | O_CREAT, 0600));
+        snprintf(file, sizeof file, "%s/file", inner);
+        close(open(file, O_WRONLY | O_CREAT, 0600));
+        chmod(inner, 0);
+        chmod(path, 0);
+        printf("shut");
         return 0;
     }
     if (!strncmp(what, "stop", 4)) {
@@ -502,6 +521,13 @@ int main(void)
         finally:  # (as its user: root here holds no capability to signal another user)
             subprocess.run(["setpriv", "--reuid=61007", "--regid=61007", "--clear-groups", "sh", "-c", "kill -KILL -1"], capture_output=True)
             before.wait()
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
+    def test_as_root_a_folder_closed_to_its_own_user_goes_with_what_it_holds(self):
+        """A run that leaves in its TMPDIR a folder it closed to itself, holding a file and another such folder: what ends the
+        run opens each as the run's user, one walk after the other, and nothing of it is left for a later run of that user."""
+        self.assertEqual(self.ran("shut\n"), ("exit:0", b"shut"))
+        self.assertEqual(list(self.scratch.iterdir()), [])
 
     @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give a run its own user")
     def test_as_root_a_run_cannot_stop_what_ends_it(self):
@@ -892,6 +918,19 @@ class TestWholeJudgements(unittest.TestCase):
         (tip / "cases/dated.case").write_bytes(case("@", "2000\n"))
         code, report = self.judge(tip=tip, itself=True)
         self.assertEqual((code, report["cases"]), (0, 4), report)
+
+    def test_a_header_beside_the_library_has_one_name_for_the_library_and_its_mutants(self):
+        """__FILE__ in a header beside a file of the library's says the path the library's own build gives it, in a mutant's
+        build too: a tip's case whose answer shows it kills no mutant but those of its own lines."""
+        tip = self.library_with("named", "", "    if (size == 1 && text[0] == '@') {\n        *value = calc_named();\n        return CALC_OK;\n    }\n")
+        header = tip / "lib/calc.h"
+        header.write_text(header.read_text().replace("#endif", "static __inline long calc_named(void) { return (long)sizeof __FILE__; }\n#endif"))
+        before = self.judge(tip=tip, itself=True)[1]
+        (tip / "cases/named.case").write_bytes(case("@", f"{len('lib/calc.h') + 1}\n"))
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual((code, report["cases"]), (0, 4), report)
+        added = report["mutants"] - self.judge(itself=True)[1]["mutants"]
+        self.assertLessEqual(report["killed_tip"] - before["killed_tip"], added, (report, before))
 
     def test_the_time_of_a_file_is_the_same_in_every_build(self):
         """__TIMESTAMP__ says the time of the file a compiler reads: every file a build reads has one fixed time, and a

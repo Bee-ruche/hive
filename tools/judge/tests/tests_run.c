@@ -139,18 +139,26 @@ static int remove_owned(const char *path, const struct stat *seen, int kind, str
     return 0;
 }
 
+static int opened;             /* the closed folders open_owned opened in one walk */
+
 static int open_owned(const char *path, const struct stat *seen, int kind, struct FTW *where)
 {
-    /* nftw's step, before a folder's content is read: a folder UID owns opened to UID, so that what it holds can go. */
+    /* nftw's step, before a folder's content is read: a folder UID owns opened to UID, so that what it holds can go. One
+       that nftw could not read (closed to its own user: FTW_DNR) is opened for the next walk, and counted. */
     (void)where;
-    if (kind == FTW_D && seen->st_uid == run_uid)
-        chmod(path, 0700);
+    if ((kind == FTW_D || kind == FTW_DNR) && seen->st_uid == run_uid && chmod(path, 0700) == 0 && kind == FTW_DNR)
+        opened++;
     return 0;
 }
 
 static void remove_tree(const char *path)
 {
-    nftw(path, open_owned, 16, FTW_PHYS);
+    /* (a walk opens the closed folders it meets, and the next one reads them: as many walks as such folders are deep) */
+    int walks = 0;
+    do {
+        opened = 0;
+        nftw(path, open_owned, 16, FTW_PHYS);
+    } while (opened > 0 && ++walks < 4096);
     nftw(path, remove_owned, 16, FTW_DEPTH | FTW_PHYS);
 }
 
