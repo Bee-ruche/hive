@@ -1043,7 +1043,7 @@ leave() {
     passed=$?
     if [ "$passed" -eq 4 ]; then
       start_gone
-      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the record of the start was removed, so that no command runs in the sandbox and nothing of the clone is read before a new start. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
+      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links and guarded names: the record of the start was removed, so that no command runs in the sandbox and nothing of the clone is read before a new start. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
     elif [ "$passed" -ne 0 ] && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
       if [ "$pending" = back ]; then
         printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
