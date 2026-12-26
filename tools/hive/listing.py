@@ -134,7 +134,10 @@ CHECKS = ("repository", "license", "owner", "settings", "alive", "cadence", "war
 CHEAP = ("repository", "license", "owner")  # what must pass before the costly read of the state
 DESCRIPTION_MOST = 1000  # what is kept of the API's description before home.py bounds it again
 LATE = "not checked in time"
-PROJECT_SECONDS = 120  # what all the checks of one project may take together, its state's reading and counting included (within)
+# What all the checks of one project may take together, its state's reading and counting included (within): a minute, so
+# that a few slow projects do not use the whole build's time (home.py's BUILD_SECONDS), which ends the checks of those after.
+PROJECT_SECONDS = 60
+AGAIN_SECONDS = 5  # past that time, how long after each alarm the next one rings, while the checks have not ended
 
 
 class Late(BaseException):
@@ -146,7 +149,9 @@ class Late(BaseException):
 def within(seconds):
     """Runs its block for `seconds` at most, where the system has an alarm and this is the program's main thread (Linux,
     where the home page is built): past them the block ends on Late wherever it stands, in a wait or in a count of
-    Python's own. Anywhere else the block runs as it is, with no bound of this kind."""
+    Python's own. The alarm rings again every AGAIN_SECONDS until the block has ended: one that lands where Python
+    prints an error and goes on (a finalizer) is followed by another. Anywhere else the block runs as it is, with no
+    bound of this kind."""
     if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -154,12 +159,17 @@ def within(seconds):
     def late(*_):
         raise Late()
     before = signal.signal(signal.SIGALRM, late)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_REAL, seconds, AGAIN_SECONDS)
     try:
         yield
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, signal.SIG_DFL if before is None else before)
+        while True:  # (an alarm that rings while the block ends is taken here: none is left ringing after it)
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, signal.SIG_DFL if before is None else before)
+                break
+            except Late:
+                pass
 
 
 class _NoRedirection(urllib.request.HTTPRedirectHandler):

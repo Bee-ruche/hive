@@ -382,7 +382,8 @@ class TestTheChecks(Case):
     def test_a_project_whose_own_checks_take_too_long_is_stopped_and_the_next_is_checked(self):
         """PROJECT_SECONDS: a project whose state is slow to read (a wait), or slow to count (a loop of Python's own), is
         stopped where it stands and reads as not checked in time; the environment a reading held is put back, and the
-        project after it is checked as any other."""
+        project after it is checked as any other. An alarm that is lost (it lands where Python ignores an error) is
+        followed by another, AGAIN_SECONDS later."""
         def waits(repository):
             time.sleep(8)
             return self.p.read(repository)
@@ -393,11 +394,19 @@ class TestTheChecks(Case):
             while time.monotonic() < until:
                 pass
             return self.p.read(repository)
+
+        def ignores(repository):
+            try:
+                time.sleep(8)
+            except listing.Late:  # (as a finalizer would, where Python prints an error and goes on: the first alarm is lost)
+                pass
+            time.sleep(8)
+            return self.p.read(repository)
         before = dict(os.environ)
-        for slow in (waits, counts):
+        for slow in (waits, counts, ignores):
             with self.subTest(slow=slow.__name__):
                 checker, began = listing.Listing(self.registry, NOW, self.p.fetch, slow), time.monotonic()
-                with mock.patch.object(listing, "PROJECT_SECONDS", 0.3):
+                with mock.patch.object(listing, "PROJECT_SECONDS", 0.3), mock.patch.object(listing, "AGAIN_SECONDS", 0.3):
                     late = checker.check(REPO)
                 self.assertEqual((late["listed"], late["late"], late["crashed"], {found for _, _, found in late["checks"]}),
                                  (False, True, False, {listing.LATE}))
@@ -406,6 +415,8 @@ class TestTheChecks(Case):
                 checker.read_state = self.p.read
                 self.assertTrue(checker.check(REPO)["listed"], "the next project is checked as any other")
         self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_DFL, "the alarm is left as it was found")
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0.0, 0.0), "and none is left ringing")
+        self.assertLessEqual(12 * listing.PROJECT_SECONDS, home.BUILD_SECONDS, "a dozen slow projects fit in one build's time")
 
     def test_an_owner_ninety_days_old_passes(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-09-03T12:00:00Z"})
