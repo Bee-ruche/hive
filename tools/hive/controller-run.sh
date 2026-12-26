@@ -402,9 +402,19 @@ main() {
   fi
   # (a role's AI that failed (role.sh's mark, a line each: accept, pin or cutter:<backlog or task>): the
   # session counts as a failure of the AI's, and no key of that item is held, whatever the session says of it)
-  role_failed=0 role_marks=""
+  role_failed=0 role_marks="" role_said="" blamed=1
   if [ -f "$base.role-ai-failed" ] && [ ! -L "$base.role-ai-failed" ]; then
-    role_marks="$(head -c 4000 "$base.role-ai-failed" | grep -a -E "^$MARKS\$")"
+    role_said="$(head -c 4000 "$base.role-ai-failed" | grep -a -E "^((ok|stuck) )?$MARKS\$")"
+    # (the AI's own session shows, by ending well, that the AI works, so that a role that fails is its item's doing. The
+    # session in plain code calls no AI: a role that answered in this very session is what shows it. Without one, an outage (no
+    # quota, not signed in, no such program) looks like an item that breaks its role: no strike is counted then and none
+    # is the last, so that nothing accepted stays failed once the AI is back. An item that always breaks its role, alone, is
+    # tried again after each wait, told when it begins, then counted in each day's report)
+    if [ "$by_code" = 1 ] && [[ $'\n'"$role_said" != *$'\n'"ok "* ]]; then
+      blamed=0
+      role_said="$(printf '%s\n' "$role_said" | sed 's/^stuck //')"
+    fi
+    role_marks="$(printf '%s\n' "$role_said" | grep -a -E "^$MARKS\$")"
     [ -z "$role_marks" ] || role_failed=1
   fi
   # (told to the person once a spell, and once more if it turns from errors into an AI not signed in, which only they can
@@ -414,14 +424,12 @@ main() {
   if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ -n "$out_kind" ]; } \
     || { [ "$ai_failed" = 1 ] && [ "$signedout" = 0 ] && [ -z "$out_kind" ]; }; then tell=1; fi
   [ "$role_failed" = 0 ] || [ "$ai_failed" = 1 ] || [ "$timed_out" = 1 ] || [ "$noshell" = 1 ] || [ -n "$out_kind" ] || tell_role=1
-  # (the count of each item's role failures, in sessions whose own AI did not fail: one more for a mark that failed here,
-  # none left for one that answered and did not fail; a session whose AI failed neither adds nor forgets. .role-failures: a
-  # line <count> <mark> <digest>, the newest 32; another digest's lines forgotten)
+  # (the count of each item's role failures, in sessions whose own AI did not fail, or, under the session in plain code, where a
+  # role answered: one more for a mark that failed here, none left for one that answered and did not fail; a session whose
+  # AI failed neither adds nor forgets. .role-failures: a line <count> <mark> <digest>, the newest 32; another digest's
+  # lines forgotten)
   spent=""  # (the marks of this session's third strikes, role.sh's « stuck » lines: their counts forgotten)
-  if [ "$ai_failed" = 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ]; then
-    role_said=""
-    [ ! -f "$base.role-ai-failed" ] || [ -L "$base.role-ai-failed" ] \
-      || role_said="$(head -c 4000 "$base.role-ai-failed" | grep -a -E "^((ok|stuck) )?$MARKS\$")"
+  if [ "$ai_failed" = 0 ] && [ "$timed_out" = 0 ] && [ "$noshell" = 0 ] && [ "$blamed" = 1 ]; then
     spent="$(printf '%s\n' "$role_said" | sed -n 's/^stuck //p' | sort -u | head -n 5)"
     if [ -n "$role_said" ]; then
       counts="$(role_counts "$base.role-failures" "$digest")"
@@ -558,7 +566,14 @@ main() {
   elif [ -n "$spent" ] && [ "$out_kind" = role ]; then
     rm -f "$base.signedout"
   elif [ "$by_code" = 1 ] && [[ $'\n'"$role_said" != *$'\n'"ok "* ]]; then
-    :  # (the session in plain code ran no role that answered: nothing says that their AI runs again)
+    # (the session in plain code ran no role that answered: nothing says that their AI runs again. The spell stands while an
+    # item of this run waits for a role; with none, it holds nothing back any more, and is forgotten without a word)
+    waited_for=0
+    while IFS= read -r key; do
+      key_mark "$key"
+      [ -z "$MARK" ] || waited_for=1
+    done <<< "$due_keys"
+    [ "$waited_for" = 1 ] || rm -f "$base.signedout"
   else
     rm -f "$base.signedout"
     ended="$out_count"

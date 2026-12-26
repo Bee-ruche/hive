@@ -39646,7 +39646,8 @@ if code == 1:
     sys.stderr.write("Traceback (most recent call last): a crash\n")
     sys.exit(1)
 print("NOTE asked questions=1 account=host")
-print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
+if not os.environ.get("FAKE_NO_BACKLOG"):
+    print("DUE backlog key=backlog:4:1 left=4 lines=1 floor=12: write the next lines")
 if os.environ.get("FAKE_ACCEPT"):
     print(f"DUE accept key=accept:{os.environ.get('FAKE_KEY', os.environ['FAKE_ACCEPT'][:12])} task=toy-0007 commit={os.environ['FAKE_ACCEPT']} line=11 pending=1: the private check")
 if os.environ.get("FAKE_ACCEPT2"):
@@ -42539,14 +42540,19 @@ sys.exit(code)
         run = (REGISTRY / "tools/hive/controller-run.sh").read_text()
         text = (REGISTRY / "tools/hive/controller-step.sh").read_text()
         most = int(re.search(r"^WORDS_MOST=(\d+) ", text, re.M).group(1))
-        self.assertEqual(most, int(re.search(r"^JOURNAL_ITEMS=(\d+) ", run, re.M).group(1)))
+        self.assertEqual(most + 1, int(re.search(r"^JOURNAL_ITEMS=(\d+) ", run, re.M).group(1)), "the day's report has its place")
         keys = [f"trouble:{'9' * 70}{number:02d}" for number in range(25)]
         _, _, journal, told = self.step("".join(f"DUE trouble key={key} line=1: x\n" for key in keys))
         self.assertEqual(journal.split("; "), [f"{key} told" for key in keys[:most]])
         self.assertEqual(len(told.splitlines()), most, "nothing is begun, nor told, of an item whose word would not be held")
+        # (the day's report, on a day's tick alone, is told whatever came before it, its word among those held)
+        report = "DUE report key=report:2026-12-11 journal=~/.hive/controller/bee-ruche__toy.journal: the day's report\n"
+        _, _, journal, told = self.step(report + "".join(f"DUE trouble key={key} line=1: x\n" for key in keys))
+        self.assertEqual(journal.split("; "), [*(f"{key} told" for key in keys[:most]), "report:2026-12-11 told"])
+        self.assertGreater(len(told.splitlines()), most)
         self.assertLessEqual(len("JOURNAL " + journal), int(re.search(r"^JOURNAL_CHARS=(\d+) ", run, re.M).group(1)))
         bound = int(re.search(r"^SESSION_SECONDS=(\d+) ", run, re.M).group(1)) - int(re.search(r"^ROLE_SECONDS=(\d+) ", (REGISTRY / "tools/hive/role.sh").read_text(), re.M).group(1))
-        self.assertLessEqual(int(re.search(r"^ROLE_START=(\d+) ", text, re.M).group(1)), bound, "a role begun has its whole time before the session's end")
+        self.assertLessEqual(int(re.search(r"^ROLE_START=(\d+) ", text, re.M).group(1)), bound, "a role's AI begun so late has its whole time, where what is made ready before it takes none")
         # (a role is begun no later than that: here none, the script's own bound put at no second)
         script = self.hive / "controller-step.sh"
         script.write_text(re.sub(r"(?m)^ROLE_START=\d+", "ROLE_START=0", text))
@@ -42561,6 +42567,14 @@ sys.exit(code)
             "2026-12-11T06:41:00Z session accept:3f2a9c1d0b7e published; backlog:4:1 failed; pin:x:y told [not held: cut:1:open merged (in no DUE line of this run)]\n"
             "2026-12-11T07:00:00Z code=10 due=1 cannot=0 daily=0\n2026-12-11T07:00:09Z session (its last line is no JOURNAL line of its shape: nothing told)\n")
         held = "HELD pin key=pin:advised:2cde1a046ebf behind=9 why=advised: the hive advises a newer pin\n"
+        # (a role's AI that failed, as controller-run.sh writes it: said each day for as long as it lasts, before the last report not)
+        failed = "run (a role's AI failed: its item is held by nothing; the next session is woken after a wait)"
+        self.assertIn("run (a role'\"'\"'s AI failed: its item is held by nothing;", (REGISTRY / "tools/hive/controller-run.sh").read_text())
+        journal = Path(f"{base}.journal").read_text()
+        Path(f"{base}.journal").write_text(f"2026-12-11T05:00:00Z {failed}\n{journal}2026-12-11T08:00:00Z {failed}\n2026-12-11T12:00:00Z {failed}\n")
+        self.assertIn("\nThe AI of a role failed in 2 of them: its item waits, and is tried again by itself (controller.sh show).\nIt did: ",
+                      self.step(self.fixture("report.out"))[3])
+        Path(f"{base}.journal").write_text(journal)
         _, _, journal, told = self.step(held + self.fixture("report.out"))
         self.assertEqual(journal, "report:2026-12-12 told")
         self.assertEqual(told, f"Since the report of 2026-12-11 on {self.P}: 3 ticks, 2 of them woke the controller, 1 of these sessions ended in error or told nothing that reads.\n"
@@ -43458,12 +43472,104 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
             self.assertRegex(spell.read_text(), rf"^{count} [0-9]+ {digest} role\n$")
             self.assertEqual(self.file("replies").count("a role's AI FAILED:"), told, ago)
         self.assertEqual((self.tmp / "spells").read_text().split(), ["spell=", "spell=1"])
-        (self.dir / "bee-ruche__toy.role-failures").unlink()
+        self.assertFalse((self.dir / "bee-ruche__toy.role-failures").exists(), "no role answered in any of them: no strike")
         spell.write_text(f"1 1 {digest} role\n")
         role.write_text('echo "ok cutter:backlog" >> "$HOME/.hive/controller/bee-ruche__toy.role-ai-failed"; echo "ROLE cutter outcome=nothing pr=null codes=none"\n')
         self.assertEqual(self.go(self.P, "--digest", digest, signedout=True)[0], 0)
         self.assertFalse(spell.exists())
         self.assertIn("RUNS AGAIN", self.file("replies"))
+
+    # A role.sh stood in for, whose AI is « out » for the marks that $FAKE/out names (« all »: every one), with role.sh's own
+    # marks, words and codes, its third strike among them (HIVE_CONTROLLER_STUCK)
+    STEP_ROLE = r"""role="$1"; shift
+while [ $# -gt 0 ]; do case "$1" in --commit) commit="$2" ;; --from) from="$2" ;; --to) to="$2" ;; --item) item="$2" ;; esac; shift 2; done
+case "$role" in reviewer) mark=accept ;; pin-reader) mark=pin ;; *) mark="cutter:$item" ;; esac
+marks="$HOME/.hive/controller/bee-ruche__toy.role-ai-failed" out=" $(cat "$FAKE/out" 2> /dev/null) "
+echo "$mark" >> "$FAKE/asked-roles"
+if [[ "$out" == *" all "* || "$out" == *" $mark "* ]]; then
+  if [[ " ${HIVE_CONTROLLER_STUCK:-} " == *" $mark "* ]]; then echo "stuck $mark" >> "$marks"; echo "CANNOT role $role: its AI failed"; exit 2; fi
+  echo "$mark" >> "$marks"; echo "WAIT role $role: its AI failed: nothing more for its item"; exit 11
+fi
+echo "ok $mark" >> "$marks"
+case "$role" in
+  reviewer) echo "ROLE reviewer commit=$commit verdict=pass reason=ok" ;;
+  pin-reader) echo "ROLE pin-reader from=$from to=$to verdict=safe reasons=none pr=null" ;;
+  *) echo "ROLE cutter outcome=nothing pr=null codes=at-the-floor" ;;
+esac
+"""
+
+    def step_sessions(self):
+        """Sessions in plain code, one after the other, each past the wait before it, on an acceptance, a pin, a stuck task and
+        the backlog; session(OUT): what .told-new holds after it, and the roles it asked."""
+        shutil.copy(REGISTRY / "tools/hive/controller-step.sh", self.hive / "tools/hive/controller-step.sh")
+        (self.hive / "tools/hive/role.sh").write_text(self.STEP_ROLE)
+        (self.hive / "tools/hive/publish.sh").write_text('echo "OPENED pr=41: its pull request is open"\n')
+        self.check.write_text("#!/bin/sh\necho 'PASS ok' > \"$3\"\nexit 0\n")
+        self.conf(session="code")
+        self.the_digest = digest = self.digest()
+        commit, pin, to = "c" * 40, "a" * 40, "b" * 40
+        lines = [f"DUE pin key=pin:advised:{to[:12]} pin={pin} to={to} why=advised: a newer pin", "DUE stuck key=stuck:toy-0007 task=toy-0007: cut it"]
+        more = {"FAKE_ACCEPT": commit, "FAKE_FORGE_LINE": "\n".join(lines), "FAKE_ORDERS": json.dumps({"publish": "yes", "cut": "yes", "pin": "ask"})}
+
+        def session(out):
+            (self.tmp / "out").write_text(out)
+            for name in ("told-new", "unjournaled"):
+                (self.dir / f"bee-ruche__toy.{name}").unlink(missing_ok=True)
+            (self.tmp / "asked-roles").unlink(missing_ok=True)
+            spell = self.dir / "bee-ruche__toy.signedout"
+            if spell.exists():  # (its wait past, within the day)
+                spell.write_text(re.sub(r"^([0-9]+) [0-9]+ ", rf"\1 {int(time.time()) - 20000} ", spell.read_text()))
+            code, _, err = self.go(self.P, "--digest", digest, signedout=True, more=more)
+            self.assertEqual(code, 0, err)
+            asked = self.tmp / "asked-roles"
+            return re.sub(r"(?m)^failed [0-9a-f]{40} ", "failed ", self.file("told-new") or "").splitlines(), asked.read_text().split() if asked.exists() else []
+        return session
+
+    ALL_ROLES = ["accept", "cutter:toy-0007", "cutter:backlog", "pin"]
+
+    def test_an_outage_of_the_ai_under_the_step_blames_no_item(self):
+        """No quota, no sign-in, no such program: under session=code no AI of the session's shows it, every role fails alike.
+        However long it lasts no item is failed, and each goes through at the first session after it."""
+        session = self.step_sessions()
+        kept, spell = self.dir / "bee-ruche__toy.role-failures", self.dir / "bee-ruche__toy.signedout"
+        for number in range(1, 6):
+            told, asked = session("all")
+            self.assertEqual(told, [], f"session {number} of the outage: nothing held, nothing failed")
+            self.assertEqual(sorted(asked), sorted(self.ALL_ROLES))
+            self.assertFalse(kept.exists(), "no strike")
+            self.assertTrue(spell.read_text().startswith(f"{number} "), "the wait grows with each")
+        self.assertNotIn("FAILED: its role's AI failed three times", self.file("replies"))
+        told, asked = session("")
+        self.assertEqual(sorted(asked), sorted(self.ALL_ROLES))
+        self.assertEqual(sorted(told), sorted(["told pin:advised:bbbbbbbbbbbb", "told stuck:toy-0007", "told backlog:4:1"]))
+        self.assertIn(f"accept:{'c' * 12} opened", self.file("journal").splitlines()[-2] + self.file("journal").splitlines()[-1])
+        self.assertFalse(spell.exists())
+        self.assertIn("RUNS AGAIN, after 5 sessions", self.file("replies"))
+
+    def test_an_item_that_breaks_its_role_while_others_answer_is_failed_under_the_step_as_before(self):
+        session = self.step_sessions()
+        kept, digest = self.dir / "bee-ruche__toy.role-failures", self.the_digest
+        for number in (1, 2):
+            self.assertNotIn(f"failed accept:{'c' * 12}", session("accept")[0])
+            self.assertEqual(kept.read_text(), f"{number} accept {digest}\n")
+        # (two strikes, then an outage: the third is no strike, and the count stands)
+        self.assertEqual(session("all")[0], [])
+        self.assertEqual(kept.read_text(), f"2 accept {digest}\n")
+        self.assertIn(f"failed accept:{'c' * 12}", session("accept")[0])
+        self.assertFalse(kept.exists(), "the count spent")
+        self.assertIn(f"(the item accept:{'c' * 12} is FAILED: its role's AI failed three times in a row", self.file("replies"))
+
+    def test_a_spell_of_the_roles_ends_under_the_step_when_no_item_waits_for_a_role(self):
+        session = self.step_sessions()
+        spell = self.dir / "bee-ruche__toy.signedout"
+        session("all")
+        self.assertTrue(spell.exists())
+        more = {"FAKE_NO_BACKLOG": "1", "FAKE_FORGE_LINE": "DUE trouble key=trouble:1 line=1: x"}
+        spell.write_text(f"1 1 {self.the_digest} role\n")
+        self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, more=more)[0], 0)
+        self.assertIn("trouble:1 told", self.file("journal"))
+        self.assertFalse(spell.exists(), "nothing waits for a role's AI any more")
+        self.assertNotIn("RUNS AGAIN", self.file("replies"), "and nothing says that it runs again")
 
     def test_on_windows_the_session_is_given_the_bash_that_runs_it(self):
         # (the controller's first real run, on Windows with Git installed for one person: Claude Code found no Git Bash and

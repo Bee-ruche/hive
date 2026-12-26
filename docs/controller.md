@@ -373,13 +373,15 @@ neither adds to the count nor forgets it (the first counts with the sessions tha
 key: "Told keys, and trying again"). A session failed so when it ends with a code other than 0 (not one stopped past its time, not
 `CANNOT shell`) or gives no reply at all, whatever it says: nothing of it is acted on, no key is queued, and the run ends
 with its code (2 for no reply). A role's AI failed so when it ends in error or gives no answer at all (never an answer
-`role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time): under the controller's session,
+`role.sh` refuses, a `cannot` of the role's, one whose calls were refused, or one out of its time), or is no program of the
+entry's PATH: under the controller's session,
 `role.sh` prints `WAIT role <role>: …` (exit 11) and leaves `.role-ai-failed`, the session gives the item no word
 (`controller-run.sh` holds none for it either), and the failure is counted as a session's. The person is told once in a
 spell of failures (once more if it turns into an AI not signed in, or from that into errors), the journal at each, and once more, in `.replies` and the
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
 An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third (the acceptances
-count as one item: `due` names the newest, whose diff holds those before it): `role.sh`
+count as one item: `due` names the newest, whose diff holds those before it; with `session=code`, only sessions where
+another role answered count: "The session in plain code"): `role.sh`
 answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
 thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
 item, another digest, `controller.sh retry` or, for the acceptances, `controller.sh release` forgets its count
@@ -818,8 +820,16 @@ the hive's own hint, printable ASCII alone. And, where the table leaves a sessio
 - the word of a private check is taken only from a tick of this very digest; otherwise the item is left, with no word, to
   the next tick's session;
 - one cut at a time: no cutter runs while a cut's pull request stands, nor after one this session opened;
-- no role is begun once the session has run 10 minutes (a role may take 30), nor any item once 20 have their word: the
-  next session takes them up;
+- no role is begun once the session has run 10 minutes: the next session takes it up. That is a guard, no promise of its
+  whole time: a role's AI may take 30 minutes, what `role.sh` makes ready before it (the clone, the notes, `cutter.sh
+  read`) has bounds of its own, and the session is stopped at 45, a role in it begun again by the next;
+- no item is begun once 19 have their word, but the day's report: the next session takes them up (those a day's tick alone
+  prints, `doctor` and `measure`, the next day's);
+- a role's AI that fails is no strike of its item ("The AI signed in, for the scheduler") unless another role answered in the
+  same session: the session has no AI of its own to show that the AI works, and with no quota, no sign-in or no such program
+  every role fails alike. What was accepted is then waited for, and goes through once the AI is back. Its cost: an item that
+  always breaks its role, alone, is never `failed`; it is tried again after each wait, four hours at most, told when it
+  begins, then counted in each day's report;
 - the day's report counts the journal since the last report told, not since midnight, so that no hour of the journal goes
   unsaid;
 - an item it does not know (a later `due`'s) is told, with its fields.

@@ -22,8 +22,11 @@
 builtin unset BASH_ENV ENV CDPATH
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 
-WORDS_MOST=20      # the items of a JOURNAL line controller-run.sh holds: past them nothing more is begun (the next tick goes on)
-ROLE_START=600     # no role is begun once the session has run so long, in seconds: controller-run.sh stops it at 2700, a role may take 1800
+WORDS_MOST=19      # past them nothing more is begun (the next tick goes on), but the day's report: controller-run.sh holds the
+                   # first 20 items of a JOURNAL line, and the report is on a day's tick alone
+ROLE_START=600     # no role is begun once the session has run so long, in seconds. A guard, no promise of its whole time:
+                   # controller-run.sh stops the session at 2700, a role's AI may take 1800, and what role.sh makes ready
+                   # before it (the clone, the notes, cutter.sh read) has bounds of its own; a role stopped so is begun again
 # The table's items, in its order of precedence
 KINDS="cut tick accept publish sync backlog stuck released pin doctor measure plan-complete stale trouble run-failed lost bot-push force-push grace"
 SHA='^[0-9a-f]{40}$'
@@ -236,10 +239,12 @@ report_item() {  # the day's report: the journal since the last one, and what wa
     | awk -v project="$PROJECT" '
       function note(list, entry) { return list (list == "" ? "" : "; ") entry }
       $2 ~ /^code=[0-9]+$/ { ticks++; next }
+      # (controller-run.sh writes it before that session\047s own line: one more in the count of the sessions that follow)
+      $2 == "run" && $3 == "(a" && $4 == "role\047s" && $5 == "AI" && $6 == "failed:" { roles++; next }
       $2 == "session" {
         sub(/ \[not held: .*/, "")
         # (the session that told the last report: what it did itself came after that report was made, and is said here)
-        if ($0 ~ / report:[0-9A-Za-z:.-]+ told(;|$)/) { ticks = failed = more = 0; woke = -1; did = ""; last = substr($1, 1, 10) }
+        if ($0 ~ / report:[0-9A-Za-z:.-]+ told(;|$)/) { ticks = failed = more = roles = 0; woke = -1; did = ""; last = substr($1, 1, 10) }
         woke++
         sub(/^[^ ]+ session /, "")
         if (substr($0, 1, 1) == "(") { failed++; next }
@@ -251,6 +256,7 @@ report_item() {  # the day's report: the journal since the last one, and what wa
       END {
         printf "%s on %s: %d ticks, %d of them woke the controller%s.\n", (last == "" ? "So far" : "Since the report of " last), project, ticks, woke,
           (failed ? ", " failed " of these sessions ended in error or told nothing that reads" : "")
+        if (roles) printf "The AI of a role failed in %d of them: its item waits, and is tried again by itself (controller.sh show).\n", roles
         printf "It did: %s%s.\n", (did == "" ? "nothing" : did), (more ? "; and " more " more (controller.sh show)" : "")
       }' | tr -c '\n\40-\176' '?' | cut -c1-480
   held="$(printf '%s\n' "$OUT" | grep -a -E '^HELD [a-z-]+ key=' | sed 's/: .*$//; s/^HELD /  /')"
@@ -317,7 +323,7 @@ main() {
   ! printf '%s\n' "$OUT" | grep -a -q -E '^(DUE|HELD|WAIT) cut key=' || CUT_STANDS=1
   for kind in $KINDS other report; do
     while IFS= read -r line; do
-      [ "$COUNT" -lt "$WORDS_MOST" ] || break 2
+      [ "$COUNT" -lt "$WORDS_MOST" ] || [ "$kind" = report ] || break
       [[ "$line" =~ ^DUE\ ([a-z][a-z-]{0,31})\ key=([a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})(\ |$) ]] || continue
       KIND="${BASH_REMATCH[1]}" KEY="${BASH_REMATCH[2]}"
       KEY="${KEY%:}"  # (a line with no field after its key: its « : », which a key may hold, is the line's)
