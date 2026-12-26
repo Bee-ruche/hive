@@ -149,6 +149,11 @@ under_ci() {  # true if $1 is $2 or lies below it, without case
 if [ -d "$HOME/.hive" ]; then hive_real=$(cd -P "$HOME/.hive" && pwd -P) || die "$HOME/.hive cannot be read"; else hive_real=""; fi
 here_real=$(pwd -P) || die "this session's folder cannot be read"
 home_real=$(cd -P "$HOME" 2>/dev/null && pwd -P) || home_real=""
+# (No empty entry: the shell reads one, at the PATH's start, at its end or between two colons, as the folder it runs
+# in, the session's; the split below would drop the one at its end.)
+case "$PATH" in
+  ""|:*|*:|*::*) die "the PATH holds an empty entry (it begins or ends with a colon, or holds two in a row), which the shell reads as the folder it runs in: this launcher runs git and docker only from places named from the root. Take that colon out of the PATH, then run the command again" ;;
+esac
 set -f; old_ifs="$IFS"; IFS=: read -r -a early_path <<< "$PATH"; IFS="$old_ifs"; set +f
 for entry in ${early_path[@]+"${early_path[@]}"}; do
   case "$entry" in /*) ;; *) die "the PATH holds a relative entry ('$entry'): this launcher runs git and docker only from places named from the root" ;; esac

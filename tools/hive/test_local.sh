@@ -2730,8 +2730,13 @@ mkdir -p "$HOME/.hive/work/alice/beside"
 CASE_PATH="$HOME/.hive/work/alice/beside/../toy/src:$BASE_PATH" launch hive next --project Bee-ruche/toy --login alice
 check "refused: a folder of the clone in the PATH, reached through .." eval 'refused 2 "the PATH holds a folder below $HOME/.hive" && nothing_ran'
 rmdir "$HOME/.hive/work/alice/beside"
-CASE_PATH="/usr/bin::$BASE_PATH" launch hive next --project Bee-ruche/toy --login alice
-check "refused: an empty entry in the PATH" eval 'refused 2 "the PATH holds a relative entry" && nothing_ran'
+# An empty entry, which the shell reads as the folder it runs in: between two colons, at the PATH's start, and at its
+# end, where a split at the colons shows none.
+for path in "/usr/bin::$BASE_PATH" ":$BASE_PATH" "$BASE_PATH:"; do
+  CASE_PATH="$path" launch hive next --project Bee-ruche/toy --login alice
+  case "$path" in :*) where="at its start" ;; *:) where="at its end" ;; *) where="between two colons" ;; esac
+  check "refused: an empty entry in the PATH, $where" eval 'refused 2 "the PATH holds an empty entry (it begins or ends with a colon, or holds two in a row)" && nothing_ran'
+done
 
 mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && echo $$ > "$HOME/.hive/locks/Bee-ruche/toy/pid"
 launch hive next --project Bee-ruche/toy --login alice
