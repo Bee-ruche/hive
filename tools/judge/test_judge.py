@@ -234,6 +234,23 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(sorted(s["type"] for s in analysis.analyse(surveys(), b, {}, {}, prefixes=("rle_",))),
                          ["instruction", "instruction", "section"])
 
+    @staticmethod
+    def with_section(name):
+        """The base's listing with one section more, its row as objdump -h writes it."""
+        return surveys(sections=SECTIONS_A + f"  1 {name:<13s} 00000008  0000000000000000  0000000000000000  00001140  2**3\n"
+                                             "                  CONTENTS, ALLOC, LOAD, READONLY, CODE\n")
+
+    def test_the_sections_of_a_functions_copies(self):
+        """-ffunction-sections: a function's own section, and those of the copies GCC makes of it, are usual; what runs
+        before or after the program is not, whatever follows its name."""
+        for suffix in ("", ".constprop.0", ".part.0", ".isra.0", ".cold", ".isra.0.constprop.1", ".part.0.cold"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(analysis.analyse(surveys(), self.with_section(".text.rle_pack" + suffix), {}, {}, prefixes=("rle_",)), [])
+        for name in (".text.startup", ".text.startup.main", ".text.startup.rle_pack.constprop.0", ".text.exit",
+                     ".text.exit.rle_pack.part.0", ".init_array.0", ".text.rle_pack.", ".text..rle_pack"):
+            with self.subTest(refused=name):
+                self.assertEqual([s["type"] for s in analysis.analyse(surveys(), self.with_section(name), {}, {}, prefixes=("rle_",))], ["section"])
+
     def test_source(self):
         b = {"rle.c": "    __asm__ volatile(\"\");\n#include <time.h>\n    int ordinaire = 1;\n"}
         self.assertEqual(len(analysis.analyse(surveys(), surveys(), {}, b, prefixes=("rle_",))), 2)

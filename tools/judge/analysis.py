@@ -98,8 +98,10 @@ class Unbounded(Exception):
 
 
 DETAIL_MAX = 300  # characters of a detail: names, paths and extracts come from the judged code (ruche-0117)
+# (-ffunction-sections gives each function a section of its own, and GCC's copies of a function carry dotted suffixes:
+# .text.foo.constprop.0, .text.foo.isra.0.cold. FORBIDDEN_SECTIONS is read first: .text.startup.foo stays refused.)
 ALLOWED_SECTIONS = re.compile(
-    r"^\.(?:text(?:\.(?:unlikely|hot|cold)(?:\..*)?)?|text\.[A-Za-z0-9_]+|rodata(?:\..*)?|data(?:\..*)?|bss(?:\..*)?"
+    r"^\.(?:text(?:\.(?:unlikely|hot|cold)(?:\..*)?)?|text(?:\.[A-Za-z0-9_]+)+|rodata(?:\..*)?|data(?:\..*)?|bss(?:\..*)?"
     r"|debug_.*|note(?:\..*)?|comment|eh_frame|group|rela?\..*)$")
 FORBIDDEN_SECTIONS = re.compile(r"^\.(?:init_array|fini_array|preinit_array|ctors|dtors|init|fini|text\.startup|text\.exit)(?:\..*)?$")
 
