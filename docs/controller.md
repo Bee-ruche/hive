@@ -36,7 +36,7 @@ not know, one said twice, or one missing.
 | `docker_max_containers` | the most containers the machine runs at once: a tick that finds as many waits (`WAIT docker`, exit 11) |
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
-| `session` | optional: `ai` (unless given), the headless AI takes the session, or `code`, the hive's script does ("The session in plain code"); the roles call the `ai` either way |
+| `session` | optional: `ai` (unless given), the headless AI takes the session, or `code`, the hive's script does ("The session in plain code"; with `mode=os-scheduler` alone); the roles call the `ai` either way |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
 | `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
@@ -804,8 +804,8 @@ new digest in their entry; `session=ai`, or no such key, is the AI's session, as
 `HIVE_CONTROLLER_PROJECT`; the same gates (`publish.sh` reads the orders live, and publishes only a commit the tick's
 check and the reviewer passed); the same bound of 45 minutes, lock, `.replies`, journal and told keys: its last line is a
 `JOURNAL` line, which `controller-run.sh` holds to its shape and to this tick's DUE lines as it does an AI's. The roles
-(reviewer, pin reader, cutter) are still a headless AI, run by `role.sh`, with its waits when that AI fails: a machine with
-no such AI runs no role, and `controller.sh set` still asks for one.
+(reviewer, pin reader, cutter) are still a headless AI, run by `role.sh`, with its waits when that AI fails or
+is not on the entry's PATH, and `controller.sh set` still asks for one.
 
 **What differs.** No model is called for the session itself, and no text can steer it: it reads due's lines, the orders and
 one line of each script, puts into a command only values that have their own shape (a commit, a task's id, a word of a

@@ -47,14 +47,18 @@ order() { printf '%s\n' "$ORDERS" | sed -n "s/^$1=//p" | head -n 1; }  # order N
 
 # step SCRIPT ARGUMENT…: one of the hive's scripts, beside this one, alone and with no input; WORD, the first word of the
 # line it answers, where its exit code is that word's own (docs/controller.md, "What the tools answer"), or FAILED for
-# anything else; ANSWER, that line as the person is told of it: the script, its word and state, and the hive's own hint.
+# anything else; ANSWER, that line as the person is told of it: the script, its word, its state, pull request and held commit,
+# and the hive's own hint.
 step() {
-  local script="$1" said code last state="" shape=" state=([a-z-]{1,40})[ :]"
+  local script="$1" said code last state="" one shape
   shift
   said="$(bash "$HERE/$script" "$@" < /dev/null 2> "$ERRORS")"; code=$?
   last="$(printf '%s\n' "$said" | tr -d '\r' | grep -a -v '^[[:space:]]*$' | tail -n 1)"
   WORD="${last%% *}" ANSWER=""
-  [[ ! "$last" =~ $shape ]] || state=" state=${BASH_REMATCH[1]}"
+  for shape in 'state=[a-z-]{1,40}' 'pr=[0-9]{1,10}' 'held=[0-9a-f]{40}'; do
+    one=" ($shape)[ :]"
+    [[ ! "${last%%: *}:" =~ $one ]] || state="$state ${BASH_REMATCH[1]}"
+  done
   case "$WORD:$code" in
     OPENED:0|MERGED:0|DONE:0|READY:10|PERSON:10|CLOSED:10|WAIT:11) ANSWER="$script $WORD$state" ;;
     REFUSED:*|CANNOT:*) ANSWER="$script $WORD$state" WORD=FAILED ;;
@@ -114,8 +118,11 @@ cut_item() {  # the cut's pull request
   local merge=""
   [ "$(order cut)" != yes ] || merge=--merge
   step cutter.sh merge --project "$PROJECT" $merge
-  # (READY: with --merge, a merge it would not make; without, the orders' « cut » no: the person's either way)
-  if [ "$WORD" = READY ]; then tell "$WHAT is ready to merge: $ANSWER."; word told; else stepped opened merged; fi
+  # (READY: with --merge, a merge it would not make; without, the orders' « cut » no: the person's either way. CLOSED under
+  # « cut » no: no cutter cuts again, so the person is told)
+  if [ "$WORD" = READY ]; then tell "$WHAT is ready to merge: $ANSWER."; word told; return; fi
+  [ "$WORD" != CLOSED ] || [ -n "$merge" ] || tell "$WHAT is closed, and the orders say cut no: $ANSWER."
+  stepped opened merged
 }
 
 accept_item() {
@@ -215,7 +222,7 @@ pin_item() {
     && [[ "$ROLE" =~ ^from=$from\ to=$to\ verdict=(safe|concern)\ reasons=([a-z,-]{1,200})\ pr=null$ ]]; then
     tell "A newer commit of the hive for the project's pin ($why): the pin reader read $from to $to and says ${BASH_REMATCH[1]} (${BASH_REMATCH[2]})."
     [ "$pin:$why:${BASH_REMATCH[1]}" != yes:advised:safe ] \
-      || tell "The pin is ready to take, by a pull request you open and merge: every « uses: Bee-ruche/hive/... » line of .github/workflows/, the judge check's « ref: », and the watchdog's « COMMIT: » where there is one, moved together to $to."
+      || tell "The pin is ready to take, by a pull request you open and merge: every 'uses:' line of .github/workflows/ that names the hive, the judge check's 'ref:', and the watchdog's 'COMMIT:' where there is one, moved together to $to."
     word told
   else
     case "$ROLE" in WAIT|LATER) ;; *) tell "$WHAT: the pin reader's answer could not be read (role.sh CANNOT)."; word failed ;; esac
@@ -301,7 +308,8 @@ main() {
   ORDERS=""
   [ ! -f "$BASE.seen/orders" ] || [ -L "$BASE.seen/orders" ] || [ -L "$BASE.seen" ] \
     || ORDERS="$(head -c 4096 "$BASE.seen/orders" | grep -a -E '^[a-z_]{1,32}=[a-z0-9]{1,8}$')"
-  if [ "$(order paused)" = yes ]; then echo "JOURNAL none"; return 0; fi
+  # (paused: nothing but the item « tick »: a tick that fails reads no orders, and these may be an older tick's, lifted since)
+  [ "$(order paused)" != yes ] || OUT="$(printf '%s\n' "$OUT" | grep -a -E '^(DUE tick|CANNOT|WAIT) ')"
   # (the private check's word is this tick's only where the last tick held the files to this very digest)
   [ -L "$BASE.heartbeat" ] || [[ " $(head -n 1 "$BASE.heartbeat" 2>/dev/null) " != *" digest=$digest "* ]] || SAME_DIGEST=1
 

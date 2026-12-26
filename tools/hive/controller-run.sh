@@ -90,7 +90,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind out_old=0 ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -174,6 +174,9 @@ main() {
       echo "controller-run.sh: the session's AI was not signed in at the last $out_count sessions: this run woke none (it waits $out_wait seconds from the last; once it is signed in, remove $base.signedout to wake it at the next tick)" >&2
       return 11
     fi
+    # (a role's spell whose last failure is a day old or more, kept since by sessions in plain code that ran no role: its next
+    # failure is another spell's, told and counted afresh)
+    [ "$out_kind" != role ] || [ "$now_" -lt "$out_at" ] || [ $((now_ - out_at)) -lt 86400 ] || out_old=1
   fi
 
   # What this run is woken for, read now, before the session (a tick that runs meanwhile rewrites them): the keys of the DUE
@@ -252,6 +255,7 @@ main() {
   conf="$base.seen/conf"
   [ -f "$conf" ] && [ ! -L "$conf" ] && [ ! -L "$base.seen" ] || stop "no copy of the config the tick read ($conf)"
   [ "$(grep -a -m 1 '^session=' "$conf" 2>/dev/null | tr -d '\r' | cut -d= -f2-)" != code ] || by_code=1
+  [ "$by_code" = 1 ] || out_old=0
   [ "$by_code" = 0 ] || [ -f "$here/controller-step.sh" ] || stop "no controller-step.sh beside this script (the config's session=code)"
 
   # The prompt: the one text block of the guide's section "The session", as the tick's checkout left it, its step 0 (the
@@ -341,7 +345,7 @@ main() {
   [ -z "$stuck" ] || export HIVE_CONTROLLER_STUCK="$stuck"
   # (a spell of failures already told: role.sh adds nothing more of its AI's error for the person)
   builtin unset HIVE_CONTROLLER_AI_SPELL
-  [ "$out_count" = 0 ] || export HIVE_CONTROLLER_AI_SPELL=1
+  [ "$out_count" = 0 ] || [ "$out_old" = 1 ] || export HIVE_CONTROLLER_AI_SPELL=1
   # (.role-ai-failed: what role.sh leaves when its AI failed in this session, read below)
   rm -f "$base.role-ai-failed"
   rm -f "$base.reply" "$base.reply-err"  # (made anew under this run's umask: a link planted there replaced, never followed)
@@ -406,6 +410,7 @@ main() {
   # (told to the person once a spell, and once more if it turns from errors into an AI not signed in, which only they can
   # mend, or from that into errors)
   tell=0 tell_role=0
+  if [ "$role_failed" = 1 ] && [ "$out_old" = 1 ]; then out_count=0 out_kind=""; fi
   if [ "$out_count" = 0 ] || { [ "$signedout" = 1 ] && [ -n "$out_kind" ]; } \
     || { [ "$ai_failed" = 1 ] && [ "$signedout" = 0 ] && [ -z "$out_kind" ]; }; then tell=1; fi
   [ "$role_failed" = 0 ] || [ "$ai_failed" = 1 ] || [ "$timed_out" = 1 ] || [ "$noshell" = 1 ] || [ -n "$out_kind" ] || tell_role=1

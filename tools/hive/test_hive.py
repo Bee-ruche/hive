@@ -39938,7 +39938,8 @@ print("{}")
                              ({"gh": str(self.tmp / "nowhere")}, "gh"), ({"docker_cpus": "0"}, "docker_cpus"), ({"docker_memory": "1g"}, "docker_memory"),
                              ({"pace_minutes": "1"}, "pace_minutes"), ({"mode": "cloud"}, "mode"), ({"machine_id": "x"}, "machine_id"),
                              ({"project": "Bee-ruche/other"}, "project"), ({"tick_timeout": None}, "lacks tick_timeout"),
-                             ({"daily_hour": "24"}, "daily_hour"), ({"session": "Code"}, "session, ai or code alone"), ({"model_routine": "a;b"}, "model_routine"),
+                             ({"daily_hour": "24"}, "daily_hour"), ({"session": "Code"}, "session, ai or code alone"),
+                             ({"session": "code", "mode": "ai-scheduler"}, "session=code under the AI's own scheduler, which would start an AI all the same"), ({"model_routine": "a;b"}, "model_routine"),
                              ({"hive_clone": "relative/path"}, "hive_clone"), ({"hive_clone": "/elsewhere/hive"}, "hive_clone, no longer read"), ({"private_check": "relative"}, "private_check")):
             with self.subTest(why=why):
                 self.conf(**changes)
@@ -41520,7 +41521,17 @@ class TestTheRoles(unittest.TestCase):
         code, told = self.role("", *argv, more={**stuck, "HIVE_CONTROLLER_STUCK": "pin cutter:backlog "})
         self.assertEqual((code, mark.read_text()), (11, "accept\n"), told)
         mark.unlink()
+        # (no such AI on this PATH: the machine's doing, waited for as an AI that fails, never the item's; by hand, a CANNOT)
+        errors.unlink()
+        (self.bin / "ai").unlink()
+        code, told = self.role("", *argv, more=under)
+        self.assertEqual((code, mark.read_text()), (11, "accept\n"), told)
+        self.assertRegex(errors.read_text(), r"(?m)^\S+Z role reviewer CANNOT: ai is not on this PATH$")
+        mark.unlink()
+        code, told = self.role("", *argv)
+        self.assertEqual((code, told, mark.exists()), (2, "CANNOT role reviewer: ai is not on this PATH", False))
         (self.bin / "ai").write_text('#!/bin/sh\nprintf \'%s\\n\' "$FAKE_SAID"\n')
+        (self.bin / "ai").chmod(0o755)
         code, told = self.role(answer, *argv, more=under)
         self.assertEqual((code, mark.read_text()), (0, "ok accept\n"), told)
         mark.unlink()
@@ -42378,7 +42389,9 @@ sys.exit(code)
         line, sha = self.fixture("publish-ready.out"), ["publish", "--project", self.P, "--sha", self.C, "--merge"]
         for said, code, word, told in (("MERGED publish pr=41: x", 0, "published", None), ("DONE publish: x", 0, "none", None),
                                        ("WAIT publish pr=41 state=unanswered: x", 11, "none", None), ("READY publish pr=41: x", 10, "none", None),
-                                       ("PERSON publish pr=41 state=touches: merge it yourself", 10, "told", "publish.sh PERSON state=touches (merge it yourself)"),
+                                       ("PERSON publish pr=41 state=touches: merge it yourself", 10, "told", "publish.sh PERSON state=touches pr=41 (merge it yourself)"),
+                                       (f"PERSON publish commit={self.C} state=held held={'b' * 40}: release it", 10, "told", f"state=held held={'b' * 40} (release it)"),
+                                       ("PERSON publish pr=41;id state=ready: a hint of pr=7 held=1", 10, "told", "publish.sh PERSON state=ready (a hint of pr=7 held=1)"),
                                        ("REFUSED publish state=orders-no: the orders say no", 2, "failed", "publish.sh REFUSED state=orders-no"),
                                        ("CANNOT publish state=account: x", 2, "failed", "publish.sh CANNOT state=account"),
                                        ("MERGED publish pr=41: x", 2, "failed", "gave no answer that reads (exit code 2)"),  # (a word its code denies)
@@ -42393,12 +42406,28 @@ sys.exit(code)
                     self.assertEqual(sentences, "")
         cut = self.fixture("cut.out")
         for orders, said, code, word in (({}, "CLOSED cut state=no-branch: cut again", 10, "closed"), ({}, "READY cut pr=41: x", 10, "told"),
+                                         ({"cut": "no"}, "CLOSED cut state=no-branch: cut again", 10, "closed"),
                                          ({}, "CANNOT cut: x", 4, "failed"), ({"cut": "no"}, "READY cut pr=41: call again with --merge", 10, "told"),
                                          ({"cut": "no"}, "WAIT cut state=checks: x", 11, "none")):
             with self.subTest(cut=said, orders=orders):
-                _, calls, journal, _ = self.step(cut, orders, cutter=(said, code))
+                _, calls, journal, told = self.step(cut, orders, cutter=(said, code))
                 self.assertEqual(calls, [["cutter", "merge", "--project", self.P, *([] if orders else ["--merge"])]], "cut no merges nothing")
                 self.assertEqual(journal, f"cut:41:open {word}")
+                self.assertEqual("is closed, and the orders say cut no: cutter.sh CLOSED state=no-branch (cut again)" in told, word == "closed" and bool(orders))
+        failed = self.fixture("accept-failed.out")  # (a revert that waits is taken again at the next tick; one that could not be made is told)
+        for said, code, word, told in (("WAIT revert state=unanswered: x", 11, "none", None), ("CANNOT revert state=conflict: x", 2, "accept:3f2a9c1d0b7e failed", "its revert could not be made")):
+            with self.subTest(revert=said):
+                _, calls, journal, sentences = self.step(failed, revert=(said, code))
+                self.assertEqual((len(calls), journal), (1, word))
+                self.assertIn(told, sentences) if told else self.assertEqual(sentences, "")
+
+    def test_a_tick_that_fails_is_told_whatever_older_orders_say(self):
+        # (a tick that fails reads no orders: those beside it may be an older tick's, whose « paused » was lifted since)
+        failing = self.fixture("tick.out")
+        for line in (failing, failing + self.fixture("accept.out") + self.fixture("sync.out")):
+            code, calls, journal, told = self.step(line, {"paused": "yes"}, role_reviewer=self.reviewed(), publish=("OPENED sync: x", 0))
+            self.assertEqual((code, calls, journal), (0, [], "tick:1765500000 told"), "and nothing else while paused")
+            self.assertIn("CANNOT docker: Docker does not answer", told)
 
     def test_nothing_is_published_without_the_checks_pass_of_this_very_digest_and_the_reviewers(self):
         accept, review = self.fixture("accept.out"), ["role", "reviewer", "--project", self.P, "--commit", self.C]
@@ -42434,6 +42463,10 @@ sys.exit(code)
         for result, calls in (("pass", [["publish", "--project", self.P, "--sha", self.C]]), ("fail", []), ("cannot", [])):
             with self.subTest(no_pr=result):
                 self.assertEqual(self.step(line + note % (result, "ok"), publish=opened)[1], calls)
+        self.assertEqual(self.step(line + note % ("pass", "ok"), digest="0" * 64, publish=opened)[1:3], ([], "none"), "a word of another digest's check")
+        for name in ("publish-no-pr.out", "publish-ready.out"):
+            _, calls, journal, told = self.step(self.fixture(name) + note % ("pass", "ok"), {"publish": "no"}, publish=opened)
+            self.assertEqual((calls, journal.split(" ")[1], "the orders say publish no" in told), ([], "told", True), name)
 
     def test_a_check_not_proven_is_told_with_its_command_whole(self):
         tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
@@ -42479,6 +42512,7 @@ sys.exit(code)
         for orders, taken in (({}, False), ({"pin": "yes"}, True)):
             _, _, journal, told = self.step(self.fixture("pin.out"), orders, role_pin_reader=(safe, 0))
             self.assertEqual((journal, "ready to take" in told, "says safe (none)" in told), ("pin:advised:2cde1a046ebf told", taken, True))
+            self.assertNotIn("?", told, "every sentence of its own in printable ASCII")
         _, calls, journal, _ = self.step(self.fixture("pin.out"), role_pin_reader=(safe.replace(to, "a" * 40), 0))
         self.assertEqual((len(calls), journal), (1, "pin:advised:2cde1a046ebf failed"), "an answer on other commits")
         _, calls, journal, told = self.step(self.fixture("pin.out").replace(f" to={to}", ""))
@@ -43415,6 +43449,17 @@ sys.exit(int(os.environ.get("FAKE_AI_CODE", "0")))
         self.assertEqual(self.go(self.P, "--digest", digest, signedout=True, more=orders)[0], 0)
         self.assertEqual(spell.read_text(), f"1 1 {digest} role\n", "no role ran: their AI is not said to run again")
         self.assertNotIn("RUNS AGAIN", self.file("replies"))
+        # (a failure a day or more after the last is another spell's: told, and counted from one; within the day it is the same)
+        failing = role.read_text()
+        role.write_text('echo "spell=${HIVE_CONTROLLER_AI_SPELL:-}" >> "$FAKE/spells"\n' + failing)
+        for ago, count, told in ((86400 + 60, 1, 2), (40000, 6, 2)):
+            spell.write_text(f"5 {int(time.time()) - ago} {digest} role\n")
+            self.assertEqual(self.go(self.P, "--digest", digest, signedout=True)[0], 0)
+            self.assertRegex(spell.read_text(), rf"^{count} [0-9]+ {digest} role\n$")
+            self.assertEqual(self.file("replies").count("a role's AI FAILED:"), told, ago)
+        self.assertEqual((self.tmp / "spells").read_text().split(), ["spell=", "spell=1"])
+        (self.dir / "bee-ruche__toy.role-failures").unlink()
+        spell.write_text(f"1 1 {digest} role\n")
         role.write_text('echo "ok cutter:backlog" >> "$HOME/.hive/controller/bee-ruche__toy.role-ai-failed"; echo "ROLE cutter outcome=nothing pr=null codes=none"\n')
         self.assertEqual(self.go(self.P, "--digest", digest, signedout=True)[0], 0)
         self.assertFalse(spell.exists())
