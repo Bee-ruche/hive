@@ -307,7 +307,7 @@ class TestThePlayContainers(unittest.TestCase):
         manifest = {**MANIFEST, "answer_bytes": 1 << 20}
         self.assertGreaterEqual(tests.results_megabytes(manifest, 1000, 0) << 20, 1000 * ((1 << 20) + 1024))
         self.assertGreaterEqual(tests.results_megabytes(MANIFEST, 0, 50000) << 20, 50000 * 40 + tests.COVERAGE_BYTES)
-        self.assertGreaterEqual(tests.results_files({**MANIFEST, "cases_most": 20000}, 20000), 3 * 20000 + 2 * MANIFEST["jobs"] + 1,
+        self.assertGreaterEqual(tests.results_files({**MANIFEST, "cases_most": 20000}, 20000), 3 * 20000 + 3 * MANIFEST["jobs"] + 1,
                                 "three files a case, and the shards' own, whatever the number of cases")
 
 
@@ -412,7 +412,8 @@ int main(void)
         """The play runs the kind's tools through the runner, their arguments after « -- »: each reaches the program as it
         is given (one that begins with a dash, one with a space, a second « -- », one with an « = »), after its own path,
         and none of them is taken for the environment, which the NAME=VALUE before « -- » alone make. Without « -- », the
-        program is given no argument (a built program's case)."""
+        program is given no argument, and is named « run », not by its path (a built program's case: the library's and a
+        mutant's are named the same)."""
         (self.tmp / "args.c").write_text(
             "#include <stdio.h>\n#include <stdlib.h>\n"
             "int main(int argc, char **argv) {\n"
@@ -429,7 +430,7 @@ int main(void)
                          [str(program).encode(), *(word.encode() for word in given), b"ONLY=given", b"X=-"])
         said = self.call("", 5, program, "61000", "ONLY=given")
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
-        self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1], [str(program).encode(), b"ONLY=given", b"X=-"])
+        self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1], [b"run", b"ONLY=given", b"X=-"])
 
     def test_the_containers_own_hard_limits_are_kept(self):
         """The judges' containers give a hard bound of 256 MB on a file (container.Docker.BOUNDS): the runner keeps to it."""
@@ -683,17 +684,31 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertGreaterEqual(report["left_out_tip"], 1, report)
 
     def test_a_runner_that_fails_on_a_mutant_names_it_and_its_case(self):
-        """A play whose runner fails on a mutant's run (here the file of its answer cannot be made) fails, and its words
-        name the mutant and the case: where a case of the tip's does it, the architect knows which one to take out."""
+        """A play whose runner fails on a mutant's run (here the file of its answer cannot be made, at the second run of a
+        mutant that answers otherwise) fails, and its words name the mutant and the case: where a case of the tip's does
+        it, the architect knows which one to take out."""
         def launch(steps, command, mounts, *rest, **named):
             if command[2] == "play":
-                os.makedirs(os.path.join(next(host for host, target, _ in mounts if target == "/work"), "s0", "1"))
+                os.makedirs(os.path.join(next(host for host, target, _ in mounts if target == "/work"), "s0", "2"))
             return launch_here(steps, command, mounts, *rest, **named)
         with mock.patch.object(tests, "LAUNCH", launch):
             code, report = self.judge(itself=True)
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
-        self.assertRegex(report["reason"], r"the runner failed on mutant [0-9]+, on the case numbered 0 \(from 0, in the order of the cases' names\)")
+        self.assertRegex(report["reason"], r"the runner failed on mutant [0-9]+, on the case numbered [0-9]+ \(from 0, in the order of the cases' names\)")
         self.assertIn("a shard of the mutants' play did not end", report["reason"])
+
+    def test_a_case_whose_answer_shows_who_runs_the_library_is_refused(self):
+        """Each shard of mutants runs as a user of its own, with a HOME and a TMPDIR of its own: an answer that shows one of
+        them would differ from the library's for every mutant, whatever its mutation. Each shard's control, the library
+        unmutated and run as a mutant is, shows such a case: it is refused, and at the tip it is the tip's fault."""
+        tip = self.library_with("shows", "", "    if (size == 1 && text[0] == '~') {\n        const char *home = getenv(\"HOME\");\n"
+                                "        *value = home[strlen(home) - 1];\n        return CALC_OK;\n    }\n",
+                                includes="#include <stdlib.h>\n#include <string.h>\n")
+        self.refused("home", case("~", "48\n"), "the library does not answer its input the same way when it is run as its mutants are", tip=tip)
+        (tip / "cases/home.case").write_bytes(case("~", "48\n"))
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+        self.assertIn("the tip's case home: the library does not answer its input the same way when it is run as its mutants are", report["reason"])
 
     def test_a_tip_case_whose_answer_is_not_the_librarys_is_the_tips_fault(self):
         (self.tip / "cases/add.case").write_bytes(case("1+2", "4\n"))

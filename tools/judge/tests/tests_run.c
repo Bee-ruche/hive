@@ -18,7 +18,7 @@
      tests_run UID SECONDS FILE_BYTES MEMORY_BYTES INPUT OUTPUT SCRATCH PROGRAM [NAME=VALUE ...] [-- ARGUMENT ...]
 
    (ARGUMENTs, after « -- »: the program's own, for the kind's tools that the play runs as a user of their own, as it
-   runs a built program: gcov, gcov-tool, cat. A built program is given none.)
+   runs a built program: gcov, gcov-tool, cat. A built program is given none, and is named « run », not by its path.)
 
    Run as root (the play containers, which hold no capability but SETUID and SETGID), the program runs as UID, with no
    group, no capability, the umask 077, and no environment but the NAME=VALUE given and TMPDIR and HOME at SCRATCH (a
@@ -389,10 +389,13 @@ int main(int argc, char **argv)
             environment[count++] = argv[at];
         environment[count] = NULL;
         {
+            /* A built program is named « run », whatever its file (the library's, a mutant's, the sanitizers' build's):
+               an answer that shows its name is the same from each. A tool of the kind's keeps its own path. */
+            static char name[] = "run";
             char *arguments[256];
-            int given_count = 0;
-            arguments[given_count++] = argv[8];
-            if (at < argc && strcmp(argv[at], "--") == 0)
+            int given_count = 0, tool = at < argc && strcmp(argv[at], "--") == 0;
+            arguments[given_count++] = tool ? argv[8] : name;
+            if (tool)
                 for (at++; at < argc && given_count < 255; at++)
                     arguments[given_count++] = argv[at];
             arguments[given_count] = NULL;

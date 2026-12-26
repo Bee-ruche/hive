@@ -797,8 +797,8 @@ def inputs_folder(steps, numbered):
 
 def results_files(manifest, cases):
     """What one play container may make for the host: three files a case (its answer, its two lists of words), gcov's
-    JSON for each file of the library, two files a shard, a few more."""
-    return 3 * cases + len(manifest["library"]) + 2 * manifest["jobs"] + 256
+    JSON for each file of the library, three files a shard, a few more."""
+    return 3 * cases + len(manifest["library"]) + 3 * manifest["jobs"] + 256
 
 
 def results_megabytes(manifest, cases, mutants):
@@ -820,6 +820,8 @@ ENDED_TEXT = r"(exit:[0-9]{1,3}|signal:[0-9]{1,2}|steps|long)"
 # one input (unstable).
 OUTCOME = re.compile(rf"none {NUMBER_TEXT}|kill {NUMBER_TEXT} {NUMBER_TEXT} {ENDED_TEXT}|(clock|oom|killed|unstable|setup) {NUMBER_TEXT} {NUMBER_TEXT}")
 LEFT_OUT = ("clock", "oom", "killed", "unstable")
+# One line of a shard's control: a case it did not answer as the library's own run did, and how its run there ended.
+CONTROL = re.compile(rf"{NUMBER_TEXT} (exit:[0-9]{{1,3}}|signal:[0-9]{{1,2}}|steps|long|clock|oom|killed|setup)")
 
 
 def ended(words, blame, what):
@@ -847,7 +849,8 @@ def by_reference(answers):
 
 def read_play(results, numbers, played, library, manifest, blame, sanitize=False):
     """What one play container left: {case number: Played}, (lines, branches) of its coverage (or, where the play could not measure it, its words why),
-    {mutant: (outcome, case number or None, how its killing run ended or None)}. Anything missing or ill-formed is
+    {mutant: (outcome, case number or None, how its killing run ended or None)}, {case number: how the control's run
+    ended} for each case a shard's control did not answer as the library's own run did. Anything missing or ill-formed is
     `blame`'s: the container is the kind's own commands."""
     def left(relative, most):
         try:
@@ -898,7 +901,14 @@ def read_play(results, numbers, played, library, manifest, blame, sanitize=False
                 outcomes[int(said.group(6))] = (said.group(5), int(said.group(7)), None)
     if said_lines != len(played) or sorted(outcomes) != sorted(played) or any(case is not None and case not in numbers for _, case, _ in outcomes.values()):
         raise blame("the play's outcomes are not one for each mutant played")
-    return answers, (lines, branches) if fault is None else plain(fault, 300), outcomes
+    controls = {}
+    for shard in range(manifest["jobs"]):
+        for line in need(f"control{shard}", 1 << 20).decode("ascii", "replace").splitlines():
+            said = CONTROL.fullmatch(line)
+            if said is None or int(said.group(1)) not in numbers:
+                raise blame("the play wrote a word of a control's that is not well formed")
+            controls.setdefault(int(said.group(1)), said.group(2))
+    return answers, (lines, branches) if fault is None else plain(fault, 300), outcomes, controls
 
 
 def driver_and_library_sources(tip, manifest, steps):
@@ -1023,7 +1033,7 @@ def judge(args, work):
         build(steps, sources, plan, kind, built, manifest, "the build of the library and its mutants",
               None if bugs is None else "and-reported", references)
         try:
-            binaries(built, manifest, ("plain", "runner") + (() if bugs is None else ("reported",)) + (REFERENCES if references else ()))
+            binaries(built, manifest, ("plain", "runner", "control") + (() if bugs is None else ("reported",)) + (REFERENCES if references else ()))
             stillborn = {n for n in range(len(made)) if read_output(built, f"m/{n}.stillborn", 0) is not None}
             living = [n for n in range(len(made)) if n not in stillborn]
             if any(not os.path.isfile(os.path.join(built, "m", str(n))) for n in living):
@@ -1037,8 +1047,8 @@ def judge(args, work):
         STATE["step"] = 4
         numbers = list(range(len(cases)))
         started = time.monotonic()
-        tip_answers, tip_cover, tip_outcomes = play(steps, sources, plan, built, kind, manifest, numbers,
-                                                    [given for _, given, _, _ in cases], living, TipFault, "the tip's cases")
+        tip_answers, tip_cover, tip_outcomes, tip_controls = play(steps, sources, plan, built, kind, manifest, numbers,
+                                                                  [given for _, given, _, _ in cases], living, TipFault, "the tip's cases")
         STATE["seconds"]["tip_play"] = round(time.monotonic() - started, 1)
         for number, (name, _, status, answer) in enumerate(cases):
             ran = tip_answers[number]
@@ -1053,6 +1063,8 @@ def judge(args, work):
         # A mutant whose run the clock or the memory bound ended, or that answered one input two ways, is left out of
         # every count, the candidate's too: neither a kill, nor a fault of the tip's.
         no_setup(tip_outcomes, TipFault, "the tip's case")
+        for at, word in sorted(tip_controls.items()):
+            control_differs(word, TipFault, TipFault, f"the tip's case {cases[at][0]}")
         left_out = {mutant for mutant, (outcome, _, _) in tip_outcomes.items() if outcome in LEFT_OUT}
         killed = {mutant for mutant, (outcome, _, _) in tip_outcomes.items() if outcome == "kill"}
         survivors = [mutant for mutant in living if mutant not in killed and mutant not in left_out]
@@ -1069,8 +1081,8 @@ def judge(args, work):
         STATE["step"] = 5
         number = len(cases)
         started = time.monotonic()
-        new_answers, new_cover, new_outcomes = play(steps, sources, plan, built, kind, manifest, [number], [new[0]], survivors,
-                                                    JudgeError, "the candidate's case", sanitize=True)
+        new_answers, new_cover, new_outcomes, new_controls = play(steps, sources, plan, built, kind, manifest, [number], [new[0]], survivors,
+                                                                  JudgeError, "the candidate's case", sanitize=True)
         STATE["seconds"]["new_play"] = round(time.monotonic() - started, 1)
     STATE["step"] = 6
     ran = new_answers[number]
@@ -1111,6 +1123,8 @@ def judge(args, work):
         raise Refusal(f"{path}: it covers, in no function, the manifest's floor ({manifest['floor']}) of new lines or of new "
                       f"branches (at most {figures['new_lines']} lines, {figures['new_branches']} branches)")
     no_setup(new_outcomes, JudgeError, "the candidate's case")
+    if number in new_controls:
+        control_differs(new_controls[number], JudgeError, Refusal, path)
     figures["killed_new"] = sum(1 for outcome, _, _ in new_outcomes.values() if outcome == "kill")
     figures["killed_new_by_steps"] = sum(1 for _, _, how in new_outcomes.values() if how == "steps")
     figures["left_out_new"] = sum(1 for outcome, _, _ in new_outcomes.values() if outcome in LEFT_OUT)
@@ -1358,6 +1372,17 @@ def library_ran(ran, machine, unstable, what):
             raise machine(f"{what}: the library's run on its input {end_words(word)}" + (" (a failure to judge)" if machine is JudgeError else ""))
     if ran.again != ran.how or not ran.same:
         raise unstable(f"{what}: the library does not answer its input the same way twice")
+
+
+def control_differs(word, machine, other, what):
+    """A case that a shard's control (the library unmutated, linked as a mutant is and run as that shard's user) did not
+    answer as the library's own run did; `word`: how the control's run ended. Such an answer shows who runs the library, or
+    from where (its user, its HOME, its TMPDIR), or how it was linked: every mutant would seem killed by it, whatever its
+    mutation. Ended by the machine, it is `machine`'s; otherwise `other`'s (the case refused, or the tip at fault)."""
+    if word in NO_ANSWER:
+        raise machine(f"{what}: the library's run as a mutant is run, on its input, {end_words(word)}" + (" (a failure to judge)" if machine is JudgeError else ""))
+    raise other(f"{what}: the library does not answer its input the same way when it is run as its mutants are (as another user, with "
+                "another HOME and TMPDIR): no kill can be told on such a case")
 
 
 def no_setup(outcomes, blame, where):

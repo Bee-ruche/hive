@@ -171,6 +171,8 @@ build() {
         : > "$OUT/built"
         return 0
     fi
+    # The library once more, unmutated and linked as a mutant is (l): the control each shard of a play runs first.
+    gcc -s "$OUT"/d/*.o "$OUT"/l/*.o "$OUT/steps.o" -o "$OUT/control"
     if sanitized > /dev/null 2>&1; then
         :
     else
@@ -326,9 +328,10 @@ counters() {
 }
 
 failed() {
-    # failed MUTANT CASE: the runner failed on this run of a mutant's (it could not end what the run left, or keep its
-    # answer). Said with the mutant and the case, so that the case can be found and taken out of the tip; the play fails.
-    echo "the runner failed on mutant $1, on the case numbered $2 (from 0, in the order of the cases' names)" >&2
+    # failed WHAT CASE: the runner failed on this run of a shard's, a mutant's or the control's (it could not end what the
+    # run left, or keep its answer). Said with the mutant and the case, so that the case can be found and taken out of
+    # the tip; the play fails.
+    echo "the runner failed on $1, on the case numbered $2 (from 0, in the order of the cases' names)" >&2
     exit 3
 }
 
@@ -344,10 +347,19 @@ play_shard() {
     mkdir -p "$out"
     mkdir -m 777 "$WORK/t$uid"
     : > "$RESULTS/kills$shard"
+    # The control first: the library unmutated, linked as a mutant is, once on each case as this shard's user. Where it
+    # does not answer as the library's own run did, another answer of a mutant's there would say nothing of its mutation:
+    # said to the host (control<shard>: the case, the control's word), which refuses the case.
+    : > "$RESULTS/control$shard"
+    for c in $LIST; do
+        first=$(run "$uid" "$BIN/control" "$CASES/c$c.in" "$out/1") || failed "the control" "$c"
+        read -r expected < "$RESULTS/p/c$c.st"
+        [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out" || echo "$c $first" >> "$RESULTS/control$shard"
+    done
     while read -r id; do
         said="none $id"
         for c in $LIST; do
-            first=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/1") || failed "$id" "$c"
+            first=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/1") || failed "mutant $id" "$c"
             case "$first" in clock | oom | killed | setup) said="$first $id $c"; break ;; esac
             read -r expected < "$RESULTS/p/c$c.st"
             if [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out"; then
@@ -355,7 +367,7 @@ play_shard() {
             fi
             said="kill $id $c $first"
             for again in 2 3; do
-                word=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/$again") || failed "$id" "$c"
+                word=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/$again") || failed "mutant $id" "$c"
                 case "$word" in
                     clock | oom | killed | setup) said="$word $id $c"; break ;;
                 esac

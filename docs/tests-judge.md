@@ -175,6 +175,9 @@ one. What could still differ between two plays is the outcome of one run; the ki
   memory bound ended, on a tip's case or on the candidate's, is **left out**: neither a kill, nor a survivor, nor a
   fault of the tip's (`left_out_tip`, `left_out_new`). Left out on a tip's case, it is not played on the candidate's;
   left out on the candidate's, it is no kill of the candidate's. The library itself must be stable for any of this.
+- **A kill is the mutation's doing.** Each shard of mutants first plays a control: the library unmutated, linked as a
+  mutant is, as that shard's user, once on each case. A case the control does not answer as the library's own run did
+  (its answer shows its user, its `HOME` or its `TMPDIR`) is refused; a tip's case, the tip's fault.
 - **Each run is alone.** No argument and no environment but the one the kind gives (gcov's folder, the sanitizers'
   options, a `TMPDIR` and `HOME` of its own), the umask 077, its address space bounded (a mutant that allocates without
   end fails to allocate, the same each time), its stack 8 MB whatever the machine gives its own programs (a recursion ends at
