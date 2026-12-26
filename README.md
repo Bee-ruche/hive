@@ -62,7 +62,9 @@ First read [docs/start.md](docs/start.md), "Four worries, answered first": stran
 Work for the hive on Bee-ruche/blackboxBee with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
 ```
 
-For another project, put its `owner/name` in place of `Bee-ruche/blackboxBee`.
+For another project, put its `owner/name` in place of `Bee-ruche/blackboxBee`. A members-only project answers only
+the accounts it invites, and your assistant cannot tell beforehand: [docs/join.md](docs/join.md), "The limits of
+this way, today", says how to check first.
 
 > **Before you paste the line:**
 > - **Consent.** Pasting it is your consent to one task and nothing more.

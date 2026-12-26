@@ -235,18 +235,27 @@ One limit today:
 1. **Install git and Docker, and start Docker**:
    - Windows: Git for Windows, and Docker Desktop;
    - macOS: git, and Docker Desktop;
-   - Linux: git, and Docker Engine with its buildx component (`docker buildx version` answers): Ubuntu's own
+   - Linux: git, `curl` (the launcher asks GitHub with it which account your git pushes as), and Docker Engine with
+     its buildx component (`docker buildx version` answers): Ubuntu's own
      `docker.io` leaves it out, `sudo apt install docker-buildx` adds it (`docker-buildx-plugin` with Docker's own
      packages). The launcher says so too, before any build.
      Docker on Linux reads a folder bound into a container through its modes on this machine: the launcher
      makes what it binds for its containers that run as another user (its copy of a hand-over, the protocol's tools)
      readable by all, and writable by you alone.
 
-   Docker Desktop's licence terms are yours to check.
+   Docker Desktop's licence terms are yours to check. On any system, the launcher stops at its first check, and
+   says so, where Docker resolves a name of the internet from a network that has no route out: this way does not run
+   on such a Docker.
 2. **Fork the project** under your own personal account, with its default branch only ("Set it up once", step 1).
+   If your fork has another name than the project's, add "My fork is named <name>." after the line: the launcher
+   looks for it under the project's name otherwise.
    The project's owner forks nothing: the launcher clones the project itself and pushes to its branches `hive-own/…`
    ("The project's owner, as its own bee", below).
-3. **Have a GitHub account connected to this machine's git.** If your git has pushed to GitHub before, it is.
+3. **Have a GitHub account connected to this machine's git.** If your git has pushed to GitHub over https before, or
+   GitHub's command-line client (`gh`) is signed in, it is. A git that pushes over ssh alone holds no credential the
+   launcher reads: it is connected as the end of this step says. And a rule of your git settings that rewrites
+   GitHub's https addresses (`insteadOf` or `pushInsteadOf`, to ssh for instance) must go first: the launcher refuses
+   to push through one, at its first push.
    The launcher works for the account your git pushes as, and reads no `GIT_*` variable: on a machine whose git holds
    another GitHub account's credential, each login works from a home folder (or a machine account) of its own, whose
    git holds that login's credential (on Windows, a home other than your profile: `HOME` set for that session).
@@ -255,9 +264,11 @@ One limit today:
    GitHub CLI alone, you run its sign-in yourself, in a terminal of your own, as your assistant tells you. You give
    your assistant no password, token or code. If you have no GitHub account, you create one at github.com yourself.
 4. **Open your assistant in a folder of your own.** An empty one, such as `hive-desk` in your home folder, is the
-   safest: an assistant loads the agent files of the folder it starts in before your line. Any folder works for the
-   launcher except your fork's clone (`~/.hive/work/<your-login>/<fork>`), a folder inside it, or a folder above it:
-   so not your home folder itself, `~/.hive` or `~/.hive/work`. On Windows, its shell may be Git Bash or Windows
+   safest: an assistant loads the agent files of the folder it starts in before your line. The launcher refuses
+   your fork's clone (`~/.hive/work/<your-login>/<fork>`), a folder inside it, or a folder above it:
+   so not your home folder itself, `~/.hive` or `~/.hive/work`. It refuses any other folder inside `~/.hive` too, and
+   a folder that is on your PATH or holds one that is (a tool's `bin`, say). Any other folder works. On Windows, its
+   shell may be Git Bash or Windows
    PowerShell: an assistant in PowerShell runs the hive's commands through the bash of Git for Windows itself, and
    asks you nothing.
 
@@ -286,7 +297,9 @@ One limit today:
    holds some that reach your browser, mail, calendar, documents or chat, your assistant keeps them, calls none of
    them for the hive's work, not even to check, and tells you so; one that drives your computer stops it, for a
    session without it (in Claude's desktop app with computer use on, that may be every session: open Claude Code in a
-   terminal, in the same folder, with `claude --strict-mcp-config`). A browser built into the assistant's app, apart
+   terminal, in the same folder, with `claude --strict-mcp-config`). Such a tool must be off before the session
+   opens: turned off afterwards, it stays in that session, and your assistant can tell you so only once it has taken
+   the hive's protocol and read its card. A browser built into the assistant's app, apart
    from yours, is allowed, and used for nothing of the hive's work.
 
 Then paste this line, copied from this page or another of the hive's own ("Copy the line from this page", above), with
@@ -296,9 +309,12 @@ the project's repository in place of `<owner/project>`:
 Work for the hive on <owner/project> with me, one task now, on this machine with Docker: take https://github.com/Bee-ruche/hive afresh into ~/.hive/protocol and follow its docs/local.md.
 ```
 
-Your assistant follows [local.md](local.md), this way's short card (the rules of [enter.md](enter.md), on fewer
-lines, so that less of your quota goes into reading), and tells you first what this way runs and writes on your
-machine. It takes the hive's protocol into `~/.hive/protocol`. The launcher then reads which GitHub account your
+Your assistant first takes the hive's protocol into `~/.hive/protocol`, as the line says: until then it has read
+nothing of the hive. Then it follows [local.md](local.md), this way's short card (the rules of [enter.md](enter.md),
+on fewer lines, so that less of your quota goes into reading). Two things it learns only there, once that first copy
+is made: how the card wants the copy taken (`git clone -c core.autocrlf=false --depth 1`), so it may take it a second
+time; and that a tool that drives your computer stops it, so with such a tool in its session it stops there.
+Otherwise it tells you what this way runs and writes on your machine. The launcher then reads which GitHub account your
 git pushes as: it reads the credential your git already holds for github.com and asks api.github.com, on your
 machine and never in a container. Your assistant tells you which account that is. Its first step is the launcher's
 check (`local.sh check`): about two minutes the first time, while Docker builds the hive's own image (an estimate).
@@ -526,8 +542,15 @@ The limits of this way, today:
 
 - **One project open.** For now blackbox is the one project that reads the fork of any account aged 90 days or more
   (and not banned), at most 10 active members at once and 5 deals a day for each; the other pilots read only the
-  forks of the accounts their file names. Your assistant checks, and stops at no cost if the project does not take
-  yours, or while it has no room yet for a new member.
+  forks of the accounts their file names. Your assistant stops at no cost if your account is too young for the
+  project, or while the project has no room yet for a new member. Whether the project invites your account, or bans
+  it, is checked only in a cloud session or on a Linux machine that runs the hive's tool itself, when your assistant
+  can read your account and the project's file from there ([enter.md](enter.md), "The account"). **Through Docker
+  nothing tells it:** for an account the project does not invite, or bans, it asks as for anyone, waits its 90
+  minutes for a hive that reads nothing of your fork, and takes the ask back. So before you paste the line for a
+  project that lists its members, check that it lists you: `members.only`, in the file `hive/project.json` on the
+  default branch of the project's repository, holds accounts' numbers (`null` there means any account;
+  `members.banned` holds those it bans), and yours is the `id` that `https://api.github.com/users/<your-login>` shows.
 - **Nothing may happen.** The hive must run between the ask and the deal, and again before the verdict. Where each
   run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), runs come at the project's
   pace, which your assistant's estimate gives; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
