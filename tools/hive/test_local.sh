@@ -382,12 +382,13 @@ while [ $# -gt 0 ]; do
 done
 shift  # the image
 # As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
-# folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read.
+# folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read (but a
+# .git at its top, which the launcher never has that user enter: a tmpfs covers it, or the listing passes it by).
 case " ${full[*]} " in *" --user 65534:65534 "*)
   while IFS= read -r m; do
     src=$(printf '%s\n' "$m" | sed -n 's|^type=bind,source=\([^,]*\),.*|\1|p')
     [ -n "$src" ] && [ -e "$src" ] || continue
-    if [ -n "$(find "$src" \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) 2>/dev/null | head -n 1)" ]; then
+    if [ -n "$(find "$src" -path "$src/.git" -prune -o \( \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) \) -print 2>/dev/null | head -n 1)" ]; then
       echo "stub docker: permission denied: $src is not readable by 65534 (native Linux Docker reads it through its modes)" >&2; exit 126
     fi
   done < "$S/mounts" ;;
@@ -462,6 +463,9 @@ case "$role" in
       mkdir -p "$(dirname "$work/${STUB_SANDBOX_LINK%%=>*}")" && rm -rf "$work/${STUB_SANDBOX_LINK%%=>*}" && ln -s "${STUB_SANDBOX_LINK#*=>}" "$work/${STUB_SANDBOX_LINK%%=>*}"
     fi
     [ -z "${STUB_SANDBOX_FIFO:-}" ] || mkfifo "$work/$STUB_SANDBOX_FIFO"
+    # (An entry the command renames, « <path>=><path> », as it could under another spelling of its name where the disk
+    # folds case: STUB_SANDBOX_MOVES.)
+    [ -z "${STUB_SANDBOX_MOVES:-}" ] || mv "$work/${STUB_SANDBOX_MOVES%%=>*}" "$work/${STUB_SANDBOX_MOVES#*=>}"
     # (A command that runs on, STUB_SANDBOX_SLEEP: a container of its name and labels, as docker ps and inspect see it.)
     # (STUB_CLIENT_WAITS with it: the client ignores TERM and ends only once its container is removed, as Docker's own
     # does; it says so in client-saw-removal.)
@@ -532,18 +536,18 @@ case "$role" in
       words+=("$w")
     done
     "${words[@]}"; code=$?
-    (cd "$work" && stat -c '%a %n' .git .git/HEAD bee bee/sandbox bee/sandbox/Dockerfile) > "$S/modes.opened.$who" 2>/dev/null
+    (cd "$work" && stat -c '%a %n' . .git .git/HEAD bee bee/sandbox bee/sandbox/Dockerfile) > "$S/modes.opened.$who" 2>/dev/null
     exit "$code" ;;
   links)
-    # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word), run
-    # here by this machine's python3 on the place mounted at /work.
+    # The tool's image lists the clone: the launcher's own script (local.sh LINKS_PY, the command's fourth word, the
+    # root's guarded names after it), run here by this machine's python3 on the place mounted at /work.
     [ -z "${STUB_LINKS_FAIL:-}" ] || exit 1
-    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the listing is not the launcher's script" >&2; exit 125; }
+    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -gt 4 ] || { echo "stub docker: the listing is not the launcher's script" >&2; exit 125; }
     work=$(source_of /work)
     protocol=$(source_of /hive/protocol/tools/hive)  # (the hive's names of agents' files, read from hive.py there)
     [ -n "$protocol" ] || { echo "stub docker: the listing has no protocol's tools" >&2; exit 125; }
     script="${4//b\"\/work\/\"/b\"$work/\"}"
-    exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
+    exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" "${@:5}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -2305,8 +2309,9 @@ modes_of() { (cd "$CLONE" && stat -c '%a %n' "$@" | tr '\n' ','); }
 opened_scene() {
   chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"; mkdir -p "$CLONE/open-me/shut/below" "$CLONE/open-me/sticky"
   echo x > "$CLONE/open-me/file"; echo x > "$CLONE/open-me/shut/below/file"
-  chmod 644 "$CLONE/open-me/file" "$CLONE/open-me/shut/below/file" "$CLONE/bee/sandbox/Dockerfile" "$CLONE/.git/HEAD"
-  chmod 755 "$CLONE/open-me" "$CLONE/bee" "$CLONE/bee/sandbox" "$CLONE/.git"; chmod 1777 "$CLONE/open-me/sticky"
+  chmod 644 "$CLONE/open-me/file" "$CLONE/open-me/shut/below/file" "$CLONE/.git/HEAD"
+  chmod 755 "$CLONE/open-me" "$CLONE/bee" "$CLONE/.git" "$CLONE"; chmod 1777 "$CLONE/open-me/sticky"
+  chmod 777 "$CLONE/bee/sandbox"; chmod 666 "$CLONE/bee/sandbox/Dockerfile"  # (as this machine makes them: shown open to all)
   chmod 000 "$CLONE/open-me/shut/below" "$CLONE/open-me/shut"
 }
 printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -2315,16 +2320,20 @@ STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_MAKES=open-me/made 
 check "Windows, the clone shown as root's: opened as root before the command, as the sandbox's user after it, with no network" eval \
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] \
    && [ "$(grep -c "^run --rm --init --read-only --cap-drop ALL .* --name hive-opened-[0-9]*-[0-9]* --network none --label hive.role=opened --label hive.install=[0-9a-f]\{32\} --user " "$STUB_DIR/calls")" -eq 2 ]'
-check "Windows: each opening looks for what its own user holds, and sees the clone with an empty .git, nothing else" eval \
-  '(for who in 0 65534; do grep -A1 -x -- -user "$STUB_DIR/argv.opened.$who" | grep -qx "$who" && [ "$(wc -l < "$STUB_DIR/mounts.opened.$who")" -eq 2 ] \
-     && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$STUB_DIR/mounts.opened.$who" && grep -qx "type=bind,source=.*,target=/work" "$STUB_DIR/mounts.opened.$who" || exit 1; done)'
+check "Windows: each opening looks for what its own user holds; the sandbox's user sees the clone with an empty .git, root the clone's own, to set its mode, nothing else" eval \
+  '(for who in 0 65534; do grep -A1 -x -- -user "$STUB_DIR/argv.opened.$who" | grep -qx "$who" && grep -qx "type=bind,source=.*,target=/work" "$STUB_DIR/mounts.opened.$who" || exit 1; done) \
+   && [ "$(wc -l < "$STUB_DIR/mounts.opened.65534")" -eq 2 ] && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$STUB_DIR/mounts.opened.65534" \
+   && [ "$(wc -l < "$STUB_DIR/mounts.opened.0")" -eq 1 ]'
+check "Windows: the sandbox's own view of .git is given the mode a .git has, its binds below it reached though the clone's .git is root's alone" eval \
+  'grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=67108864,tmpfs-mode=0755" "$STUB_DIR/mounts.sandbox" && grep -qx "type=bind,source=$CLONE/.git/HEAD,target=/work/.git/HEAD,readonly" "$STUB_DIR/mounts.sandbox"'
 check "Windows: folders and files opened, one below a folder nobody could enter too, a sticky bit gone" eval \
   '[ "$(modes_of open-me open-me/file open-me/sticky open-me/shut open-me/shut/below open-me/shut/below/file)" = "777 open-me,666 open-me/file,777 open-me/sticky,777 open-me/shut,777 open-me/shut/below,666 open-me/shut/below/file," ]'
 check "Windows: what the command made is opened after it" eval '[ "$(modes_of open-me/made)" = "777 open-me/made," ]'
-check "Windows: .git and the guarded names keep their modes, and root's pass leaves them out whatever their case; the other, .git alone" eval \
-  '[ "$(tr "\n" , < "$STUB_DIR/modes.opened.0")" = "755 .git,644 .git/HEAD,755 bee,755 bee/sandbox,644 bee/sandbox/Dockerfile," ] \
+check "Windows, root's pass: the clone's root left open to all with its sticky bit, .git root's alone and not entered, the guarded names and what they hold with no write right for others, never opened, whatever their case; the other pass, .git alone" eval \
+  '[ "$(tr "\n" , < "$STUB_DIR/modes.opened.0")" = "1777 .,700 .git,644 .git/HEAD,755 bee,755 bee/sandbox,644 bee/sandbox/Dockerfile," ] \
    && (for name in .git bee hive .github .gitignore .gitattributes .gitmodules .vscode CLAUDE.md AGENTS.md; do grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.0" | grep -qxF "/work/$name" || exit 1; done) \
-   && [ "$(modes_of .git .git/HEAD)" = "755 .git,644 .git/HEAD," ] && [ "$(grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.65534" | tr "\n" ,)" = "-ipath,/work/.git," ]'
+   && grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.0" | grep -qxF "/work/bee/*" \
+   && [ "$(modes_of .git .git/HEAD)" = "700 .git,644 .git/HEAD," ] && [ "$(grep -A1 -x -- -ipath "$STUB_DIR/argv.opened.65534" | tr "\n" ,)" = "-ipath,/work/.git," ]'
 # (The clone stays as the case above left it, open: this stub refuses the sandbox a folder others cannot read.)
 STUB_OPENED_FAIL=1 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows: an opening that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
@@ -2338,7 +2347,7 @@ check "Windows: start first opens what an earlier command in the sandbox left as
   '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "opened 65534:65534," ] && [ "$(grep -n "^run .*hive.role=opened " "$STUB_DIR/calls" | cut -d: -f1)" -lt "$(grep -n "^run .*hive.role=tool " "$STUB_DIR/calls" | cut -d: -f1)" ]'
 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "Windows: next opens nothing" eval '[ "$CODE" -eq 0 ] && ran tool && [ -z "$(opened_calls)" ]'
-chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"
+chmod -R u+rwX "$CLONE/open-me" 2>/dev/null; rm -rf "$CLONE/open-me"; chmod 755 "$CLONE/.git" "$CLONE"
 # The sandbox's command from a file (--command-file), as an assistant whose shell is PowerShell writes it with a
 # single-quoted here-string: a BOM and a CRLF dropped, the CHECK line's fixed beginning taken off, and every byte of
 # the command, quotes curly or not, $( ), backquotes, '@, given to the sandbox's sh as one word.
@@ -3611,6 +3620,72 @@ echo "STARTED hive/work/toy-0001 at $CLIMBING" > "$HOME/.hive/started/Bee-ruche/
 launch "${SANDBOX[@]}"
 check "refused: a link of the tip's own that leads out of the clone (start refuses it; the launcher too)" eval 'refused 3 "$LINK_STOP (up)"'
 rm -f "$CLONE/up" "$CLONE/inlink" "$HOME/.hive/started/Bee-ruche/toy"
+# The names as the container lists them, held after the command: the disk Windows and macOS show folds case, and a
+# name answers there for another spelling of .git or of a guarded name. An entry that reads as .git and is not the
+# clone's own, at the root or in a folder (another case, a dot and a space after it, a code point HFS+ does not count),
+# or the clone's own .git gone from under its name: the clone moved aside whole. A name at the root that folds to a
+# guarded one and is spelled otherwise, or a guarded name the command was shown read-only that is there no more: a stop,
+# the start's record removed. A spelling the tip itself holds passes.
+DOT_GIT="the clone holds an entry that reads as .git and is not its own .git"
+for made in "deep/.git/hooks" ".Git/hooks" "deep/.GIT ./x" $'deep/.g\xe2\x80\x8cit/x'; do
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_SANDBOX_MAKES="$made" launch "${SANDBOX[@]}"
+  Q=$(quarantined)
+  check "the sandbox's command made an entry that reads as .git ($(printf '%s' "${made%/*}" | LC_ALL=C tr -c ' -~' '?')): the clone moved aside whole, said, the start's record removed" eval \
+    '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -e "$Q/clone/${made%/*}" ] && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] \
+     && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: $DOT_GIT (" \
+     && printf "%s\n" "$ERR" | grep -q "^hive: STOP: $DOT_GIT (.*): the clone was moved aside whole"'
+  unquarantine && rm -rf "$CLONE/deep" "$CLONE/.Git"
+done
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MOVES=".git=>moved-git" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the clone's own .git gone from under its name after the command: the clone moved aside whole, said" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/moved-git" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone.s own .git is not there under its name, as the tool.s image lists the clone; "'
+unquarantine && mv "$CLONE/moved-git" "$CLONE/.git"
+# (And after a command that was stopped: the next command, by the mark.)
+mkdir -p "$CLONE/deep/.git" "${PUT_BACK_MARK%/*}" && echo "made $BASE" > "$PUT_BACK_MARK"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "the mark of a stopped command, an entry that reads as .git left in a folder: the next command moves the clone aside whole, its tool not run" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ -d "$Q/clone/deep/.git" ] && ! ran tool && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (deep/.git); "'
+unquarantine && rm -rf "$CLONE/deep"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MAKES="Bee/sandbox" launch "${SANDBOX[@]}"
+check "the sandbox's command made a name at the root that folds to a guarded one and is spelled otherwise: a stop, the start's record removed" eval \
+  'refused 3 "STOP: the clone'"'"'s root holds a name that reads as the guarded name bee and is spelled otherwise (Bee)" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -d "$CLONE/.git" ]'
+rm -rf "$CLONE/Bee"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MOVES="bee=>eeb" launch "${SANDBOX[@]}"
+check "a guarded name the command was shown read-only, gone from the clone's root after it: a stop, the start's record removed" eval \
+  'refused 3 "STOP: the guarded name bee, which the sandbox'"'"'s command was shown read-only, is no more at the clone'"'"'s root under its name" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
+mv "$CLONE/eeb" "$CLONE/bee"
+git -C "$MAKER" checkout -q --detach "$BASE"
+echo x > "$MAKER/.GitAttributes" && git -C "$MAKER" add .GitAttributes && git -C "$MAKER" commit -q -m "a guarded name spelled otherwise"
+SPELLED=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/spelled"
+git -C "$MAKER" checkout -q --detach "$BASE"
+echo x > "$CLONE/.GitAttributes"
+echo "STARTED hive/work/toy-0001 at $SPELLED" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "a name at the root that folds to a guarded one, spelled as the tip itself spells it: it passes, the start kept" eval '[ "$CODE" -eq 0 ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "the same name where the tip does not hold that spelling: a stop" eval \
+  'refused 3 "STOP: the clone'"'"'s root holds a name that reads as the guarded name .gitattributes and is spelled otherwise (.GitAttributes)"'
+rm -f "$CLONE/.GitAttributes" "$HOME/.hive/started/Bee-ruche/toy"
+# A name is folded as a system may fold it before it is compared with an agent's: by Unicode's case folding (a long s),
+# the code points HFS+ does not count dropped.
+LONG_S=$'.cur\xc5\xbforrules' ZWNJ=$'CLAUDE\xe2\x80\x8c.md'
+for made in "fold/$LONG_S" "fold/$ZWNJ"; do
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_SANDBOX_MAKES="$made" launch "${SANDBOX[@]}"
+  check "a name the command made that folds to an agent's as a system may fold it ($(printf '%s' "$made" | LC_ALL=C tr -c ' -~' '?')): moved out of the clone" eval \
+    '[ "$CODE" -eq 0 ] && [ ! -e "$CLONE/$made" ] && grep -q "^fold/.* -> ~/.hive/made-in-sandbox/" "$HOME/.hive/set-aside/Bee-ruche/toy"'
+done
+rm -rf "$CLONE/fold"; rm -f "$HOME/.hive/started/Bee-ruche/toy"
 # The rule, as hive.py link_stays_inside reads it, on the launcher's own function.
 {
   sed -n '/^lower() {/p; /^link_inside() {/,/^}/p' "$LAUNCHER"

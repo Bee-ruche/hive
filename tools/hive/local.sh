@@ -2256,17 +2256,27 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
 # The same listing names, at any depth, every entry named as an agent reads its instructions or settings, or an editor
 # its own, and the CI's folder (hive.py SET_ASIDE_NAMES and SET_ASIDE_DIRS, compared as hive.py protected() compares
-# names: without case, trailing dots and spaces dropped), which the launcher sets aside (protected_aside). Not
+# names: without case, trailing dots and spaces dropped; and folded further, as hive.py reads_as_dot_git folds a name:
+# by casefold, the code points HFS+ does not count dropped), which the launcher sets aside (protected_aside). Not
 # .gitattributes, which only git reads.
+# And the names themselves, as the container lists them, never as this machine answers for a name: a disk that folds
+# case, or keeps short names (Windows, macOS), answers for .git and for a guarded name under another spelling, beside
+# the read-only mount at the exact one. So the listing also says (links_held reads them):
+# - « g », at any depth: an entry that some system reads as .git (reads_as_dot_git) and is not the clone's own .git,
+#   one the command made in a folder included;
+# - « h », at the root: the clone's own .git, and each of the root's guarded names (the listing's words: GUARDED) that
+#   is there under its exact spelling;
+# - « t », at the root: a name that folds to one of them and is spelled otherwise, with the name it folds to.
 LINKS_PY='import os, sys
 sys.path.insert(0, "/hive/protocol/tools/hive")
-from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS
+from hive import SET_ASIDE_NAMES, SET_ASIDE_DIRS, HFS_IGNORED, reads_as_dot_git
 named = SET_ASIDE_NAMES | SET_ASIDE_DIRS
 def folded(name):
     try:
-        return name.decode("utf-8").lower().rstrip(". ")
+        return "".join(c for c in name.decode("utf-8") if c not in HFS_IGNORED).casefold().rstrip(". ")
     except UnicodeDecodeError:
         return name.lower().rstrip(b". ").decode("latin-1")
+guarded = dict((folded(os.fsencode(name)), os.fsencode(name)) for name in sys.argv[1:])
 out, waiting = sys.stdout.buffer, [b""]
 while waiting:
     prefix = waiting.pop()
@@ -2274,7 +2284,14 @@ while waiting:
         for item in listed:
             path = prefix + item.name
             if path == b".git":
+                out.write(b"h\0.git\0\0")
                 continue
+            if b"\\" not in item.name and reads_as_dot_git(item.name):
+                out.write(b"g\0" + path + b"\0\0")
+                continue
+            if not prefix and folded(item.name) in guarded:
+                held = guarded[folded(item.name)]
+                out.write((b"h\0" if item.name == held else b"t\0") + path + b"\0" + held + b"\0")
             if folded(item.name) in named:
                 out.write(b"p\0" + path + b"\0\0")
             if item.is_symlink():
@@ -2345,7 +2362,7 @@ clone_listing() {  # <user> <when>: LISTED, the clone listed by LINKS_PY in the 
   LISTED=$(mktemp "$HIVE/.links.XXXXXX") || die "no room under $HIVE"
   CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
   GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=links --user "$1" -w /tmp \
-    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I -c "$LINKS_PY" 2>/dev/null \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I -c "$LINKS_PY" $GUARDED 2>/dev/null \
     | head -c "$((LISTED_BYTES + 1))" > "$LISTED"
   code=${PIPESTATUS[0]}
   # (Past the bound first: the listing, cut there, ends on a broken pipe.)
@@ -2742,20 +2759,38 @@ opened() {  # <user>: on Windows, what that user owns in the clone made writable
   # is its own user's, and the tool, root without a capability, could then neither change nor remove it at the next start.
   # So: as root before the command, as the sandbox's user after it and before a start. These modes are Docker's alone:
   # Windows holds the clone by its own rights, which this changes in nothing. Elsewhere nothing is done: there they are
-  # the machine's own. The guarded names, in any case, keep the modes the tool left, beside their read-only mounts.)
+  # the machine's own. The guarded names, in any case, are never opened, beside their read-only mounts.)
   # (A folder is opened before it is entered, by a chmod of its own; its sticky bit goes, which would keep what it holds
   # from the tool. find ends well whatever one chmod answers: a false, given what it could not open, says it.
   # A pass that fails stops nothing, and is said: the command may then be refused a write.)
+  # Root's pass also closes the clone's root to the sandbox's user, for the disk Windows shows folds case and keeps short
+  # names: another spelling of .git or of a guarded name reaches the same entry, beside the read-only mount at its exact
+  # name. So, before the command:
+  # - the root itself is left open to all with its sticky bit (1777), and is no folder the rule above takes that bit
+  #   from: there the sandbox's user makes, renames and removes what is its own, and no entry of root's, by any name;
+  # - .git is root's alone (700): no other spelling of it is entered (the sandbox's own view of .git is a tmpfs, given
+  #   the mode a .git has, for the binds below it to be reached); this pass alone sees the clone's own .git, to set it;
+  # - the root's guarded names, and all they hold, lose the write right of group and others (a file this machine made
+  #   there is shown open to all), in place of being only left as found.
+  # What that refuses of a command's honest work, at the clone's root alone: removing or renaming a file or a folder of
+  # the checkout's, and so replacing one by a rename over it (sed -i, a tool that writes a new file and renames it).
+  # Writing such a file in place, and everything in the folders below, are as before.
   [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ] || return 0
-  local name kept=(-ipath /work/.git)
+  local name kept=(-ipath /work/.git) names=() held=() hidden=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=65536")
   # (What the command made under a guarded name is its own user's already: opened too, for the start that removes it.)
-  if [ "${1%%:*}" = 0 ]; then for name in $GUARDED; do kept+=(-o -ipath "/work/$name"); done; fi
+  if [ "${1%%:*}" = 0 ]; then
+    for name in $GUARDED; do names+=(${names[@]+-o} -ipath "/work/$name" -o -ipath "/work/$name/*"); done
+    hidden=()
+    held=(-path /work \( -perm 1777 -o -exec chmod 1777 {} \; -o -exec false {} + \)
+      -o -path /work/.git \( -perm 700 -o -exec chmod 700 {} \; -o -exec false {} + \) -prune
+      -o \( "${names[@]}" \) \( \( -type d -o -type f \) -user "${1%%:*}" -perm /go=w \( -exec chmod go-w {} \; -o -exec false {} + \) -o -true \) -o)
+  fi
   install_token
   OPENER="hive-opened-$$-$RANDOM"
   GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$OPENER" --network none --label hive.role=opened \
     --label "hive.install=$INSTALL_TOKEN" --user "$1" -w /tmp \
-    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" --mount "type=tmpfs,target=/work/.git,tmpfs-size=65536" "$IMAGE" \
-    find /work -xdev \( "${kept[@]}" \) -prune -o -user "${1%%:*}" \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work" ${hidden[@]+"${hidden[@]}"} "$IMAGE" \
+    find /work -xdev ${held[@]+"${held[@]}"} \( "${kept[@]}" \) -prune -o -user "${1%%:*}" \
     \( -type d \( ! -perm -a=rwx -o -perm -1000 \) \( -exec chmod a+rwx,-t {} \; -o -exec false {} + \) -o -type f ! -perm -a=rw -exec chmod a+rwX {} + \) >/dev/null 2>&1 \
     || { docker_said rm -f "$OPENER" >/dev/null
          echo "local.sh: the clone's folders could not all be opened to the sandbox: a command there may be refused a write (Permission denied)" >&2; }
@@ -3180,6 +3215,7 @@ shown_here() {  # <name>: 0 if the root's name is one sandbox_view may show from
 }
 
 LINKS_MISS=""  # what links_held found, in the words of its stop
+HELD_NAMES=()  # the root's guarded names a sandbox command is shown read-only from the clone itself: there after it, or a miss
 MARK_HELD=""   # set by pending_aside for its own listing: the mark names its command's commit, and holds the links where no record stands
 links_held() {  # the listing (LISTED) held to the links' rule: every link of the clone the tip's own, leading inside, and
   # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
@@ -3201,15 +3237,36 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
   # A link of the tip's changed, one that leads out, one below a link: a stop. (The listing follows no link, so each
   # path is the place itself: the depth link_inside counts from is real folders.)
-  local paths=() targets=() other under tipped j
+  # And the names as the container lists them (LINKS_PY: g, h, t). An entry that reads as .git and is not the clone's
+  # own, or that .git gone from under its name: the clone is moved aside whole (quarantine_clone), for a stop alone
+  # would leave such an entry where any tool that runs git in the clone reads its settings and runs its hooks. A name
+  # at the root that folds to a guarded one and is spelled otherwise, unless the tip holds that very spelling, or a
+  # guarded name the command was shown read-only from the clone (HELD_NAMES) that is there no more: a miss.
+  local paths=() targets=() other under tipped j here=" "
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
+    case "$kind" in
+      g) quarantine_clone "the clone holds an entry that reads as .git and is not its own .git ($(shown "$path"))" ;;
+      h) here="$here$path "; continue ;;
+      t) if store_git cat-file -e "$TIP:$path" 2>/dev/null; then here="$here$target "; continue; fi
+         LINKS_MISS="the clone's root holds a name that reads as the guarded name $(shown "$target") and is spelled otherwise ($(shown "$path"))"; return 1 ;;
+    esac
     [ "$kind" = l ] || { LINKS_MISS="the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"; return 1; }
     paths+=("$path") targets+=("$target")
     [ ${#paths[@]} -le "$LINKS_MOST" ] \
       || not_moved "the clone holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule after a command in the sandbox"
   done < "$LISTED"
+  case "$here" in
+    *" .git "*) ;;
+    *) quarantine_clone "the clone's own .git is not there under its name, as the tool's image lists the clone" ;;
+  esac
+  for other in ${HELD_NAMES[@]+"${HELD_NAMES[@]}"}; do
+    case "$here" in
+      *" $other "*) ;;
+      *) LINKS_MISS="the guarded name $other, which the sandbox's command was shown read-only, is no more at the clone's root under its name"; return 1 ;;
+    esac
+  done
   for i in ${paths[@]+"${!paths[@]}"}; do
     path=${paths[$i]} target=${targets[$i]}
     known="" tipped="" under=""
@@ -3592,11 +3649,16 @@ case "$COMMAND" in
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
         source=$(in_clone "$name") || exit 2
         MOUNTS+=(--mount "type=bind,source=$(host_path "$source"),target=/work/$name,readonly")
+        HELD_NAMES+=("$name")
       else
         absent="$absent $name"
       fi
     done
-    MOUNTS+=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=67108864")  # (64 MiB: what git writes beside what it reads there)
+    # (Where opened leaves the clone's .git root's alone, the tmpfs over it would take that mode, and the binds below it
+    # could not be reached: it is given the mode a .git had there.)
+    git_mode=""
+    if [ "$SYSTEM" = windows ] && [ "${OWNER_IDS%%:*}" = 0 ]; then git_mode=",tmpfs-mode=0755"; fi
+    MOUNTS+=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=67108864$git_mode")  # (64 MiB: what git writes beside what it reads there)
     for name in $GIT_VIEW; do
       if [ -e "$CLONE/.git/$name" ] || [ -L "$CLONE/.git/$name" ]; then
         source=$(in_clone ".git/$name") || exit 2
