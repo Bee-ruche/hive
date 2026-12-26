@@ -45077,6 +45077,19 @@ class TestTheWatchdog(unittest.TestCase):
                 marks = [self.marker(f["body"]) for _, _, f in writes]
                 self.assertEqual(marks, [[f"<!-- hive-due since keys={' '.join(expected)} -->"]] if expected else [[ "<!-- hive-due since keys= -->"]])
 
+    def test_a_paused_project_is_no_alarm_and_what_else_is_due_is_said(self):
+        quiet, facts = self.READ + "NEXT --since 12\n", "hours=6 from=default\nfeed=paused\nsignal=no\n"
+        made = self.T - 7 * self.H
+        _, said, writes, _ = self.watch(self.issue(f"stale:{made}/{made}/said"), quiet, code="0", facts=facts)
+        self.assertEqual([(m, f.get("state")) for m, _, f in writes], [("PATCH", "closed")], "no comment; the alarm of before the pause closed")
+        body = writes[0][2]["body"]
+        self.assertEqual([line.split(":")[0] for line in self.block(body)], ["NOTE paused"])
+        self.assertEqual(self.marker(body), ["<!-- hive-due since keys= -->"])
+        _, said, writes, _ = self.watch(self.issue(body=body, state="closed"), quiet, code="0", facts=facts, now=self.T + 50 * self.H)
+        self.assertEqual((writes, said), ([], "watchdog: issue 3 as it was: nothing changed"), "hour after hour, nothing written")
+        _, _, writes, _ = self.watch(self.issue(f"accept:{self.A[:12]}/{made}"), self.READ + self.ACCEPT + "\nNEXT --since 12\n", facts=facts)
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "what else is due is said, paused or not")
+
     def test_a_reading_that_failed_is_an_item_and_forgets_no_instant(self):
         key = f"accept:{self.A[:12]}"
         held = self.issue(f"{key}/{self.T - 3 * self.H}", state="closed")
@@ -45265,6 +45278,17 @@ class TestTheWatchdog(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual(self.read(self.project(orders)).splitlines()[0], "hours=6 from=unreadable")
         self.assertEqual(self.read(self.project('{"alarm_hours": 168}')).splitlines()[0], "hours=168 from=orders")
+
+    def test_read_says_paused_for_the_feeds_time_of_a_project_its_file_pauses(self):
+        """« paused »: true in hive/project.json, on the published branch: its runs write no feed, whose time says nothing then."""
+        settings = lambda paused: json.dumps({"branch": "hive", "paused": paused})  # noqa: E731
+        self.assertEqual(self.read(self.project(settings=settings(True))), "hours=6 from=default\nfeed=paused\nsignal=no\nnames=master hive\n")
+        for paused in (False, "true", 1, None):  # (true alone, as hive.py reads it)
+            with self.subTest(paused=paused):
+                self.assertEqual(self.read(self.project(settings=settings(paused))).splitlines()[1], f"feed={self.T}")
+        self.assertEqual(self.read(self.project(settings=settings(True), feed="{")).splitlines()[1], "feed=unreadable", "said still")
+        self.assertEqual(self.read(self.project(settings=settings(True), state=False)).splitlines()[1], "feed=none")
+        self.assertEqual(self.read(self.project(settings="[true]")), f"hours=6 from=default\nfeed={self.T}\nsignal=no\nnames=unreadable\n")
 
     def test_read_takes_the_feeds_time_on_hive_state(self):
         for case, feed, expected in (("a time", {"generated_at": "2026-11-12T05:00:00Z"}, str(self.T - 7 * self.H)),
