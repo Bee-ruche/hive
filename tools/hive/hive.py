@@ -679,8 +679,10 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
 ROBOT = ("La Ruche", "ruche@users.noreply.github.com")
 GIT_BASE = ("-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "core.fsmonitor=false",
             "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "advice.detachedHead=false", "-c", "core.quotePath=true",
-            "-c", "merge.renames=false", "-c", "pack.threads=1",
+            "-c", "merge.renames=false", "-c", "pack.threads=1", "-c", f"core.attributesFile={os.devnull}",
             "-c", "i18n.commitEncoding=UTF-8")  # (a commit's id depends on the encoding its message declares)
+# (core.attributesFile: no attributes file of the machine's user is read, as none of its settings is (GIT_ISOLATED): what
+# a tree's own rules say, or none at all (git, `attributes`), is all that says how the hive merges, counts and stores.)
 # (pack.threads: git packs and unpacks on one thread, so that reading several candidates together takes the memory that
 # reading the largest of them takes, and so that what a pack weighs does not depend on which thread came first.)
 # (gc.auto, maintenance.auto: no command of the tool's starts git's own housekeeping, which goes on in a session of its

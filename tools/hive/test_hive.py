@@ -2035,6 +2035,18 @@ class TestStructure(Base):
         self.alice.write("lib.c", b"\x00\x01\x02binary").commit().marker("toy-0001").push()
         self.refused("binary")
 
+    def test_the_attributes_file_of_the_machines_user_changes_nothing_of_what_the_hive_reads(self):
+        """The machine a step runs on may hold an attributes file of its user's (~/.config/git/attributes), which git
+        reads beside a tree's own: no git of the hive's does, as none reads the machine's settings. With such a file
+        that calls every file binary, a candidate is merged and counted as on any other machine."""
+        home = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        (home / "git").mkdir()
+        (home / "git/attributes").write_text("* binary\n")
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home)}):
+            self.alice.submit("toy-0001")
+            result = self.one(self.w.run())
+        self.assertEqual((result["result"], result.get("reason")), ("accepted", None))
+
     def test_a_binary_file_whose_first_bytes_look_like_text(self):
         world = World(tempfile.mkdtemp(dir=self.tmp.name), {"limits": {"file_bytes": 20000, "changed_lines": 2000}})
         text = "".join(f"int v{i:04d} = {i};\n" for i in range(600)).encode()  # more than the 8,000 bytes git looks at
