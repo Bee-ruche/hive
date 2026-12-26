@@ -60,7 +60,8 @@ say: the project's architect writes that state, and the checks believe it as far
 The state is read only when the repository, its license and its owner passed: it is the costly read. One project
 never stops the others: whatever goes wrong while it is checked fails its checks, with a short reason, and the next is
 checked. With a deadline (home.py gives one), a project not reached in time fails every check, « not checked in
-time ». A project whose page or branches did not answer (no answer, or GitHub's failure: a status of 500 or more;
+time »; so does one whose own checks take longer than PROJECT_SECONDS, stopped where they are (within: on Linux, where
+the home page is built). A project whose page or branches did not answer (no answer, or GitHub's failure: a status of 500 or more;
 its branches unreachable or not fetched, hive.Unread) fails that check, and check() says it was not reached
 (« unreached »): an outage of GitHub's, which home.py counts as a project not checked this time, not as one that
 broke a rule.
@@ -76,10 +77,12 @@ Standard library only.
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 import threading
@@ -131,6 +134,32 @@ CHECKS = ("repository", "license", "owner", "settings", "alive", "cadence", "war
 CHEAP = ("repository", "license", "owner")  # what must pass before the costly read of the state
 DESCRIPTION_MOST = 1000  # what is kept of the API's description before home.py bounds it again
 LATE = "not checked in time"
+PROJECT_SECONDS = 120  # what all the checks of one project may take together, its state's reading and counting included (within)
+
+
+class Late(BaseException):
+    """The checks of one project took longer than they may (within). Not an Exception: no reading on the way takes it
+    for a failure of its own and goes on."""
+
+
+@contextlib.contextmanager
+def within(seconds):
+    """Runs its block for `seconds` at most, where the system has an alarm and this is the program's main thread (Linux,
+    where the home page is built): past them the block ends on Late wherever it stands, in a wait or in a count of
+    Python's own. Anywhere else the block runs as it is, with no bound of this kind."""
+    if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def late(*_):
+        raise Late()
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, signal.SIG_DFL if before is None else before)
 
 
 class _NoRedirection(urllib.request.HTTPRedirectHandler):
@@ -266,7 +295,8 @@ def said(value, limit=80):
 class Listing:
     """The checks of one project at a time (check), at one instant. `fetcher` and `reader` replace the two ways out
     to the network (fetch, public_state). `token`, when given, goes with the questions to GitHub's API alone.
-    `deadline`, in seconds from now by `clock`, after which a project not yet begun is not checked. `answered` and
+    `deadline`, in seconds from now by `clock`, after which a project not yet begun is not checked; one begun is
+    stopped after PROJECT_SECONDS of its own (within), and reads as not checked in time too. `answered` and
     `unanswered` count the questions GitHub's API answered and did not (no answer, its limit, its failure), for
     home.py; `unreached`, the project's page and branches that did not answer (no answer, or GitHub's failure), apart
     from them: they are no question to GitHub's API."""
@@ -296,9 +326,15 @@ class Listing:
         checks."""
         if self.deadline is not None and self.clock() > self.deadline:
             return {**failed_all(repository, LATE), "unanswered": 0, "unreached": 0, "late": True, "crashed": False}
-        before, unreached = self.unanswered, self.unreached
+        before, unreached, environment = self.unanswered, self.unreached, dict(os.environ)
         try:
-            result, crashed = self.checked(repository), False
+            with within(PROJECT_SECONDS):
+                result, crashed = self.checked(repository), False
+        except Late:  # (stopped in the middle of a reading, which may have held the environment of a reader with no account)
+            os.environ.clear()
+            os.environ.update(environment)
+            return {**failed_all(repository, LATE), "unanswered": self.unanswered - before, "unreached": self.unreached - unreached,
+                    "late": True, "crashed": False}
         except Exception as error:  # noqa: BLE001 (one project never stops the others)
             result, crashed = failed_all(repository, f"the checks stopped on an error ({type(error).__name__})"), True
         return {**result, "unanswered": self.unanswered - before, "unreached": self.unreached - unreached, "late": False, "crashed": crashed}

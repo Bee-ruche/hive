@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -376,6 +377,35 @@ class TestTheChecks(Case):
         self.assertTrue(checker.check(REPO)["listed"])
         late = checker.check(REPO)
         self.assertEqual((late["listed"], late["late"], {found for _, _, found in late["checks"]}), (False, True, {listing.LATE}))
+
+    @unittest.skipUnless(hasattr(signal, "setitimer"), "a system with no alarm: a project's own checks are not stopped there")
+    def test_a_project_whose_own_checks_take_too_long_is_stopped_and_the_next_is_checked(self):
+        """PROJECT_SECONDS: a project whose state is slow to read (a wait), or slow to count (a loop of Python's own), is
+        stopped where it stands and reads as not checked in time; the environment a reading held is put back, and the
+        project after it is checked as any other."""
+        def waits(repository):
+            time.sleep(8)
+            return self.p.read(repository)
+
+        def counts(repository):
+            os.environ["HOME"] = "/a/reader/with/no/account"  # (as a reading of the state holds it: hive.anonymous)
+            until = time.monotonic() + 8
+            while time.monotonic() < until:
+                pass
+            return self.p.read(repository)
+        before = dict(os.environ)
+        for slow in (waits, counts):
+            with self.subTest(slow=slow.__name__):
+                checker, began = listing.Listing(self.registry, NOW, self.p.fetch, slow), time.monotonic()
+                with mock.patch.object(listing, "PROJECT_SECONDS", 0.3):
+                    late = checker.check(REPO)
+                self.assertEqual((late["listed"], late["late"], late["crashed"], {found for _, _, found in late["checks"]}),
+                                 (False, True, False, {listing.LATE}))
+                self.assertLess(time.monotonic() - began, 4, "stopped at its time, not once the reading ended")
+                self.assertEqual(dict(os.environ), before)
+                checker.read_state = self.p.read
+                self.assertTrue(checker.check(REPO)["listed"], "the next project is checked as any other")
+        self.assertEqual(signal.getsignal(signal.SIGALRM), signal.SIG_DFL, "the alarm is left as it was found")
 
     def test_an_owner_ninety_days_old_passes(self):
         self.p.answers[f"{API}/users/Bee-ruche"] = (200, {"created_at": "2026-09-03T12:00:00Z"})
