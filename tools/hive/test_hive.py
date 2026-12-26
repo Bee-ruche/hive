@@ -39814,6 +39814,28 @@ print("{}")
         code, out, err = self.tick(keep_fails=True)
         self.assertEqual((code, self.file("fails")), (10, None), "a tick that ends well clears the count")
 
+    def test_a_tick_key_told_is_read_in_the_queue_while_the_ticks_end_before_the_fold(self):
+        # (a tick that ends before step 4, Docker down here, folds no queue into .args: the key the session told is read where
+        # controller-run.sh queued it, .told-new, or where a killed tick left it, as the fold would read it: told or failed
+        # tells it, the person's retry after it does not; the queue is left for the tick that reaches the fold)
+        down = {"FAKE_DOCKER_DOWN": "1"}
+        for queue, lines, expected in (("told-new", "told {key}\n", 2), ("told-new.reading", "failed " + "a" * 40 + " {key}\n", 2),
+                                       ("told-new", "told {key}\nretry {key}\n", 10)):
+            with self.subTest(queue=queue, lines=lines):
+                for suffix in ("fails", "told-new", "told-new.reading"):
+                    (self.dir / f"bee-ruche__toy.{suffix}").unlink(missing_ok=True)
+                for woken in (2, 2, 10):
+                    code, out, err = self.tick(more=down, keep_fails=True)
+                    self.assertEqual(code, woken, (out, err, self.file("out")))
+                key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
+                (self.dir / f"bee-ruche__toy.{queue}").write_text(lines.format(key=key))
+                for _ in range(2):
+                    code, out, err = self.tick(more=down, keep_fails=True)
+                    self.assertEqual(code, expected, (out, err, self.file("out"), self.file("fails")))
+                self.assertEqual((self.file(queue), self.file("args")), (lines.format(key=key), None), "the queue left as it is: no tick reached the fold")
+        code, out, err = self.tick(keep_fails=True)
+        self.assertEqual((code, self.file("fails"), self.file("told-new")), (10, None, None), "a tick that ends well clears the count, and folds the queue")
+
     def test_the_orders_are_the_projects_own_read_on_its_published_branch(self):
         code, out, err = self.tick(more={"FAKE_ORDERS": json.dumps({"publish": "no"})})
         self.assertEqual(code, 10, (out, err))

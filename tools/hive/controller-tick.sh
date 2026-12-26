@@ -941,8 +941,9 @@ refuse() {  # refuse WHAT HINT: the tick's own CANNOT line, in the .out the sess
 
 beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal (one line added; a megabyte, then the one before kept as .1);
   # and the failed ticks counted: the third in a row puts DUE tick first in the .out and wakes the session (WAKE), once, until
-  # the session tells its key (--told tick:<the first failure's time> in .args) or a tick ends well
-  local at due_lines cannot_lines count=0 first told=""
+  # the session tells its key (--told tick:<the first failure's time> in .args, or its line still in the queue, .told-new)
+  # or a tick ends well
+  local at due_lines cannot_lines count=0 first told="" queue queued=""
   at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   case "$1:${2:-}" in
     11:busy) ;;  # (another tick goes: its own heartbeat follows, the count is its)
@@ -952,6 +953,17 @@ beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal
       [[ "${count:-}" =~ ^[0-9]{1,6}$ && "${first:-}" =~ ^[0-9]{9,11}$ ]] || { count=0 first="$(date +%s)" told=""; }
       count=$((count + 1))
       case " $TOLD_LINE " in *" --told tick:$first "*) told=told ;; esac
+      # (a tick that ends before step 4, Docker down or GitHub out of reach, folds no queue into .args: the key is read in
+      # the queue itself, as the fold would read it: what a killed tick left of it, then .told-new, the key's last line the
+      # one that holds: told or failed tells it, the person's retry does not. Plain files alone, their first 64 KiB)
+      for queue in "$notes.told-new.reading" "$notes.told-new.more" "$notes.told-new"; do
+        [ -f "$queue" ] && [ ! -L "$queue" ] || continue
+        case "$(head -c 65536 "$queue" | grep -a -x -E "(told|failed [0-9a-f]{40}|retry) tick:$first" | tail -n 1)" in
+          told*|failed*) queued=told ;;
+          retry*) queued="" ;;
+        esac
+      done
+      [ -z "$queued" ] || told=told
       printf '%s %s %s\n' "$count" "$first" "$told" | put "$notes.fails"
       if [ "$count" -ge "$FAILS_TO_WAKE" ] && [ "$told" != told ]; then
         { printf 'DUE tick key=tick:%s failed=%s: the last %s ticks failed or waited on Docker (the CANNOT and WAIT lines say why): tell the person\n' "$first" "$count" "$count"
