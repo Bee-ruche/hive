@@ -20740,6 +20740,37 @@ class TestTheCutCommand(Base):
                           "--proposal", str(proposal), "--backlog", str(backlog))
             self.assertEqual(stopped.exception.code, 2)
 
+    def test_cutter_sh_tells_a_published_lines_fault_from_a_proposed_ones(self):
+        """The gate's own lines in cutter.sh's container (CHECK), run here with hive.py itself on a project's clone: a task's
+        fault cut-check ends on is said to be PUBLISHED when the published tasks and backlog, alone, end on one too."""
+        self.first_day()
+        text = (REGISTRY / "tools/hive/cutter.sh").read_text(encoding="utf-8")
+        script = text.split("CHECK=\"$START\"'\n", 1)[1].split("'\n\ngate() {", 1)[0]
+        run = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import hive; "
+               "hive.transport = lambda *a, **k: {'GIT_ALLOW_PROTOCOL': 'https:file'}; hive.main(sys.argv[1:])")
+        good = {"id": "toy-0009", "title": "f1: fewer branches", "files": ["lib.c"], "goal": PROVED_GAIN, "needs": ["toy-0004"]}
+        bad = {**good, "goal": {"kind": "metric", "name": "a_figure_no_longer_given", "min": 1}}  # (as when judge.metrics changes)
+        tasks = self.w.tasks_file.read_text()
+        for n, (case, published, tasks_given, backlog, expected) in enumerate((
+                ("the published backlog's, carried", [bad], tasks, [bad], True), ("the proposed backlog's", [good], tasks, [good, {**bad, "id": "toy-0010"}], False),
+                ("the first backlog's", None, tasks, [bad], False), ("the proposed task's", [bad], tasks + json.dumps(bad) + "\n", None, False))):
+            with self.subTest(case):
+                place = self.w.published / hive.BACKLOG_FILE
+                place.unlink(missing_ok=True)
+                if published is not None:
+                    place.write_text("".join(json.dumps(line) + "\n" for line in published))
+                folder = self.job(f"cutter-sh-{n}")
+                (folder / "in").mkdir()
+                (folder / "in/proposal.jsonl").write_text(tasks_given)
+                if backlog is not None:
+                    (folder / "in/backlog.jsonl").write_text("".join(json.dumps(line) + "\n" for line in backlog))
+                ran = subprocess.run(["sh", "-c", 'set -u; hive() { "$PYTHON" -c "$RUN" "$TOOLS" "$@"; }\n' + script.replace("/tmp/", f"{folder}/")], cwd=folder / "project",
+                                     env={**os.environ, "PYTHON": sys.executable, "RUN": run, "TOOLS": str(REGISTRY / "tools/hive"), "PROJECT": "Bee-ruche/toy"},
+                                     capture_output=True, text=True, timeout=120)
+                lines = [line for line in ran.stdout.splitlines() if line]
+                self.assertRegex(lines[0], r"\Ahive: task toy-00(09|10): goal: ")
+                self.assertEqual((lines[1:], ran.stderr), ((["== PUBLISHED"] if expected else []) + ["== 2"], ""))
+
     def test_the_cut_publishes_the_backlog_and_the_gate_passes_it(self):
         self.first_day()
         planned = {"id": "toy-0009", "title": "f1: fewer branches", "files": ["lib.c"], "goal": PROVED_GAIN}
@@ -38683,16 +38714,6 @@ sys.exit(int(mode("code", "0")))
         (self.tmp / "gate").write_text("said-published")
         code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
         self.assertEqual((code, said.splitlines()[1].split(":")[0]), (2, "CANNOT cut"), "the published tasks: nothing the cutter mends")
-        # The gate's last lines in the container, run here with a hive of the test's: after a task's own fault alone, the
-        # published files are read once more, with no proposal.
-        script = self.sent(0)["run.sh"].decode()
-        ends = script[script.index("\nhive cut-check "):].replace("/tmp/gate.txt", str(self.tmp / "gate.txt"))
-        stub = 'hive() { [ "$1" = cut-check ] || return "$READS"; echo "$TOLD"; return 2; }\nPROJECT=x\n'
-        for told, reads, expected in ((made[0], "0", [made[0], "", "== 2"]), (made[0], "2", [made[0], "", "== PUBLISHED", "== 2"]),
-                                      ("hive: the state is not there", "2", ["hive: the state is not there", "", "== 2"])):
-            with self.subTest(told=told, reads=reads):
-                ran = subprocess.run(["sh", "-c", stub + ends], env={**os.environ, "TOLD": told, "READS": reads}, capture_output=True, text=True, timeout=60)
-                self.assertEqual((ran.returncode, ran.stdout.splitlines(), ran.stderr), (0, expected, ""))
 
     def test_check_holds_the_very_bytes_given_to_the_gate(self):
         backlog = self.tmp / "backlog.jsonl"

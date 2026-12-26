@@ -332,8 +332,8 @@ bounded git clone --quiet --depth 1 --branch hive-state "https://github.com/$PRO
 cd /tmp/repo'
 
 # check's and publish's gate: the proposal (and backlog) in /tmp/in, cut-check's lines, then « == <its exit code> »; between
-# the two, « == PUBLISHED » where cut-check ended on a task's own fault and outline, which reads the published files as
-# cut-check does and no proposal, does not end well either: the fault is then the published files'.
+# the two, « == PUBLISHED » where cut-check ended on a task's own fault and ends on one too given the published tasks (and
+# backlog, when one is proposed) in place of the proposal's: the fault is then in a published line.
 CHECK="$START"'
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
 [ ! -f /tmp/in/backlog.jsonl ] || set -- "$@" --backlog /tmp/in/backlog.jsonl
@@ -341,7 +341,13 @@ for id in ${FAILING:-}; do set -- "$@" --failing "$id"; done
 hive cut-check "$@" > /tmp/gate.txt 2>&1; ended=$?
 head -c 4194304 /tmp/gate.txt; echo
 if [ "$ended" != 0 ] && grep -q "^hive: task " /tmp/gate.txt; then
-  hive outline --project "$PROJECT" --repo . > /dev/null 2>&1 || echo "== PUBLISHED"
+  git cat-file blob HEAD:hive/tasks.jsonl > /tmp/published.jsonl
+  set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/published.jsonl
+  if [ -f /tmp/in/backlog.jsonl ] && git cat-file blob HEAD:hive/backlog.jsonl > /tmp/planned.jsonl 2> /dev/null; then
+    set -- "$@" --backlog /tmp/planned.jsonl
+  fi
+  hive cut-check "$@" > /tmp/published.txt 2>&1
+  ! grep -q "^hive: task " /tmp/published.txt || echo "== PUBLISHED"
 fi
 echo "== $ended"'
 
@@ -355,8 +361,8 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   [ -n "$ending" ] || line CANNOT "" "the gate did not end (what the container said: $notes/gate.err)" 2
   # (the tool's own error line, « hive: <its sentence> », printable and bounded by it: a proposal that does not read is the
   # cutter's to mend, as a refusal is, and so are a proposed backlog that does not and a proposed task whose goal or links
-  # are none the hive takes; any other is not. cut-check says the same words of a published task: « == PUBLISHED » (CHECK)
-  # then says that the published files do not read, which no mend of the proposal changes)
+  # are none the hive takes; any other is not. cut-check says the same words of a published line, which every
+  # proposal carries: « == PUBLISHED » (CHECK) then says so, and no mend of the proposal changes it)
   # (the length in bash, not in the pattern: macOS's grep takes no repetition above 255)
   told="$(grep -a -E '^hive: [ -~]+$' "$out" | awk 'length($0) <= 426' | tail -n 1)"
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
@@ -367,7 +373,7 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
       "hive: task "*)
         grep -a -q -x '== PUBLISHED' "$out" \
           || line REFUSED "" "a proposed task's goal or links are none the hive takes: mend the task the line above names" 1
-        line CANNOT "" "the gate could not be run: the published tasks do not read (the line above says why), and the architect mends them" 2 ;;
+        line CANNOT "" "the gate could not be run: a published line of the tasks or the backlog is at fault (hive.py's line above says how), and the architect mends it" 2 ;;
       *) line CANNOT "" "the gate could not be run: its line above says why" 2 ;;
     esac
   fi
