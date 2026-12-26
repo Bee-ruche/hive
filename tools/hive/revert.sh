@@ -12,10 +12,11 @@
 #
 # One line on its standard output, « <WORD> revert name=value…: what next », and its exit code:
 #   0  OPENED (the pull request), DONE (one already open for this commit);
-#   10 PERSON (the hive's branch moved past the commit, or the commit is not one revert.sh reverts: a person looks);
+#   10 PERSON (the hive's branch moved past the commit, a person closed the commit's revert, or the commit is not one
+#      revert.sh reverts: a person looks);
 #   11 WAIT (GitHub did not answer now: no answer within its bound, a server's error, no network, a rate limit; nothing
 #      more done: call again at the next tick, which finds what GitHub may have made unseen);
-#   2  REFUSED (a command line it does not read) or CANNOT (git, gh, or GitHub's plain refusal of a question, HTTP 4xx).
+#   2  REFUSED (a command line it does not read, a commit with no FAIL or that the person released) or CANNOT (git, gh, or GitHub's plain refusal of a question, HTTP 4xx).
 # Needs bash, git and gh signed in as the project's publisher. tools/hive/test_hive.py (TestTheRevert) runs it.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
@@ -107,9 +108,19 @@ word=""; checked="$HOME/.hive/controller/${lower/\//__}.checked/$sha-${published
 [ "${word%% *}" = fail ] \
   || line REFUSED "commit=$sha state=not-failed" "the tick's private check holds no FAIL of this commit against the published tip: nothing to revert" 2
 
-# A pull request already open for this revert: done.
-ask open "repos/$project/pulls?state=open&base=$hive&head=${project%%/*}:revert/$sha&per_page=100" '[.[] | .number] | first // empty'
-[ -z "$open" ] || { [[ "$open" =~ ^[1-9][0-9]{0,9}$ ]] && line DONE "pr=$open commit=$sha" "its pull request is open: the person merges it" 0; }
+# (a commit the person read and released, controller.sh release, stands as if its check had passed, as publish.sh takes it)
+released="$HOME/.hive/controller/${lower/\//__}.released/$sha"
+[ ! -e "$released" ] && [ ! -L "$released" ] \
+  || line REFUSED "commit=$sha state=released" "the person read this commit and released it (controller.sh release): nothing to revert" 2
+
+# A pull request already open for this revert: done. One a person closed unmerged stands closed, as publish.sh's: they read
+# the commit, and release it; no other is opened.
+ask pulls "repos/$project/pulls?state=all&base=$hive&head=${project%%/*}:revert/$sha&per_page=100" \
+  '([.[] | select(.state == "open") | .number] | first // "-" | tostring) + " " + ([.[] | select(.state == "closed" and .merged_at == null) | .number] | first // "-" | tostring)'
+[[ "$pulls" =~ ^(-|[1-9][0-9]{0,9})\ (-|[1-9][0-9]{0,9})$ ]] || line CANNOT "commit=$sha" "an answer about its pull requests of a shape this script does not read" 2
+open="${pulls% *}" closed="${pulls#* }"
+[ "$open" = - ] || line DONE "pr=$open commit=$sha" "its pull request is open: the person merges it" 0
+[ "$closed" = - ] || line PERSON "pr=$closed commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit" 10
 
 [ -d "$bare" ] || plain init --quiet --bare > /dev/null 2>&1 || line CANNOT "commit=$sha" "its bare clone could not be made" 2
 [ "$(plain rev-parse --is-bare-repository 2>/dev/null)" = true ] || line CANNOT "commit=$sha" "$bare is not a bare clone of this script's" 2
