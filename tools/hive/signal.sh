@@ -24,7 +24,7 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 set -u
 export LC_ALL=C
 TITLE="Hive: action due"
-MARK='^<!-- hive-due lines=[0-9]{1,9} keys=[A-Za-z0-9._:+ -]{0,4000} -->$'
+MARK='^<!-- hive-due lines=[0-9]{1,9} keys=[A-Za-z0-9._:+ -]* -->$'  # (its length held apart: grep takes minutes on a long line under a large count)
 warn() { echo "::warning::signal: $*"; exit 0; }
 
 [[ "${REPOSITORY:-}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] || warn "REPOSITORY is not owner/name: the issue is left as it is"
@@ -50,6 +50,7 @@ marker=""
 if [ -n "$found" ]; then
   api body --method GET "repos/$REPOSITORY/issues/$number" --jq '.body // ""'
   marker="$(printf '%s\n' "$body" | grep -E "$MARK" | head -n 1 || true)"
+  [ "${#marker}" -le 4100 ] || marker=""
 fi
 
 case "${1:-}" in
