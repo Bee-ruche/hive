@@ -124,6 +124,8 @@ SOURCE_WORDS = [
     (re.compile(r"##|%:%:|\b_Pragma\b|(?:#|%:)\s*pragma\b"), "token pasting or pragma (can form a forbidden word)"),
 ]
 
+SECTION_COLUMNS = re.compile(r"(?:[0-9a-f]{8,16} ){4}2\*\*[0-9]+")  # objdump -h: size, VMA, LMA, file offset, alignment
+
 
 def symbols(text):
     """nm -P -A: « file.o: name type value [size] ». Returns {name: (type, file)}."""
@@ -142,12 +144,14 @@ def symbols(text):
 
 
 def sections(text):
-    """objdump -h: section names per file."""
+    """objdump -h: the sections' names. A section's row is told by its shape, a number first and five columns last (size,
+    two addresses, offset, alignment), and its name is what stands between: with a dot or not, with a blank, or empty."""
     names = set()
-    for line_text in text.splitlines():
-        chunks = line_text.split()
-        if len(chunks) >= 2 and chunks[0].isdigit() and chunks[1].startswith("."):
-            names.add(chunks[1])
+    for line_text in text.split("\n"):
+        chunks = line_text.rsplit(None, 5)
+        if len(chunks) == 6 and SECTION_COLUMNS.fullmatch(" ".join(chunks[1:])):
+            number, _, name = chunks[0].strip().partition(" ")
+            names.add(name.strip() if number.isdigit() else chunks[0].strip())  # (a row cut by its own name: said, never dropped)
     return names
 
 

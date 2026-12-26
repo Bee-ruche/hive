@@ -251,6 +251,17 @@ class TestAnalyse(unittest.TestCase):
             with self.subTest(refused=name):
                 self.assertEqual([s["type"] for s in analysis.analyse(surveys(), self.with_section(name), {}, {}, prefixes=("rle_",))], ["section"])
 
+    def test_a_section_is_read_whatever_its_name(self):
+        """A section's row is told by its columns: a name without a dot, with a blank or missing is unusual, and said so."""
+        for name in ("foo", "1", ".a b", "foo bar", "a_name_longer_than_its_column", ""):
+            with self.subTest(name=name):
+                one_more = self.with_section(name)
+                self.assertEqual(analysis.sections(one_more["sections"]), {".text", name})
+                self.assertEqual([(s["type"], s["detail"].split(":")[0]) for s in analysis.analyse(surveys(), one_more, {}, {}, prefixes=("rle_",))],
+                                 [("section", name)])
+                self.assertEqual(analysis.analyse(one_more, one_more, {}, {}, prefixes=("rle_",)), [])
+        self.assertEqual(analysis.sections(self.with_section("x\nfoo")["sections"]), {".text", "foo"}, "a name that breaks its row is said too")
+
     def test_source(self):
         b = {"rle.c": "    __asm__ volatile(\"\");\n#include <time.h>\n    int ordinaire = 1;\n"}
         self.assertEqual(len(analysis.analyse(surveys(), surveys(), {}, b, prefixes=("rle_",))), 2)
