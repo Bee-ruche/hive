@@ -235,8 +235,10 @@ corpus again in that image and comparing it with the tip's. That image's recipe 
 
 ## For the base
 
-A task of such a project names its unit (`options.unit`) and lists exactly that unit's files. The project's file
-says `"kind": "reference"` under `judge`, and lists in `judge.metrics` the figures it keeps (`cases_compared`).
+A task of such a project names its unit (`options.unit`) and lists exactly that unit's files. A file of the unit
+that the tip does not hold yet is named in the task's `creates` too ([cutter.md](cutter.md), "The backlog and the
+charter"). The project's file says `"kind": "reference"` under `judge`, and lists in `judge.metrics` the figures it
+keeps (`cases_compared`).
 
 ## The project's judge check
 
