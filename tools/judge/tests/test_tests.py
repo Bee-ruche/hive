@@ -732,21 +732,38 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertIn("its answer is not the library's", report["reason"])
 
     def test_a_compiler_ended_otherwise_than_by_its_own_refusal_fails_the_build(self):
-        """A mutant is stillborn, and the sanitizers are given up, only where the compiler itself refused what it was given
-        (its status 1). A compiler ended otherwise, here by a kill, on a mutant's file and then on the sanitizers' build, is
-        the machine's: the build fails, on the tip's side, and no count is made without what it did not build."""
-        real = shutil.which("gcc")
-        for folder, word, what in (("kills-a-mutant", "-iquote", "the build of mutant"),
-                                   ("kills-the-sanitizers", "-fsanitize=address,undefined", "the library's build with its sanitizers")):
-            with self.subTest(what):
-                (self.tmp / folder).mkdir()
-                (self.tmp / folder / "gcc").write_text(f'#!/bin/sh\ncase " $* " in *" {word} "*) kill -KILL $$ ;; esac\nexec {real} "$@"\n')
-                os.chmod(self.tmp / folder / "gcc", 0o755)
-                with mock.patch.dict(os.environ, {"PATH": f"{self.tmp / folder}{os.pathsep}{os.environ['PATH']}"}):
+        """A mutant is stillborn, and the sanitizers are given up, only where the compiler itself refused what it was given:
+        its status 1, nothing in its words that says the machine failed it, and room left in the built folder. Here the
+        compiler is killed (on a mutant's file, on the sanitizers' build); or gcc's own cc1 is, or its assembler has no
+        space left for its object, which gcc itself ends with status 1, as a refusal; or the built folder is full where a
+        mutant does not compile. Each is the machine's: the build fails, on the tip's side, and no count is made without
+        what it did not build."""
+        real, mutant, sanitizers = shutil.which("gcc"), "-iquote", "-fsanitize=address,undefined"
+        wrap = self.tmp / "ends-cc1"
+        wrap.write_text('#!/bin/sh\ncase $1 in */cc1) kill -KILL $$ ;; esac\nexec "$@"\n')
+        os.chmod(wrap, 0o755)
+        status, machine = ": the compiler ended with status 137, which is no refusal of its own", ": the compiler says that the machine failed it"
+        full = "#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted on'\necho 'tmpfs 100 100 0 100% /out'\n"
+        for name, tool, script, said in (
+                ("a mutant, the compiler killed", "gcc", f'case " $* " in *" {mutant} "*) kill -KILL $$ ;; esac\nexec {real} "$@"\n', "the build of mutant" + status),
+                ("the sanitizers, the compiler killed", "gcc", f'case " $* " in *" {sanitizers} "*) kill -KILL $$ ;; esac\nexec {real} "$@"\n',
+                 "the library's build with its sanitizers" + status),
+                ("a mutant, cc1 killed", "gcc", f'case " $* " in *" {mutant} "*) exec {real} -wrapper {wrap} "$@" ;; esac\nexec {real} "$@"\n',
+                 "the build of mutant" + machine),
+                ("the sanitizers, cc1 killed", "gcc", f'case " $* " in *" {sanitizers} "*) exec {real} -wrapper {wrap} "$@" ;; esac\nexec {real} "$@"\n',
+                 "the library's build with its sanitizers" + machine),
+                ("a mutant, no space left for its object", "gcc", f'case " $* " in *" {mutant} "*) exec {real} "$@" -o /dev/full ;; esac\nexec {real} "$@"\n',
+                 "the build of mutant" + machine),
+                ("a mutant that does not compile, the built folder full", "df", full.split("\n", 1)[1], "the built folder has no room left for one more build")):
+            with self.subTest(name):
+                folder = Path(tempfile.mkdtemp(dir=self.tmp))
+                os.chmod(folder, 0o755)
+                (folder / tool).write_text("#!/bin/sh\n" + script)
+                os.chmod(folder / tool, 0o755)
+                with mock.patch.dict(os.environ, {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}):
                     code, report = self.judge(itself=True)
                 self.assertEqual((code, report.get("fault")), (2, "tip"), report)
-                self.assertIn(what, report["reason"])
-                self.assertIn(": the compiler ended with status 137, which is no refusal of its own", report["reason"])
+                self.assertRegex(report["reason"], said.replace("mutant", "mutant [0-9]+"))
 
     def test_a_larger_library_is_measured_the_same(self):
         """The library with eight more copies of its code, each copy's functions renamed and never called: its coverage's

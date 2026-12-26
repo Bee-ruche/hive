@@ -38,10 +38,19 @@ others() {
 }
 
 refused() {
-    # refused STATUS WHAT: a compiler that ended with STATUS on WHAT refused it only where STATUS is 1, a compiler's own
-    # status for an error in what it compiles. Any other end (a signal, a compiler that could not run) is the machine's:
-    # the build fails, and nothing is said stillborn, nor played without its sanitizers, for it.
+    # refused STATUS WHAT SAID: a compiler that ended with STATUS on WHAT, having written SAID, refused it only where STATUS
+    # is 1, a compiler's own status for an error in what it compiles; where nothing it wrote says that the machine failed
+    # it (no space left for what it writes, one of its programs ended by a signal: gcc ends with 1 then too); and where
+    # the built folder still has room for one more build (ROOM). Anything else is the machine's: the build fails, and
+    # nothing is said stillborn, nor played without its sanitizers, for it.
     [ "$1" = 1 ] || { echo "$2: the compiler ended with status $1, which is no refusal of its own: the build fails" >&2; exit 3; }
+    case $3 in
+        *"No space left on device"* | *"signal terminated program"* | *"terminated with signal"*)
+            echo "$2: the compiler says that the machine failed it (no space left, or a program of its own ended by a signal): the build fails" >&2
+            exit 3 ;;
+    esac
+    [ "$(df -Pk "$OUT" | awk 'NR == 2 { print $4 }')" -ge "$ROOM" ] \
+        || { echo "$2: the built folder has no room left for one more build (the manifest's output_mb): the build fails" >&2; exit 3; }
 }
 
 memory_ends() {
@@ -60,11 +69,12 @@ mutant() {
     work="$OUT/w/$id"
     mkdir -p "$work/$(dirname "$file")"
     { head -c "$off" "$SRC/$file"; printf '%s' "$rep"; tail -c +"$((off + len + 1))" "$SRC/$file"; } > "$work/$file"
-    if (cd "$work" && gcc $FLAGS -iquote "$SRC/$(dirname "$file")" -fsanitize-coverage=trace-pc -c "$file" -o "$work/m.o") > /dev/null 2>&1 \
-        && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work/m.o" "$OUT/steps.o" -o "$OUT/m/$id" > /dev/null 2>&1; then
+    # (what the compiler writes is kept for refused alone, and quotes no line of the source: -fno-diagnostics-show-caret)
+    if said=$( { (cd "$work" && gcc $FLAGS -fno-diagnostics-show-caret -iquote "$SRC/$(dirname "$file")" -fsanitize-coverage=trace-pc -c "$file" -o "$work/m.o") \
+        && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work/m.o" "$OUT/steps.o" -o "$OUT/m/$id"; } 2>&1); then
         :
     else
-        refused $? "the build of mutant $id"
+        refused $? "the build of mutant $id" "$said"
         rm -f "$OUT/m/$id"
         : > "$OUT/m/$id.stillborn"
     fi
@@ -141,6 +151,7 @@ build() {
     # Every compiler of this build is told the same date, the first second of 2000, whatever the day of the judgement:
     # __DATE__ and __TIME__ say it in the library, in its sanitizers' build, in the mutants and in the references alike.
     export SOURCE_DATE_EPOCH=946684800
+    export LC_ALL=C  # (a compiler's words are read: refused)
     ENDS=$(memory_ends)
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
@@ -173,10 +184,11 @@ build() {
     fi
     # The library once more, unmutated and linked as a mutant is (l): the control each shard of a play runs first.
     gcc -s "$OUT"/d/*.o "$OUT"/l/*.o "$OUT/steps.o" -o "$OUT/control"
-    if sanitized > /dev/null 2>&1; then
+    ROOM=$(($(wc -c < "$OUT/plain") / 512 + 64))  # kilobytes: twice what the library's own binary weighs, and a little
+    if said=$(sanitized 2>&1); then
         :
     else
-        refused $? "the library's build with its sanitizers"
+        refused $? "the library's build with its sanitizers" "$said"
         rm -f "$OUT/sanitized"
         : > "$OUT/sanitized.none"
     fi
