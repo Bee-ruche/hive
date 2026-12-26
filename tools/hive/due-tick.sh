@@ -6,8 +6,9 @@
 #   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>] [--gh]
 #
 # Once, before the first tick: git clone https://github.com/<the hive: its tools/hive/address> ~/.hive/architect (each tick then brings it to
-# the hive's main). --cpus and --memory bound the container (2 and 2g unless given, more than 0 CPUs, 1500m of memory at
-# least as its /tmp in memory may take 1g, no swap beyond it), --timeout its time (900 seconds unless given, then it is
+# the commit hive/pins.json advises on the hive's main, never to main itself). --cpus and --memory bound the container
+# (2 and 2g unless given, more than 0 CPUs, 1500m of memory at least as its /tmp in memory may take 1g, no swap beyond
+# it), --timeout its time (900 seconds unless given, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
 # --gh: GitHub's API asked with this machine's own gh (its account's limit, 5,000 questions an hour, not the 60 an hour of
 # an address with no account), on this machine, never in the container: the container clones once and stays for the tick,
@@ -254,10 +255,39 @@ let_go_busy() {  # the mark let go as the tick ends, while it is still this tick
   [ -z "${BUSY_MARK:-}" ] || [ "$(head -n 1 "$BUSY_MARK/owner" 2>/dev/null)" != "$$" ] || rm -rf "$BUSY_MARK"
 }
 
+pins_advised() {  # pins_advised: the value of the key « advised » of the JSON object on the standard input, read at its top
+  # level alone (a key of that name inside another object or a list is not it), printed if the object names it once
+  LC_ALL=C awk '{ text = text $0 "\n" }
+  END {
+    n = length(text); depth = 0; i = 1; count = 0; value = ""; wantkey = 0; key = ""; afterkey = 0; forvalue = 0
+    while (i <= n) {
+      c = substr(text, i, 1)
+      if (c == "\"") {
+        j = i + 1; s = ""
+        while (j <= n) { d = substr(text, j, 1); if (d == "\\") { s = s substr(text, j, 2); j += 2; continue }; if (d == "\"") break; s = s d; j++ }
+        if (j > n) { print ""; exit }
+        if (depth >= 1 && kind[depth] == "o" && wantkey) { key = s; wantkey = 0; afterkey = (depth == 1) }
+        else { if (forvalue && key == "advised") { count++; value = s }; forvalue = 0 }
+        i = j + 1; continue
+      }
+      if (c == ":") { if (afterkey) { forvalue = 1; afterkey = 0 }; i++; continue }
+      if (c == "{" || c == "[") {
+        if (forvalue && key == "advised") { count++; value = "" }
+        forvalue = 0; depth++; kind[depth] = (c == "{") ? "o" : "a"; wantkey = (c == "{"); i++; continue
+      }
+      if (c == "}" || c == "]") { depth--; wantkey = 0; forvalue = 0; i++; continue }
+      if (c == ",") { wantkey = (depth >= 1 && kind[depth] == "o"); forvalue = 0; i++; continue }
+      if (forvalue && c !~ /[ \t\r\n]/) { if (key == "advised") { count++; value = "" }; forvalue = 0 }
+      i++
+    }
+    if (count == 1 && depth == 0) print value; else print ""
+  }'
+}
+
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
-  local megabytes notes args code next hive commit image lock token name pid elapsed gh=0 q_ hive_repository
+  local megabytes notes args code next hive main_tip advised commit image lock token name pid elapsed gh=0 q_ hive_repository
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
@@ -305,11 +335,17 @@ main() {
   lock="$HOME/.hive/architect.lock" token="$$-$RANDOM$RANDOM-$(date +%s)"
   take_lock "$lock" "$token" || { echo "another tick held $lock for $((STALE_MINUTES + 1)) minutes: stop" >&2; return 2; }
   trap 'give_lock "$HOME/.hive/architect.lock" "'"$token"'"; let_go_busy' EXIT
-  if [ -d "$hive/.git" ]; then
-    git -C "$hive" fetch --quiet origin main && git -C "$hive" reset --quiet --hard FETCH_HEAD && git -C "$hive" clean -ffdx --quiet
-  else
-    git clone --quiet "https://github.com/$hive_repository" "$hive"
-  fi || { echo "the hive could not be taken: stop" >&2; return 2; }
+  # (The commit the hive advises on its main, held as the controller's tick holds it, controller-tick.sh: a full id, a
+  # commit of main, one that names this same hive. One that does not hold stops the tick, the clone left where it is.)
+  { [ -d "$hive/.git" ] || git clone --quiet "https://github.com/$hive_repository" "$hive"; } && git -C "$hive" fetch --quiet origin main \
+    && main_tip="$(git -C "$hive" rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { echo "the hive could not be taken: stop" >&2; return 2; }
+  advised="$(git -C "$hive" show "$main_tip:hive/pins.json" 2>/dev/null | head -c 65536 | pins_advised)"
+  [[ "$advised" =~ ^[0-9a-f]{40}$ ]] || { echo "hive/pins.json on the hive's main names no one advised commit: stop" >&2; return 2; }
+  git -C "$hive" merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null \
+    || { echo "the advised commit is not one of the hive's main as $hive holds it (a clone made with --depth: git -C $hive fetch --unshallow origin): stop" >&2; return 2; }
+  [ "$(git -C "$hive" show "$advised:tools/hive/address" 2>/dev/null)" = "$hive_repository" ] \
+    || { echo "the advised commit names another hive than $hive_repository in its tools/hive/address, or none: stop" >&2; return 2; }
+  git -C "$hive" reset --quiet --hard "$advised" && git -C "$hive" clean -ffdx --quiet || { echo "the hive could not be taken: stop" >&2; return 2; }
   refresh_lock "$lock"  # (fresh again before a build, which may take minutes the first time; the lock is given back before the run)
   commit="$(git -C "$hive" rev-parse HEAD)" && image="hive-tool:$(git -C "$hive" rev-parse HEAD:tools/hive/Dockerfile)" \
     || { echo "the hive's clone does not read: stop" >&2; return 2; }
@@ -381,7 +417,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 }
 # END address
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded busy_gone take_busy let_go_busy main hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded tick_with_answers bounded busy_gone take_busy let_go_busy pins_advised main hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

@@ -33,7 +33,7 @@ not on your main runs nothing, and neither does a copy whose file still names th
    the file to the hive's name written as a literal (`test_this_hives_file_names_bee_ruche_hive`): the command
    rewrites that literal with the rest, so your copy's tests hold your file to your name, and a change of the file
    alone fails them.
-2. **`hive/pins.json`, your copy's own.** Its `advised` is the commit your projects pin and your controllers run;
+2. **`hive/pins.json`, your copy's own.** Its `advised` is the commit your projects pin and your controllers and ticks run;
    its `holes`, the commits you advise against. Write a commit of your main made after step 1. Your projects'
    doctors, `hive.py due` and the controllers read this file on your copy's main, and no other: a clone of the hive
    whose origin is another hive's repository gives them no main to read.

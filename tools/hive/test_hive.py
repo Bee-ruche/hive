@@ -39739,7 +39739,7 @@ print(json.dumps({"asked": path}))
         # (the helpers the two ticks share, byte for byte; take_lock and ask_github differ on purpose: the controller's
         # waits a bound it is given, and kills gh's process group)
         function = lambda name, text: re.search(rf"^{name}\(\) \{{.*?^\}}\n", text, re.M | re.S).group(0)  # noqa: E731
-        for name in ("move", "put_back", "remove", "refresh_lock", "give_lock", "askable", "sha256_of", "exec_bounded"):
+        for name in ("move", "put_back", "remove", "refresh_lock", "give_lock", "askable", "sha256_of", "exec_bounded", "pins_advised"):
             with self.subTest(helper=name):
                 self.assertEqual(function(name, due_tick), function(name, controller))
         # (the orders' values the tick takes again, after hive.py orders: the same, and alarm_hours within the same bounds)
@@ -44938,17 +44938,28 @@ esac
         sh("git", "init", "--quiet", "-b", "main", str(seed), cwd=self.tmp)
         sh("git", "add", "-A", cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=seed)
-        sh("git", "clone", "--quiet", "--bare", str(seed), str(origin), cwd=self.tmp)
+        self.seed, self.origin = seed, origin
+        self.advised = sh("git", "rev-parse", "HEAD", cwd=seed).stdout.strip()
+        sh("git", "init", "--quiet", "--bare", "-b", "main", str(origin), cwd=self.tmp)
+        TestTheTick.pins(self, json.dumps({"advised": self.advised, "holes": []}))
         self.hive = self.home / ".hive/architect"
         sh("git", "clone", "--quiet", str(origin), str(self.hive), cwd=self.tmp)
-        self.seed, self.origin = seed, origin
 
-    def tick(self, *argv, code=10, next_line="NEXT --since 7 --told pin:aaaaaaaaaaaa", more=None):
-        """(exit code, standard output, standard error, docker's log) of one tick run from the hive's clone."""
+    def pins(self, text):
+        """hive/pins.json on the hive's main (None: no such file), with what else the seed's tree holds, in a commit of its own."""
+        path = self.seed / "hive/pins.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text) if text is not None else path.unlink()
+        sh("git", "add", "-A", cwd=self.seed)
+        sh("git", "commit", "--quiet", "-m", "pins", cwd=self.seed)
+        sh("git", "push", "--quiet", str(self.origin), "main", cwd=self.seed)
+
+    def tick(self, *argv, code=10, next_line="NEXT --since 7 --told pin:aaaaaaaaaaaa", more=None, script=None):
+        """(exit code, standard output, standard error, docker's log) of one tick run from the hive's clone (or `script`)."""
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
                "FAKE_CODE": str(code), "FAKE_NEXT": next_line, **GIT_ENV, **(more or {})}
-        ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/due-tick.sh"), *argv], env=env, capture_output=True, text=True,
-                             timeout=120)
+        ran = subprocess.run([shutil.which("bash"), str(script or self.hive / "tools/hive/due-tick.sh"), *argv], env=env, capture_output=True,
+                             text=True, timeout=120)
         log = self.tmp / "docker.log"
         return ran.returncode, ran.stdout, ran.stderr, log.read_text() if log.exists() else ""
 
@@ -45136,13 +45147,63 @@ esac
         self.assertIn("ARGS=--since 3 --told pin:aaaaaaaaaaaa -e LIMIT=", log, "the line's carriage return taken off")
         self.assertFalse(lock.exists(), "a lock an hour old is taken over, and given back")
 
-    def test_the_hive_taken_afresh_rewrites_the_script_and_the_tick_that_began_goes_on(self):
+    def at(self):
+        return sh("git", "rev-parse", "HEAD", cwd=self.hive).stdout.strip()
+
+    def test_the_tick_takes_the_commit_the_hive_advises_and_never_its_moving_main(self):
+        """The hive's main moves with every merge: the clone, the image and the container's due stay at the commit its
+        hive/pins.json advises. Once that moves, the clone does, the script rewritten under the tick that began, which goes on."""
         (self.seed / "tools/hive/due-tick.sh").write_text("#!/usr/bin/env bash\necho REPLACED\nexit 42\n")
-        sh("git", "commit", "--quiet", "-am", "the hive, later", cwd=self.seed)
-        sh("git", "push", "--quiet", str(self.origin), "main", cwd=self.seed)
+        (self.seed / "tools/hive/Dockerfile").write_text("FROM scratch\nLABEL later=1\n")
+        self.pins(json.dumps({"advised": self.advised, "holes": []}) + "\n")
+        later = sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip()
         code, out, err, log = self.tick("Bee-ruche/toy")
-        self.assertEqual((code, "REPLACED" in out), (10, False), (out, err))
-        self.assertIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text(), "the clone is at the hive's main: the next tick runs it")
+        self.assertEqual((code, self.at()), (10, self.advised), (out, err))
+        self.assertIn(f"-e HIVE_COMMIT={self.advised} ", log)
+        self.assertIn("hive-tool:" + sh("git", "rev-parse", f"{self.advised}:tools/hive/Dockerfile", cwd=self.seed).stdout.strip(), log)
+        self.assertNotIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text())
+        self.pins(json.dumps({"advised": later, "holes": []}))
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual((code, "REPLACED" in out, self.at()), (10, False, later), (out, err))
+        self.assertIn(f"-e HIVE_COMMIT={later} ", log.splitlines()[-1])
+        self.assertIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text(), "the next tick runs it")
+
+    def test_the_first_tick_with_no_clone_takes_the_advised_commit_too(self):
+        script = self.tmp / "first/due-tick.sh"
+        script.parent.mkdir()
+        shutil.copy(self.SCRIPT, script)
+        shutil.copy(REGISTRY / "tools/hive/address", script.parent / "address")
+        shutil.rmtree(self.hive)
+        (self.home / ".gitconfig").write_text(f'[url "{self.origin}"]\n\tinsteadOf = https://github.com/{hive.HIVE_REPOSITORY}\n')
+        code, out, err, log = self.tick("Bee-ruche/toy", script=script)
+        self.assertEqual((code, self.at()), (10, self.advised), (out, err))
+
+    def test_a_hive_that_advises_no_commit_of_its_main_stops_the_tick(self):
+        """Fail closed: a file that names no one full commit id, a commit that is not on the hive's main, or one that names
+        another hive stops the tick with a plain line, nothing run, the clone left at the commit it was at."""
+        self.assertEqual(self.tick("Bee-ruche/toy")[0], 10)
+        runs, git_ = (self.tmp / "docker.log").read_text(), lambda *argv: sh("git", *argv, cwd=self.seed).stdout.strip()
+        git_("checkout", "--quiet", "-b", "side", self.advised)
+        git_("commit", "--quiet", "--allow-empty", "-m", "beside main")
+        side = git_("rev-parse", "HEAD")
+        git_("push", "--quiet", str(self.origin), "side")
+        sh("git", "fetch", "--quiet", "origin", "side", cwd=self.hive)  # (held by the clone, and still not of main)
+        git_("checkout", "--quiet", "main")
+        (self.seed / "tools/hive/address").write_text("another/hive\n")
+        self.pins("{}")
+        elsewhere = git_("rev-parse", "HEAD")
+        shutil.copy(REGISTRY / "tools/hive/address", self.seed / "tools/hive/address")
+        for text, said in ((None, "names no one advised commit"), ("{}", "names no one advised commit"),
+                           (json.dumps({"advised": self.advised[:12]}), "names no one advised commit"),
+                           (json.dumps({"holes": [{"advised": self.advised}]}), "names no one advised commit"),
+                           (json.dumps({"advised": side}), "is not one of the hive's main"), (json.dumps({"advised": "f" * 40}), "is not one of the hive's main"),
+                           (json.dumps({"advised": elsewhere}), "names another hive than")):
+            with self.subTest(pins=text):
+                self.pins(text)
+                code, out, err, log = self.tick("Bee-ruche/toy")
+                self.assertEqual((code, log, self.at()), (2, runs, self.advised), (out, err))
+                self.assertIn(said, err)
+                self.assertFalse((self.home / ".hive/architect.lock").exists(), "the lock given back")
 
 
 @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
