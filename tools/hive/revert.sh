@@ -92,10 +92,10 @@ if [ "$can_push" != true ]; then
   [[ "$login" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || login="an account GitHub did not name"
   line CANNOT "commit=$sha account=$login" "gh answers as $login, which cannot push to $project: every write here would be refused, or made as the wrong account (the config's gh_config_dir; gh auth status)" 2
 fi
-github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch \
+github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq '.branch // "main"' \
   || unanswered "commit=$sha" "hive/project.json could not be read"
 [[ "$hive" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ && "$hive" != *..* && "$published" =~ ^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$ ]] \
-  || line CANNOT "commit=$sha" "a branch's name of a shape this script does not read" 2
+  || line CANNOT "commit=$sha" "a branch's name of a shape this script does not read" 2  # (« branch » left out is main: hive.py's own default)
 # (only an acceptance the tick's own private check failed against the published tip as it is now: the word the tick kept
 # in .checked/<commit>-<tip>, by the tick alone; a FAIL against another tip, or a file's time, is no such word)
 ask published_tip "repos/$project/branches/$published" .commit.sha

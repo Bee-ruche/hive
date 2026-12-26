@@ -40708,6 +40708,12 @@ class TestTheRevert(unittest.TestCase):
         title = f"Revert {self.accepted[:12]}: the private check failed"
         self.assertEqual(post, ("POST", f"repos/{self.P}/pulls", sorted([f"title={title}", f"head={branch}", "base=main", f"body={title}"])))
 
+    def test_a_project_whose_file_names_no_branch_is_reverted_on_main(self):
+        self.assertEqual(hive.DEFAULTS["branch"], "main", "hive.py's own default, which this script takes too")
+        self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"project": "toy"}})
+        code, said = self.revert()
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED revert pr=40 commit={self.accepted}"), said)
+
     def test_it_reverts_nothing_once_the_hives_branch_moved_and_opens_one_pull_request(self):
         self.world(**{f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:revert/{self.accepted}&per_page=100": [{"number": 7}]})
         self.assertEqual(self.revert(), (0, f"DONE revert pr=7 commit={self.accepted}: its pull request is open: the person merges it"))
