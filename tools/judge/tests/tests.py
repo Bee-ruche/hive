@@ -918,10 +918,13 @@ def read_play(results, numbers, played, library, manifest, blame, sanitize=False
 
 
 def driver_and_library_sources(tip, manifest, steps):
-    """(the folder the containers read the tip's library, headers and driver from, the files it holds)."""
+    """(the folder the containers read the tip's library, headers and driver from, the files it holds). Everything in it
+    is given one fixed time (container.TIME): the time of the file a compiler reads, which __TIMESTAMP__ says, is then the
+    same in every judgement."""
     sources = steps.folder("sources")
     listed = manifest["library"] + manifest["include"] + manifest["driver"]
     files = reference.copy_paths(tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), sources, JudgeError)
+    container.fixed_times(sources)
     return sources, files
 
 
@@ -947,6 +950,7 @@ def references_sources(tip, manifest, steps):
     for number, one in enumerate(references_of(manifest)):
         listed = one["files"] + one["include"]
         reference.copy_paths(tip, sorted({p for p in listed if not any(p.startswith(o + "/") for o in listed)}), os.path.join(folder, str(number)), JudgeError)
+    container.fixed_times(folder)  # (as the library's own sources: driver_and_library_sources)
     os.chmod(folder, 0o755)
     return folder
 

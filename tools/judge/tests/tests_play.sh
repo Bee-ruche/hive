@@ -69,6 +69,7 @@ mutant() {
     work="$OUT/w/$id"
     mkdir -p "$work/$(dirname "$file")"
     { head -c "$off" "$SRC/$file"; printf '%s' "$rep"; tail -c +"$((off + len + 1))" "$SRC/$file"; } > "$work/$file"
+    touch -r "$SRC/$file" "$work/$file"  # (the time of the library's own file, which the host fixed: __TIMESTAMP__ says it)
     # (what the compiler writes is kept for refused alone, and quotes no line of the source: -fno-diagnostics-show-caret)
     if said=$( { (cd "$work" && gcc $FLAGS -fno-diagnostics-show-caret -iquote "$SRC/$(dirname "$file")" -fsanitize-coverage=trace-pc -c "$file" -o "$work/m.o") \
         && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work/m.o" "$OUT/steps.o" -o "$OUT/m/$id"; } 2>&1); then

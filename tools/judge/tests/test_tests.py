@@ -893,6 +893,20 @@ class TestWholeJudgements(unittest.TestCase):
         code, report = self.judge(tip=tip, itself=True)
         self.assertEqual((code, report["cases"]), (0, 4), report)
 
+    def test_the_time_of_a_file_is_the_same_in_every_build(self):
+        """__TIMESTAMP__ says the time of the file a compiler reads: every file a build reads has one fixed time, and a
+        mutant's file that of the library's own. A library that shows the year of its file answers the same in every
+        judgement, and its mutants as it does: a tip's case that expects it kills no mutant but those of its own lines."""
+        year = time.strftime("%Y", time.localtime(946684800))
+        tip = self.library_with("stamped", "", "    if (size == 1 && text[0] == '@') {\n        *value = atol(__TIMESTAMP__ + 20);\n        return CALC_OK;\n    }\n",
+                                includes="#include <stdlib.h>\n")
+        before = self.judge(tip=tip, itself=True)[1]
+        (tip / "cases/stamped.case").write_bytes(case("@", f"{year}\n"))
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual((code, report["cases"]), (0, 4), report)
+        added = report["mutants"] - self.judge(itself=True)[1]["mutants"]
+        self.assertLessEqual(report["killed_tip"] - before["killed_tip"], added, (report, before))
+
     FORGING_DRIVER = r'''/* The toy's driver, hostile on an input that starts with « # », as a run taken over by a memory bug would be: it
    writes into every file of the play it reaches (found from its input's path, and the play's folders by their names) and
    makes the files the host reads; it leaves forged counters (a link, a pipe, a large file) where gcov's go, files in
