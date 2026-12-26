@@ -21675,6 +21675,8 @@ def pack_bounds(pack, limits):
             while byte(at) & 0x80:  # (as long as the pack's bytes run: byte() ends it)
                 at += 1
                 distance = ((distance + 1) << 7) | (byte(at) & 0x7f)
+                if distance > begins:  # (it only grows from here, and no object stands that far back: read no further)
+                    raise not_git
             at += 1
             if not 0 < distance <= begins - 12 or begins - distance not in kinds:
                 raise not_git

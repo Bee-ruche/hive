@@ -33653,6 +33653,10 @@ class TestTheHandOverCheck(HandingOver):
             self.assertRaises(hive.HiveError, hive.pack_bounds, b"PACK" + struct.pack(">II", 2, 1) + bytes([0xb0, 0x80, 0x80, 0x80, 0x04])
                               + zlib.compress(bytes(1 << 20)) + bytes(20), {"file_bytes": 1 << 40})
         self.assertLess(time.monotonic() - began, 5, "and one that declares more than it holds is unpacked no further than what it holds")
+        began = time.monotonic()
+        self.assertRaises(hive.HiveError, hive.pack_bounds, b"PACK" + struct.pack(">II", 2, 2) + b"\x31" + x + b"\x60" + b"\x80" * (1 << 19) + bytes(20),
+                          {"file_bytes": 1 << 20})
+        self.assertLess(time.monotonic() - began, 3, "a distance written on thousands of bytes is read no further than where it passes the pack's start")
 
 
     def test_what_is_checked_and_hashed_is_the_bytes_read_once(self):
