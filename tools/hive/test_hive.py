@@ -38994,12 +38994,23 @@ sys.exit(int(mode("code", "0")))
                                         ([{**other, "state": "closed"}], f"PERSON cut commit={cut} state=pending", None)):
             with self.subTest(listing=[(entry["number"], entry["state"]) for entry in listing]):
                 pull.write_text(f"pending {cut}\n")
-                code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: listing}))
+                code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: listing}), more={"FAKE_BRANCH_LANDED": "1"})
                 self.assertEqual((code, said.split(":")[0], pull.read_text() if pull.exists() else None), (10, expected, kept), said)
         self.assertEqual([method for method, _, _ in self.gh_writes()], ["POST"], "nothing merged, closed or deleted")
         pull.write_text(f"pending {cut}\n")
-        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: []}))
+        code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: []}), more={"FAKE_BRANCH_LANDED": "1"})
         self.assertEqual((code, said.split(":")[0], pull.exists()), (10, f"PERSON cut commit={cut} state=pending", False))
+        # (its branch asked of GitHub too, as publish writes « pending » before its push: GitHub's 404 alone says that no
+        # branch landed, and the cut is made again; no answer is a WAIT, a plain refusal a CANNOT, the cut pending still)
+        for answer, expected, kept in (({"__fail__": 1}, (10, f"CLOSED cut commit={cut} state=no-branch"), None),
+                                       ({"__error__": "gh: Server Error (HTTP 502)"}, (11, f"WAIT cut asked=branch commit={cut} state=unanswered"), f"pending {cut}\n"),
+                                       ({"__error__": "gh: Bad credentials (HTTP 401)"}, (2, f"CANNOT cut asked=branch commit={cut}"), f"pending {cut}\n")):
+            with self.subTest(answer=answer):
+                pull.write_text(f"pending {cut}\n")
+                code, said = self.cut("merge", "--project", P, world=self.merged_world(cut, **{listed: [], f"GET repos/{P}/branches/cutter/{cut}": answer}))
+                self.assertEqual(((code, said.split(":")[0]), pull.read_text() if pull.exists() else None), (expected, kept), said)
+                self.assertNotIn("was pushed", said)
+        self.assertEqual([method for method, _, _ in self.gh_writes()], ["POST"], "nothing merged, closed or deleted")
 
     def test_the_merge_is_held_to_the_tip_right_before_it_and_read_back_after_it(self):
         P = self.P

@@ -653,8 +653,16 @@ $found
 EOF
   if [ -z "$own_found" ]; then
     [ -z "$other_found" ] || line PERSON "pr=$other_found commit=$head state=foreign" "a pull request from cutter/$head that another account opened is open: a person looks at it, and closes it for the cut to go on" 10
+    # (publish wrote « pending » before its push: only GitHub says whether the branch landed. No answer keeps the cut pending)
+    if ! github landed --method GET "repos/$project/branches/cutter/$head" --jq .commit.sha; then
+      case "$GITHUB_SAID" in
+        *"Branch not found"*|*"HTTP 404"*) forget
+          line CLOSED "commit=$head state=no-branch" "GitHub holds no branch cutter/$head and no pull request of the cut's: its push did not land, or its branch was deleted; cut again" 10 ;;
+      esac
+      unanswered "asked=branch commit=$head" "GitHub's API refused the question (is gh signed in? gh auth status)"
+    fi
     forget
-    line PERSON "commit=$head state=pending" "its branch cutter/$head was pushed and no pull request opened: delete the branch, or open its pull request" 10
+    line PERSON "commit=$head state=pending" "its branch cutter/$head is on GitHub and no pull request opened: delete the branch, or open its pull request" 10
   fi
   pull="$own_found"
   printf '%s %s\n' "$pull" "$head" > "$pull_file" || line CANNOT "pr=$pull commit=$head" "$pull_file could not be written" 2
