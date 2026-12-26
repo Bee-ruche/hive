@@ -3439,6 +3439,7 @@ def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=T
                *(("-c", "transfer.fsckObjects=true") if checked else ()), "-C", str(repo),
                "fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--quiet",
                *((f"--depth={int(depth)}",) if depth else ()), *(() if blobs else ("--filter=blob:none",)), url, *specs]
+    held = packs(repo) if checked else None
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    env={**isolated_environment(), **transport(allow_local)}, start_new_session=True, preexec_fn=bounds)
@@ -3459,6 +3460,12 @@ def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=T
     if ended is not None and code == 0:
         return "got"
     full = swept(repo, most)
+    if held is not None:  # (git names a pack before the last of its checks: one of this fetch may stand whole, refused)
+        for path in packs(repo) - held:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     return "heavy" if full else "slow" if ended is None else "failed"
 
 
@@ -3489,6 +3496,15 @@ def swept(repo, most=None):
             except OSError:
                 pass
     return full
+
+
+def packs(repo):
+    """The files among the packs of a repository's store, by their paths. A store that cannot be listed is an error."""
+    try:
+        with os.scandir(Path(repo, git(repo, "rev-parse", "--git-path", "objects/pack").stdout.strip())) as entries:
+            return {entry.path for entry in entries}
+    except OSError as error:
+        raise HiveError(f"the hive's clone could not be listed ({type(error).__name__})") from None
 
 
 def packs_weight(repo):
@@ -9899,7 +9915,7 @@ def publish_cut(repo, repository, api, allow_local=False):
             except HiveError:
                 got = set()
             if sha not in got:
-                return not_published("fetch", "the proposal's commit could not be fetched from the account's fork")
+                return not_published("fetch", "the proposal's commit could not be fetched from the account's fork, or does not pass git's own checks")
         try:
             message = commit_message(repo, sha)
         except HiveError:

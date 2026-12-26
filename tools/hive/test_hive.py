@@ -30033,6 +30033,26 @@ class TestPublishCut(Base):
         self.refused("fetch")
         self.assertNotEqual(sh("git", "cat-file", "-e", odd, cwd=self.architect, check=False).returncode, 0, "nothing of it is in the clone")
 
+    def test_what_gits_checks_refuse_once_the_pack_is_whole_is_not_kept_either(self):
+        """git reads a .gitmodules at the end of its checks, when the pack already stands under its own name: the fetch that
+        fails there leaves no pack of its own, and the ones that were there stay."""
+        self.stood()
+        work = self.carol.work
+        sh("git", "checkout", "--quiet", "-B", "late", cwd=work)
+        (work / ".gitmodules").write_text('[submodule "x"]\n\tpath = x\n\turl = -u./x\n', encoding="ascii")
+        sh("git", "add", ".gitmodules", cwd=work)
+        sh("git", "commit", "--quiet", "-m", "late", cwd=work)
+        late = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+        sh("git", "push", "--quiet", "--force", "origin", "HEAD:refs/heads/late", cwd=work)
+        before = hive.packs(self.architect)
+
+        def fetched(checked):
+            return hive.fetch_bounded(self.architect, str(self.carol.bare), ["+refs/heads/late:refs/hive/in/late/0"], 1 << 26, True, checked=checked)
+        self.assertEqual(fetched(True), "failed")
+        self.assertEqual(hive.packs(self.architect), before)
+        self.assertNotEqual(sh("git", "cat-file", "-e", late, cwd=self.architect, check=False).returncode, 0, "nothing of it is in the clone")
+        self.assertEqual(fetched(False), "got", "the same commit, held to no check, comes")
+
     def test_a_marker_that_does_not_name_the_line_and_the_fork_is_refused(self):
         proposal, end = self.stood()
         self.forge(end, digests={"tasks": "a" * 64})
@@ -30130,7 +30150,7 @@ class TestPublishCut(Base):
         self.stood(extra=("Fixes #1: a word of carol's",))
         share_state(self.w)
         code, out, err = self.command(mock.patch.object(hive, "fetch_heads", return_value=set()))
-        self.assertEqual((code, out, err), (2, "REFUSED fetch: the proposal's commit could not be fetched from the account's fork\n",
+        self.assertEqual((code, out, err), (2, "REFUSED fetch: the proposal's commit could not be fetched from the account's fork, or does not pass git's own checks\n",
                                             "hive: the cut is not published (fetch): nothing is pushed\n"))
         self.assertEqual(self.command(mock.patch.object(hive.sys, "platform", "win32")), (2, "", f"hive: {hive.ONLY_ON_LINUX_PUBLISHER}\n"))
         code, out, err = self.command(mock.patch.object(hive, "published_tip", side_effect=ValueError(str(self.architect))))
