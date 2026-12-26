@@ -20024,23 +20024,37 @@ class CheckedConnection(http.client.HTTPSConnection):
     """An https connection to the addresses the name was resolved to and held to (resolved_addresses), made anew at
     each connection, so at each redirection: each address in turn until one answers (a machine with an IPv6 address
     and no IPv6 route reaches the next), each within the connection's timeout. TLS is still given the name, for the
-    host's certificate and its check. `until`: the instant its socket's waits end by (TimedSocket), or None."""
+    host's certificate and its check. `until`: the instant every wait of the connection ends by, or None: each
+    address is waited for no longer than what is then left (wait), the TLS handshake too, and the socket's own waits
+    after it (TimedSocket)."""
 
     def __init__(self, *args, until=None, **named):
         super().__init__(*args, **named)
         self.until = until
 
+    def wait(self):
+        """How long the connection may wait now: its timeout, and no longer than what is left before `until`; once that
+        instant is past, TimeoutError."""
+        if self.until is None:
+            return self.timeout
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the time of the fetch is spent")
+        return left if self.timeout is None else min(self.timeout, left)
+
     def connect(self):
         failed = None
         for address in resolved_addresses(self.host, self.port):
+            wait = self.wait()  # (the time spent: no further address is tried)
             try:
-                sock = socket.create_connection((address, self.port), self.timeout)
+                sock = socket.create_connection((address, self.port), wait)
                 break
             except OSError as error:
                 failed = error
         else:
             raise failed
         try:
+            sock.settimeout(self.wait())  # (the handshake's own wait: what is left now, not what was when the address was tried)
             self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
         except BaseException:
             sock.close()
@@ -20134,7 +20148,8 @@ def fetch_need(entry, folder, opener=None, until=None):
             if isinstance(getattr(error, "reason", None), HostRefused) or isinstance(error, HostRefused):
                 return "wrong", ((f"{host} leads" if hop == 0 else f"{host} sends the file on to a host that leads")
                                  + " to an address a fetch never reaches (one of a private network, of this machine, or kept)")
-            if isinstance(error, TimeoutError) and time.monotonic() >= deadline:  # (the host was answering, too slowly)
+            # (a wait that ended with the fetch's time, not with the host's silence: urllib hands a connection's own as URLError)
+            if isinstance(getattr(error, "reason", error), TimeoutError) and time.monotonic() >= deadline:
                 return "unreached", late
             return "unreached", f"{host} could not be reached ({type(error).__name__})"
         with answer:

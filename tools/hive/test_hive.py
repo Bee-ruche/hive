@@ -30667,6 +30667,23 @@ class TestTheNeedsFetch(NeedsMachine):
                 hive.CheckedConnection("github.com", 443, timeout=7, context=context).connect()
         self.assertEqual(connect.call_count, 3)
 
+    def test_addresses_that_do_not_answer_are_waited_for_within_the_fetchs_time_alone(self):
+        """A name that leads to five addresses, none of which answers: each is waited for no longer than what is then left
+        of the fetch's time, none is tried once it is spent, and the fetch says that its time is spent."""
+        getaddrinfo, _ = self.resolver("140.82.112.3", "140.82.112.4", "140.82.112.5", "140.82.112.6", "140.82.112.7")
+        waits = []
+
+        def create_connection(address, timeout):  # (an address that answers nothing for a quarter of a second, or for what it is given)
+            waits.append(timeout)
+            time.sleep(min(timeout, 0.25))
+            raise TimeoutError("timed out")
+        began = time.monotonic()
+        with mock.patch.object(hive.socket, "getaddrinfo", getaddrinfo), mock.patch.object(hive.socket, "create_connection", create_connection):
+            said = hive.fetch_need(NEED_FILE, str(self.folder()), until=time.monotonic() + 0.6)
+        self.assertEqual(said, ("unreached", "github.com did not give the file within the 1800 s all the fetches of one check have together"))
+        self.assertLess(time.monotonic() - began, 1.2)
+        self.assertTrue(1 < len(waits) < 5 and waits == sorted(waits, reverse=True) and waits[0] <= 0.6 and waits[-1] < 0.4, waits)
+
     def test_a_host_whose_name_leads_to_a_machine_of_this_network_is_refused_at_every_hop(self):
         """Through the opener a worker's tool uses (need_opener): no proxy, CheckedConnection at each request, so at
         each redirection; the resolver and the connections are the tests' own, and nothing reaches the network."""
@@ -30714,6 +30731,7 @@ class TestTheNeedsFetch(NeedsMachine):
         """Through the tool's own opener and TLS, to a host of this machine (its certificate made here for the name asked,
         its address given by the test): a host that gives a byte now and then, of its headers, of a chunk's size or of
         the file, never silent for long, is left when the fetch's time is spent, well before it has given everything;
+        one that goes silent in the middle of the file is left when that time is spent too, not a whole silence later;
         the same host giving the file at once is fetched."""
         place = self.folder()
         made = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(place / "key.pem"), "-out",
@@ -30728,9 +30746,11 @@ class TestTheNeedsFetch(NeedsMachine):
         self.addCleanup(over.set)
         entry = {**NEED_FILE, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
         length, chunked = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body), b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
-        # (what the host gives at once, then what it gives a byte at a time, every twentieth of a second: 20 s in all)
-        gives = {"its headers": (b"", b"HTTP/1.1 200 OK\r\nX-Slow: " + b"a" * 400), "a chunk's size": (chunked, b"0" * 400),
-                 "the file": (length, body * 4), "nothing": (length + body, b"")}
+        # (what the host gives at once, what it then gives a byte at a time, every twentieth of a second, 20 s in all where
+        # it is 400 bytes, and the seconds the fetch has; after its last byte the host stays there, silent)
+        gives = {"its headers": (b"", b"HTTP/1.1 200 OK\r\nX-Slow: " + b"a" * 400, 1), "a chunk's size": (chunked, b"0" * 400, 1),
+                 "the file": (length, body * 4, 1), "the start of the file, then silence": (length, body[:20], 2),
+                 "nothing": (length + body, b"", 60)}
 
         def host(at_once, dripped, sent):
             try:
@@ -30752,20 +30772,20 @@ class TestTheNeedsFetch(NeedsMachine):
         with mock.patch.object(hive.ssl, "create_default_context", side_effect=lambda: real_context(cafile=str(place / "cert.pem"))), \
                 mock.patch.object(hive, "resolved_addresses", return_value=["127.0.0.1"]), \
                 mock.patch.object(hive.socket, "create_connection", side_effect=lambda address, timeout: real_connect(listener.getsockname(), timeout)):
-            for what, (at_once, dripped) in gives.items():
+            for what, (at_once, dripped, seconds) in gives.items():
                 with self.subTest(drips=what):
                     over.clear()
                     sent, folder, began = [], self.folder(), time.monotonic()
                     serving = hive.threading.Thread(target=host, args=(at_once, dripped, sent), daemon=True)
                     serving.start()
-                    said = hive.fetch_need(entry, str(folder), until=time.monotonic() + (1 if dripped else 60))
+                    said = hive.fetch_need(entry, str(folder), until=time.monotonic() + seconds)
                     spent = time.monotonic() - began
                     over.set()
                     serving.join(10)
                     if dripped:
                         self.assertEqual((said, os.listdir(folder)), (("unreached", late), []), "left at its time, nothing kept")
-                        self.assertLess(len(sent), len(dripped) // 2, "well before the host had given everything")
-                        self.assertLess(spent, 8)
+                        self.assertLess(spent, seconds + 0.6, "when its time is spent: no wait is as long as the time the fetch began with")
+                        self.assertTrue(len(sent) < len(dripped) // 2 or seconds == 2, "well before the host had given everything")
                     else:
                         self.assertEqual((said, (folder / entry["name"]).read_bytes()), (None, body))
 
