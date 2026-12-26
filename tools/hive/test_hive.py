@@ -20742,7 +20742,7 @@ class TestTheCutCommand(Base):
 
     def test_cutter_sh_tells_a_published_lines_fault_from_a_proposed_ones(self):
         """The gate's own lines in cutter.sh's container (CHECK), run here with hive.py itself on a project's clone: a task's
-        fault cut-check ends on is said to be PUBLISHED when the published tasks and backlog, alone, end on one too."""
+        fault cut-check ends on is said to be PUBLISHED when the published tasks and backlog, alone, end on the same line."""
         self.first_day()
         text = (REGISTRY / "tools/hive/cutter.sh").read_text(encoding="utf-8")
         script = text.split("CHECK=\"$START\"'\n", 1)[1].split("'\n\ngate() {", 1)[0]
@@ -20753,7 +20753,8 @@ class TestTheCutCommand(Base):
         tasks = self.w.tasks_file.read_text()
         for n, (case, published, tasks_given, backlog, expected) in enumerate((
                 ("the published backlog's, carried", [bad], tasks, [bad], True), ("the proposed backlog's", [good], tasks, [good, {**bad, "id": "toy-0010"}], False),
-                ("the first backlog's", None, tasks, [bad], False), ("the proposed task's", [bad], tasks + json.dumps(bad) + "\n", None, False))):
+                ("the first backlog's", None, tasks, [bad], False), ("the proposed task's", [bad], tasks + json.dumps(bad) + "\n", None, False),
+                ("a proposed task's, beside the published backlog's", [bad], tasks + json.dumps({**bad, "id": "toy-0010"}) + "\n", [bad], False))):
             with self.subTest(case):
                 place = self.w.published / hive.BACKLOG_FILE
                 place.unlink(missing_ok=True)

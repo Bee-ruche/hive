@@ -322,7 +322,7 @@ bounded git clone --quiet --depth 1 --branch hive-state "https://github.com/$PRO
 cd /tmp/repo'
 
 # check's and publish's gate: the proposal (and backlog) in /tmp/in, cut-check's lines, then « == <its exit code> »; between
-# the two, « == PUBLISHED » where cut-check ended on a task's own fault and ends on one too given the published tasks (and
+# the two, « == PUBLISHED » where cut-check ended on a task's own fault and ends on the same line given the published tasks (and
 # backlog, when one is proposed) in place of the proposal's: the fault is then in a published line.
 CHECK="$START"'
 set -- --project "$PROJECT" --repo . --state /tmp/state --proposal /tmp/in/proposal.jsonl
@@ -337,7 +337,7 @@ if [ "$ended" != 0 ] && grep -q "^hive: task " /tmp/gate.txt; then
     set -- "$@" --backlog /tmp/planned.jsonl
   fi
   hive cut-check "$@" > /tmp/published.txt 2>&1
-  ! grep -q "^hive: task " /tmp/published.txt || echo "== PUBLISHED"
+  ! grep -q -x -F -e "$(grep "^hive: task " /tmp/gate.txt)" /tmp/published.txt || echo "== PUBLISHED"
 fi
 echo "== $ended"'
 
