@@ -2732,9 +2732,8 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   if [ -n "$held" ] && ! links_held; then missed=1; fi
   [ "$2" != made ] || git_kept "$1"
   if [ -n "$missed" ]; then
-    # (The whole listing read again for those names: links_held may have ended before it read any, where the tip could not
-    # be listed. The mark and what leave has to do stay as they are, so that the links are held again by the next pass,
-    # which is the one that clears them.)
+    # (The listing read once more for those names alone. The mark and what leave has to do stay as they are, so that the
+    # links are held again by the next pass, which is the one that clears them.)
     protected_listed
     rm -f "$LISTED" "$LISTED.tip"; LISTED=""
     protected_aside "$2" stays
@@ -3349,15 +3348,20 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # Bounded: each link is compared with every other and with the tip's, so LINKS_MOST links at most are held, of the
   # clone's and of the tip's. A clone that holds more is moved aside whole, or stops, as one whose listing passes its own
   # bound (not_moved); a tip that holds more is a miss.
-  local kind path target id known i tip_paths=() tip_ids=() entry
+  local kind path target id known i tip_paths=() tip_ids=() entry miss=""
   LINKS_MISS=""
-  store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null \
-    || { LINKS_MISS="the project's commit the last start was on could not be listed to check the clone's links"; return 1; }
-  while IFS= read -r -d '' entry; do
-    case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
-    [ ${#tip_paths[@]} -le "$LINKS_MOST" ] \
-      || { LINKS_MISS="the project's commit the last start was on holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule of the clone's links"; return 1; }
-  done < "$LISTED.tip"
+  # (A tip that cannot be listed, or that holds more links than are held, is a miss as any other: the first one, kept
+  # while the clone's listing is read all the same for what moves the clone aside.)
+  if store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null; then
+    while IFS= read -r -d '' entry; do
+      case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
+      [ ${#tip_paths[@]} -le "$LINKS_MOST" ] && continue
+      miss="the project's commit the last start was on holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule of the clone's links"
+      break
+    done < "$LISTED.tip"
+  else
+    miss="the project's commit the last start was on could not be listed to check the clone's links"
+  fi
   # Every link listed: a link of the tip's own as the tip holds it, or a link the command made (a build makes them:
   # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
   # A link of the tip's changed, one that leads out, one below a link: a stop. (The listing follows no link, so each
@@ -3367,7 +3371,7 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # would leave such an entry where any tool that runs git in the clone reads its settings and runs its hooks. A name
   # at the root that folds to a guarded one and is spelled otherwise, unless the tip holds that very spelling, or a
   # guarded name the command was shown read-only from the clone (HELD_NAMES) that is there no more: a miss.
-  local paths=() targets=() other under tipped j here=" " miss=""
+  local paths=() targets=() other under tipped j here=" "
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi

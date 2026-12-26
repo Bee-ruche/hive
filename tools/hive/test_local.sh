@@ -3739,6 +3739,31 @@ check "the sandbox's command made a name at the root that folds to a guarded one
   'refused 3 "STOP: the clone'"'"'s root holds a name that reads as the guarded name bee and is spelled otherwise (Bee)" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -d "$CLONE/.git" ]'
 rm -rf "$CLONE/Bee"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_MOVES=".git=>moved-git" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the clone's own .git gone from under its name, with a pipe at the root: the clone moved aside whole, not the stop alone" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/moved-git" ] && [ -p "$Q/clone/pipe" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: the clone.s own .git is not there under its name, as the tool.s image lists the clone; "'
+unquarantine && mv "$CLONE/moved-git" "$CLONE/.git" && rm -f "$CLONE/pipe"
+# A tip that holds more links than the launcher holds one by one (a copy whose bound is 3) is a miss, said; with an
+# entry that reads as .git left in a folder, the clone is moved aside all the same.
+git -C "$MAKER" checkout -q --detach "$BASE"
+for i in 1 2 3 4; do ln -s x.c "$MAKER/tip-link-$i"; done
+git -C "$MAKER" add -A && git -C "$MAKER" commit -q -m "four links"
+MANY_LINKS=$(git -C "$MAKER" rev-parse HEAD)
+git -C "$MAKER" push -q "$T/github/Bee-ruche/toy" "HEAD:refs/heads/many-links"
+git -C "$MAKER" checkout -q --detach "$BASE"
+echo "STARTED hive/work/toy-0001 at $MANY_LINKS" > "$HOME/.hive/started/Bee-ruche/toy"
+LAUNCHER="$T/local-few.sh" launch "${SANDBOX[@]}"
+check "a tip that holds more links than the launcher holds one by one: a stop that says so, the start's record removed" eval \
+  'refused 3 "STOP: the project'"'"'s commit the last start was on holds more than 3 links" && [ -z "$(quarantined)" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
+echo "STARTED hive/work/toy-0001 at $MANY_LINKS" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MAKES="src/.git/hooks" LAUNCHER="$T/local-few.sh" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "such a tip, and an entry that reads as .git left in a folder: the clone moved aside whole, not the stop alone" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/src/.git/hooks" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (src/.git); "'
+unquarantine && rm -rf "$CLONE/src/.git"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_MOVES="bee=>eeb" launch "${SANDBOX[@]}"
 check "a guarded name the command was shown read-only, gone from the clone's root after it: a stop, the start's record removed" eval \
   'refused 3 "STOP: the guarded name bee, which the sandbox'"'"'s command was shown read-only, is no more at the clone'"'"'s root under its name" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
