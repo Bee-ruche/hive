@@ -313,9 +313,9 @@ GitHub notifies.
   minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start: with a pace equal
   to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
   December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). So
-  `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest ten runs of
-  `hive.yml` began, takes those minutes on this machine's clock, and writes the entry's minutes half-way across the
-  widest stretch between them (6 minutes at least), saying so in one line; fewer than three starts read, or no such
+  `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest runs of
+  `hive.yml` began (one page of GitHub's list, a hundred at most), takes those minutes on this machine's clock, and
+  writes the entry's minutes half-way across the widest stretch between them (6 minutes at least), saying so in one line; fewer than three starts read, or no such
   stretch, it keeps the minutes from 0. The runs come a little later each day (each asks for the next once its own
   20 minutes are past, and GitHub starts it some seconds after): when `controller.sh show` often says `WAIT window`,
   `controller.sh digest` gives new minutes.
@@ -592,7 +592,10 @@ machine that writes both the check and its record.
 commit (`PASS ok`), then on a copy one digit wrong of a unit's file the commit changes, a local commit of the check's own
 clone, pushed nowhere (`FAIL unit-differs`); `controller.sh install … --self-test <an accepted commit> <the published
 tip>` runs it so, once the config and the entry are written, and not again while the record below holds those very
-bytes and commits. It holds the tick's busy mark while it runs, as a tick does (a tick that begins
+bytes and commits. The range between the two commits must hold the accepted commit's work: where the published branch
+holds that commit already, the range against its tip is empty (`CANNOT empty-range`) and the self-test fails; the
+second commit is then the accepted commit's own parent, and the range that acceptance alone (as `inih-0002`
+« against its parent », below). It holds the tick's busy mark while it runs, as a tick does (a tick that begins
 meanwhile waits, `WAIT busy`), and refuses to start while a tick holds it. When both held it writes one line, by a rename, to
 `<owner>__<name>.check-proven` (`proven at=<time> check=<the SHA-256 of the check's bytes> commit=… published=… wrong=…`),
 and a self-test that fails takes it out. `controller.sh show` reads it against the check the config names now: « PROVEN »
@@ -618,6 +621,7 @@ tick runs it, or keep `tick_timeout` above that build.
 | `common` | Trusted: the held-out inputs copied into `/in`, and the published tip's program built from `/base` and run on them into `/keep`. The unit: the commit's program built from `/work` and run on `/in` into `/out`. Trusted: outputs compared byte for byte, as the judge compares them with the base. | yes | no |
 | `relay` | The unit, twice: its first phase on each file of `/in` (copied there by the trusted step) into `/out`, then its second phase given that message alone (a fresh container, `/in` holding the messages alone); trusted: the second phase's output compared with the held-out file. | not yet: two calls of the unit's need a second exchange; until the skeleton has one, the person writes this check by hand to the same contract | no |
 | `proof` | The hive's proof checker on the unit's file (`tools/hive/proof_check.sh`), its exit code read as that file says: 0 holds, 1 refused, any other could not check. | not yet: the proof checker's image is the hive's, not the project's sandbox; until the skeleton builds it, the person writes this check by hand to the same contract | no |
+| `tests` | No recipe is written for this kind yet. | not tried: until a recipe is written, the person writes this check by hand to the same contract, or names none, and nothing is then published alone | no |
 
 For `inihRustBee` (`reference`), the filled part is `PROJECT="laruche-architect/inihRustBee"`,
 `SANDBOX_DIR="bee/sandbox"`, `SAME_PATHS` the files of `bee/` the check reads,

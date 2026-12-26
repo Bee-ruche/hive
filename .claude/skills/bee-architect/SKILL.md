@@ -232,7 +232,8 @@ anything, read where it stands from what the hive already writes, read-only, in 
 on the machine but not yet published, and its MISSING and WRONG lines what is left. In `<CLONE>`, `git -C <CLONE> status`
 and `git -C <CLONE> branch -a`, for what is written and not yet pushed, and the files themselves: `hive/charter.md`,
 whose first section holds the answers of section 1 (never asked again), and `hive/project.json`, the values already
-said back. Once the project runs, section 10's commands; and where `~/.hive/controller/<owner>__<name>.conf` exists,
+said back. Once the project runs, section 10's commands; and where `~/.hive/controller/<owner>__<name>.conf` exists
+(the project's name in lower case there, as `controller.sh` and the tick name their files),
 `bash ~/.hive/controller/hive/tools/hive/controller.sh show <PROJECT>` (it reads and changes nothing): the controller's
 last ticks, what is due, and the replies it gave the person. Then your first message is the status line, one sentence
 on what is done and what comes next with its hands, and the one question those readings leave open; never one their
@@ -2014,7 +2015,7 @@ install it.
    publiée, le travail que sa vérification privée et son relecteur ont accepté, sans que personne le lise avant ; une
    fois le projet ouvert à tous, celui d'inconnus aussi ») and that they may cut it whenever they like (`publish` no, by a
    pull request on the orders they merge); `no` from the start where they ask for it;
-   `records_cross` on for a records judge, off otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
+   `records_cross` `yes` for a records judge, `no` otherwise; `measure` ask; `pin` ask; `alarm_hours` 6
    (a working day's morning sees what waited the night). Write all eleven keys in the file, each with its value said
    (`publish`, `revert`, `cut`, `recut_released`, `records_cross`, `regressions`, `pin`, `measure`, `report`, `paused`,
    `alarm_hours`), never one left to its default unsaid, and show the file whole: the architect's « oui » is to what runs.
@@ -2072,6 +2073,12 @@ install it.
    they cannot know them: the newest commit of `<branch>` that the ledger accepted, and `git rev-parse
    origin/<published>` after a fetch (by hand, at a hive older than `install`: `bash
    ~/.hive/controller/<owner>__<name>.check --self-test <the two commits>`, after `set`'s yes).
+   Where `<published>` holds that commit already (an existing project whose acceptances are all published, or a check
+   changed while nothing waits: `git -C <CLONE> merge-base --is-ancestor <that commit> origin/<published>` ends with
+   0), the range between the two is empty: the check answers `CANNOT empty-range`, and the self-test fails and takes
+   an earlier record out. Give then, as the second commit, the accepted commit's own parent (`git -C <CLONE> rev-parse
+   <that commit>^`), so that the range is that acceptance alone (`docs/controller.md`, "Its self-test, and its
+   record").
    It runs the check as the tick runs it on that commit (`PASS ok`), then on a copy one digit wrong of a unit's file the
    commit changes, made as a local commit of the check's own clone, pushed nowhere and with no address rewritten
    (`FAIL unit-differs`), and says whether both held. Its first build of the sandbox's image takes minutes, which this
