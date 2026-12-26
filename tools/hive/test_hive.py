@@ -45157,8 +45157,9 @@ class TestTheWatchdog(unittest.TestCase):
         self.watch({self.ISSUES: []}, self.READ + self.ACCEPT + "\n", trace=True)
 
     # ---- read: the clone alone ------------------------------------------------------------------------------------------
-    def project(self, orders=None, feed=None, workflows=None, state=True, settings=None):
-        """A project's repository (its default branch master, its branch hive-state) and a fresh clone of it: the clone."""
+    def project(self, orders=None, feed=None, workflows=None, state=True, settings=None, executable=()):
+        """A project's repository (its default branch master, its branch hive-state) and a fresh clone of it: the clone.
+        `executable`: the files committed with the executable bit."""
         root = Path(tempfile.mkdtemp(prefix="watchdog-project-"))
         self.addCleanup(shutil.rmtree, root, True)
         seed = root / "seed"
@@ -45182,6 +45183,8 @@ class TestTheWatchdog(unittest.TestCase):
                 if text is None:
                     (seed / ".github/workflows" / name / "x").write_text("x\n")
         sh("git", "add", "-A", cwd=seed)
+        for path in executable:
+            sh("git", "update-index", "--chmod=+x", path, cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the project", cwd=seed)
         if state:
             sh("git", "checkout", "--quiet", "--orphan", "hive-state", cwd=seed)
@@ -45257,6 +45260,14 @@ class TestTheWatchdog(unittest.TestCase):
                                                                                    .replace("1" * 40 + "\n", "1" * 40 + "'\n")}, "yes")):
             with self.subTest(case):
                 self.assertEqual(self.read(self.project(workflows=workflows)).splitlines()[2], f"signal={expected}")
+
+    def test_read_takes_an_executable_file_as_the_run_and_the_page_do(self):
+        caller = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
+        clone = self.project(orders='{"alarm_hours": 3}', workflows={"hive.yml": caller},
+                             executable=("hive/project.json", "hive/controller.json", ".github/workflows/hive.yml"))
+        listed = sh("git", "ls-tree", "-r", "origin/master", cwd=clone).stdout
+        self.assertEqual(listed.count("100755 blob"), 3, listed)
+        self.assertEqual(self.read(clone), f"hours=3 from=orders\nfeed={self.T}\nsignal=no\nnames=master hive\n")
 
     def test_read_writes_no_file_it_finds_there(self):
         clone = self.project()
