@@ -20,10 +20,13 @@ import os
 import random
 import re
 import shutil
+import signal
+import socketserver
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 import zipfile
@@ -646,9 +649,7 @@ class TestTheData(Base):
         manifest = relay.check_manifest({**MANIFEST, "data": data})
 
         def served(body):
-            answer = mock.MagicMock()
-            answer.__enter__.return_value.read = io.BytesIO(body).read
-            return mock.patch.object(relay.urllib.request, "urlopen", return_value=answer)
+            return mock.patch.object(relay.urllib.request.OpenerDirector, "open", side_effect=lambda *_, **__: io.BytesIO(body))
 
         with served(packed) as asked:
             self.assertEqual(relay.fetch(manifest["data"]), DATA)
@@ -662,15 +663,78 @@ class TestTheData(Base):
                                     ("the right archive, other data", packed, {"sha256": "1" * 64})):
             with self.subTest(wrong=name), served(body), self.assertRaises(JudgeError):
                 relay.fetch({**manifest["data"], **changed})
-        with mock.patch.object(relay.urllib.request, "urlopen", side_effect=OSError("no route")), self.assertRaisesRegex(JudgeError, "could not be fetched"):
+        with mock.patch.object(relay.urllib.request.OpenerDirector, "open", side_effect=OSError("no route")), self.assertRaisesRegex(JudgeError, "could not be fetched"):
             relay.fetch(manifest["data"])
         # while judging nothing is fetched: data the image step did not keep is a failure to judge
         tip = write_tree(self.root / "tip", {"bee/relay/project.json": json.dumps({**MANIFEST, "data": data})})
-        with mock.patch.object(relay, "kept_data", return_value=None), mock.patch.object(relay.urllib.request, "urlopen") as asked:
+        with mock.patch.object(relay, "kept_data", return_value=None), mock.patch.object(relay.urllib.request.OpenerDirector, "open") as asked:
             with self.assertRaisesRegex(JudgeError, "image step"):
                 relay.the_data(str(tip), manifest)
         asked.assert_not_called()
         self.assertEqual(relay.data_label(manifest["data"]), "bee-relay-data:" + data["sha256"][:32])
+
+    def served_by(self, handle):
+        """A host of this test's own on the machine's loopback: (its address, the paths it was asked). `handle` answers
+        each request on its bare connection."""
+        asked = []
+
+        class Host(socketserver.StreamRequestHandler):
+            def handle(self):
+                asked.append(self.rfile.readline().split()[1].decode())
+                while self.rfile.readline().strip():  # (the request read to its end)
+                    pass
+                with contextlib.suppress(OSError):  # (the judge hung up)
+                    handle(asked[-1], self.wfile)
+
+        host = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Host)
+        host.daemon_threads, host.block_on_close = True, False
+        threading.Thread(target=host.serve_forever, daemon=True).start()
+        self.addCleanup(host.server_close)
+        self.addCleanup(host.shutdown)
+        return f"http://127.0.0.1:{host.server_address[1]}", asked
+
+    @staticmethod
+    def whole_data(url):
+        return {"url": url, "member": None, "fetched_bytes": len(DATA), "fetched_sha256": hashlib.sha256(DATA).hexdigest(),
+                "bytes": len(DATA), "sha256": hashlib.sha256(DATA).hexdigest()}
+
+    HEADERS = b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n" % len(DATA)
+
+    def test_a_host_that_drips_is_left_at_the_downloads_bound(self):
+        """The bound is the whole download's: a host that sends a byte now and then, in the data or in the headers before
+        it, is left at that time; one that sends all of it at once is not."""
+        def drip(path, out):
+            if path == "/whole":
+                out.write(self.HEADERS + DATA)
+                return
+            out.write(self.HEADERS if path == "/data" else b"HTTP/1.0 200 OK\r\nX-Slow: ")
+            for _ in range(80):  # (8 s: past the bound below, and an end to the test should nothing stop it)
+                out.write(b"x")
+                time.sleep(0.1)
+
+        address, _ = self.served_by(drip)
+        found = signal.getsignal(signal.SIGALRM)
+        with mock.patch.object(relay, "FETCH_SECONDS", 2):
+            self.assertEqual(relay.fetch(self.whole_data(address + "/whole")), DATA)
+            for path in ("/data", "/headers"):
+                started = time.monotonic()
+                with self.subTest(drips=path), self.assertRaisesRegex(JudgeError, "^the data could not be fetched: not within 2 s$"):
+                    relay.fetch(self.whole_data(address + path))
+                self.assertLess(time.monotonic() - started, 6)
+        self.assertEqual((signal.alarm(0), signal.getsignal(signal.SIGALRM)), (0, found), "no alarm is left, and the handler found is set again")
+
+    def test_an_address_that_sends_to_another_is_not_followed(self):
+        def send_on(path, out):
+            out.write(self.HEADERS + DATA if path == "/data" else
+                      b"HTTP/1.0 %s Elsewhere\r\nLocation: /data\r\nContent-Length: 0\r\n\r\n" % path[1:].encode())
+
+        address, asked = self.served_by(send_on)
+        self.assertEqual(relay.fetch(self.whole_data(address + "/data")), DATA)
+        for code in (301, 302, 303, 307, 308):
+            asked.clear()
+            with self.subTest(code=code), self.assertRaisesRegex(JudgeError, "could not be fetched: its address sends to another one"):
+                relay.fetch(self.whole_data(f"{address}/{code}"))
+            self.assertEqual(asked, [f"/{code}"], "the other address is never asked")
 
 
 class TestWhatAnOutcomeMeans(unittest.TestCase):

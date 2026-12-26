@@ -55,7 +55,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import traceback
 import urllib.request
 import zipfile
@@ -345,22 +344,39 @@ def data_label(data):
     return "bee-relay-data:" + data["sha256"][:32]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """An address that answers with another one is not followed: the manifest's address is the only one asked."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise OSError("its address sends to another one: the manifest gives the address that holds the data itself")
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 def fetch(data):
-    """The image step's one download: the bytes at the manifest's address, held to its size and fingerprint, then the
-    data itself (what was fetched, or one member of that zip archive), held to its own."""
-    end, blocks, size = time.monotonic() + FETCH_SECONDS, [], 0
+    """The image step's one download: the bytes at the manifest's address and at no other (NoRedirect), held to its size
+    and fingerprint, then the data itself (what was fetched, or one member of that zip archive), held to its own. The
+    whole download has FETCH_SECONDS, its connection and the answer's headers included, however slowly the host sends:
+    an alarm ends it wherever it waits."""
+    def too_long(_number, _frame):  # (no OSError: an attempt to connect that takes one goes on to the next address)
+        raise JudgeError(f"the data could not be fetched: not within {FETCH_SECONDS} s")
+
+    blocks, size = [], 0
+    previous = signal.signal(signal.SIGALRM, too_long)
+    signal.alarm(FETCH_SECONDS)
     try:
-        with urllib.request.urlopen(data["url"], timeout=60) as answer:
+        with urllib.request.build_opener(NoRedirect).open(data["url"], timeout=60) as answer:
             while size <= data["fetched_bytes"]:
                 block = answer.read(1 << 20)
                 if not block:
                     break
-                if time.monotonic() > end:
-                    raise OSError(f"not fetched within {FETCH_SECONDS} s")
                 blocks.append(block)
                 size += len(block)
     except (OSError, ValueError, http.client.HTTPException) as error:
         raise JudgeError(f"the data could not be fetched: {clean(str(error), 300)}") from None
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
     fetched = checked(b"".join(blocks), data["fetched_bytes"], data["fetched_sha256"], "what was fetched")
     if data["member"] is not None:
         try:
