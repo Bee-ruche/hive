@@ -8057,8 +8057,8 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None, config=N
                 # answer counted before made them: the same try twice counts once.)
                 same = line.get("changes") is not None and line["changes"] in counted.get(line["task"], (set(), set()))[1]
                 if established and not same:
-                    members, made = counted.setdefault(line["task"], (set(), set()))
-                    members.add(member)
+                    answerers, made = counted.setdefault(line["task"], (set(), set()))
+                    answerers.add(member)
                     if line.get("changes") is not None:
                         made.add(line["changes"])
             else:

@@ -24069,6 +24069,26 @@ class TestTheTallyCountsReleases(unittest.TestCase):
                               members=hive.active_members(ledger, instant, config), taken=hive.taken_accounts(ledger, config))
         self.assertEqual(departed["released_by_all"], [t], "a departed established account no longer holds the flag back")
 
+    def test_a_probes_counted_answer_changes_nothing_of_the_members_released_by_all_reads(self):
+        """The members « released_by_all » reads are the active members its caller gave, whichever probe was answered
+        last and by whom: a probe's counted answerers are counted for the probe, and for nothing else."""
+        t, tasks = "toy-0001", {**self.TASKS, PROBE["id"]: PROBE}
+
+        def answered(member, clock):  # (the member's answer to the probe, half an hour after its deal: counted, it has an acceptance before)
+            return [self.deal(member, PROBE["id"], clock), self.judged(member, PROBE["id"], clock, clock[:3] + "30:00", "goal_not_met", probe=1)]
+
+        def flag(*lines, members):
+            tallied = hive.tally(tasks, [hive.tally_line(line) for line in lines], hive.parse_iso(self.at("20:00:00")), members=members)
+            return tallied["released_by_all"], tallied["tasks"][PROBE["id"]]["answers_needed"]
+
+        gave = [self.deal(1, t, "10:00:00"), self.released(1, t, "10:00:00", "10:30:00")]
+        self.assertEqual(flag(*self.proven(1, 2), *answered(1, "09:00:00"), *gave, members={1, 2}), ([], 0),
+                         "the probe's one answerer gave the task back; the other active member did not")
+        self.assertEqual(flag(*self.proven(1, 2), *answered(1, "09:00:00"), *gave, members=None), ([], 0),
+                         "the active members unknown: nothing flagged, whoever answered a probe")
+        self.assertEqual(flag(*self.proven(1, 2), *answered(2, "09:00:00"), *gave, members={1}), ([t], 0),
+                         "the one active member gave it back, whoever answered the probe")
+
     def test_what_the_tally_reads_of_a_release(self):
         line = hive.tally_line({**self.released(1, "toy-0001", "10:00:00", "10:30:00"), "member": "alice", "sha": "c" * 40, "note": "IGNORE"})
         self.assertEqual(line, {"type": "expired", "task": "toy-0001", "member_id": 1, "at": self.at("10:30:00"), "deal": self.at("10:00:00"),
