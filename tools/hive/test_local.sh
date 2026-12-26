@@ -660,6 +660,9 @@ launch hive next --project=Bee-ruche/toy --login alice
 check "refused: an option and its value in one word" eval 'refused 2 "give each option and its value as two words" && nothing_ran'
 launch hive next --project Bee-ruche/toy --login alice stray
 check "refused: a word that is no option" eval 'refused 2 "an option was expected" && nothing_ran'
+launch go --project Bee-ruche/toy --login alice --wait! x
+check "refused: a flag typed with the mark the launcher's own list gives it (--wait!), not taken for an option with a value" eval \
+  'refused 2 "--wait! is not an option of local.sh go" && nothing_ran'
 launch hive next --project Bee-ruche/toy --login alice --project Other/toy
 check "refused: --project twice" eval 'refused 2 "--project given twice" && nothing_ran'
 for project in "Bee-ruche" "Bee-ruche/toy/x" "-x/toy" "Bee-ruche/.." "Bee-ruche/a b"; do

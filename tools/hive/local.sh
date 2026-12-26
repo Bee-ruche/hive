@@ -374,6 +374,7 @@ while [ $# -gt 0 ]; do
   for known in $KNOWN; do
     if [ "$known" = "$name" ]; then kind=value; elif [ "$known" = "$name!" ]; then kind=flag; fi
   done
+  case "$name" in *'!'*) kind="" ;; esac  # (« ! » is that list's own mark of a flag, never part of an option's name)
   [ -n "$kind" ] || die "--$name is not an option of local.sh $COMMAND${SUB:+ $SUB} (the launcher gives --state, --hand-over and the needs' places itself)"
   if [ "$kind" = flag ]; then
     PASS+=("$word")
