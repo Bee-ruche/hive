@@ -2260,6 +2260,7 @@ while waiting:
             elif not item.is_file(follow_symlinks=False):
                 out.write(b"o\0" + path + b"\0\0")'
 LISTED_BYTES=8000000  # what that listing may say, at most
+LINKS_MOST=2000       # how many links of the clone, and of the tip's, are held one by one to the rule above, at most (links_held)
 
 tool_said() {  # the tool's lines, from the standard input, as the launcher passes them on: a command of the worker's that a
   # keyword line names (ASK, THEN) in the spelling the bee runs it here, local.sh hive <command> (the tool, hive.py, is
@@ -3134,12 +3135,17 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
   # saying what it is (nothing stopped here: after a command that ended, links_left stops; after one that was stopped,
   # aside_now's callers do)
+  # Bounded: each link is compared with every other and with the tip's, so LINKS_MOST links at most are held, of the
+  # clone's and of the tip's. A clone that holds more is moved aside whole, or stops, as one whose listing passes its own
+  # bound (not_moved); a tip that holds more is a miss.
   local kind path target id known i tip_paths=() tip_ids=() entry
   LINKS_MISS=""
   store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null \
     || { LINKS_MISS="the project's commit the last start was on could not be listed to check the clone's links"; return 1; }
   while IFS= read -r -d '' entry; do
     case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
+    [ ${#tip_paths[@]} -le "$LINKS_MOST" ] \
+      || { LINKS_MISS="the project's commit the last start was on holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule of the clone's links"; return 1; }
   done < "$LISTED.tip"
   # Every link listed: a link of the tip's own as the tip holds it, or a link the command made (a build makes them:
   # libx.so -> libx.so.1, node_modules/.bin, a virtual environment) that leads inside the clone, below no other link.
@@ -3151,13 +3157,19 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
     [ "$kind" = l ] || { LINKS_MISS="the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"; return 1; }
     paths+=("$path") targets+=("$target")
+    [ ${#paths[@]} -le "$LINKS_MOST" ] \
+      || not_moved "the clone holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule after a command in the sandbox"
   done < "$LISTED"
   for i in ${paths[@]+"${!paths[@]}"}; do
     path=${paths[$i]} target=${targets[$i]}
-    id=$(printf '%s' "$target" | store_git hash-object --stdin) || { LINKS_MISS="a link of the clone could not be read ($(shown "$path"))"; return 1; }
     known="" tipped="" under=""
     for j in ${tip_paths[@]+"${!tip_paths[@]}"}; do
-      if [ "${tip_paths[$j]}" = "$path" ]; then tipped=1; [ "${tip_ids[$j]}" = "$id" ] && known=1; fi
+      [ "${tip_paths[$j]}" = "$path" ] || continue
+      # (Where the tip holds a link at that path, and only there, the clone's target is hashed as git hashes the tip's:
+      # one git process for each of those, none for a link the command made.)
+      tipped=1
+      id=$(printf '%s' "$target" | store_git hash-object --stdin) || { LINKS_MISS="a link of the clone could not be read ($(shown "$path"))"; return 1; }
+      [ "${tip_ids[$j]}" != "$id" ] || known=1
     done
     [ -z "$tipped" ] || [ -n "$known" ] || { LINKS_MISS="the sandbox's command changed a link of the project's tip ($(shown "$path"))"; return 1; }
     for other in ${paths[@]+"${paths[@]}"} ${tip_paths[@]+"${tip_paths[@]}"}; do

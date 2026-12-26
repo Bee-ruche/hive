@@ -1630,6 +1630,22 @@ check "the listing past its bound after a sandbox run: the clone moved aside who
   '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/flood/a-somewhat-longer-folder-name-100" ] && [ ! -e "$PUT_BACK_MARK" ] \
    && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone holds more links"'
 unquarantine && rm -rf "$CLONE/flood"
+# The links held one by one after a command in the sandbox, bounded (a copy whose bound is 3): as many pass, each
+# leading inside; one more, and the clone is moved aside whole, as past the listing's own bound.
+sed 's|^LINKS_MOST=2000 |LINKS_MOST=3    |' "$LAUNCHER" > "$T/local-few.sh"
+for i in 1 2 3; do ln -s x.c "$CLONE/link-$i"; done
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+LAUNCHER="$T/local-few.sh" launch sandbox --project Bee-ruche/toy --login alice -- make
+check "as many links as the launcher holds one by one after a sandbox run: held, the run and the start's record kept" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && [ -L "$CLONE/link-3" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] && [ -z "$(quarantined)" ] \
+   && [ "$(grep -c "^LINKS_MOST=" "$LAUNCHER")" -eq 1 ] && ! cmp -s "$LAUNCHER" "$T/local-few.sh"'
+ln -s x.c "$CLONE/link-4"
+LAUNCHER="$T/local-few.sh" launch sandbox --project Bee-ruche/toy --login alice -- make
+Q=$(quarantined)
+check "one link more than that after a sandbox run: the clone moved aside whole, said, the mark cleared" eval \
+  '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -L "$Q/clone/link-4" ] && [ ! -e "$PUT_BACK_MARK" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: the clone holds more than 3 links, more than this launcher holds one by one to its rule after a command in the sandbox; "'
+unquarantine && rm -f "$CLONE"/link-[1-4]
 # A listing that fails as the next command sets aside where a sandbox ran: the clone moved aside whole while Docker
 # answers; with Docker down, the stop alone, the clone and the mark left as they are. A made mark with no container's
 # name: the containers of this project's sandbox looked for by both labels first.
