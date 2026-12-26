@@ -273,6 +273,39 @@ backlog and the charter").
 
 The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up names them as missing.
 
+## When the goal has no obvious measure
+
+« Better », « cleaner », « more useful » are goals, not measures. When the architect's answer to « what counts as
+progress? » is such a word, the set-up turns the goal into something a judge observes before any kind is named, and
+writes the answers in the charter. Six questions, for the architect:
+
+1. **What would you look at** to say it got better? Name each thing.
+2. **Which operation observes each** without a person: outputs compared, a figure measured beside the tip's, a count,
+   a proof checked, a mutant killed. Name more than one where you can.
+3. **Which judge kind carries it**, as its page says and no further. A thing no kind carries stays outside the hive.
+4. **What does the measure leave out** of the goal? A line of the charter says it, and the maintainer reads accepted
+   work for it before publishing.
+5. **Is there a second, different measure?** An instruction count beside a stopwatch, a second reference. Where the
+   two disagree, the architect decides by the goal.
+6. **What is the cheapest candidate that meets the measure and not the goal**, and what guards against it: cases
+   drawn at the judgement, a figure per case (P27), held-out cases (P28), a requirement that refuses and rewards
+   nothing (`judge.require`). A change of nothing is turned away already (P06).
+
+Ways of observing that the hive holds, each with its judge:
+- a reference program as the definition: `reference`;
+- a property in place of expected outputs: the tip's own outputs (`common`), data given back after a round trip
+  (`relay`);
+- for a test case, lines or branches newly covered and a mutant killed: `tests`;
+- a proof a checker accepts: `proof`; a certificate a trusted verifier checks, with an exact figure: `common`;
+- two independent answers that agree: the two references of the `tests` judge's bugs level, which the judge checks
+  neither for being right nor for being independent; agreement between members is not built (P17);
+- an idea whose worth is unknown: a probe (P05).
+
+A taste, a design, free text: no kind ([agreement-judge.md](agreement-judge.md), "What it cannot do"), and a goal
+judged by people waits for one (P26). Where no part of the goal has a measure, the hive cannot take the project as it
+is, and the set-up says so. The goal and the choice of its measure stay the architect's; P12 (a measure counts what
+the project wants), P27 and P28 say more of each guard.
+
 ## For the set-up conversation
 
 After its three questions, the architect's set-up names the project's kind with the architect, from K1 to K5. Then it:
