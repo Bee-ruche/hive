@@ -32505,7 +32505,7 @@ class TestTheDoctorAndTheMembers(Base):
         self.assertEqual(hive.progress_ready(steps, everything), {"The hive's branch and hive-state": True})
         self.assertEqual(sorted(hive.progress_ready(steps, everything, unlaunched=True)), ["The hive's branch and hive-state", "The pause lifted", "The pin"])
         # Once GitHub's copy holds hive-state (the launch pushed its branches, or the project was paused since), neither is
-        # ready, though the project's file is paused there: the launch's line is still given, the two marks are not.
+        # ready, though the project's file is paused there.
         pushed_out, pushed = hive.Doctor(), hive.Seen("/home/camille/jeu", "Bee-ruche/toy", REGISTRY)
         pushed.config = {"repo": "Bee-ruche/toy", "paused": True, "judge": {"kind": "common"}, "members": {"only": [101]}}
         shown = hive.progress_steps(pushed_out, pushed)
@@ -32514,7 +32514,7 @@ class TestTheDoctorAndTheMembers(Base):
         before = said()
         self.assertTrue(hive.progress_unlaunched(pushed_out, pushed) and hive.progress_unpushed(pushed_out, pushed))
         pushed.branches = {"main": "a" * 40, hive.STATE_BRANCH: "b" * 40}
-        self.assertTrue(hive.progress_unlaunched(pushed_out, pushed), "paused: the launch's line is still the one given")
+        self.assertTrue(hive.progress_unlaunched(pushed_out, pushed), "its file is still paused")
         self.assertFalse(hive.progress_unpushed(pushed_out, pushed))
         self.assertEqual(before - said(), 2, "the pin and the pause lifted are no longer counted as ready")
         self.assertNotIn("The pin", hive.progress_ready(shown[0], prepared, hive.progress_unpushed(pushed_out, pushed)))
@@ -32641,8 +32641,10 @@ class TestTheDoctorAndTheMembers(Base):
             self.assertNotIn("next-line", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))), "no hive tree: no line, the AI asked")
 
     def test_a_project_not_launched_yet_is_given_the_launch_and_one_launched_settings_sh(self):
-        """Before the launch (the project's file still paused, as the launch wants it), GitHub's settings come with the
-        launch's one typed yes: the page gives launch.sh with the doctor's own clone, quoted; once launched, settings.sh."""
+        """Before the launch (the project's file still paused, as the launch wants it, and no hive-state on GitHub's copy),
+        GitHub's settings come with the launch's one typed yes: the page gives launch.sh with the doctor's own clone,
+        quoted; once launched, or once GitHub holds its hive-state though its file is paused, settings.sh: the launch
+        would lift a pause that may be the person's own."""
         out, seen = hive.Doctor(), hive.Seen("/home/camille/mon projet's", "Bee-ruche/toy", REGISTRY)
         home = mock.patch.dict(os.environ, {"HOME": "/home/camille"})
         home.start()
@@ -32674,7 +32676,11 @@ class TestTheDoctorAndTheMembers(Base):
             seen.config["repo"], seen.repo = name, "/home/camille/p"
             self.assertNotIn("launch.sh", self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW))), name)
         seen.config["repo"] = "Bee-ruche/toy"
-        seen.repo, seen.config["paused"] = "/home/camille/projet", False
+        seen.repo, seen.branches = "/home/camille/projet", {"stable": "a" * 40, hive.STATE_BRANCH: "b" * 40}
+        now = self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW)))
+        self.assertIn('<code id="next-command">bash ~/.hive/architect/tools/hive/settings.sh Bee-ruche/toy</code>', now)
+        self.assertNotIn("launch.sh", now, "paused, and its branches on GitHub: never the launch, which lifts the pause")
+        seen.branches, seen.config["paused"] = None, False
         now = self.now(hive.progress_page(out, seen, instant=hive.parse_iso(NOW)))
         self.assertIn('<code id="next-command">bash ~/.hive/architect/tools/hive/settings.sh Bee-ruche/toy</code>', now)
         self.assertNotIn("launch.sh", now)

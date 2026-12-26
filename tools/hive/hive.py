@@ -13624,8 +13624,9 @@ def progress_unlaunched(out, seen):
 def progress_unpushed(out, seen):
     """The project not launched yet (progress_unlaunched) of which the launch has pushed nothing either: GitHub's copy
     holds no branch hive-state, which the launch pushes with the two others before it lifts the pause. Only then are the
-    pin and the pause lifted shown as ready on the person's machine (progress_ready): for a project the launch has
-    pushed, or one paused since, each is a pull request the person merges, whatever the clone's own branches say."""
+    pin and the pause lifted shown as ready on the person's machine (progress_ready), and the launch's line given
+    (progress_page): for a project the launch has pushed, or one paused since, each is a pull request the person
+    merges, whatever the clone's own branches say, and the launch, which lifts the pause, is not offered again."""
     return progress_unlaunched(out, seen) and not is_sha((seen.branches or {}).get(STATE_BRANCH))
 
 
@@ -13850,11 +13851,13 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
         number, title, label, state, (_, command) = nxt
         go_on = say["go_on"].format(step=number, title=title_of(title))
         parts.append(f"<p><strong>{e(label_of(label))}</strong></p>")
-        # A project not launched yet (still paused, as the launch wants it) gets the launch, whose one typed yes sets
-        # GitHub's settings with the rest (docs/architect.md, "7. The first run"); its clone is the doctor's own --repo,
-        # where that is a clone in the person's own home (progress_clone), and the AI is asked otherwise. A command holds
-        # the project's name only where it is one the hive takes (progress_name).
-        unlaunched = label == "GitHub's settings (one typed yes)" and progress_unlaunched(out, seen) and (isinstance(seen.config, dict) or bool(ready))
+        # A project not launched yet (still paused, as the launch wants it, and nothing of it pushed: progress_unpushed) gets
+        # the launch, whose one typed yes sets GitHub's settings with the rest (docs/architect.md, "7. The first run"); its
+        # clone is the doctor's own --repo, where that is a clone in the person's own home (progress_clone), and the AI is
+        # asked otherwise. One whose branches GitHub holds, though paused, gets settings.sh: the launch lifts the pause, and
+        # that pause may be the person's own, set since. A command holds the project's name only where it is one the hive
+        # takes (progress_name).
+        unlaunched = label == "GitHub's settings (one typed yes)" and progress_unpushed(out, seen) and (isinstance(seen.config, dict) or bool(ready))
         if unlaunched and name and progress_clone(seen.repo):
             parts += [f"<p>{e(say['launch'])}</p>", f"<p>{e(say['in_terminal'])}</p>",
                       progress_copy("next-command", f"bash ~/.hive/architect/tools/hive/launch.sh {name} --clone "
