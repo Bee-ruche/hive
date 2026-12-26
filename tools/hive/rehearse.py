@@ -882,7 +882,7 @@ def programs_of(repo, commit, config, tasks):
         else:
             add(words[0])
     if script:
-        data = blob(repo, commit, script.lstrip("./") if script.startswith("./") else script)
+        data = blob(repo, commit, re.sub(r"\A(?:\./+)+", "", script))  # (« ./ » alone taken off: ./.ci/x is .ci/x)
         if data is not None:
             first = data.split(b"\n", 1)[0].decode("utf-8", "replace")
             shebang = re.match(r"#!\s*(?:/usr/bin/env\s+)?(\S+)", first)
