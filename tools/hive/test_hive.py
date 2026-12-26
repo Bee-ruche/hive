@@ -37204,6 +37204,50 @@ class TestWhatIsDue(Base):
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
                       "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
 
+    def test_a_judge_version_of_a_pin_the_hive_advises_against_is_named_while_live_deals_have_it(self):
+        """A deal is judged by the version it was dealt under, so a new pin alone leaves the live deals of the old one to its
+        judge. due and the doctor name each such version whose pin is among the hive's holes, whatever pin the caller names now,
+        with the entry of judge.retire as the project's file takes it; and nothing for a deal that ended, a version the
+        file retires, or a pin the hive does not advise against. What a run does is unchanged: it reads no such advice."""
+        def advise(holes):
+            (self.registry / "hive/pins.json").write_text(json.dumps({"advised": self.main, "holes": holes}))
+            sh("git", "add", "-A", cwd=self.registry)
+            sh("git", "commit", "--quiet", "-m", "what the hive advises", cwd=self.registry)
+            return sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
+
+        def deal(number, version, pin, at="2026-11-12T11:00:00Z"):
+            return json.dumps({"type": "deal", "at": at, "until": "2026-11-12T14:00:00Z", "run": f"r{number}", "task": f"toy-000{number}",
+                               "member": f"m{number}", "member_id": 100 + number, "repo_id": 9000 + number,
+                               "judge": {"id": version, "tip": "1" * 40, "settings": "2" * 40, "hive": pin}}) + "\n"
+
+        def said():
+            """What due says of the item pin (offline: git and the ledger alone), and what the doctor says is missing of judges."""
+            _, lines = self.due(offline=True)
+            missing = [line for line in TestTheDoctor.doctor(self, registry=self.registry)[1] if line.startswith("MISSING judges")]
+            return [(e[0], e[2]) for e in self.items(lines) if e[1] == "pin" and "judge" in e[2]], lines, missing
+
+        old, kept, fine = "a" * 12, "b" * 12, "c" * 12
+        ledger = deal(1, old, self.hive_commit) + deal(2, old, self.hive_commit) + deal(4, kept, self.old_pin) + deal(5, fine, self.main)
+        self.quiet_project(ledger, ref=self.main)  # (the project moved to another pin already)
+        main = advise([])
+        self.assertEqual((said()[0], said()[2]), ([], []), "no hole: nothing to retire")
+        main = advise([self.hive_commit])
+        items, lines, missing = said()
+        self.assertEqual(items, [("DUE", {"key": f"pin:retire:{old}", "judge": old, "deals": "2", "pin": self.hive_commit, "main": main, "why": "hole"})])
+        entry = {old: f"the hive advises against its pin {self.hive_commit[:12]}"}
+        self.assertEqual([json.dumps(entry) in text for text in (next(line for line in lines if f"pin:retire:{old}" in line), *missing)], [True, True],
+                         "the same entry, written out, said by both")
+        self.assertIn("in the same change as the new pin", missing[0])
+        self.assertEqual(self.due("--told", f"pin:retire:{old}", offline=True)[0], 0, "said once")
+        advise([self.hive_commit, self.old_pin])
+        self.assertEqual([fields["judge"] for _, fields in said()[0]], [old, kept], "each version of each such pin")
+        self.w.set_config({"judge": {**JUDGE, "retire": entry}})  # the entry as it was given: the file takes it
+        self.synced()
+        self.assertEqual([fields["judge"] for _, fields in said()[0]], [kept], "a version the file retires is said no more")
+        over = {"type": "expired", "at": NOW, "run": "r9", "task": "toy-0004", "member_id": 104, "deal": "2026-11-12T11:00:00Z"}
+        self.quiet_project(ledger + json.dumps(over) + "\n", ref=self.main)
+        self.assertEqual((said()[0], said()[2]), ([], []), "nor one whose last deal ended")
+
     def test_the_pins_age_counts_mains_own_line_not_a_merged_branchs_older_commits(self):
         """The pin's age is that of the oldest commit of main's own line past it (its first parents): a branch merged
         into main later may hold commits made long before, which never make the pin older."""

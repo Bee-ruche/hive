@@ -14176,9 +14176,10 @@ def doctor_state(out, seen):
 
 
 def doctor_judges(out, seen):
-    """The judge versions the ledger's live deals were dealt under (judge_version, Ledger.live_judges), what the project
-    retires (judge.retire) and the acceptances under an older version the current judge finds worse (judges_tallied).
-    Says nothing for a ledger whose deals name no version and a file that retires none."""
+    """The judge versions the ledger's live deals were dealt under (judge_version, Ledger.live_judges), those of a pin
+    the hive advises against that the project has not retired (judges_to_retire, from the hive's main as its clone here
+    holds it), what the project retires (judge.retire) and the acceptances under an older version the current judge
+    finds worse (judges_tallied). Says nothing for a ledger whose deals name no version and a file that retires none."""
     if seen.ledger is None or seen.config is None:
         return
     said = judges_tallied(seen.ledger, seen.config)
@@ -14194,6 +14195,9 @@ def doctor_judges(out, seen):
                                   "and image) for its candidates until its last deal ends (deal_hours, then grace_hours); a version that "
                                   "lets wrong work through is retired with judge.retire (docs/common-judge.md, \"Changing the judge while "
                                   "deals run\")")
+    main = due_hive_main(Path(seen.registry)) if live else None  # (an advice that does not read is said by the line « pin »)
+    for version, (pin, deals) in judges_to_retire(seen.ledger, seen.config, pins_advice(Path(seen.registry), main)[1] if is_sha(main) else ()).items():
+        out.say("MISSING", "judges", retire_said(version, pin, deals))
     idle = sorted(name for name in judges["retired"] if name not in live)
     if idle:
         out.say("NOTE", "judges", "judge.retire names version(s) no live deal holds: " + ", ".join(idle) + ": take them out of the file once "
@@ -18054,6 +18058,30 @@ def due_rev_set(repo, *revisions):
     return set(listed.stdout.split()) if listed.returncode == 0 else None
 
 
+def judges_to_retire(ledger, config, holes):
+    """The judge versions the project still has to retire for a hole the hive names: those live deals were dealt under
+    (Ledger.deals: live until the deal ends, its grace and the wait of its candidate included) whose code is a pin among
+    `holes` (pins_advice), and that the project's file does not retire: {version: (that pin, how many live deals)}. A
+    run reads neither the hive's main nor its advice: it judges those deals by that version until they end, or until
+    judge.retire names it (judged_under). Read, and said, by due and the doctor; nothing here changes what a run does."""
+    retired, found = config["judge"].get("retire", {}), {}
+    for deal in ledger.deals().values() if holes else ():
+        version = (ledger.deal_line(deal["task"], deal["member_id"], deal["at"]) or {}).get("judge") if deal["state"] == "live" else None
+        if version_ok(version) and version["hive"] in holes and version["id"] not in retired:
+            found[version["id"]] = (version["hive"], found.get(version["id"], (None, 0))[1] + 1)
+    return dict(sorted(found.items()))
+
+
+def retire_said(version, pin, deals):
+    """What due and the doctor say of a version to retire (judges_to_retire), with the entry of judge.retire as the
+    project's file takes it."""
+    entry = json.dumps({version: f"the hive advises against its pin {pin[:12]}"})
+    return (f"{deals} live deal(s) were dealt under judge version {version}, of a pin the hive advises against ({PINS_FILE}), "
+            f"and are judged by it until they end: in the same change as the new pin (now, if that is merged), judge.retire takes "
+            f"{entry}. They are then judged by the current judge, a refusal at no cost to their members (docs/common-judge.md, "
+            "\"Changing the judge while deals run\")")
+
+
 def due_hive_main(registry):
     """The commit of the hive's main as its own clone here knows it (refs/remotes/origin/main, else refs/heads/main), or
     None when this tree is no clone or holds neither, or when it takes its main from another hive (other_hive_origin): the pins a
@@ -18775,6 +18803,10 @@ def due(out, args, project, repo):
                 out.say("DUE", "pin", reading["fields"], reading["hint"], key=reading["key"])
             else:
                 out.say("CANNOT" if reading["level"] == "cannot" else "NOTE", "pin", reading["fields"], reading["hint"])
+        # The judge versions of such a pin that live deals still have, once the project moved to another pin as before.
+        for version, (pin, deals) in list(judges_to_retire(seen.ledger, seen.config, pins_advice(registry, main)[1]).items())[:DUE_SAME_MOST]:
+            out.say("DUE", "pin", [("judge", version), ("deals", deals), ("pin", pin), ("main", main), ("why", "hole")],
+                    retire_said(version, pin, deals) + ": tell the person", key=f"pin:retire:{version}")
     elif pins:
         out.say("CANNOT", "pin", hint=f"the hive's own clone here cannot tell how far the pin is behind its main (fetch {HIVE_REPOSITORY}'s main)")
     if not args.offline:

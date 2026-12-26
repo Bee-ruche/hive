@@ -368,7 +368,7 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **What it does:** The judge versions the project retires because they let wrong work through. A live deal under one of them is judged by the current judge, and a refusal costs its member nothing (`judge_changed`).
 - **Default:** `{}`, sixteen versions at most. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** When an older judge lets wrong work through (a hole closed), or a newer pin fixes the hive's sandbox. Take the entry out once the version has no live deal.
+- **When to change it:** When an older judge lets wrong work through (a hole closed), or a newer pin fixes the hive's sandbox. When the hive advises against the pin you leave, `hive.py due` and the doctor write the entry out: it goes in with the new pin, in the same change. Take the entry out once the version has no live deal.
 - **What changing it risks:** It changes the rule a member worked under: keep it rare and explicit.
 - **Where it is explained:** [common-judge.md](common-judge.md), "Changing the judge while deals run"; [architect.md](architect.md), "9. Your regular work".
 
