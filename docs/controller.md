@@ -744,7 +744,9 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 --project <owner/name> --sha <commit>`. It makes the revert with git's plumbing alone, in a bare clone of its own: its tree
 the commit's first parent's, its one parent the commit, its message fixed (« Revert <12>: the private check failed »),
 nothing checked out, no filter or hook run, no word of the commit's own read, printed or copied; only while the hive's
-branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be); GitHub not answering is a
+branch is that very commit's tree (else `PERSON state=moved`: the person reverts what must be); a commit the
+person released is `REFUSED state=released`, and one whose revert they closed unmerged is `PERSON state=closed`: no
+revert is opened; GitHub not answering is a
 `WAIT` (nothing more done: the next tick's session runs it again, no word told). It pushes the branch
 `revert/<commit>` with `gh`'s own account and opens the pull request to the hive's branch, its title and body fixed. The
 person merges it, and then cuts the task again. With `pending` above 1 the failure may lie in an older acceptance: tell

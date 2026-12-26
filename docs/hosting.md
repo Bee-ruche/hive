@@ -1419,7 +1419,8 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   person who closed the issue while those items are still due is not overruled.
 - **No run wrote the feed for `alarm_hours`:** a line `DUE stale key=stale:<seconds>` is said at once. That covers
   failing runs, a disabled workflow and a broken chain of runs. A newer feed changes the key, so if runs stop again it
-  speaks again.
+  speaks again. On a project its architect paused, whose runs write no feed, a fixed line `NOTE paused` in the issue's text
+  stands in place of this alarm.
 - **A push the hive's run never makes:** the step with the token also reads GitHub's activity of the repository over
   the last seven days (`repos/<owner/name>/activity`: the force-pushes, the activity of `github-actions[bot]`, the
   account the run pushes as, its branches made, its activity on the published branch; every page of each, the whole

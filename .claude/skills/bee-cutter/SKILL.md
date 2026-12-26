@@ -500,7 +500,9 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    `WAIT` (checks running, a run of the hive going: call again later), `READY` (without `--merge`), `MERGED` (the gate
    held once more to the pull request's own commit, then a plain merge at that commit, never `--admin`, never a bypass),
    `CLOSED` (the published branch moved since the cut, or the gate now refuses it: the pull request is closed, and the
-   next cycle cuts afresh), `PERSON` (a person looks: why in `state=`). Without `--merge`, nothing is merged. Where a
+   next cycle cuts afresh; or, `state=no-branch`, the cut's branch is not on GitHub, most often
+   because its push never landed: cut again), `PERSON` (a person looks: why in `state=`). Without `--merge`, nothing is
+   merged. Where a
    person merges the cuts, still run `cutter.sh merge --project <PROJECT>` at the start of each cycle: once the pull
    request is merged or closed, it says so (`DONE`, or `PERSON … state=closed`) and frees the next cut. A cut merged
    while the published branch moved in the same instant is said as `PERSON … state=merged-moved`: a person reads the
