@@ -55,7 +55,7 @@ sanitizers, which then played the case).
 - A **case** is one file, `<cases>/<name>.case`, its name of lower-case letters, digits, `-` and `_`.
 - A **mutant** is the library with one change at one place, made by the judge (below). A mutant is **killed** by a case
   when, on that case's input, it answers otherwise than the library does (another status, other bytes, a crash, an answer past
-  its bound, or past the step budget), the same way twice.
+  its bound, or past the step budget), the same way three times ("Exactness").
 - A **stillborn** mutant does not compile or link: it is never played, and counts for nobody.
 
 ## The case file
@@ -459,7 +459,7 @@ random, the kind's commands run as `test_tests.py` runs them (one container, 4 p
 | 3,064 lines | 2,220 (140) | 203 | 82, 88, 69 | 66 s | 145 s | 211 s |
 
 Docker's own start of each container comes on top (the budget counts 10 s for each of the three). A candidate's case adds
-one play of the library and of the mutants the tip's cases leave alive, one run each (two for a kill). A mutant's build
+one play of the library and of the mutants the tip's cases leave alive, one run each (three for a kill). A mutant's build
 is one compile of its file and one link: about 30 ms each at 3,064 lines, 4 side by side, so it grows with the number of
 mutants times the size of the file, about as the square of a file's size.
 
@@ -486,6 +486,21 @@ with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 
 also reads the references (their files and folders in the tip) and the folder of the bugs (not protected), and says where
 the tip's bug files leave an open task that asks for a bug no room; `hive measure` also times the play of the tip's bug
 files, and says where no `play_seconds` it could propose leaves room for one more.
+
+**A command in a task's words.** Where a task's context shows how to try an input in the sandbox (the example's
+`bee/check.sh`, in `examples/tests-project/`), it shows `try`, which writes nothing, never `case`, which writes the very
+file the task asks for. An input that holds a quote, a backslash or a byte beyond ASCII is typed inside `sh -c '…'`,
+between double quotes, in one of two ways:
+
+```
+sh -c 'printf "%s\n" "a = 1" "b = \"x\ty\"" > /tmp/in && sh bee/check.sh try /tmp/in'
+sh -c 'printf "a = \"\303\251\"\n" > /tmp/in && sh bee/check.sh try /tmp/in'
+```
+
+- Line by line, for text (the first): each word is a line; `\"` is a quote, and `\t` or `\u0041` stay as they
+  are; a backslash that a quote or another backslash follows is typed twice.
+- As one format, for any byte (the second): `\n` is a line feed and `\303` a byte in octal; a backslash of the
+  input is typed `\\\\`, a percent sign `%%`, a single quote `\047`, a dollar sign `\044`.
 
 **A task that asks for a bug** has its file under the folder of the bugs. The judge does not look for bugs, and nobody can
 promise that there is one: such a task may never be done.

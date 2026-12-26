@@ -18,7 +18,7 @@ From the most closed to the most open:
 | Kind | Progress is | Its judge | In the hive |
 | --- | --- | --- | --- |
 | **K1 Optimise** | a figure measured beside the tip's (time, bytes, instructions), at the same outputs | `common`, or `relay` for a total | yes (miniz, squeezeBee) |
-| **K2 Build or port** | units that answer as a reference does; tests the tip fails today | `reference` | yes (cjson, blackboxBee) |
+| **K2 Build or port** | units that answer as a reference does; tests the tip fails today | `reference`; `tests` for a C library whose progress is its test cases ([tests-judge.md](tests-judge.md)) | yes (cjson, blackboxBee) |
 | **K3 Prove** | statements a proof assistant accepts, with the statement itself checked | `proof` (Lean 4, [proof-judge.md](proof-judge.md)); the statement read against its source by the architect | built, no project yet (proofBee, its first pilot, is planned) |
 | **K4 Explore, machine-checked** | evidence a machine checks: a better bound, a counterexample, a witness found by search, a dead end with its cost | probes on `common` or `relay`; later a kind of its own | partly: probes |
 | **K5 Open and fuzzy** | answers no machine can fully judge (reading, judging, choosing) | agreement between independent workers, checked against known answers, with people for what stays open: no kind yet | no: a new judge kind, on the founder's decision |
@@ -27,7 +27,7 @@ Two shapes sit between these kinds, each seen in a pilot:
 - **A port judged by a figure** (lieroBee): a port whose progress is a figure on `common`, such as the share of a
   reference's outputs it already matches, not units « correct ». It is K4 with a K2 goal: its charter says so, and
   K4's « on » practices hold. `hive.py bootstrap` takes it as `--kind explore --judge common`; the K2 kind takes the
-  `reference` judge alone.
+  `reference` judge or the `tests` judge, never `common`.
 - **A certificate** (sphereBee): a data file checked by a trusted verifier, which gives an exact figure. It takes
   `common` with a plug-in: the file is the candidate, and the verifier is the plug-in's own code. K4 when the file is
   the fruit of a search.

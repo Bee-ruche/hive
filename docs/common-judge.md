@@ -321,7 +321,8 @@ runs the judge's reading on a build of one's own, inside the sandbox (it runs `n
 `python3 suspects.py <build> [--base <build>] [--sources <folder>] [--base-sources <folder>] [--prefix <p>]… [--allowed
 <f>]…`, where a build is the folder the project's build script leaves (`obj/*.o` and `execution`), the base's build lists
 only what the candidate adds, and the folders of judged files add the reading of the source. It prints `SUSPECT <kind>:
-<detail>` per construct (and `; where: …` for the bytes), then `SUSPECTS <n>`. It is a guide, not the verdict: bytes
+<detail>` per construct (and `; where: …` for the bytes), then `SUSPECTS <n>`. It is run in the project's sandbox alone,
+on a build of the worker's own: never in a workflow, on a candidate's objects. It is a guide, not the verdict: bytes
 depend on the build (paths, flags, compiler), the judge builds A and B itself, and only its count decides. A project whose `judge.require` bounds `suspects` copies `suspects.py`
 and `analysis.py` of the hive's commit it pins side by side into its own files and runs them in its `check` (its sandbox
 then needs `python3`, `nm` and `objdump`, and the plugin's `PREFIXES` and `ALLOWED` as `--prefix` and `--allowed`), so that its

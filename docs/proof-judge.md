@@ -337,7 +337,7 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 
 ## How it sits in the hive
 
-- **A judge kind**, `proof` (`judge.kind`), with the other three in `tools/hive/hive.py` (`JUDGES`, `JUDGE_IMAGES`,
+- **A judge kind**, `proof` (`judge.kind`), with the other four in `tools/hive/hive.py` (`JUDGES`, `JUDGE_IMAGES`,
   `JUDGE_MODULES`, `JUDGE_MOUNTS`, `TIP_KINDS`), its image made at the judging job's image step (`hive.py image`,
   `proof.py --image-only`), as for every kind: the reusable run workflow does not change.
 - **What a project holds**, at the tip of the branch the hive writes, under paths no candidate may change: a manifest
