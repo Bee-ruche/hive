@@ -261,6 +261,7 @@ if [ "$kind" = codex ]; then
   held_group 30 "$ai" --version < /dev/null > "$work/version" 2> /dev/null
   version="$(head -c 200 "$work/version" | tr -d '\r' | sed -n 's/^codex-cli \([0-9A-Za-z.-]*\)$/\1/p' | head -n 1)"
   # (the machine's doing, never the item's, a Codex that updated itself above all: waited for)
+  settings_="$(codex_settings)" && ai_failed "this machine has settings of Codex's ($settings_) that could give a role tools: no role runs with them"
   codex_proven "$version" || ai_failed "Codex CLI ${version:-(no version said)} on this system is not one whose tools the hive has read (those read: $CODEX_PROVEN)"
 fi
 
@@ -520,17 +521,21 @@ elif [ "$role" = reviewer ] && [ -n "$notes_why" ]; then
   decided="{\"role\": \"reviewer\", \"commit\": \"$commit\", \"verdict\": \"cannot\", \"reason\": \"sources-unread\"}"
 fi
 said="$work/said"
-# (under Codex: all it is to read, in one input, whole or not at all. Too much for one: the reviewer answers cannot
-# cannot-read here, without the AI, as for a diff not read whole; a CANNOT for the pin reader)
+# (under Codex: all it is to read, in one input, whole or not at all. Too much for one, or bytes that are no UTF-8, which
+# Codex refuses: the reviewer answers cannot cannot-read here, without the AI, as for a diff not read whole; a CANNOT for the
+# pin reader)
 if [ "$kind" = codex ] && [ -z "$decided" ]; then
   codex_args "$hive_dir/tools/hive/codex-models.json"
-  { printf '%s\n\n' "$prompt"; codex_input "$mark" "$work/read"; printf '\nNow your answer: the one object of JSON, on one line.\n'; } > "$work/asked" \
-    || cannot "no room for the role's files"
-  asked_bytes="$(wc -c < "$work/asked" | tr -d ' ')"
-  if [ "$asked_bytes" -gt "$CODEX_INPUT_BYTES" ]; then
-    [ "$role" = reviewer ] || cannot "what it is to read is $asked_bytes bytes, more than a role is given under Codex ($CODEX_INPUT_BYTES): a person reads it"
-    printf '%s role reviewer: what it is to read is %s bytes, more than a role is given under Codex (%s), so the reviewer answered cannot cannot-read without its AI: %s\n' \
-      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$asked_bytes" "$CODEX_INPUT_BYTES" "$by_hand" > "$work/role-error"
+  codex_env
+  { printf '%s\n\n' "$prompt" && codex_input "$mark" "$work/read" && printf '\nNow your answer: the one object of JSON, on one line.\n'; } > "$work/asked" \
+    || cannot "the role's files could not be put on its input"
+  asked_bytes="$(wc -c < "$work/asked" | tr -d ' ')" unread=""
+  if [ "$asked_bytes" -gt "$CODEX_INPUT_BYTES" ]; then unread="is $asked_bytes bytes, more than a role is given under Codex ($CODEX_INPUT_BYTES)"
+  elif ! iconv -f UTF-8 -t UTF-8 "$work/asked" > /dev/null 2>&1; then unread="holds bytes that are no UTF-8, which Codex does not take"; fi
+  if [ -n "$unread" ]; then
+    [ "$role" = reviewer ] || cannot "what it is to read $unread: a person reads it"
+    printf '%s role reviewer: what it is to read %s, so the reviewer answered cannot cannot-read without its AI: %s\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$unread" "$by_hand" > "$work/role-error"
     keep_for_the_person "$work/role-error"
     decided="{\"role\": \"reviewer\", \"commit\": \"$commit\", \"verdict\": \"cannot\", \"reason\": \"cannot-read\"}"
   fi
@@ -618,7 +623,7 @@ run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their firs
   cd "$work/session" || exit 1
   # (the reader a program of its own, sh, not a bash of role.sh's: a bash subshell would keep the copies bash saves of
   # role.sh's own output, and its caller would wait on them)
-  [ "$kind" != codex ] || exec "$ai" "${CODEX_ARGS[@]}" --model "$model" - < "$work/asked" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
+  [ "$kind" != codex ] || exec env -i "${CODEX_ENV[@]}" "$ai" "${CODEX_ARGS[@]}" --model "$model" - < "$work/asked" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
   exec "$ai" -p "$prompt" "${extra[@]}" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
 }
 # (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS, the probe's past its own)

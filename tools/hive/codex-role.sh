@@ -2,20 +2,43 @@
 # machine's config says ai_kind=codex. Codex has no list of the tools it may use, only flags that take some away, so the
 # role is given none at all: its guide and its files on its input, its answer on its output, and any tool it calls ends it.
 # Two bars, both at each run, since either alone left tools that read files: the flags below, and the hive's own catalog of
-# models (codex-models.json), whose entry names no tool. What the two leave was read from what Codex
-# sends its model, with a server of ours on the loopback (tools/hive/codex_tools.py, which any new version is to pass before
-# it is added to CODEX_PROVEN): request_user_input alone, a question to the person, which « codex exec » does not take.
+# models (codex-models.json), whose entry names no tool. What the two leave was read from what Codex sends its model, with
+# a server of ours on the loopback (tools/hive/codex_tools.py, which any new version is to pass before it is added to
+# CODEX_PROVEN): request_user_input alone, a question to the person, which « codex exec » does not take.
+# Neither bar holds against the machine's own settings of Codex (/etc/codex, managed_config.toml), read before and after the
+# flags: a server they name was given to the model (seen on 0.179.0). Where there are any, no role runs (codex_settings).
 # What is left of the person's own: the AGENTS.md of Codex's folder, their words, which no flag keeps out of the prompt.
 # bash 3.2 and awk alone, as role.sh. tools/hive/test_hive.py (TestTheRolesUnderCodex).
 
 CODEX_PROVEN="linux:0.179.0"  # the systems and versions codex_tools.py was run on, and held: any other is waited for
-CODEX_INPUT_BYTES=600000      # the guide and the files, together: past them the role is not asked (a context of 272000 tokens)
+CODEX_INPUT_BYTES=400000      # the guide and the files, together: past them the role is not asked (a context of 272000 tokens, two bytes and more to one)
 CODEX_OFF="shell_tool unified_exec apps plugins image_generation view_image multi_agent goals sleep_tool computer_use browser_use hooks tool_suggest"
 
 codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (as bash names it)
   local system="other"
   case "${OSTYPE:-}" in linux*) system=linux ;; darwin*) system=darwin ;; esac
-  [ -n "$1" ] && [[ " $CODEX_PROVEN " == *" $system:$1 "* ]]
+  [[ " $CODEX_PROVEN " == *" $system:$1 "* ]]
+}
+
+# codex_settings: the first place where this machine holds settings of Codex's that no flag sets aside (status 1: none)
+CODEX_MACHINE=/etc/codex
+codex_settings() {
+  local place
+  for place in "$CODEX_MACHINE" "${CODEX_HOME:-${HOME:-}/.codex}/managed_config.toml"; do
+    if [ -e "$place" ] || [ -L "$place" ]; then printf '%s' "$place"; return 0; fi
+  done
+  return 1
+}
+
+# codex_env: CODEX_ENV, all that Codex is given of the environment: where its programs, its sign-in and its network are.
+# Nothing else of the person's: no key or token, no variable that would change where it asks
+codex_env() {
+  local name
+  CODEX_ENV=()
+  for name in PATH HOME CODEX_HOME TMPDIR LANG LC_ALL SSL_CERT_FILE SSL_CERT_DIR \
+    HTTPS_PROXY HTTP_PROXY ALL_PROXY NO_PROXY https_proxy http_proxy all_proxy no_proxy; do
+    [ -z "${!name:-}" ] || CODEX_ENV+=("$name=${!name}")
+  done
 }
 
 # codex_args CATALOG: CODEX_ARGS, what « codex » is given, its prompt on its input. The person's own config and rules are
@@ -28,14 +51,14 @@ codex_args() {
 }
 
 # codex_input MARK FOLDER: the prompt's second half, on standard output: the guide, then every other file of FOLDER, each
-# whole between two lines of MARK, which nothing in them can hold (drawn for this run)
+# whole between two lines of MARK, which nothing in them can hold (drawn for this run); status 1 where one could not be read
 codex_input() {
   local mark="$1" folder="$2" file name
   for name in guide.md "$folder"/*; do
     file="$folder/${name##*/}"
     [ -f "$file" ] && [ ! -L "$file" ] && [ "$name" != "$folder/guide.md" ] || continue
     printf '=== %s begins %s (%s lines)\n' "$mark" "${file##*/}" "$(awk 'END { print NR }' "$file")"
-    cat "$file"
+    cat "$file" || return 1
     printf '\n=== %s ends %s\n' "$mark" "${file##*/}"
   done
 }
@@ -57,13 +80,13 @@ codex_result() {
     /^[ \t]*$/ { next }
     {
       t = $0; gsub(/[\001\002]/, "?", t); gsub(/\\\\/, "\001", t); gsub(/\\"/, "\002", t)
-      n = split(t, p, "\""); depth = 0; split("", key); kind = ""; item = ""; id = ""; message = ""; tool = ""; error = ""
-      if (t !~ /^[ \t]*\{/ || n % 2 == 0) { strange++; next }
+      n = split(t, p, "\""); depth = 0; split("", key); kind = ""; item = ""; id = ""; message = ""; tool = ""; error = ""; closed = 0
+      if (t !~ /^[ \t]*\{/ || t !~ /\}[ \t]*$/ || n % 2 == 0) { strange++; next }
       for (i = 1; i <= n; i++) {
         if (i % 2 == 1) {
           for (j = 1; j <= length(p[i]); j++) {
             c = substr(p[i], j, 1)
-            if (c == "{" || c == "[") { depth++; key[depth] = "" } else if (c == "}" || c == "]") depth--
+            if (c == "{" || c == "[") { depth++; key[depth] = "" } else if ((c == "}" || c == "]") && --depth == 0) closed++
           }
           continue
         }
@@ -77,6 +100,7 @@ codex_result() {
         if (depth == 2 && key[1] == "item" && key[2] == "text") message = p[i]
         if (depth == 2 && key[1] == "item" && (key[2] == "tool" || key[2] == "command")) tool = p[i]
       }
+      if (closed != 1 || depth != 0) { strange++; next }  # (one object a line: of two, one would go unread)
       if (kind == "thread.started" || kind == "turn.started") next
       if (kind == "turn.completed") { completed++; next }
       # (an « error » alone may be a connection taken up again: what counts is how the turn ended)

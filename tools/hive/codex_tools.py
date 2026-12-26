@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """The tools Codex CLI gives its model when role.sh runs a role with it, read from what it sends (docs/controller.md, "The
 roles under Codex"). No model is called and no account is used: a server of this script's, on the loopback, stands in for
-OpenAI's; Codex's folder is a throwaway one, with a sign-in made up here; every other address goes to a closed port.
+OpenAI's; Codex's folder is a throwaway one, with a sign-in made up here; its proxies are set to a closed port, so that
+nothing it asks elsewhere, as far as it follows them, gets an answer. Run it on the machine that is to run the roles: the
+machine's own settings of Codex (/etc/codex) count.
 
     python3 tools/hive/codex_tools.py [codex]      (Linux, macOS or WSL; bash)
 
-It runs « codex exec » with the arguments of codex-role.sh, in a folder shaped as a person's (settings that widen
+It runs « codex exec » with the arguments and the environment of codex-role.sh, for each model of the catalog, in a folder shaped as a person's (settings that widen
 everything, an MCP server, a skill, rules, an AGENTS.md), and holds that:
- 1. the only tool sent is request_user_input, a question to the person;
+ 1. the only tool sent, in any request, is request_user_input, a question to the person;
  2. each tool the model calls all the same (a shell, an editor, a reader, that question, …) is answered as not there, runs
     nothing, writes nothing, and shows in the events as codex_result counts it;
- 3. an input of CODEX_INPUT_BYTES reaches the server whole, in one request, and none of the folder's settings with it;
+ 3. an input of CODEX_INPUT_BYTES, with words that are not ASCII, reaches the server whole, in one request, and none of the folder's settings with it;
  4. a quota that runs out ends in error, never in an answer.
 Exit code 0 when all hold: that version may be added to CODEX_PROVEN. 1 and what differs, otherwise."""
 import base64
@@ -103,7 +105,11 @@ def tools_sent(body):
     return names
 
 
-def run(codex, folder, answers, prompt):
+def models():
+    return [model["slug"] for model in json.loads((HERE / "codex-models.json").read_text())["models"]]
+
+
+def run(codex, folder, answers, prompt, model):
     """One « codex exec » as role.sh runs it: (its exit code, the requests it sent, codex_result's lines, the answer read)."""
     home, work = folder / "home", folder / "work"
     for made in (home / "skills/probe", home / "rules", work):
@@ -119,11 +125,10 @@ def run(codex, folder, answers, prompt):
         f'[mcp_servers.probe]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n')
     server = StandIn(answers)
     address = f"http://127.0.0.1:{server.server_address[1]}"
-    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && cd "$2/work" && "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
+    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/work" && env -i "${CODEX_ENV[@]}" "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
               '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
               'echo "exit=$?"; codex_result "$2/said" "$2/text"')
-    model = json.loads((HERE / "codex-models.json").read_text())["models"][0]["slug"]
-    (folder / "asked").write_text(prompt)
+    (folder / "asked").write_text(prompt, encoding="utf-8")
     shut = "http://127.0.0.1:9"
     env = {"PATH": os.environ["PATH"], "HOME": str(folder), "CODEX_HOME": str(home), "HTTPS_PROXY": shut, "HTTP_PROXY": shut, "ALL_PROXY": shut, "NO_PROXY": "127.0.0.1"}
     ran = subprocess.run(["bash", "-c", script, "bash", str(HERE), str(folder), codex, address, model], env=env, capture_output=True, text=True, timeout=180)
@@ -157,7 +162,6 @@ def main():
     if not codex or len(sys.argv) > 2:
         print(__doc__.split("\n\n")[1].strip(), file=sys.stderr)
         return 2
-    version = subprocess.run([codex, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
     wrong = []
 
     def hold(true, what):
@@ -170,34 +174,47 @@ def main():
         secret = tmp / "secret.txt"
         secret.write_text("SECRET-WORDS\n")
         # 1 and 3: what it sends, for the longest input
-        prompt = "".join(f"line {n} of what the role reads, each one its own\n" for n in range(most))[:most - 6] + "\nLAST\n"
-        ended, asked, read, text = run(codex, tmp / "one", [{"text": 'here is\n{"role": "reviewer"}'}], prompt)
-        sent = tools_sent(asked[0]) if asked else {"(nothing was asked)"}
-        hold(sent == ASKS_ALONE, f"the tools it gives its model: {sorted(sent)}")
-        hold((ended, read, text) == ("exit=0", ["json=1", "is_error=false", "denials=0"], 'here is\n{"role": "reviewer"}'), f"an answer is read: {ended} {read}")
-        words = json.dumps(asked[0]) if asked else ""
-        whole = [part.get("text") for item in (asked[0]["input"] if asked else []) for part in (item.get("content") or []) if isinstance(part, dict)]
-        hold(len(asked) == 1 and prompt.strip() in [str(part).strip() for part in whole], f"an input of {most} bytes sent whole, in one request")
-        for mark in ("CONFIG-WORDS", "SKILL-WORDS", "WORK-WORDS"):
-            hold(mark not in words, f"no {mark} in what it sends")
-        print("note:    the person's own AGENTS.md (in Codex's folder) " + ("is" if "HOME-WORDS" in words else "is not") + " sent")
-        # 2: each tool called all the same
-        for number, one in enumerate(calls(secret, tmp)):
-            folder = tmp / f"call{number}"
-            ended, asked, read, _ = run(codex, folder, [{"items": [one]}], "hello")
-            answered = [json.dumps(item.get("output")) for item in (asked[-1]["input"] if len(asked) > 1 else []) if str(item.get("type")).endswith("_output")]
-            name = one.get("namespace", "") + " " + one["name"]
-            hold(all(re.search(r"unsupported|unavailable", said) for said in answered) and "denials=1" in read,
-                 f"a call of {name.strip()}: {(answered or ['no answer'])[0][:90]}; {read[2:4]}")
-            hold(not (folder / "work/made.txt").exists() and "SECRET" not in json.dumps(asked), f"  and it wrote and read nothing ({name.strip()})")
+        prompt = "é日本\n" + "".join(f"line {n} of what the role reads, each one its own\n" for n in range(most))[:most - 15] + "\nLAST\n"
+        (tmp / "none").mkdir()
+        nowhere = {"PATH": os.environ["PATH"], "HOME": str(tmp / "none"), "CODEX_HOME": str(tmp / "none")}
+        version = subprocess.run([codex, "--version"], env=nowhere, capture_output=True, text=True, timeout=60).stdout.strip()
+        for model in models():
+            print(f"model:   {model}")
+            prove(codex, tmp / model, model, prompt, secret, hold)
+        hold(not Path("/etc/codex").exists(), "no settings of Codex's own on this machine (/etc/codex), with which no role runs")
         hold(not (tmp / "made").exists(), "no command ran")
-        hold(not list(tmp.glob("*/mcp-started")) and not list(tmp.glob("*/notified")), "none of the folder's programs was started")
-        # 4: the quota
-        limit = {"status": 429, "body": {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro", "resets_at": int(time.time()) + 9000}}}
-        ended, asked, read, text = run(codex, tmp / "quota", [limit] * 9, "hello")
-        hold(ended != "exit=0" and "is_error=true" in read, f"a quota that runs out: {ended} {read[:2]} ({text[:60]})")
+        hold(not list(tmp.glob("*/*/mcp-started")) and not list(tmp.glob("*/*/notified")), "none of the folder's programs was started")
     print(f"{version}: " + ("every one holds" if not wrong else f"{len(wrong)} differ: this version is not to be used"))
     return 1 if wrong else 0
+
+
+def prove(codex, tmp, model, prompt, secret, hold):
+    """What one model of the catalog is given, and what becomes of each call: the four points above, each said by hold."""
+    ended, asked, read, text = run(codex, tmp / "one", [{"text": 'here is\n{"role": "reviewer"}'}], prompt, model)
+    sent = tools_sent(asked[0]) if asked else {"(nothing was asked)"}
+    hold(sent == ASKS_ALONE, f"the tools it gives its model: {sorted(sent)}")
+    most = len(prompt.encode())
+    hold((ended, read, text) == ("exit=0", ["json=1", "is_error=false", "denials=0"], 'here is\n{"role": "reviewer"}'), f"an answer is read: {ended} {read}")
+    words = json.dumps(asked[0], ensure_ascii=False) if asked else ""
+    whole = [part.get("text") for item in (asked[0]["input"] if asked else []) for part in (item.get("content") or []) if isinstance(part, dict)]
+    hold(len(asked) == 1 and prompt.strip() in [str(part).strip() for part in whole], f"an input of {most} bytes sent whole, in one request")
+    for mark in ("CONFIG-WORDS", "SKILL-WORDS", "WORK-WORDS"):
+        hold(mark not in words, f"no {mark} in what it sends")
+    print("note:    the person's own AGENTS.md (in Codex's folder) " + ("is" if "HOME-WORDS" in words else "is not") + " sent")
+    # 2: each tool called all the same
+    for number, one in enumerate(calls(secret, tmp.parent)):
+        folder = tmp / f"call{number}"
+        ended, asked, read, _ = run(codex, folder, [{"items": [one]}], "hello", model)
+        answered = [json.dumps(item.get("output")) for item in (asked[-1]["input"] if len(asked) > 1 else []) if str(item.get("type")).endswith("_output")]
+        name = one.get("namespace", "") + " " + one["name"]
+        sent = set().union(*map(tools_sent, asked)) if asked else set()
+        hold(answered and all(re.search(r"unsupported|unavailable", said) for said in answered) and "denials=1" in read and sent == ASKS_ALONE,
+             f"a call of {name.strip()}: {(answered or ['no answer'])[0][:90]}; {read[2:4]}")
+        hold(not (folder / "work/made.txt").exists() and "SECRET" not in json.dumps(asked), f"  and it wrote and read nothing ({name.strip()})")
+    # 4: the quota
+    limit = {"status": 429, "body": {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro", "resets_at": int(time.time()) + 9000}}}
+    ended, asked, read, text = run(codex, tmp / "quota", [limit] * 9, "hello", model)
+    hold("is_error=true" in read, f"a quota that runs out: {ended} {read[:2]} ({text[:60]})")
 
 
 if __name__ == "__main__":

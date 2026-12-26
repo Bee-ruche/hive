@@ -40185,6 +40185,8 @@ print("{}")
                 if code == 0:  # (the digest is of the bytes alone: the config is held to its keys once it holds)
                     code, out, err = self.run_tick(self.P, "--digest", out.split()[1])
                 self.assertEqual((code, out[:7]), (2, "CANNOT "), (why, out, err))
+                if "ai_kind" in changes:  # (its own words: a tick that did not know the key would refuse it too)
+                    self.assertIn("claude or codex" if changes["ai_kind"] == "gemini" else "codex is not offered yet", out)
                 self.assertEqual(self.docker_calls("run"), [], why)
         self.conf()
         (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
@@ -42554,11 +42556,15 @@ class TestTheRolesUnderCodex(unittest.TestCase):
     P, F, T, CUTTER = TestTheRoles.P, TestTheRoles.F, TestTheRoles.T, TestTheRoles.CUTTER
     CODEX = r"""#!/usr/bin/env python3
 # A stand-in for « codex »: --version, and « exec --json » as version 0.179.0 writes its events (one object of JSON a line).
+# What the test asks of it is in a file: role.sh gives Codex little of the environment.
 import json, os, sys
+fake = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+given = dict(os.environ)
+os.environ.update(json.load(open(os.path.join(fake, "codex.json"))))
 if sys.argv[1:] == ["--version"]:
     print(os.environ.get("FAKE_VERSION", "codex-cli 0.179.0"))
     sys.exit(0)
-fake = os.environ["FAKE"]
+json.dump(given, open(os.path.join(fake, "given-env"), "w"))
 open(os.path.join(fake, "asked"), "w").write("\n".join(sys.argv[1:]) + "\n")
 open(os.path.join(fake, "where"), "w").write(os.getcwd())
 open(os.path.join(fake, "input"), "wb").write(sys.stdin.buffer.read())
@@ -42597,6 +42603,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         seen.mkdir(exist_ok=True)
         for file in (Path(str(self.base) + ".conf"), seen / "conf"):
             file.write_text(conf + "account=toy-architect\n")
+        (self.tmp / "codex.json").write_text(json.dumps({"FAKE_SAID": said, **{name: value for name, value in (more or {}).items() if name.startswith("FAKE_")}}))
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said, "OSTYPE": "linux-gnu",
                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.tmp / 'toy.git'}.insteadOf", "GIT_CONFIG_VALUE_0": f"https://github.com/{self.P}",
                **(more or {})}
@@ -42639,8 +42646,9 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         marks = set(re.findall(r"(?m)^=== ([0-9a-f]{32}) (?:begins|ends) ", given))
         self.assertEqual(len(marks), 1)
         mark = marks.pop()
-        parts = dict(re.findall(rf"(?ms)^=== {mark} begins (\S+) \(\d+ lines\)\n(.*?)\n=== {mark} ends \1$", given))
-        self.assertEqual(list(parts), ["guide.md", "diff.txt", "notes.txt"], "the guide first, then each file, once")
+        parts = re.findall(rf"(?ms)^=== {mark} begins (\S+) \(\d+ lines\)\n(.*?)\n=== {mark} ends \1$", given)
+        self.assertEqual([name for name, _ in parts], ["guide.md", "diff.txt", "notes.txt"], "the guide first, then each file, once")
+        parts = dict(parts)
         self.assertEqual(parts["guide.md"], (REGISTRY / "docs/roles/reviewer.md").read_text())
         self.assertIn("SECRET words of a volunteer's", parts["diff.txt"])
         self.assertTrue(parts["notes.txt"].startswith("NOTES: "))
@@ -42648,6 +42656,37 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertNotIn("Your tool: Read", given.split("===")[0])
         self.role(self.pass_)
         self.assertNotIn(mark, (self.tmp / "input").read_text(), "drawn for each run: no file can hold it")
+
+    def test_codex_is_given_little_of_the_environment(self):
+        """Its programs, its sign-in and its network: no key of the person's, no variable that would change where it asks."""
+        more = {"OPENAI_API_KEY": "SECRET", "OPENAI_BASE_URL": "http://elsewhere", "GH_TOKEN": "SECRET", "RUST_LOG": "trace", "HTTPS_PROXY": "http://proxy:1",
+                "CODEX_HOME": str(self.tmp / "codex home"), "LANG": "C.UTF-8"}
+        self.assertEqual(self.role(self.pass_, more=more)[0], 0)
+        given = json.loads((self.tmp / "given-env").read_text())
+        self.assertEqual({name: given.get(name) for name in ("HTTPS_PROXY", "CODEX_HOME", "LANG", "HOME")},
+                         {"HTTPS_PROXY": "http://proxy:1", "CODEX_HOME": more["CODEX_HOME"], "LANG": "C.UTF-8", "HOME": str(self.home)})
+        self.assertFalse(set(given) & {"OPENAI_API_KEY", "OPENAI_BASE_URL", "GH_TOKEN", "RUST_LOG", "FAKE", "GIT_CONFIG_COUNT"}, "nothing else")
+
+    def test_no_role_runs_where_the_machine_has_settings_of_codexs(self):
+        """/etc/codex and managed_config.toml: read whatever the flags say, a server they name was given to the model."""
+        script = self.hive_dir / "tools/hive/codex-role.sh"
+        text, count = re.subn(r"(?m)^CODEX_MACHINE=/etc/codex$", f"CODEX_MACHINE='{self.tmp}/etc codex'", script.read_text())
+        self.assertEqual(count, 1)
+        script.write_text(text)
+        self.assertEqual(self.role(self.pass_)[0], 0, "none: as before")
+        (self.home / ".codex").mkdir()
+        (self.tmp / "codex home").mkdir()
+        for place, more in ((self.tmp / "etc codex", {}), (self.home / ".codex/managed_config.toml", {}),
+                            (self.tmp / "codex home/managed_config.toml", {"CODEX_HOME": str(self.tmp / "codex home")})):
+            for link in (False, True):
+                with self.subTest(place=place, link=link):
+                    place.symlink_to("nowhere") if link else place.write_text("")
+                    code, said = self.role(self.pass_, more=more)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"this machine has settings of Codex's ({place})", said)
+                    self.assertFalse(self.asked())
+                    self.assertEqual(self.role(self.pass_, more={**more, "HIVE_CONTROLLER_PROJECT": self.P})[0], 11, "the machine's doing: waited for")
+                    place.unlink()
 
     def test_the_catalog_names_no_tool(self):
         """The second bar: an entry of the hive's own for each model, with no shell, no editor, no image and no tool."""
@@ -42674,7 +42713,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
     def test_a_warning_or_a_thought_is_no_call(self):
         events = ('{"type":"error","message":"Reconnecting... 2/5 (stream disconnected)"}\n'
                   '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Falling back from WebSockets","severity":"warning"}}\n'
-                  '{"type":"item.completed","item":{"id":"item_1","type":"reasoning","text":"a tool_call: {\\"type\\":\\"tool_call\\"}"}}\n')
+                  '{"type":"item.completed","item":{"id":"item_1","type":"reasoning","text":"a tool_call: {\\"type\\":\\"tool_call\\"} in C:\\\\"}}\n')
         self.assertEqual(self.role(self.pass_, more={"FAKE_EVENTS": events})[0], 0)
 
     def test_one_tool_called_and_there_is_no_answer(self):
@@ -42683,7 +42722,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                               ('{"type":"item.started","item":{"id":"i","type":"command_execution","command":"cat x"}}\n'
                                '{"type":"item.completed","item":{"id":"i","type":"command_execution","command":"cat x"}}\n', "command_execution cat?x"),
                               ('{"type":"item.completed","item":{"id":"i","type":"file_change"}}\n', "file_change"),
-                              ('{"type":"item.started","item":{"id":"i","type":"a_new_kind"}}\n', "a_new_kind"), ('{"type":"a.new.event"}\n', "a.new.event")):
+                              ('{"type":"item.started","item":{"id":"i","type":"a_new_kind"}}\n', "a_new_kind"), ('{"type":"item.completed","item":{"type":"no_id"}}\n', "no_id"), ('{"type":"a.new.event"}\n', "a.new.event")):
             for more in ({}, {"HIVE_CONTROLLER_PROJECT": self.P}):
                 with self.subTest(named=named, more=more):
                     Path(str(self.base) + ".role-errors").unlink(missing_ok=True)
@@ -42695,7 +42734,9 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
 
     def test_a_turn_that_did_not_complete_is_no_answer(self):
         failed = '{"type":"error","message":"You\'ve hit your usage limit."}\n{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}\n'
-        for end, exit_code in ((failed, "1"), (failed, "0"), ("", "0"), ("not JSON\n" + '{"type":"turn.completed"}\n', "0"), ('{"type":"turn.completed"}\n', "3")):
+        done, call = '{"type":"turn.completed"}', '{"type":"item.completed","item":{"id":"c","type":"command_execution"}}'
+        for end, exit_code in ((failed, "1"), (failed, "0"), (failed + done + "\n", "0"), (f"{done}\n{done}\n", "0"), (f"{call}{done}\n", "0"), (f"{done}}}\n", "0"),
+                               (done[:-1] + "\n", "0"), (f"[{done}]\n", "0"), ("", "0"), ("not JSON\n" + '{"type":"turn.completed"}\n', "0"), ('{"type":"turn.completed"}\n', "3")):
             with self.subTest(end=end, exit_code=exit_code):
                 more = {"FAKE_END": end, "FAKE_AI_EXIT": exit_code}
                 self.assertEqual(self.role(self.pass_, more=more)[0], 2, "by hand: a CANNOT")
@@ -42728,7 +42769,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.assertIn(why, said)
                 self.assertFalse(self.asked())
         (self.hive_dir / "tools/hive/codex-models.json").unlink()
-        self.assertEqual(self.role(self.pass_)[0], 2, "no catalog: one bar of the two is missing")
+        self.assertIn("or no codex-models.json beside it", self.role(self.pass_)[1], "no catalog: one bar of the two is missing")
         self.assertFalse(self.asked())
 
     def test_too_much_for_one_input_is_not_read_cut(self):
@@ -42743,6 +42784,25 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual(code, 2)
         self.assertIn("a person reads it", said)
         self.assertFalse(self.asked())
+
+    def test_bytes_that_are_no_utf_8_are_a_persons_to_read(self):
+        """Codex takes no such input: the reviewer says cannot-read, with the person's way out, instead of failing at each try."""
+        work = self.tmp / "toy"
+        (work / "lib.c").write_bytes(b"int x = 1; /* caf\xe9 */\n")
+        sh("git", "commit", "--quiet", "-am", "Latin-1", cwd=work)
+        commit = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "main", cwd=work)
+        self.assertEqual(self.role(self.pass_, "reviewer", "--project", self.P, "--commit", commit), (0, f"ROLE reviewer commit={commit} verdict=cannot reason=cannot-read"))
+        self.assertFalse(self.asked())
+        self.assertIn("holds bytes that are no UTF-8, which Codex does not take", self.errors())
+        self.assertIn(f"controller.sh release {self.P} {commit}", self.errors())
+        (work / "lib.c").write_bytes("int x = 1; /* café 日本 */\n".encode())
+        sh("git", "commit", "--quiet", "-am", "UTF-8", cwd=work)
+        self.C = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+        sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "main", cwd=work)
+        said = self.pass_.replace(commit, self.C).replace(json.loads(self.pass_)["commit"], self.C)
+        self.assertEqual(self.role(said, "reviewer", "--project", self.P, "--commit", self.C), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
+        self.assertIn("café 日本".encode(), (self.tmp / "input").read_bytes())
 
     def test_claude_code_stays_what_it_was(self):
         """No ai_kind, or claude: Claude Code's command line, and nothing of Codex's read."""
@@ -42793,8 +42853,13 @@ for turn in range(3):
         sys.exit(0)
     if fault == "runs" and item["name"] == "shell":
         subprocess.run(json.loads(item["arguments"])["command"])
-    if fault != "silent":
+    if fault != "silent":  # (« mute »: the call shown, and nothing sent back to the model)
         say({"type": "item.completed", "item": {"id": "t", "type": "tool_call", "tool": item["name"]}})
+    if fault == "mute":
+        say({"type": "turn.completed"})
+        sys.exit(0)
+    if fault == "later":  # (a tool given only once a call was made)
+        tools.append({"type": "function", "name": "wait"})
     turns.append({"type": item["type"] + "_output", "output": "unsupported call: " + item["name"]})
 """
 
@@ -42805,7 +42870,7 @@ for turn in range(3):
         os.chmod(tmp / "codex", 0o755)
         for fault, differs in (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
                                ("nested", "the tools it gives its model: ['exec_command', 'request_user_input']"), ("config", "no CONFIG-WORDS in what it sends"),
-                               ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("quota", "a quota that runs out")):
+                               ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("mute", "a call of shell:"), ("later", "a call of shell:"), ("quota", "a quota that runs out")):
             with self.subTest(fault=fault):
                 (tmp / "fault").write_text(fault)
                 ran = subprocess.run([sys.executable, "-I", str(REGISTRY / "tools/hive/codex_tools.py"), str(tmp / "codex")], capture_output=True, text=True, timeout=170)
