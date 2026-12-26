@@ -12234,10 +12234,12 @@ def judge_module(registry, name):
         if "/" not in name:
             return importlib.import_module(name)
         # A kind's module in a folder of its own (tests/tests): loaded by its path, under a name of its own, so that no
-        # folder of tools/judge is taken for it, nor it for another module.
-        key = "bee_judge_" + name.replace("/", "_")
+        # folder of tools/judge is taken for it, nor it for another module; the name holds a digest of that path, so that
+        # the module of one hive's tree is never taken for another tree's in the same process (as hive_at names a pin's).
+        path = Path(folder) / f"{name}.py"
+        key = "bee_judge_" + name.replace("/", "_") + "_" + hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:12]
         if key not in sys.modules:
-            spec = importlib.util.spec_from_file_location(key, Path(folder) / f"{name}.py")
+            spec = importlib.util.spec_from_file_location(key, path)
             module = importlib.util.module_from_spec(spec)
             sys.modules[key] = module
             try:

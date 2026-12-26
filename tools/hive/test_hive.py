@@ -12957,10 +12957,9 @@ class TestTheTestsKind(unittest.TestCase):
         self.assertNotIn("tests", hive.TIP_KINDS, "a case the tip never holds: no question about the tip as a candidate")
 
     def test_the_hive_loads_the_module_by_its_path(self):
-        kept = mock.patch.dict(sys.modules)  # (another test of this process may have loaded it from a hive of its own)
+        kept = mock.patch.dict(sys.modules)  # (what this test loads leaves the process with it)
         kept.start()
         self.addCleanup(kept.stop)
-        sys.modules.pop("bee_judge_tests_tests", None)
         module = hive.judge_module(REGISTRY, hive.JUDGE_MODULES["tests"])
         self.assertEqual((hive.JUDGE_MODULES["tests"], module.MANIFEST, Path(module.__file__).resolve()),
                          ("tests/tests", "bee/tests/project.json", (REGISTRY / "tools/judge/tests/tests.py").resolve()))
@@ -12975,6 +12974,22 @@ class TestTheTestsKind(unittest.TestCase):
         self.assertEqual(module.budget(manifest), 300 + 2 * 600 + 30)
         self.assertEqual(hive.JUDGE_IMAGES["tests"], ("tools/judge/tests/tests.py", "--tip", "tree", "--image-only"))
         self.assertIn("tests", hive.JUDGE_MOUNTS)
+
+    def test_the_module_of_another_tree_of_the_hive_is_that_trees_own(self):
+        """Two trees of the hive in one process (a run's own and another, as the tests' own stand-ins are): each gives the
+        tests kind's module of its own path, loaded once, and never the one the other loaded first."""
+        kept = mock.patch.dict(sys.modules)
+        kept.start()
+        self.addCleanup(kept.stop)
+        other = Path(tempfile.mkdtemp(prefix="other-hive-"))
+        self.addCleanup(shutil.rmtree, other, True)
+        (other / "tools/judge/tests").mkdir(parents=True)
+        (other / "tools/judge/tests/tests.py").write_text('MANIFEST = "of/another/tree.json"\n')
+        own, theirs = hive.judge_module(REGISTRY, "tests/tests"), hive.judge_module(other, "tests/tests")
+        self.assertEqual((own.MANIFEST, theirs.MANIFEST), ("bee/tests/project.json", "of/another/tree.json"))
+        self.assertEqual(Path(theirs.__file__).resolve(), (other / "tools/judge/tests/tests.py").resolve())
+        self.assertIs(hive.judge_module(other, "tests/tests"), theirs, "each loaded once in the process")
+        self.assertIs(hive.judge_module(REGISTRY, "tests/tests"), own)
 
     def test_its_own_folder_is_in_its_digest_alone(self):
         """tools/judge/tests/ (its module, commands, runner, toy) is in the tests kind's judge version, and in no other kind's:
