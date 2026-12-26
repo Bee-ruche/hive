@@ -72,7 +72,7 @@ main() {
   [ $# -eq 3 ] && [[ "$commit" =~ ^[0-9a-f]{40}$ && "$published" =~ ^[0-9a-f]{40}$ ]] || { word CANNOT arguments; return; }
   [[ "$PROJECT" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ ]] && [ -n "$SANDBOX_DIR" ] \
     || { word CANNOT not-filled; return; }
-  [[ "$SANDBOX_DIR $SAME_PATHS" =~ ^[^[:space:]]+(\ [^[:space:]]+)*$ ]] || { word CANNOT same-paths; return; }
+  [[ "$SANDBOX_DIR${SAME_PATHS:+ $SAME_PATHS}" =~ ^[^[:space:]]+(\ [^[:space:]]+)*$ ]] || { word CANNOT same-paths; return; }   # (no other path to hold: the sandbox alone)
   read -r -a kept <<< "$SANDBOX_DIR $SAME_PATHS"   # (words, never globbed here)
   for same in "${kept[@]}"; do
     # (never the settings, the orders or the workflows: the person's own pull requests change them on the published branch,

@@ -42534,6 +42534,8 @@ check_unit() {
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-path-absent\n"), "a path to hold that names nothing")
         self.fill(same="bee bee/sandbox\tx")
         self.assertEqual(self.run_check(self.accepted, self.published)[:2], (2, "CANNOT same-paths\n"))
+        self.fill(same="")
+        self.assertEqual(self.run_check(self.accepted, self.published)[:2], (0, "PASS ok\n"), "no other path to hold, as the skeleton ships: the sandbox alone")
         # Never the settings, the orders or the workflows, which the person's own pull requests change on the published
         # branch: every commit accepted before such a merge would differ there for good.
         for same in ("bee hive/controller.json", "bee hive/project.json", "bee hive", "bee .github", "bee .github/workflows",
