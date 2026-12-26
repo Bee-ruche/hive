@@ -950,7 +950,8 @@ the architect's account, which may change the published branch: the project's tr
 gate, the bound on each cycle and one commit to go back are what hold if it errs. How a cut lands is the published
 branch's rule on GitHub: where the branch takes pull requests alone, as `tools/hive/settings.sh` sets it (a pull
 request to change it, and no bypass), GitHub declines every push to it, and the cut lands by a pull request, which
-`cutter.sh` opens and merges (below), on Linux too; a push lands only where that rule lets the account push the branch.
+`cutter.sh` opens, and merges where the architect lets it (below), on Linux too; a push lands only where that rule
+lets the account push the branch.
 A project that wants a person to read each cut before it lands says so in its charter: the cutter then opens a pull
 request and leaves its merge to that person.
 

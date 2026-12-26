@@ -276,8 +276,8 @@ The options not built (P17, P18, P24, P25) have nothing to turn on: the set-up n
 ## When the goal has no obvious measure
 
 « Better », « cleaner », « more useful » are goals, not measures. When the architect's answer to « what counts as
-progress? » is such a word, the set-up turns the goal into something a judge observes before any kind is named, and
-writes the answers in the charter. Six questions, for the architect:
+progress? » is such a word, the architect and their AI turn the goal into something a judge observes before any kind
+is named, and write the answers in the charter. Six questions, for the architect:
 
 1. **What would you look at** to say it got better? Name each thing.
 2. **Which operation observes each** without a person: outputs compared, a figure measured beside the tip's, a count,

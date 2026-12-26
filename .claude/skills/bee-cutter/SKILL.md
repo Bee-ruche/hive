@@ -49,9 +49,10 @@ Two accounts run this guide, and the prompt says which:
    come to you through the charter or the architect's prompt, as numbers, or not at all.
 4. **You write two files, through the gate, and nothing else**: `hive/tasks.jsonl` and `hive/backlog.jsonl`, on the
    branch the project publishes, in one commit whose parent is the commit the gate checked. Never
-   `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a review, or
-   `cutter/<commit>`, which `cutter.sh` makes, and deletes when it merges or closes the cut itself: after a person's
-   merge or closing, that branch is the person's to delete), a tag, a release, a pull
+   `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a pull request made
+   by hand, or `cutter/<commit>`, which `cutter.sh` makes, and deletes once it says `MERGED` or `CLOSED`: where a
+   person merged or closed the cut, or it says `PERSON … state=merged-moved`, that branch stays, the person's to
+   delete), a tag, a release, a pull
    request (but that one), an issue, a comment, a message. No force-push, no other deletion. A trusted account
    writes the same commit but pushes it to its own fork's `hive/cut` alone, and `hive duty` pushes its asks to that
    fork's `hive/duty` ("For a trusted account: the cut duty"). It never pushes to the project. Its push to `hive/cut`
@@ -407,11 +408,14 @@ a push declined is final (rule 5).
 
 - **The branch takes pull requests alone.** That is the rule `tools/hive/settings.sh` sets on it: a pull request to
   change it, and no bypass, for the owner's account as for any other. GitHub declines every push to it, the last line
-  of the block below included. Publish with `cutter.sh publish`, then `cutter.sh merge` ("On any machine with Docker",
-  steps 4 and 5), on Linux too, from the files you wrote: `/tmp/proposal.jsonl`, `/tmp/backlog.jsonl` if you changed
-  the backlog, and the message below. Take this way unless the architect's prompt says the other. It needs Docker and
-  `gh` on this machine; without them, publish as for a charter's review, below: the pull request from
-  `cutter/<the date>`, which a person merges.
+  of the block below included. Publish with `cutter.sh publish` ("On any machine with Docker", step 4), on Linux too,
+  from the files you wrote: `/tmp/proposal.jsonl`, `/tmp/backlog.jsonl` if you changed the backlog, and the message
+  below. Its pull request is merged as step 5 says: by `cutter.sh merge --merge` only where the architect's prompt
+  says the cutter merges its own cuts and the charter asks no person to read each cut, by a person otherwise. Take
+  this way unless the architect's prompt says the other. It needs Docker and `gh` on this machine. Without Docker,
+  make the commit with the block below, push it to `cutter/<the date>` in place of the block's last line, and open
+  one pull request to `<published>` with `gh`, as for a charter's review. Without `gh` either, push that branch and
+  report it: the architect opens the pull request. Never merge such a pull request yourself.
 - **The architect's account may push the branch**, and the architect's prompt says so: the block below.
 
 On the commit the gate checked, and nowhere else (`<published>` and `<commit>` as above):
@@ -445,7 +449,8 @@ lines to the backlog, the counts `PASSED` gives (`cutter.sh publish` refuses oth
 `cjson-0006 (backlog): the leaf parse_number, which the judge has just learned to check`. Ids, names of the
 outline, numbers of the tally and figures of the charter only: no text copied from anything you read.
 `cutter.sh publish` takes the message in printable ASCII alone (no « », no accent, no tab), its lines ended by LF
-alone, 8192 bytes at most, with no `@`, no `#` before a digit, and no line that begins with `Hive-`, in any case.
+alone, 8192 bytes at most, with no `@`, no `#` before a digit, and no line that begins with `Hive-`, in any case of
+its letters, spaces before it or not.
 
 ## On any machine with Docker: `cutter.sh`
 
@@ -660,11 +665,15 @@ project's publisher, `hive publish-cut`, run with the project's own account. It 
 - `gh` signed in as that account.
 
 **Where the published branch takes pull requests alone**, as `tools/hive/settings.sh` sets it (a pull request to change
-it, and no bypass: "Publish"), GitHub declines the publisher's push: for a cut that stands it prints `REFUSED push`, at
-every run, and nothing is published. The publisher opens no pull request, and no other command of the hive publishes a
-trusted account's cut: on such a project these cuts are not published today. Report that line as the branch's rule, no
-fault of the cut; what rule the published branch holds is the architect's decision (`docs/architect.md`, "6. The
-repository's settings").
+it, and no bypass: "Publish"), GitHub declines the publisher's push: for a cut that stands it would print
+`REFUSED push` at every run and end in an error, with nothing published. The publisher opens no pull request, and no
+other command of the hive publishes a trusted account's cut: on such a project these cuts are not published today. So,
+unless the architect's prompt says the project's account may push the published branch (as in "Publish"):
+- do not run the publisher;
+- report that the trusted accounts' cuts cannot be published under that rule, and that what rule the published branch
+  holds is the architect's decision (`docs/architect.md`, "6. The repository's settings");
+- your own run cuts only if the architect's prompt says it should (the last paragraph of this section): say in your
+  report that the architect decides whether it cuts meanwhile.
 
 **A charter that asks a person to read each cut** ("Publish") holds for the trusted accounts' cuts too. The publisher
 pushes straight to the published branch and opens no pull request. On such a project:
@@ -677,8 +686,9 @@ pushes straight to the published branch and opens no pull request. On such a pro
   Reading it is the architect's, not yours (rule 2);
 - no schedule runs the publisher on such a project ("How often" below does not apply).
 
-Otherwise, at the start of each of your runs, once the lines of "The run" that take the protocol and the state have
-run, up to `git fetch --quiet origin`:
+Otherwise (the account may push the published branch, and the charter asks no such reading), at the start of each of
+your runs, once the lines of "The run" that take the protocol and the state have run, up to
+`git fetch --quiet origin`:
 
 ```bash
 hive publish-cut --project <PROJECT> --repo .
@@ -694,7 +704,8 @@ Then run `git fetch --quiet origin` again before anything else: a published cut 
 What each check means is in `docs/protocol.md`, "Publishing a cut". Report the line. A `REFUSED` is the
 architect's to read.
 
-**How often** (on a project whose charter does not ask a person to read each cut). Run the publisher at least once
+**How often** (where the publisher runs: the account may push the published branch, and the charter does not ask a
+person to read each cut). Run the publisher at least once
 every `trusted.cut_hours` (6 by default): through your own run, or through a schedule of its own for this one command.
 - A cut stands until it is published. After `trusted.cut_hours`, the hive may deal another duty on the same commit,
   and the publisher takes only the latest cut.

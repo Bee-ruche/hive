@@ -489,18 +489,22 @@ files, and says where no `play_seconds` it could propose leaves room for one mor
 
 **A command in a task's words.** Where a task's context shows how to try an input in the sandbox (the example's
 `bee/check.sh`, in `examples/tests-project/`), it shows `try`, which writes nothing, never `case`, which writes the very
-file the task asks for. An input that holds a quote, a backslash or a byte beyond ASCII is typed inside `sh -c '…'`,
-between double quotes, in one of two ways:
+file the task asks for. An input that holds a quote, a backslash, a dollar sign, a backquote or a byte beyond ASCII
+is typed inside `sh -c '…'`, between double quotes, in one of two ways:
 
 ```
 sh -c 'printf "%s\n" "a = 1" "b = \"x\ty\"" > /tmp/in && sh bee/check.sh try /tmp/in'
 sh -c 'printf "a = \"\303\251\"\n" > /tmp/in && sh bee/check.sh try /tmp/in'
 ```
 
-- Line by line, for text (the first): each word is a line; `\"` is a quote, and `\t` or `\u0041` stay as they
-  are; a backslash that a quote or another backslash follows is typed twice.
-- As one format, for any byte (the second): `\n` is a line feed and `\303` a byte in octal; a backslash of the
-  input is typed `\\\\`, a percent sign `%%`, a single quote `\047`, a dollar sign `\044`.
+- Line by line, for text without a single quote (the first): each word is a line; `\"` is a quote, `\$` a
+  dollar sign, `` \` `` a backquote, and `\t` or `\u0041` stay as they are; a backslash that a quote, a
+  dollar sign, a backquote or another backslash follows, or that ends its line, is typed twice. A dollar sign or a
+  backquote typed without its backslash is taken by the shell: the name after a dollar sign is replaced by its value,
+  and what stands between two backquotes is run as a command.
+- As one format, for any byte, a single quote included (the second): `\n` is a line feed and `\303` a byte in
+  octal; a backslash of the input is typed `\\\\`, a percent sign `%%`, a single quote `\047`, a dollar
+  sign `\044`, a backquote `\140`.
 
 **A task that asks for a bug** has its file under the folder of the bugs. The judge does not look for bugs, and nobody can
 promise that there is one: such a task may never be done.
