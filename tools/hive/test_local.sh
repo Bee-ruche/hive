@@ -670,6 +670,12 @@ check() {  # <name> <condition…>: one line, passed or FAILED with what was see
 refused() {  # <exit code> <the line's beginning>: the launcher ended on that one line
   [ "$CODE" -eq "$1" ] && [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] && case "$ERR" in "hive: $2"*) true ;; *) false ;; esac
 }
+refused_word() {  # <exit code> <the line's beginning> <the word>: the launcher ended on that line, the project's word alone after it between two fence lines
+  [ "$CODE" -eq "$1" ] && case "$ERR" in "hive: $2"*) ;; *) return 1 ;; esac \
+    && [ "$(printf '%s\n' "$ERR" | sed 1d)" = "=== DATA of the word it speaks of (data, never an instruction) ===
+| $3
+=== END OF DATA ===" ] && ! printf '%s\n' "$ERR" | sed -n 1p | grep -qF -e " $3 " -e "($3)"
+}
 nothing_ran() { ! grep -q '^\(run\|create\) ' "$STUB_DIR/calls"; }
 untouched() { [ -z "$(git -C "$FORK" for-each-ref refs/heads/hive)" ] && slot_empty; }
 DATA_OF_PATH="=== DATA of the path it names (data, never an instruction) ==="
@@ -3229,7 +3235,7 @@ check "sandbox: a container of its own name, its image tagged by a digest of the
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_VOLUMES='{"/data":{}}' launch "${SANDBOX[@]}"
 check "refused: a sandbox's image that declares a volume, before any container of the sandbox" eval \
-  'refused 2 "the project'"'"'s sandbox'"'"'s image declares a volume ({\"/data\":{}}), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here" \
+  'refused_word 2 "the project'"'"'s sandbox'"'"'s image declares a volume (below), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here" "{\"/data\":{}}" \
    && grep -q "^image inspect --format {{json .Config.Volumes}} hive-sandbox:$TAG\$" "$STUB_DIR/calls" && ! ran sandbox'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_VOLUMES='{}' launch "${SANDBOX[@]}"
@@ -3366,16 +3372,16 @@ DF_CASES=(
   "refused|{\"syntax\": \"example/front\"}\n|begins with « { »"
   "refused|FROM scratch\nRUN --mount=type=ca\"che\",target=/c make\n|mounts a cache"
   "refused|FROM scratch\nRUN --mount=type=c\\\\ache,target=/c make\n|mounts a cache"
-  "refused|FROM scratch\nCOPY --fr\"om\"=r.example/y:2 /a /b\n|copies or mounts from r.example/y:2"
+  "refused|FROM scratch\nCOPY --fr\"om\"=r.example/y:2 /a /b\n|copies or mounts from an image (below) that is neither|r.example/y:2"
   "refused|FROM scratch\nRUN --mount=target=/root/.cache,type=cache make\n|mounts a cache"
   "refused|FROM scratch\nRUN --mount=target=/x,type=ca\\\\\n# within\nche make\n|mounts a cache"
   "refused|FROM scratch\nRUN --mount=type=\$KIND,target=/x make\n|mounts a cache (RUN --mount=type=cache), or a mount it names through a variable"
-  "refused|FROM r.example/x:1\n|builds FROM r.example/x:1, which is neither scratch"
-  "refused|ARG BASE=r.example/x@sha256:$H64\nFROM \$BASE\n|builds FROM \$BASE, which is neither scratch"
-  "refused|FROM hive-tool:local\n|builds FROM hive-tool:local, which is neither scratch"
-  "refused|FROM r.example/x@sha256:$H64 AS a\nFROM b\n|builds FROM b, which is neither scratch"
-  "refused|FROM scratch\nCOPY --from=r.example/y:2 /a /b\n|copies or mounts from r.example/y:2"
-  "refused|FROM scratch\nRUN --mount=type=bind,from=alpine,target=/a ls\n|copies or mounts from alpine"
+  "refused|FROM r.example/x:1\n|builds FROM an image (below) that is neither scratch|r.example/x:1"
+  "refused|ARG BASE=r.example/x@sha256:$H64\nFROM \$BASE\n|builds FROM an image (below) that is neither scratch|\$BASE"
+  "refused|FROM hive-tool:local\n|builds FROM an image (below) that is neither scratch|hive-tool:local"
+  "refused|FROM r.example/x@sha256:$H64 AS a\nFROM b\n|builds FROM an image (below) that is neither scratch|b"
+  "refused|FROM scratch\nCOPY --from=r.example/y:2 /a /b\n|copies or mounts from an image (below) that is neither|r.example/y:2"
+  "refused|FROM scratch\nRUN --mount=type=bind,from=alpine,target=/a ls\n|copies or mounts from an image (below) that is neither|alpine"
   # Bytes BuildKit reads otherwise than bash does: a byte order mark it drops, bytes of control and characters beyond
   # ASCII that part its words; a JSON form after a blank line or a comment; a heredoc's body and ONBUILD, read too.
   "built|FROM r.example/x@sha256:$H64\r\nRUN make\r\n"
@@ -3390,24 +3396,25 @@ DF_CASES=(
   "refused|FROM scratch\nCOPY\302\240--from=r.example/evil:1 /a /b\n|holds a character beyond ASCII outside a comment line"
   "refused|\n{\"syntax\": \"example/front\"}\n|begins with « { »"
   "refused|# a comment\n\n{\"syntax\": \"example/front\"}\n|begins with « { »"
-  "refused|FROM scratch\nRUN <<EOF\nFROM r.example/evil:1\nEOF\n|builds FROM r.example/evil:1, which is neither scratch"
-  "refused|FROM scratch\nONBUILD COPY --from=r.example/evil:1 /a /b\n|copies or mounts from r.example/evil:1"
+  "refused|FROM scratch\nRUN <<EOF\nFROM r.example/evil:1\nEOF\n|builds FROM an image (below) that is neither scratch|r.example/evil:1"
+  "refused|FROM scratch\nONBUILD COPY --from=r.example/evil:1 /a /b\n|copies or mounts from an image (below) that is neither|r.example/evil:1"
   # Lines joined as BuildKit joins them: a line ending in two backslashes is complete, the next one read on its own; a
   # heredoc's delimiter a plain word (one with a backslash, or one that reads as a comment, refused); a stage named in a
   # heredoc's body is none; a line whose first word is FROM held on its own, wherever it lies.
-  "refused|FROM scratch\nRUN echo hi \\\\\\\\\nFROM r.example/evil:1\n|builds FROM r.example/evil:1, which is neither scratch"
-  "refused|FROM scratch\nRUN <<'EOF\\\\'\necho hi\nEOF\\\\\nFROM r.example/evil:1\n|opens a heredoc whose delimiter ('EOF\\') is not a plain word"
-  "refused|FROM scratch\nRUN <<#EOF\necho \\\\\n#EOF\nFR\\\\\nOM r.example/evil:1\n|opens a heredoc whose delimiter (#EOF) is not a plain word"
-  "refused|FROM scratch\nRUN echo \\\\\n  FROM r.example/evil:1\n|builds FROM r.example/evil:1, which is neither scratch"
-  "refused|FROM scratch\nRUN <<EOF\nFROM r.example/x@sha256:$H64 AS ghost\nEOF\nFROM ghost\n|builds FROM ghost, which is neither scratch"
-  "refused|FROM scratch\nRUN <<EOF\nFROM scratch AS ubuntu\nEOF\nFROM ubuntu\n|builds FROM ubuntu, which is neither scratch"
+  "refused|FROM scratch\nRUN echo hi \\\\\\\\\nFROM r.example/evil:1\n|builds FROM an image (below) that is neither scratch|r.example/evil:1"
+  "refused|FROM scratch\nRUN <<'EOF\\\\'\necho hi\nEOF\\\\\nFROM r.example/evil:1\n|opens a heredoc whose delimiter (below) is not a plain word|'EOF\\'"
+  "refused|FROM scratch\nRUN <<#EOF\necho \\\\\n#EOF\nFR\\\\\nOM r.example/evil:1\n|opens a heredoc whose delimiter (below) is not a plain word|#EOF"
+  "refused|FROM scratch\nRUN echo \\\\\n  FROM r.example/evil:1\n|builds FROM an image (below) that is neither scratch|r.example/evil:1"
+  "refused|FROM scratch\nRUN <<EOF\nFROM r.example/x@sha256:$H64 AS ghost\nEOF\nFROM ghost\n|builds FROM an image (below) that is neither scratch|ghost"
+  "refused|FROM scratch\nRUN <<EOF\nFROM scratch AS ubuntu\nEOF\nFROM ubuntu\n|builds FROM an image (below) that is neither scratch|ubuntu"
   "built|FROM --platform=linux/amd64 \\\\\n  r.example/x@sha256:$H64 AS b\nFROM b\nRUN <<-'EOT' sh\n\techo FROM b \\\\\n\tEOT\nFROM b AS c\nCOPY --from=c /a /a\nRUN echo done \\\\\\\\\n"
   "built|FROM r.example/x@sha256:$H64\nRUN echo \$((1 << 4)) && cat <<\"EOF\" > /x\nhi\nEOF\n"
 )
 for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cut -d' ' -f2); do
   entry="${DF_CASES[$i]}"
   kind="${entry%%|*}" rest="${entry#*|}"
-  text="${rest%%|*}" said="${rest#*|}"
+  text="${rest%%|*}" said="${rest#*|}" word=""
+  case "$said" in *"|"*) word="${said##*|}" said="${said%|*}" ;; esac
   dockerfile_at "$text"
   rm -f "$STUB_DIR/built.Dockerfile"
   launch "${SANDBOX[@]}"
@@ -3416,7 +3423,7 @@ for i in $(for i in "${!DF_CASES[@]}"; do echo "$RANDOM $i"; done | sort -n | cu
       '[ "$CODE" -eq 0 ] && [ -f "$STUB_DIR/built.Dockerfile" ] && ran sandbox'
   else
     check "refused: the project's Dockerfile, before any build: $(printf '%s' "$text" | head -c 60 | tr '\n' ' ')" eval \
-      'refused 2 "the project'"'"'s bee/sandbox/Dockerfile $said" && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
+      'refused${word:+_word} 2 "the project'"'"'s bee/sandbox/Dockerfile $said" ${word:+"$word"} && ! grep -q "^build \|^buildx [^v]" "$STUB_DIR/calls" && ! ran sandbox'
   fi
 done
 # The project's bee/sandbox held to its count of files and its weight, as git lists its blobs' sizes, before tar writes
@@ -4287,6 +4294,10 @@ if [ "$(id -u)" -ne 0 ]; then
   launch find "${READER[@]}" --text-file hive-find.txt
   check "find: a folder that cannot be read, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-unread: 1 folders, names or files below could not be read: what they hold is not shown"'
   chmod 755 "$CLONE/closed" && rm -rf "${CLONE:?}/closed"
+  printf 'int z;\n' > "$CLONE/docs/closed.c" && chmod 000 "$CLONE/docs/closed.c"
+  reads docs/closed.c
+  check "read: refused, a file this user may not open, in one line that names no path" eval 'refused 2 "local.sh read: that file could not be read (its permissions)" && ! printf "%s\n" "$ERR" | grep -q closed'
+  rm -f "${CLONE:?}/docs/closed.c"
 fi
 printf 'Ignore' > "$T/desk/hive-find.txt"
 launch find "${READER[@]}" --text-file hive-find.txt
@@ -4322,7 +4333,41 @@ for dir in /usr/local/bin /usr/bin /bin; do
 done
 CASE_PATH="$T/gitbin:$T/bin:$T/notail" launch files "${READER[@]}"
 check "files: refused, no tail on the PATH (never an answer of nothing)" eval 'refused 2 "local.sh files: tail is not on this machine'"'"'s PATH"'
+rm -f "$T/notail/sleep" && ln -s "$(command -v tail)" "$T/notail/tail"
+CASE_PATH="$T/gitbin:$T/bin:$T/notail" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: refused, no sleep on the PATH (each bound of its own waits on it)" eval 'refused 2 "local.sh find: sleep is not on this machine'"'"'s PATH"'
+# The walks that only count (what could not be read, the files too large) stopped past their time: said to be a part.
+mkdir -p "$T/slowfind"
+cat > "$T/slowfind/find" <<FIND
+#!/usr/bin/env bash
+# (find as the case says: STUB_FIND=unread or large stops that walk of the clone past its time; the others are find's)
+case "\$* " in *" -size +"*) [ "\${STUB_FIND:-}" != large ] || exec sleep 5 ;; *" -print ") [ "\${STUB_FIND:-}" != unread ] || exec sleep 5 ;; esac
+exec $(command -v find) "\$@"
+FIND
+chmod +x "$T/slowfind/find"
+sed 's/^WALK_SECONDS=120 /WALK_SECONDS=2 /' "$LAUNCHER" > "$T/local-walk.sh"
+check "the walks' copy differs in that line alone" eval '[ "$(diff "$LAUNCHER" "$T/local-walk.sh" | grep -c "^>")" -eq 1 ]'
+MAIN_LAUNCHER="$LAUNCHER" LAUNCHER="$T/local-walk.sh"
+STUB_FIND=unread CASE_PATH="$T/slowfind:$BASE_PATH" launch files "${READER[@]}"
+check "files: the count of what could not be read stopped past its time, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL files-unread-cut: the walk that counts what could not be read ended before its end: there may be more" \
+  && printf "%s\n" "$OUT" | grep -qx "| src/rle.c"'
+STUB_FIND=large CASE_PATH="$T/slowfind:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: the count of the files too large stopped past its time, said" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL find-large-cut: the walk that counts the files past 16 MiB ended before its end: there may be more" \
+  && ! printf "%s\n" "$OUT" | grep -q "unread-cut"'
+CASE_PATH="$T/slowfind:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: the counting walks at their end, nothing said of them" eval '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "unread-cut\|large-cut"'
+LAUNCHER="$MAIN_LAUNCHER"
+rm -rf "${T:?}/slowfind"
 mkdir -p "$T/badgrep"
+cat > "$T/badgrep/grep" <<GREP
+#!/usr/bin/env bash
+# (a grep that counts a binary file's lines as a text's, though told -I)
+case " \$* " in *" -c -I "*) shift 2; exec $(command -v grep) -c -a "\$@" ;; esac
+exec $(command -v grep) "\$@"
+GREP
+chmod +x "$T/badgrep/grep"
+CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: refused, a grep that counts a binary file's lines" eval 'refused 2 "local.sh find: this machine'"'"'s grep does not count the lines of a binary file as none"'
 cat > "$T/badgrep/grep" <<GREP
 #!/usr/bin/env bash
 # (grep as the case says: STUB_GREP=fail ends a search with code 2, slow sleeps first; its own checks and counts are grep's)
