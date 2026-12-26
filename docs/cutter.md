@@ -435,7 +435,10 @@ within `cutter.changes` lines added or closed:
    releases is in the tally's `signalled` too, open.
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
-   link or a control, say), or when no id is left (`ids_exhausted`: the project's ids reached its `-9999`).
+   link or a control, say), one whose lower copy is not written for another reason (`context_too_long`: its context
+   with the cut's words is past `cutter.context_chars`; `needs`: a task it needs is not done; `files`: a file of its
+   own is missing from the tip or protected; `changes`: the cut's bound on lines is reached), or when no id is left
+   (`ids_exhausted`: the project's ids reached its `-9999`).
    **C1**: so is a stuck task more than half of whose counted failures are releases whose member said the task, not
    its goal, stood in the way (`signalled_failures`, "Signals"): it is closed and left to the AI cutter as
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
@@ -682,7 +685,8 @@ prints every reason it finds to refuse it, and passes it only if there is none (
   line is kept byte for byte, or, closed, written as `hive cut` writes it (its JSON, as `json.dumps` writes it, with
   `"closed": true`) or as itself with `, "closed": true` just before its last brace; a new line is written as `hive cut`
   writes it: its JSON, its keys in the order it gives them, one space after each comma and colon and none elsewhere, a
-  character beyond ASCII as itself or escaped (`\u00e9`), ending with LF alone; an empty line, or one of spaces
+  character beyond ASCII as itself, or every such character of the line escaped as Python's `json.dumps` escapes it
+  (`\u00e9`): one form for the whole line, never the two; ending with LF alone; an empty line, or one of spaces
   alone, stands only where the published file holds it. So a file grows by its new lines and its closings alone,
   each bounded. A proposal whose bytes alone differ from the published file (another order, other spaces) publishes
   nothing, and a trusted account's duty ends on it as nothing to cut; the gate refuses it otherwise;

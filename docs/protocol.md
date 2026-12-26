@@ -1569,7 +1569,9 @@ cannot measure on the judge's data.
   line a cut writes is held to it by the gate; a published line that says a key twice reads as its last value, as JSON
   reads it): `id` (the project's name, a dash and four
   digits: 9999 tasks at most in a project, as many as one plan may list candidates for), `title`, `files` (exact paths, or a
-  folder ending with `/`), and optionally `size`, `tier`, `goal`, `options`, `context`, `closed`, and the links
+  folder ending with `/`), and optionally `size`, `tier`, `goal`, `options`, `context`, `closed`, `creates` (those of
+  its files the task is to create, which the tip need not hold yet: [cutter.md](cutter.md), "The backlog and the
+  charter"), and the links
   that make the project's map: `parent` (the task it was cut from), `needs` (the tasks to be done before it) and
   `kind` (`work`, `probe` or `hunt`), which name other tasks of the file and go round in no cycle, or the file is
   not run ([cutter.md](cutter.md), "The map: links between tasks"). A probe's goal is on a figure, and a probe alone

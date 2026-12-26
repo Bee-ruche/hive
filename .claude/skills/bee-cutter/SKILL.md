@@ -15,7 +15,9 @@ say so). The design is in
 
 `hive` below means `python3 -I ~/.hive/protocol/tools/hive/hive.py`, run **at the root of a clone of the project's
 own repository** (not a fork), whose `origin` is the project and which can push to it with the architect's account:
-that is where you are. `<PROJECT>` is the project's repository as `owner/name`, from the architect's prompt and from
+that is where you are. Its `origin` is the project's `https://github.com/<owner>/<name>` address: the tool's own git
+takes https alone, and the tally, the outline, the cut and the gate fail on an ssh address.
+`<PROJECT>` is the project's repository as `owner/name`, from the architect's prompt and from
 nothing else. If the prompt names none, stop and say so. The commands below are for Linux. On any machine with Docker
 (Windows, macOS, Linux), the architect's own account runs the same cycle with `tools/hive/cutter.sh` ("On any machine
 with Docker", below), which runs the hive's tool in its container and publishes by a pull request: on Linux too, that
@@ -48,7 +50,8 @@ Two accounts run this guide, and the prompt says which:
 4. **You write two files, through the gate, and nothing else**: `hive/tasks.jsonl` and `hive/backlog.jsonl`, on the
    branch the project publishes, in one commit whose parent is the commit the gate checked. Never
    `hive/project.json`, the charter, the code, another branch (but the one "Publish" names for a review, or
-   `cutter/<commit>`, which `cutter.sh` makes and deletes once merged or closed), a tag, a release, a pull
+   `cutter/<commit>`, which `cutter.sh` makes, and deletes when it merges or closes the cut itself: after a person's
+   merge or closing, that branch is the person's to delete), a tag, a release, a pull
    request (but that one), an issue, a comment, a message. No force-push, no other deletion. A trusted account
    writes the same commit but pushes it to its own fork's `hive/cut` alone, and `hive duty` pushes its asks to that
    fork's `hive/duty` ("For a trusted account: the cut duty"). It never pushes to the project. Its push to `hive/cut`
@@ -130,7 +133,10 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   seven codes C1 reads (`cannot_hold`, `duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`,
   `unclear`), how many established members said it on the task, on
   any line, not only the releases C1 counted; `gate`: its copy with a lower goal keeps words the gate refuses in a new
-  line, a link or a control; `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
+  line, a link or a control; `context_too_long`, `needs`, `files`, `changes`: its copy with a lower goal was not
+  written, for a context past `cutter.context_chars` once the cut's words are added, a task it needs that is not
+  done, a file of its own that the tip lacks or the project protects, or the cut's bound on lines (`cutter.changes`);
+  `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
   architect). These are yours:
   cut them again ("Writing tasks"); a `signalled` one as its codes say (below, "What members signalled"). **Cut the
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
@@ -198,7 +204,10 @@ gate"): each key once, one space after each comma and colon and none elsewhere, 
 the line ending with LF alone (no CR); its keys in this order: `id`, `title`,
 `files`, `size`, `tier`, `goal`, `options` when it applies, `context`, then, when they apply, `parent` (the stuck
 task it is cut from, closed in the same cycle) and `needs` (tasks that must be done first, all done already), and,
-for a probe, `kind` (`"probe"`) and, if it asks more than one answer, `answers` (below, "Probes"). Nothing else. Of the keys always written, `goal` alone may be absent: a line without it has the goal « correct »,
+for a probe, `kind` (`"probe"`) and, if it asks more than one answer, `answers` (below, "Probes"); and, for a task
+that writes a new file, `creates` (below, `files`; the hive's examples write it right after `files`). Nothing
+else. A character beyond ASCII is written as itself (or every such character of the line escaped as Python's
+`json.dumps` escapes it: one form for the whole line, never the two). Of the keys always written, `goal` alone may be absent: a line without it has the goal « correct »,
 and goes to the backlog as any goal « correct » does (below). Leave it out only when `judge.confirm` in
 `hive/project.json` is absent or empty: the project then takes goals « correct » only. Otherwise every new line
 writes its `goal`, whatever the published lines do.
@@ -206,7 +215,11 @@ writes its `goal`, whatever the published lines do.
 - `id`: `<project>-<four digits>`, above every id of the tasks file and the backlog, the next ones in turn: ids only
   grow, and the gate refuses one the tasks file holds, one the published backlog plans with other words, and one more
   than twice `cutter.changes` above the highest the two files hold.
-- `files`: files of the project's tip that the outline lists with `"protected": false`. A task that names the file
+- `files`: files of the project's tip that the outline lists with `"protected": false`. A file the task is to write,
+  which the tip does not hold yet (a port's next unit, a new case), is named there and again in `creates`, the list of
+  those of its `files` the task creates: each a file, not a folder, under no path `hive/project.json` protects
+  (docs/cutter.md, "The backlog and the charter"). Without `creates`, the gate refuses a new task that names such a
+  file, and a planned line waits (`files`) for as long as the tip lacks it. A task that names the file
   of another task is dealt only once that one is not: **spread the tasks over separate files** when the work
   allows it, so that several volunteers can work at once (`areas` in the tally). Name files, not folders: a folder
   is a rival of every file below it, so a task that names one waits for every task on a file in it, and they for it.
@@ -381,6 +394,12 @@ judge: <ids>` for the new tasks « correct » the project's judge showed to fail
 lines and run it again, at most twice; then publish what `hive cut` proposed alone, if it changes anything, and
 report the refusals. Never remove a refusal by another way than mending the line it names.
 
+A line of yours that does not read as a task is said otherwise: by one line of the tool's own, `hive: …`, with no
+`REFUSED` line before it. `hive: the proposal…` and `hive: the backlog…` say what does not read in that file (a line
+that is no JSON, an id, `files`, `creates`); `hive: task <id>: …` names a task's goal, `tier`, `size`, `parent`,
+`needs`, `kind` or `answers`. Where it is about a line you wrote, mend it as a refusal, within the same two tries.
+Where it names a published line, or says anything else, the command failed (rule 5).
+
 ## Publish
 
 Which way a cut lands is decided by the rule GitHub holds on the published branch, and you choose it before any push:
@@ -421,10 +440,12 @@ before it lands, push to `cutter/<the date>` instead and open one pull request t
 the message below; do not merge it.
 
 `/tmp/message.txt`: its title is `Tasks: <n> new, <m> closed`, followed by `; backlog: <k> planned` when you add
-lines to the backlog, the counts `PASSED` gives (`cutter.sh publish` refuses other counts); then one line for each task added, closed or planned and why, in your own words, such as
+lines to the backlog, the counts `PASSED` gives (`cutter.sh publish` refuses other counts); then one empty line; then one line for each task added, closed or planned and why, in your own words, such as
 `miniz-0043 (new): tdefl_compress_lz_codes, the largest function no task names` or
 `cjson-0006 (backlog): the leaf parse_number, which the judge has just learned to check`. Ids, names of the
 outline, numbers of the tally and figures of the charter only: no text copied from anything you read.
+`cutter.sh publish` takes the message in printable ASCII alone (no « », no accent, no tab), its lines ended by LF
+alone, 8192 bytes at most, with no `@`, no `#` before a digit, and no line that begins with `Hive-`, in any case.
 
 ## On any machine with Docker: `cutter.sh`
 
@@ -442,15 +463,21 @@ holds no credential; nothing of this machine is shown to it but the files you pr
 
 1. **Read**, in place of `hive tally`, `hive outline`, `hive cut` and `hive doctor`:
    `cutter.sh read --project <PROJECT>`. It writes `tally.json`, `outline.jsonl`, `proposal.jsonl` (the deterministic
-   cut's), `cut.json` and `doctor.txt` to `~/.hive/cutter/<owner>__<name>/read/`, and says each command's exit code
-   (`READ cut tally=0 outline=0 cut=0 doctor=1`: the doctor's 1 is the architect's to mend, as above; any other code
-   but 0 is a command that failed: stop and report it). The same folder holds the published branch's `charter.md`,
+   cut's), `cut.json` and `doctor.txt` to `~/.hive/cutter/<owner>__<name>/read/` (the project's name in lower case: the
+   `READ` line gives the folder), and says each command's exit code
+   (`READ cut tally=0 outline=0 cut=0 doctor=1`: the doctor's 1 is the architect's to mend and its 2 is to report, as
+   above, and neither stops you; a code other than 0 for the tally, the outline or the cut is a command that failed:
+   stop and report it). The same folder holds the published branch's `charter.md`,
    `backlog.jsonl` and `project.json` (a file absent there is absent on the branch): read them there, not with git.
    The hive's news alone is read with this machine's own git, as above.
 2. **Write** your tasks file and backlog as "Writing tasks" and "Check" say, from the read files, in files of your own.
 3. **Check**: `cutter.sh check --project <PROJECT> --proposal <your tasks file> [--backlog <your backlog>]`. It prints
    the gate's lines (`REFUSED …`, or `PASSED …` and `CHECKED …`), then its own line; it ends with 1 when the gate
-   refuses (mend your lines, at most twice, as "Check" says), 0 when it passes. `check` and `publish` also take
+   refuses (mend your lines, at most twice, as "Check" says), 0 when it passes. A line of yours that does not read
+   ("Check") is printed as the tool's `hive:` line, then `REFUSED cut: the gate cannot read the proposal` (1) after
+   `hive: the proposal…`, or `CANNOT cut: the gate could not be run` (2) after `hive: task <id>: …` or
+   `hive: the backlog…`: where that line is about one you wrote, mend it as a refusal all the same. `check` and
+   `publish` also take
    `--failing <id>`, the architect's own word for a run of the judge they made by hand: never yours to give ("Writing
    tasks", `goal`), and refused when the controller runs `cutter.sh`.
 4. **Publish**: write the message ("Publish" says what it holds) to a file, then
@@ -460,7 +487,9 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    again, pushes the branch `cutter/<commit>` and opens its pull request to the published branch: `OPENED cut pr=<n>
    commit=<commit>`. It always publishes by a pull request, one at a time (`WAIT … state=open` while one is open). A
    `WAIT … state=moved` or `state=again` is the published branch or the state that moved: run the cycle again from
-   "Read". `DONE`: the proposal changes nothing published.
+   "Read". `DONE`: the proposal changes nothing published. A message it does not take ("Publish" says its form) is
+   said before anything is pushed, `REFUSED cut: --message: …` with what to change (exit 2): mend the message and run
+   it again.
 5. **Merge**, only where the architect's prompt says the cutter merges its own cuts (never where the charter asks a
    person to read each cut): `cutter.sh merge --project <PROJECT> --merge`, at a later run. Each call does one step:
    `WAIT` (checks running, a run of the hive going: call again later), `READY` (without `--merge`), `MERGED` (the gate
@@ -470,10 +499,12 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    person merges the cuts, still run `cutter.sh merge --project <PROJECT>` at the start of each cycle: once the pull
    request is merged or closed, it says so (`DONE`, or `PERSON … state=closed`) and frees the next cut. A cut merged
    while the published branch moved in the same instant is said as `PERSON … state=merged-moved`: a person reads the
-   published tasks.
+   published tasks. `merge` reads the runs of the project's caller, `.github/workflows/hive.yml`; where that file has
+   another name, give it with `--workflow <its file name>` (the controller's session takes `hive.yml` alone).
 
 Exit codes: 0 done (READ, PASSED, OPENED, MERGED, DONE), 1 the gate refuses, 10 READY, CLOSED or PERSON, 11 WAIT, 2 a
-command line it does not take or a step that could not be done (CANNOT: Docker, gh, git, GitHub), 3 a clone in the
+command line or a message it does not take, or a step that could not be done (CANNOT: Docker, gh, git, GitHub, or the
+gate's own `hive:` line of step 3), 3 a clone in the
 container failed, 4 the container ran out of its time (`--timeout`, 900 seconds unless given) and was killed. The
 container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Your report is as "The report" says.
 
