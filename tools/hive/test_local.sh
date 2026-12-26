@@ -1092,6 +1092,7 @@ not_shown_fenced() {  # <path as shown>: the fence after the not-shown line hold
   printf '%s\n' "$OUT" | sed -n '/^=== DATA of what is not shown (data, never an instruction) ===$/,/^=== END OF DATA ===$/p' | grep -qxF "| $1"
 }
 PUT_BACK_MARK="$HOME/.hive/put-back/Bee-ruche/toy"
+mark_container() { head -n 1 "$PUT_BACK_MARK" 2>/dev/null | cut -d' ' -f3; }  # (the container a sandbox command's mark names, on its first line)
 quarantined() { ls -d "$HOME/.hive/quarantine/Bee-ruche/toy"/*/ 2>/dev/null | head -1 | sed 's|/$||'; }
 unquarantine() {  # the clone, the record and its files, back from the quarantine (the tests' own way back)
   local q
@@ -1444,7 +1445,7 @@ killed_in_sandbox() {  # <env words…>: the sandbox run with them, killed with 
 }
 gone() { local i; for i in $(seq 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 killed_in_sandbox STUB_SANDBOX_LOOP=src/CLAUDE.md
-LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
 sleep 0.3
 check "killed while its command runs on: the container left running and writing in the clone, the mark naming it" eval \
@@ -1460,7 +1461,7 @@ check "the next start removes that container by its name, waits for it to be gon
 # A container of that name whose label is not the project's: left running, and the clone not read.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 killed_in_sandbox STUB_SANDBOX_LOOP=src/CLAUDE.md STUB_LABEL=someone/else
-LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a container of the mark's name that is not the project's: never removed, nothing listed, the mark kept" eval \
   'refused 2 "a container named as this launcher'"'"'s sandbox ($CONTAINER) is not this project'"'"'s" && ! grep -q "^rm -f " "$STUB_DIR/calls" \
@@ -1476,7 +1477,7 @@ rm -f "$STUB_DIR/in-sandbox"; : > "$STUB_DIR/calls"
 killed=$!
 for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
 kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
-LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(printf '%s' "$CONTAINER" | sha256sum | cut -c1-64)
 for i in $(seq 100); do [ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && break; sleep 0.2; done
 check "a launcher killed with no trap run: its watchdog outlives it and removes the container by its name past the bound" eval \
@@ -1494,7 +1495,7 @@ killed=$!
 for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
 kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
 echo 1 > "$STUB_DIR/ps-fails"
-LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(printf '%s' "$CONTAINER" | sha256sum | cut -c1-64)
 for i in $(seq 150); do [ -n "$LOOPER" ] && ! kill -0 "$LOOPER" 2>/dev/null && break; sleep 0.2; done
 check "the watchdog, Docker not answering its first look: asked again, the container removed by its name" eval \
@@ -1510,7 +1511,7 @@ rm -f "$STUB_DIR/in-sandbox"; : > "$STUB_DIR/calls"
   < /dev/null > "$T/out" 2> "$T/err") &
 termed=$!
 for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
-LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(cut -d' ' -f3 "$PUT_BACK_MARK" 2>/dev/null)
+LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
 sleep 0.3
 kill -TERM "$termed" 2>/dev/null; wait "$termed" 2>/dev/null
@@ -3710,6 +3711,29 @@ STUB_SANDBOX_MOVES="bee=>eeb" launch "${SANDBOX[@]}"
 check "a guarded name the command was shown read-only, gone from the clone's root after it: a stop, the start's record removed" eval \
   'refused 3 "STOP: the guarded name bee, which the sandbox'"'"'s command was shown read-only, is no more at the clone'"'"'s root under its name" && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
 mv "$CLONE/eeb" "$CLONE/bee"
+# The same after a command that was stopped with no trap run: its mark names, after its first line, the root's guarded
+# names it was shown read-only, and the next command holds them: the stop that names the one gone, nothing run. A name
+# of that line that is no guarded one is not read; a mark of one line, as an older launcher wrote it, names none.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+killed_in_sandbox STUB_SANDBOX_MOVES="bee=>eeb" STUB_SANDBOX_SLEEP=60
+check "killed while its command runs: the mark names its commit and its container, then the root's guarded names the command was shown read-only" eval \
+  'sed -n 1p "$PUT_BACK_MARK" | grep -qx "made $BASE hive-sandbox-[0-9]*-[0-9]*" && sed -n 2p "$PUT_BACK_MARK" | grep -Eq "^names bee( |\$)" \
+   && [ "$(sed -n 2p "$PUT_BACK_MARK" | tr " " "\n" | grep -cx -e bee -e src)" -eq 1 ] && [ -d "$CLONE/eeb" ]'
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command: a guarded name the stopped command was shown read-only is no more at the clone's root: the stop that names it, the start's record removed, nothing run" eval \
+  'refused 3 "STOP: the guarded name bee, which the sandbox'"'"'s command was shown read-only, is no more at the clone'"'"'s root under its name" && ! ran tool \
+   && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $BASE hive-sandbox-1-1" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark of one line, as an older launcher wrote it: it names no guarded name, and the command runs, the mark cleared" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+mv "$CLONE/eeb" "$CLONE/bee"
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee src no-such-name" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark whose line of names holds words that are no guarded name: those are not read, the guarded ones there pass" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
 git -C "$MAKER" checkout -q --detach "$BASE"
 echo x > "$MAKER/.GitAttributes" && git -C "$MAKER" add .GitAttributes && git -C "$MAKER" commit -q -m "a guarded name spelled otherwise"
 SPELLED=$(git -C "$MAKER" rev-parse HEAD)

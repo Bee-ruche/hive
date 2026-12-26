@@ -2600,11 +2600,14 @@ said_left_aside() {  # <word> <what> <so> <paths…>: the one line of the tip's 
   for path in "${@:1:5}"; do say "| $(shown "$path")"; done
   say "=== END OF DATA ==="
 }
-put_back_mark() {  # <tip | made <commit> <container>>: PUT_BACK_MARK, how the next command tells the tip's files apart
+put_back_mark() {  # <tip | made <commit> <container>> [<line>…]: PUT_BACK_MARK, how the next command tells the tip's files apart
   # (Written aside, then renamed into place: a stop on the way leaves the earlier mark or none, never half of one.)
+  # A sandbox command's mark holds more lines after its first, each a word and what it says of the clone as the command
+  # found it: « names », the root's guarded names it was shown read-only from the clone itself (HELD_NAMES). The first
+  # line is all an older launcher wrote and reads: its mark still reads here, and says nothing more (pending_aside).
   local written
   mkdir -p "${PUT_BACK_MARK%/*}" && written=$(mktemp "${PUT_BACK_MARK%/*}/.mark.XXXXXX") || return 1
-  printf '%s\n' "$1" > "$written" && mv -f "$written" "$PUT_BACK_MARK" || { rm -f "$written"; return 1; }
+  printf '%s\n' "$@" > "$written" && mv -f "$written" "$PUT_BACK_MARK" || { rm -f "$written"; return 1; }
 }
 stale_placeholders() {  # what a sandbox command killed with no trap run left of its placeholders, removed: at each path
   # the record holds, an empty file or folder (no link, nothing through one); and the copies staged for it
@@ -2678,9 +2681,23 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   # ended (aside_now): on a miss, what is named as an agent's instructions is set aside all the same, the record of the
   # start goes and this command stops, exit code 3; leave then clears the mark, so that the next start runs. (Held where
   # the start's record stands, and, where none does, where the mark names the commit its command ran on: MARK_HELD.)
-  local mode="" commit="" container="" label i passed
+  # The root's guarded names the stopped command was shown read-only are held with the links, as after a command that
+  # ended: the mark names them (its « names » line, each held to be one of GUARDED), and one that is there no more is
+  # a miss. A mark with no such line, an older launcher's, names none.
+  local mode="" commit="" container="" label i passed words=() name other
   [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ] || return 0
-  [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ] && IFS=' ' read -r mode commit container < "$PUT_BACK_MARK"
+  HELD_NAMES=()
+  if [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ]; then
+    # (The launcher's own file, a few lines: no more of it is read than they take.)
+    { IFS=' ' read -r mode commit container
+      while IFS=' ' read -r -a words; do
+        case "${words[0]-}" in
+          names) for name in ${words[@]+"${words[@]:1}"}; do for other in $GUARDED; do [ "$other" != "$name" ] || HELD_NAMES+=("$name"); done; done ;;
+        esac
+      done
+    } < <(head -c 4096 "$PUT_BACK_MARK" 2>/dev/null)
+  fi
+  [ "$mode" = made ] || HELD_NAMES=()
   if [ "$mode" = tip ] && [ -z "$commit" ]; then
     PUT_BACK_PENDING=back LEAVE_MODE=tip
   else
@@ -2703,7 +2720,7 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   [ "$mode" != made ] || ! [[ $commit =~ $SHA_RE ]] || MARK_HELD=1
   aside_now "before this command (an earlier one was stopped with the tip's files put back, or in the sandbox)" "$LEAVE_MODE"
   passed=$?
-  MARK_HELD=""
+  MARK_HELD="" HELD_NAMES=()
   [ "$passed" -ne 4 ] || left_stop "$LINKS_MISS"
   QUARANTINE_OK=""
 }
@@ -3662,7 +3679,7 @@ case "$COMMAND" in
     in_clone .git >/dev/null || exit 2
     sandbox_view
     MOUNTS=(--mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work")
-    absent=""
+    absent="" HELD_NAMES=()
     for name in $GUARDED; do
       shown_here "$name" && continue  # (shown from where it was set aside, below)
       if [ -e "$CLONE/$name" ] || [ -L "$CLONE/$name" ]; then
@@ -3714,8 +3731,9 @@ case "$COMMAND" in
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
     # run leaves it, and the next command removes that container, then lists the clone first, taking as the tip's only
-    # what holds the tip's bytes.)
-    put_back_mark "made $TIP $sandboxing" || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
+    # what holds the tip's bytes, and holding the guarded names this command is shown read-only to be there still.)
+    put_back_mark "made $TIP $sandboxing" "names${HELD_NAMES[*]+ ${HELD_NAMES[*]}}" \
+      || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
     # (sandbox_view's mounts, each from out of the clone: as many as the command line holds with every other word.)
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
     PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
