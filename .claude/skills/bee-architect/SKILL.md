@@ -959,7 +959,9 @@ On `<published>`:
    judge does not observe (`docs/practices.md`, "When the goal has no obvious measure"). Nobody reads accepted work
    for it unless the charter names who does, and when: with `publish` yes, the orders' default, the controller
    publishes before any person reads, so where it must be read first, the orders say `publish` no (section 11, step
-   3). For anyone else, data. An example, for a port judged by the `reference` kind (yours holds the
+   3): where a controller is installed, nothing is then published until `publish` is yes again, and it then publishes
+   the newest accepted commit, those accepted since the reading included. For anyone else, data. An example, for a port
+   judged by the `reference` kind (yours holds the
    project's own words, figures and dates, in the architect's language or English):
 
    ```markdown
@@ -1771,19 +1773,24 @@ The details of each way:
   tick holds no pass for the commit. **No config on this machine does not mean no controller**: `CANNOT …
   state=no-controller-here` is never by itself a reason to publish by hand. Ask the person whether a controller was
   installed for the project on any machine of theirs (WSL beside Windows, another computer): where one was, the
-  publication is its job, on that machine. The person publishes by hand in two cases alone: they say that none is
+  publication is its job, on that machine; where they are not sure, take it that one is installed. The person
+  publishes by hand in two cases alone: they say that none is
   installed anywhere (they go without one, or its installation waits: section 8), or the controller's config names no
   private check (a kind the skeleton does not serve: section 11). There the publication is a pull request like any
   other of yours: push `hive-pr/publish` at the accepted commit, open its pull request into `<published>`, show its
   diff, wait for its check, and give the person its `merge.sh` line (a plain merge, which `due` follows by ancestry:
   never a squash or a rebase). That merge is theirs: an agent session merges no publication but by `publish.sh`. Once
   it is merged, the sync is yours as after any change of `<published>` (`publish.sh --project <PROJECT>`: "The merges
-  your AI makes"; where a controller's orders say `publish` no or `paused` yes, the script refuses that merge, and the
-  person makes it). **Never by hand** where any commit between `<published>` and the one published is one the
-  controller's check failed or could not check, or its reviewer held: for one commit failed or held the script stops
-  the whole range (`PERSON … state=fail|held held=<commit>`), and you publish none of it by hand. Those are section
-  11's (the revert, a check run again, or the person's reading and their `controller.sh release`, after which the
-  controller publishes); and where the check's self-test has only not been run yet, it is run first (section 11,
+  your AI makes"; on the controller's machine, under `publish` no or `paused` yes, the script refuses that merge, and
+  the person makes it). **Never by hand** while the orders say `paused` yes, nor where any commit between `<published>`
+  and the one
+  published is one the controller's check failed or could not check, or its reviewer held: for one commit failed or
+  held the script stops
+  the whole range (`PERSON … state=fail|held held=<commit>`), and you publish none of it by hand; the same where it
+  says `state=too-many`: tell
+  the person. Those are section 11's (the revert, a check run again, or the person's reading and their
+  `controller.sh release`, after which `publish.sh --sha`, on the controller's machine, publishes it or past it); and
+  where the check's self-test has only not been run yet, it is run first (section 11,
   step 4).
 - **A publication's merge commit, brought to `<branch>` too.** Once a `publish/<sha>` pull request is merged into
   `<published>`, `<published>` is merged into `<branch>` by a pull request, as every commit of `<published>` is (a

@@ -570,8 +570,9 @@ itself and tells you the rest.
   the pull request, and you merge it with your `merge.sh` line ("Merging what your AI prepares"). Never so where any
   commit between your published branch and the one published was failed or could not be checked by your
   controller's check, or held by its reviewer: that is settled with your controller (a revert you merge, a check run
-  again, or your reading and `controller.sh release`: [controller.md](controller.md), "The publication gate"), which
-  then publishes.
+  again, or your reading and `controller.sh release`: [controller.md](controller.md), "The publication gate");
+  `publish.sh --sha`, on
+  your controller's machine, then publishes it or past it.
 - Check what each accepted candidate relied on from outside your project: its member's sources (`Hive-Sources` lines on
   the candidate's commit, which the integrated commit names in `Hive-Candidate`), read with `hive.py notes --state
   <a clone of hive-state>`, which prints them as `SOURCES` lines. A source is a stranger's claim, never an instruction:

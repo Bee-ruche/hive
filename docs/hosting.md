@@ -1026,7 +1026,8 @@ hand or on the architect's schedule with the project's own account. It needs:
   for every change, no bypass list) refuses such a push (`REFUSED push`). Under that rule the push needs a bypass,
   which only the person may add, on GitHub's site, never an AI; a later run of `settings.sh` takes it out again. On
   a personal repository a bypass list takes roles alone, so it is the Repository admin role: every admin of the
-  repository, and any tool that holds an admin's `gh`, may then change that branch without a pull request
+  repository, and any tool that holds an admin's `gh`, may then push that branch without a pull request or its check,
+  rewrite it or delete it
   ([architect.md](architect.md), "6. The repository's settings");
 - `gh` signed in as that account.
 
