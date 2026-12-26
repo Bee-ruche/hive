@@ -270,6 +270,8 @@ class TestThePlayContainers(unittest.TestCase):
                 self.assertEqual(command[:2], ["docker", "run"])
                 self.assertEqual([value for word, value in words if word == "--ulimit" and value.startswith("core=")], ["core=1:1"] if play else [])
                 self.assertEqual([value for word, value in words if word == "--cap-add"], ["SETUID", "SETGID"] if play else [])
+                self.assertEqual([value for word, value in words if word == "--pids-limit"], [str((40 if play else 8) * MANIFEST["jobs"] + 64)],
+                                 "a play's container holds what its runs may start side by side, beside the kind's own processes")
 
     def test_the_library_ended_by_the_machine_on_either_run_is_never_the_cases_doing(self):
         """The clock, the memory bound, a kill the runner did not send or a run that could not be set up, on the library's
@@ -666,6 +668,32 @@ class TestWholeJudgements(unittest.TestCase):
         code, report = self.judge(tip=tip, itself=True)
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
         self.assertIn("is stopped at its time bound", report["reason"])
+
+    def test_a_mutant_that_takes_every_process_it_may_stops_nothing(self):
+        """A mutant whose run takes every process its user may have, to its clock (as a user of its own; else it only
+        waits): it is left out, as any run the clock ends, and the play goes on, the runner that ends it having the
+        processes it needs. Here the library would do so where no case takes it (« size > 4000 »), which a mutant does."""
+        tip = self.library_with("crowd", "static void crowd(void)\n{\n    while (getuid() >= 30000 && getuid() < 62000)\n        if (fork() < 0)\n"
+                                "            sleep(1);\n    for (;;)\n        pause();\n}\n\n", "    if (size > 4000)\n        crowd();\n",
+                                includes="#include <unistd.h>\n")
+        manifest = json.loads((tip / "bee/tests/project.json").read_text())
+        (tip / "bee/tests/project.json").write_text(json.dumps({**manifest, "run_seconds": 1}))
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual(code, 0, report)
+        self.assertGreaterEqual(report["left_out_tip"], 1, report)
+
+    def test_a_runner_that_fails_on_a_mutant_names_it_and_its_case(self):
+        """A play whose runner fails on a mutant's run (here the file of its answer cannot be made) fails, and its words
+        name the mutant and the case: where a case of the tip's does it, the architect knows which one to take out."""
+        def launch(steps, command, mounts, *rest, **named):
+            if command[2] == "play":
+                os.makedirs(os.path.join(next(host for host, target, _ in mounts if target == "/work"), "s0", "1"))
+            return launch_here(steps, command, mounts, *rest, **named)
+        with mock.patch.object(tests, "LAUNCH", launch):
+            code, report = self.judge(itself=True)
+        self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+        self.assertRegex(report["reason"], r"the runner failed on mutant [0-9]+, on the case numbered 0 \(from 0, in the order of the cases' names\)")
+        self.assertIn("a shard of the mutants' play did not end", report["reason"])
 
     def test_a_tip_case_whose_answer_is_not_the_librarys_is_the_tips_fault(self):
         (self.tip / "cases/add.case").write_bytes(case("1+2", "4\n"))

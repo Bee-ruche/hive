@@ -213,25 +213,27 @@ PRISTINE=61000
 MUTANTS=61001
 REFEREE=61100  # (the first reference, the second one above; as the bug files' runs, users drawn for the play: drawn)
 TOOL=62000
+SHIFT=0  # what a play adds to each of these numbers to make a run's user (play draws it, as root): a folder keeps its number
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
 REPORT_BYTES=262144  # the most a sanitizer's report may weigh (tests.REPORT_BYTES)
-RUN_PROCESSES=32  # the most processes a run of a bug file may have at once
+RUN_PROCESSES=32  # the most processes a run's user may have at once (as root: play, bugs)
 
 run() {
     # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
     # steps, clock, oom, killed, setup), its answer into OUTPUT, at most FILE_BYTES, its address space at most
     # MEMORY_BYTES, its TMPDIR and HOME the folder WORK/t<UID>, emptied after it. A runner that fails (it could not kill
-    # what a run left, or found a process of UID alive before it) fails the play: set -e.
+    # what a run left, or found a process of UID alive before it) fails the play: set -e. (The run's user is UID + SHIFT.)
     uid=$1 program=$2 given=$3 output=$4
     shift 4
-    "$BIN/runner" "$uid" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
+    "$BIN/runner" "$((uid + SHIFT))" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
 }
 
 drawn() {
-    # The first of three users in a row, drawn for one play: the kernel counts a user's processes over the whole machine,
-    # not by container, and a run held to RUN_PROCESSES must not share them with a run of another judgement beside it.
-    echo $((30000 + $(od -An -N4 -tu4 /dev/urandom) % 29998))
+    # drawn [COUNT]: the first of COUNT users in a row (three where none is said), all of them from 30000 to 59999, drawn
+    # for one play: the kernel counts a user's processes over the whole machine, not by container, and a run held to
+    # RUN_PROCESSES must not share them with a run of another judgement beside it.
+    echo $((30000 + $(od -An -N4 -tu4 /dev/urandom) % (30001 - ${1:-3})))
 }
 
 answered() {
@@ -264,7 +266,7 @@ as_user() {
     # BYTES, nothing given but its arguments, within the time of one run. True when it ended with status 0.
     user=$1 bytes=$2 output=$3 program=$4
     shift 4
-    word=$("$BIN/runner" "$user" "$BOUND" "$bytes" 0 /dev/null "$output" "$WORK/t$user" "$program" -- "$@")
+    word=$("$BIN/runner" "$((user + SHIFT))" "$BOUND" "$bytes" 0 /dev/null "$output" "$WORK/t$user" "$program" -- "$@")
     [ "$word" = "exit:0" ]
 }
 
@@ -323,6 +325,13 @@ counters() {
     rm -rf "$WORK/c" "$WORK/m"
 }
 
+failed() {
+    # failed MUTANT CASE: the runner failed on this run of a mutant's (it could not end what the run left, or keep its
+    # answer). Said with the mutant and the case, so that the case can be found and taken out of the tip; the play fails.
+    echo "the runner failed on mutant $1, on the case numbered $2 (from 0, in the order of the cases' names)" >&2
+    exit 3
+}
+
 play_shard() {
     # The mutants of the shard file $1, each on the cases in their order up to its first kill. A run that differs from
     # the library's is played twice more: the same answer three times is a kill; two answers make the mutant unstable. A
@@ -338,7 +347,7 @@ play_shard() {
     while read -r id; do
         said="none $id"
         for c in $LIST; do
-            first=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/1")
+            first=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/1") || failed "$id" "$c"
             case "$first" in clock | oom | killed | setup) said="$first $id $c"; break ;; esac
             read -r expected < "$RESULTS/p/c$c.st"
             if [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out"; then
@@ -346,7 +355,7 @@ play_shard() {
             fi
             said="kill $id $c $first"
             for again in 2 3; do
-                word=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/$again")
+                word=$(run "$uid" "$BIN/m/$id" "$CASES/c$c.in" "$out/$again") || failed "$id" "$c"
                 case "$word" in
                     clock | oom | killed | setup) said="$word $id $c"; break ;;
                 esac
@@ -372,11 +381,18 @@ play() {
     STRIP=$(cat "$BIN/p/strip")
     LIST=$(cat "$PLAN/cases")
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
+    # A run's user has at most RUN_PROCESSES processes, as a bug file's run has (bugs): none takes from the runner those
+    # it needs to end the run, and a mutant that takes all it may is left out at its clock, the play going on. The kernel
+    # counts a user's processes over the whole machine: so this play's users are a row drawn for it (drawn), SHIFT away
+    # from the numbers above, which stay their folders' names. The limit never holds root; a stand-in has none.
+    if [ "$(id -u)" = 0 ]; then
+        ulimit -p "$RUN_PROCESSES"
+        SHIFT=$(($(drawn $((TOOL - PRISTINE + 1))) - PRISTINE))
+    fi
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE" "$WORK/t$TOOL"  # (where the library's runs write their counters; the TMPDIRs)
     CAT=$(command -v cat) GCOV=$(command -v gcov) GCOV_TOOL=$(command -v gcov-tool)
     if [ "$SANITIZE" = bugs ] && [ -e "$BIN/reference0" ]; then
-        [ "$(id -u)" != 0 ] || REFEREE=$(drawn)
         mkdir -m 777 "$WORK/t$REFEREE" "$WORK/t$((REFEREE + 1))"
     fi
     # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
@@ -399,7 +415,7 @@ play() {
         } > "$RESULTS/p/c$c.words"
         if [ "$SANITIZE" != 0 ] && [ -e "$BIN/sanitized" ]; then
             # (no bound on its address space: the sanitizers reserve far more than they use; the container bounds its memory)
-            sanitized=$("$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
+            sanitized=$("$BIN/runner" "$((PRISTINE + SHIFT))" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                 "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1" \
                 "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0")
             same=0
@@ -410,7 +426,7 @@ play() {
             } >> "$RESULTS/p/c$c.words"
             if [ "$SANITIZE" = bugs ] && [ "$sanitized" = exit:86 ]; then
                 empty "$WORK/g"
-                "$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
+                "$BIN/runner" "$((PRISTINE + SHIFT))" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                     "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1:log_path=$WORK/g/r" \
                     "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0" > "$WORK/s/word"
                 one_report "$RESULTS/p/c$c.report"
@@ -445,6 +461,11 @@ play() {
         shard=$((shard + 1))
     done
     wait
+    shard=0
+    while [ "$shard" -lt "$JOBS" ]; do
+        [ -e "$RESULTS/kills$shard.done" ] || { echo "a shard of the mutants' play did not end" >&2; exit 3; }
+        shard=$((shard + 1))
+    done
     : > "$RESULTS/played"
 }
 

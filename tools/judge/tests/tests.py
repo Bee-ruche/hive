@@ -99,6 +99,7 @@ REFERRED_RUNS = 8          # the most a candidate's input is run where there are
                            # reported library once, the references), a case 7 and one more for a report; its mutants' runs are in no sum
 LEFT_OPEN = "exit:64"      # a reference's own end: the specification leaves this input's answer open
 RUN_OVERHEAD = 1           # seconds counted beside each run for what the kind does around it (0.15 at most measured, whatever it left)
+RUN_PROCESSES = 32         # the most processes a run's user may have at once in a play container (tests_play.sh: RUN_PROCESSES)
 STATE = {}            # what the report says of a judgement that stops: the step, the case
 FIGURES = {}          # what the judgement measured, so far: in the report of a refusal too (whole numbers)
 TMPFS = True          # bounded folders as memory file systems (False only in the tests' own copy, test_tests.py)
@@ -765,7 +766,10 @@ class Steps:
             shutil.rmtree(path, ignore_errors=True)
 
     def run(self, command, mounts, seconds, blame, what, play=False):
-        return LAUNCH(self, command, mounts, 8 * self.manifest["jobs"] + 64, seconds, blame, what, play=play)
+        # (a play container holds, beside the kind's own processes, what its runs may start: RUN_PROCESSES for each of
+        # the runs it plays side by side, so that those of one shard never take the runner's own from another)
+        pids = (8 + (RUN_PROCESSES if play else 0)) * self.manifest["jobs"] + 64
+        return LAUNCH(self, command, mounts, pids, seconds, blame, what, play=play)
 
     def lists(self, name, entries):
         folder = self.folder(name)
