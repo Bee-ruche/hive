@@ -706,8 +706,8 @@ All of it in the project's own repository. Copies of the first test project's ar
    hive-state`, a README that says what it is, a commit, and `git push origin hive-state`.
    The ledger only grows, and no rotation of it exists yet. The hive's readers take a ledger and a feed of 64 MiB at
    most (each other file of the state, 16 MiB): past that the run still deals, but no cut is published. The home page
-   reads 16 MiB of either: past that it leaves the project out. The doctor and `due` say a NOTE from a ledger of 8 MiB. The run itself has no bound: at 100 MB GitHub
-   would refuse every push of the state.
+   reads 16 MiB of either: past that it leaves the project out. The doctor and `due` say a NOTE from a ledger of
+   8 MiB. The run itself has no bound: at 100 MB GitHub would refuse every push of the state.
 5. **The branch the hive writes** (`branch` in the settings, `hive` for the test projects), made once by a maintainer
    from the published branch. What the judge accepted lands there, one commit per task; the maintainers move the
    published branch to what they have read, and bring to the hive's branch what they commit on the published one.
