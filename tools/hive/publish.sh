@@ -155,7 +155,8 @@ if [ -z "$login" ]; then
 fi
 me="$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')"  # (as GitHub's answers name it, in any case of its letters)
 branch_name "$published" || line CANNOT github "asked=repository" "the published branch's name is not of a shape this script reads" 2
-github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq .branch \
+# (the hive's branch, as the settings on the published branch name it: main where they name none, as hive.py reads them)
+github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq '.branch // "main"' \
   || unanswered github "asked=settings" "hive/project.json on the published branch could not be read"
 branch_name "$hive" || line CANNOT github "asked=settings" "the settings' branch is not of a shape this script reads" 2
 [ "$hive" != "$published" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0

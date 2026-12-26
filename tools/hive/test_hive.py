@@ -37867,6 +37867,10 @@ sys.exit(done.returncode)
         self.assertEqual((code, said), (2, "CANNOT github asked=repository: GitHub's API refused the question (is gh signed in? gh auth status)"))
         code, said, _ = self.publish(self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"branch": "a b"}}), "--project", self.P)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT github asked=settings"))
+        # (settings that name no branch: the hive's branch is main, as hive.py reads them)
+        code, said, _ = self.publish(self.world(**{f"GET repos/{self.P}/contents/hive/project.json?ref=stable": {"published": "stable"}}), "--project", self.P,
+                                     "--sha", self.S)
+        self.assertEqual((code, said.split(":")[0]), (0, f"OPENED publish pr=40 commit={self.S}"), said)
         code, said, _ = self.publish(self.world(), "--project", self.P, gh=False)
         self.assertEqual((code, said.split(":")[0]), (2, "CANNOT publish"))
 
