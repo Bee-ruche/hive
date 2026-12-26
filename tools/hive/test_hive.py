@@ -2516,6 +2516,14 @@ class TestApply(Base):
         self.assertEqual(self.verdicts, {self.commit: {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}}})
         self.assertEqual((self.w.events(), self.w.promises()), ([], []), "neither the plan nor the judging step records anything")
 
+    def test_the_tip_is_read_at_the_branch_the_hive_writes_whatever_other_branch_ends_with_its_name(self):
+        """git lists every branch whose name ends with the one it is asked: the project's tip is the commit of the branch
+        the hive writes, never that of a branch named a/refs/heads/<that branch>, which git lists before it."""
+        other = sh("git", "rev-parse", f"refs/heads/{self.w.published_branch}", cwd=self.w.upstream).stdout.strip()
+        sh("git", "update-ref", "refs/heads/a/refs/heads/main", other, cwd=self.w.upstream)
+        self.assertEqual(self.one(self.w.apply(self.verdicts)[0])["result"], "accepted")
+        self.assertEqual(self.w.tip(), self.commit)
+
     def nothing_integrated(self, world=None):
         world = world or self.w
         self.assertEqual(world.tip(), sh("git", "rev-parse", "HEAD", cwd=world.seed).stdout.strip())

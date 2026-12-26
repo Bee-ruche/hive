@@ -7495,8 +7495,10 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     # can see the answer, however long the judging took. The commits it derives are dated at the plan's instant, as
     # the judging step dated them: the same commits.
     tip, instant = plan_["tip"], now()
-    current = git(repo, "ls-remote", remote, f"refs/heads/{config['branch']}", timeout=60,
-                  env=transport(allow_local), network=True).stdout.split("\t")[0].strip()
+    # (git lists every branch whose name ends with the one asked: the tip is the line of that very branch, as ref_tip reads it)
+    branch = f"refs/heads/{config['branch']}"
+    listed = git(repo, "ls-remote", remote, branch, timeout=60, env=transport(allow_local), network=True).stdout
+    current = next((line.split("\t")[0].strip() for line in listed.splitlines() if line.split("\t")[1:] == [branch]), "")
     if current != tip:
         # Nothing of this plan is applied. The promises of earlier runs are still looked at, against the tip as it is
         # now (if this clone has it): a project whose branch moves at every run must not keep them open for ever.
