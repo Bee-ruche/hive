@@ -24,6 +24,8 @@
 finish() {
   # (a rehearsal is green only with the project's files read: without them, it said too little to stand for the launch)
   [ -z "$files_unread" ] || say WRONG "rehearsal: the project's files were not all read ($files_unread): a rehearsal is green only once they are; rehearse where they are (WSL, or a Linux machine with Python 3)"
+  # (what the reading cannot tell, it cannot tell on any machine: the file is what changes)
+  [ -z "$files_untold" ] || say WRONG "rehearsal: a workflow of $published is written in a way this reading does not read, on any machine ($files_untold): its CANNOT line above names the file; write it there without that (an anchor, an alias or a tag written out, the judge check's job named in plain words), then rehearse again"
   [ "$cannots" -eq 0 ] || echo "NOTE rehearsal: $cannots CANNOT above, each what this machine does not read (no fault: the launch reads it in its place)"
   if [ "$wrongs" -eq 0 ]; then echo "REHEARSAL green"; exit 0; fi
   echo "REHEARSAL not green: $wrongs to mend"
@@ -112,7 +114,7 @@ for candidate in python3 python; do
 done
 linux=""
 [ "$(uname -s 2>/dev/null)" = Linux ] && linux=1
-kind="" dockerfile="" programs="" files_unread=""
+kind="" dockerfile="" programs="" files_unread="" files_untold=""
 if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
   files_unread="no Python 3 on this machine"
@@ -133,7 +135,9 @@ else
           "program "*) programs="$programs ${rest#program }" ;;
           "guess "*) programs="$programs +${rest#guess }" ;;
         esac ;;
-      CANNOT) said_lines=$((said_lines + 1)); say "$word" "$rest"; files_unread="${rest%%:*} not read here" ;;
+      CANNOT)
+        said_lines=$((said_lines + 1)); say "$word" "$rest"
+        case "$rest" in *": this reading cannot tell "*) files_untold="${rest%%:*}" ;; *) files_unread="${rest%%:*} not read here" ;; esac ;;
       OK|WRONG|NOTE) said_lines=$((said_lines + 1)); say "$word" "$rest" ;;
     esac
   done < "$scratch/read"

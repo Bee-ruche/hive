@@ -47220,6 +47220,19 @@ sys.exit(0)
         self.assertIn("WRONG rehearsal: the project's files were not all read (workflow-yaml not read here): a rehearsal is green only once they are", out)
         self.assertEqual(out.splitlines()[-1], "REHEARSAL not green: 1 to mend", out)
         shutil.copy(REGISTRY / "tools/hive/rehearse.py", self.tools / "rehearse.py")
+        # What rehearse.py cannot tell on any machine (an anchor, a job named by an expression): not green either, and the mend
+        # is the file's, never another machine.
+        workflow = ".github/workflows/judge-check.yml"
+        for mutate, check in ((lambda root: (root / ".github/workflows/other.yml").write_text("on: push\njobs:\n  a: &one {}\n"), "workflow-yaml"),
+                              (self.edit(workflow, "\n  judge:\n", "\n  judge:\n    name: ${{ github.job }}\n"), "check-name")):
+            with self.subTest(check=check):
+                self.make_clone(mutate=mutate)
+                ran, out, err = self.rehearse("--plugin-runs-here")
+                self.assertEqual((ran, out.splitlines()[-1]), (1, "REHEARSAL not green: 1 to mend"), (out, err))
+                self.assertIn(f"WRONG rehearsal: a workflow of main is written in a way this reading does not read, on any machine ({check}): its CANNOT "
+                              "line above names the file; write it there without that", out)
+                self.assertNotIn("rehearse where they are", out)
+        self.make_clone()
         # rehearse.py bounds itself, on every system (a timer's thread, no alarm signal): past its time, 124 and its reason.
         started = time.monotonic()
         ended = subprocess.run([sys.executable, "-I", "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rehearse; rehearse.bound(1); "
