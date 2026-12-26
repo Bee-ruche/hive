@@ -2389,8 +2389,11 @@ not_moved() {  # <what was found>: where a command in the sandbox may have run (
 # and on modes: where the disk answers for .git under another spelling, and wherever those modes do not hold, a command
 # could write there what git obeys on this machine, for any tool that later runs git in the clone. So what git reads
 # its settings from, and what it runs or takes rules from, is held by a digest of its own, on every system: config,
-# config.worktree and commondir (each: absent, or a file with its mode and its bytes, or a link with its target, or
-# what else it is), and hooks and info the same way with every entry below them, by name. The digest is taken right
+# config.worktree, commondir and HEAD (each: absent, or a file with its mode and its bytes, or a link with its target,
+# or what else it is); hooks, info, modules, remotes and branches the same way, with every entry below them, by name;
+# the two files of objects/info that name other objects (alternates, http-alternates); and that objects and refs are
+# folders, which they must be for git to take .git as the clone's (one that is not is passed over for the folder that
+# holds it, read as a repository of its own if it holds a HEAD, objects and refs). The digest is taken right
 # before a command in the sandbox and kept with its mark (put_back_mark); it is taken again after the command
 # (links_left), as the launcher leaves after a stop (aside_now) and by the next command where the mark stands
 # (pending_aside). A difference moves the clone aside whole (quarantine_clone), as an entry that reads as .git does: a
@@ -2409,7 +2412,8 @@ def told(*words):
         said.update(b"%d:" % len(word) + word)
 if not stat.S_ISDIR(os.lstat(git).st_mode):
     sys.exit(3)
-waiting = [b"info", b"hooks", b"commondir", b"config.worktree", b"config"]
+waiting = [b"branches", b"remotes", b"modules", b"objects/info/http-alternates", b"objects/info/alternates", b"refs",
+           b"objects", b"info", b"hooks", b"HEAD", b"commondir", b"config.worktree", b"config"]
 while waiting:
     name = waiting.pop()
     left[0] -= 1
@@ -2424,6 +2428,8 @@ while waiting:
     mode = b"%o" % stat.S_IMODE(entry.st_mode)
     if stat.S_ISLNK(entry.st_mode):
         told(name, b"link", os.readlink(path))
+    elif stat.S_ISDIR(entry.st_mode) and name in (b"objects", b"refs"):
+        told(name, b"folder")
     elif stat.S_ISDIR(entry.st_mode):
         told(name, b"folder", mode)
         waiting.extend(name + b"/" + below for below in sorted(os.listdir(path), reverse=True))

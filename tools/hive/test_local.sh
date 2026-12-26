@@ -3810,7 +3810,8 @@ launch "${SANDBOX[@]}"
 check "what a hive command's tool wrote in the clone's .git between two commands in the sandbox: held to no digest, the next command runs" eval \
   '[ "$CODE" -eq 0 ] && [ -z "$(quarantined)" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
 cp "$T/git-config.kept" "$CLONE/.git/config"
-for wrote in config config.worktree commondir hooks/post-checkout info/attributes info/exclude; do
+cp "$CLONE/.git/HEAD" "$T/git-head.kept"
+for wrote in config config.worktree commondir HEAD hooks/post-checkout info/attributes info/exclude objects/info/alternates modules/sub/config remotes/origin branches/main; do
   echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
   STUB_SANDBOX_GIT="$wrote" launch "${SANDBOX[@]}"
   Q=$(quarantined)
@@ -3818,7 +3819,8 @@ for wrote in config config.worktree commondir hooks/post-checkout info/attribute
     '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && grep -qx planted "$Q/clone/.git/$wrote" && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] \
      && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: $GIT_MOVED; " \
      && printf "%s\n" "$ERR" | grep -q "^hive: STOP: $GIT_MOVED: the clone was moved aside whole"'
-  unquarantine && rm -f "$CLONE/.git/$wrote" && cp "$T/git-config.kept" "$CLONE/.git/config" && echo "# nothing" > "$CLONE/.git/info/exclude"
+  unquarantine && rm -f "$CLONE/.git/$wrote" && rm -rf "$CLONE/.git/modules" "$CLONE/.git/remotes" \
+    && cp "$T/git-config.kept" "$CLONE/.git/config" && cp "$T/git-head.kept" "$CLONE/.git/HEAD" && echo "# nothing" > "$CLONE/.git/info/exclude"
 done
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_CHMOD=".git/info/exclude" launch "${SANDBOX[@]}"
@@ -3831,6 +3833,13 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_GIT=hooks/post-checkout launch "${SANDBOX[@]}"
 Q=$(quarantined)
 check "the sandbox's command wrote a hook in the clone's .git and left a pipe at the root: the clone moved aside whole, not the stop alone" eval \
+# What makes git pass a .git over for the folder that holds it: its refs no longer a folder there.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_MOVES=".git/refs=>.git/refs-moved" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the sandbox's command renamed the refs of the clone's own .git: the clone moved aside whole" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/.git/refs-moved" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine && mv "$CLONE/.git/refs-moved" "$CLONE/.git/refs"
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -p "$Q/clone/pipe" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
 unquarantine && rm -f "$CLONE/.git/hooks/post-checkout" "$CLONE/pipe"
 # After a command that was stopped with no trap run, the mark keeps the digest, and the next command holds the clone's
@@ -3858,6 +3867,23 @@ unquarantine
 # A digest that cannot be taken: before the command, nothing runs and no mark is written; after it, the clone is moved
 # aside whole where Docker answers, and with Docker not answering the launcher stops, the mark kept.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+# The launcher stopped with its trap run while such a command runs: as it leaves, the clone's .git is held to the digest
+# of this run, and the clone is moved aside whole.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+rm -f "$STUB_DIR/in-sandbox"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_GIT=hooks/post-checkout STUB_SANDBOX_SLEEP=60 bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make \
+  < /dev/null > "$T/out" 2> "$T/err") &
+termed=$!
+for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+SLEEPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null)
+kill -TERM "$termed" 2>/dev/null; wait "$termed" 2>/dev/null
+Q=$(quarantined)
+check "a stop while the command runs, a hook written in the clone's .git: as the launcher leaves, the clone moved aside whole, said, no mark left" eval \
+  '[ -n "$SLEEPER" ] && gone "$SLEEPER" && [ -n "$Q" ] && [ ! -e "$CLONE" ] && grep -qx planted "$Q/clone/.git/hooks/post-checkout" && [ ! -e "$PUT_BACK_MARK" ] \
+   && grep -q "^LOCAL quarantined .*: $GIT_MOVED; " "$T/out"'
+[ -z "$SLEEPER" ] || kill -9 "$SLEEPER" 2>/dev/null
+unquarantine && rm -f "$CLONE/.git/hooks/post-checkout"
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 STUB_GIT_HELD_FAIL=before launch "${SANDBOX[@]}"
 check "the clone's .git that cannot be read before the command: a stop, said, no container of the sandbox made, no mark, the start kept" eval \
   'refused 2 "the clone'"'"'s own .git could not be read before the sandbox'"'"'s command" && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
