@@ -40176,7 +40176,8 @@ print("{}")
                              ({"pace_minutes": "1"}, "pace_minutes"), ({"mode": "cloud"}, "mode"), ({"machine_id": "x"}, "machine_id"),
                              ({"project": "Bee-ruche/other"}, "project"), ({"tick_timeout": None}, "lacks tick_timeout"),
                              ({"daily_hour": "24"}, "daily_hour"), ({"session": "Code"}, "session, ai or code alone"),
-                             ({"session": "code", "mode": "ai-scheduler"}, "session=code under the AI's own scheduler, which would start an AI all the same"), ({"model_routine": "a;b"}, "model_routine"),
+                             ({"session": "code", "mode": "ai-scheduler"}, "session=code under the AI's own scheduler, which would start an AI all the same"), ({"ai_kind": "gemini"}, "ai_kind"),
+                             ({"ai_kind": "codex", "session": "code"}, "ai_kind=codex, not offered yet"), ({"model_routine": "a;b"}, "model_routine"),
                              ({"hive_clone": "relative/path"}, "hive_clone"), ({"hive_clone": "/elsewhere/hive"}, "hive_clone, no longer read"), ({"private_check": "relative"}, "private_check")):
             with self.subTest(why=why):
                 self.conf(**changes)
@@ -40189,6 +40190,16 @@ print("{}")
         (self.dir / "bee-ruche__toy.conf").write_text(self.file("conf") + "account=other\n")
         code, out, err = self.run_tick(self.P, "--print-digest", tty=True)
         self.assertEqual((code, out.split(":")[0]), (2, "CANNOT conf"), "a key said twice")
+
+    def test_codex_once_offered_runs_the_roles_of_a_session_in_plain_code_alone(self):
+        opened = self.tmp / "opened/tools/hive/controller-tick.sh"
+        shutil.copytree(REGISTRY / "tools/hive", opened.parent, ignore=shutil.ignore_patterns("*.py", "*fixtures*", "__pycache__"))
+        opened.write_text(re.sub(r"(?m)^CODEX_OFFERED=no ", "CODEX_OFFERED=yes ", opened.read_text()))
+        for changes, code in (({"session": "code"}, 0), ({"session": "ai"}, 2), ({}, 2)):
+            with self.subTest(changes=changes):
+                self.conf(ai_kind="codex", **changes)
+                ended, out, err = self.run_tick(self.P, "--print-digest", tty=True, script=opened)
+                self.assertEqual((ended, "it needs session=code" in out), (code, code == 2), (out, err))
 
     def test_this_machine_is_held_to_the_config(self):
         code, out, err = self.tick(more={"FAKE_LOGIN": "someone-else"})
@@ -42534,6 +42545,277 @@ class TestTheControllerTable(unittest.TestCase):
         self.assertEqual(documented["alarm_hours"][0], str(hive.CONTROLLER_ALARM[0]))
         example = json.loads(text.split("```json\n", 1)[1].split("```", 1)[0])
         self.assertEqual(hive.controller_orders(json.dumps(example).encode())[0], hive.controller_orders(None)[0], "the example is the defaults")
+
+
+class TestTheRolesUnderCodex(unittest.TestCase):
+    """tools/hive/codex-role.sh (docs/controller.md, "The roles under Codex"): a role under Codex CLI is given no tool; its
+    guide and its files are on its input, whole; one tool called, and its answer is none; and the door is shut."""
+
+    P, F, T, CUTTER = TestTheRoles.P, TestTheRoles.F, TestTheRoles.T, TestTheRoles.CUTTER
+    CODEX = r"""#!/usr/bin/env python3
+# A stand-in for « codex »: --version, and « exec --json » as version 0.179.0 writes its events (one object of JSON a line).
+import json, os, sys
+if sys.argv[1:] == ["--version"]:
+    print(os.environ.get("FAKE_VERSION", "codex-cli 0.179.0"))
+    sys.exit(0)
+fake = os.environ["FAKE"]
+open(os.path.join(fake, "asked"), "w").write("\n".join(sys.argv[1:]) + "\n")
+open(os.path.join(fake, "where"), "w").write(os.getcwd())
+open(os.path.join(fake, "input"), "wb").write(sys.stdin.buffer.read())
+say = lambda event: print(json.dumps(event, separators=(",", ":")))
+say({"type": "thread.started", "thread_id": "0-1"})
+say({"type": "turn.started"})
+sys.stdout.write(os.environ.get("FAKE_EVENTS", ""))
+if os.environ["FAKE_SAID"]:
+    say({"type": "item.completed", "item": {"id": "item_9", "type": "agent_message", "text": os.environ["FAKE_SAID"]}})
+sys.stdout.write(os.environ.get("FAKE_END", '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\n'))
+sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
+"""
+
+    def setUp(self):
+        TestTheRoles.setUp(self)
+        for name in ("codex-role.sh", "codex-models.json", "controller-tick.sh"):
+            shutil.copy(REGISTRY / "tools/hive" / name, self.hive_dir / "tools/hive" / name)
+        self.door("yes")
+        (self.bin / "codex").write_text(self.CODEX)
+        os.chmod(self.bin / "codex", 0o755)
+        self.base = self.home / ".hive/controller/bee-ruche__toy"
+        self.pass_ = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
+        self.given = ("reviewer", "--project", self.P, "--commit", self.C)
+
+    def door(self, word):
+        """The one word that opens or shuts ai_kind=codex, in the clone's controller-tick.sh: shut on the hive's main."""
+        tick = self.hive_dir / "tools/hive/controller-tick.sh"
+        text, count = re.subn(r"(?m)^CODEX_OFFERED=(yes|no) ", f"CODEX_OFFERED={word} ", tick.read_text())
+        self.assertEqual(count, 1)
+        tick.write_text(text)
+
+    def role(self, said, *argv, more=None, conf="ai=codex\nai_kind=codex\n"):
+        (self.tmp / "asked").unlink(missing_ok=True)
+        # (by hand the config itself is read; under the controller, the tick's copy of it)
+        seen = Path(str(self.base) + ".seen")
+        seen.mkdir(exist_ok=True)
+        for file in (Path(str(self.base) + ".conf"), seen / "conf"):
+            file.write_text(conf + "account=toy-architect\n")
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SAID": said, "OSTYPE": "linux-gnu",
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.tmp / 'toy.git'}.insteadOf", "GIT_CONFIG_VALUE_0": f"https://github.com/{self.P}",
+               **(more or {})}
+        ran = subprocess.run([shutil.which("bash"), str(self.hive_dir / "tools/hive/role.sh"), *(argv or self.given)], env=env, capture_output=True, text=True, timeout=120)
+        self.assertNotIn("SECRET", ran.stdout, "nothing the role wrote reaches the session")
+        return ran.returncode, ran.stdout.strip()
+
+    def asked(self):
+        return (self.tmp / "asked").exists()
+
+    def errors(self):
+        kept = Path(str(self.base) + ".role-errors")
+        return kept.read_text() if kept.exists() else ""
+
+    def test_the_door_is_shut_on_the_hives_main(self):
+        self.assertRegex((REGISTRY / "tools/hive/controller-tick.sh").read_text(), r"(?m)^CODEX_OFFERED=no ")
+        self.door("no")
+        self.assertEqual(self.role(self.pass_), (2, "CANNOT role reviewer: the config's ai_kind: codex is not offered yet"))
+        self.assertFalse(self.asked(), "Codex is not run")
+        (self.hive_dir / "tools/hive/controller-tick.sh").unlink()
+        self.assertEqual(self.role(self.pass_)[0], 2, "no door to read: shut")
+
+    def test_a_reviewer_reads_all_of_it_on_its_input_and_is_given_no_tool(self):
+        self.assertEqual(self.role(self.pass_), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
+        args = (self.tmp / "asked").read_text().splitlines()
+        self.assertEqual(args[0], "exec")
+        for flag in ("--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--no-subagents"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
+        off = {args[at + 1] for at, word in enumerate(args) if word == "--disable"}
+        self.assertEqual(off, {"shell_tool", "unified_exec", "apps", "plugins", "image_generation", "view_image", "multi_agent", "goals", "sleep_tool", "computer_use",
+                               "browser_use", "hooks", "tool_suggest"})
+        settings = {args[at + 1] for at, word in enumerate(args) if word == "-c"}
+        catalog = self.hive_dir.resolve() / "tools/hive/codex-models.json"
+        self.assertEqual(settings, {'web_search="disabled"', "project_doc_max_bytes=0", f'model_catalog_json="{catalog}"'})
+        model = json.loads(catalog.read_text())["models"][0]["slug"]
+        self.assertEqual(args[-3:], ["--model", model, "-"], "the catalog's first model where the config names none; the prompt on the input")
+        self.assertNotIn("SECRET", "\n".join(args), "no text of the project's on a command line, which other programs of the machine read")
+        given = (self.tmp / "input").read_text()
+        marks = set(re.findall(r"(?m)^=== ([0-9a-f]{32}) (?:begins|ends) ", given))
+        self.assertEqual(len(marks), 1)
+        mark = marks.pop()
+        parts = dict(re.findall(rf"(?ms)^=== {mark} begins (\S+) \(\d+ lines\)\n(.*?)\n=== {mark} ends \1$", given))
+        self.assertEqual(list(parts), ["guide.md", "diff.txt", "notes.txt"], "the guide first, then each file, once")
+        self.assertEqual(parts["guide.md"], (REGISTRY / "docs/roles/reviewer.md").read_text())
+        self.assertIn("SECRET words of a volunteer's", parts["diff.txt"])
+        self.assertTrue(parts["notes.txt"].startswith("NOTES: "))
+        self.assertIn("You have no tool of any kind", given.split("===")[0])
+        self.assertNotIn("Your tool: Read", given.split("===")[0])
+        self.role(self.pass_)
+        self.assertNotIn(mark, (self.tmp / "input").read_text(), "drawn for each run: no file can hold it")
+
+    def test_the_catalog_names_no_tool(self):
+        """The second bar: an entry of the hive's own for each model, with no shell, no editor, no image and no tool."""
+        models = json.loads((REGISTRY / "tools/hive/codex-models.json").read_text())["models"]
+        self.assertTrue(models)
+        for model in models:
+            self.assertEqual((model["shell_type"], model["experimental_supported_tools"], model["input_modalities"], model["supports_parallel_tool_calls"]),
+                             ("disabled", [], ["text"], False), model["slug"])
+            self.assertFalse({key for key in model if "tool" in key} - {"experimental_supported_tools", "supports_parallel_tool_calls"}, "no other key that gives one")
+
+    def test_the_pin_reader_too(self):
+        answer = '{"role": "pin-reader", "from": "%s", "to": "%s", "verdict": "concern", "reasons": ["pin-unsafe"], "pr": null}' % (self.F, self.T)
+        code, said = self.role(answer, "pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
+        self.assertEqual((code, said), (0, f"ROLE pin-reader from={self.F} to={self.T} verdict=concern reasons=pin-unsafe pr=null"))
+
+    def test_an_answer_is_read_out_of_its_event(self):
+        for said in (f"It said \"no\" \\ and:\n\ttwo lines, é\n\n{self.pass_}\n", self.pass_.replace(" ", ""), f'{{"type": "turn.failed"}}\n{self.pass_}'):
+            with self.subTest(said=said):
+                self.assertEqual(self.role(said), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
+        for said in ("", "all is well", self.pass_ + "\nand more", self.pass_.replace("pass", "PASS")):
+            with self.subTest(said=said):
+                self.assertEqual(self.role(said)[0], 2)
+
+    def test_a_warning_or_a_thought_is_no_call(self):
+        events = ('{"type":"error","message":"Reconnecting... 2/5 (stream disconnected)"}\n'
+                  '{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Falling back from WebSockets","severity":"warning"}}\n'
+                  '{"type":"item.completed","item":{"id":"item_1","type":"reasoning","text":"a tool_call: {\\"type\\":\\"tool_call\\"}"}}\n')
+        self.assertEqual(self.role(self.pass_, more={"FAKE_EVENTS": events})[0], 0)
+
+    def test_one_tool_called_and_there_is_no_answer(self):
+        """A tool called though none is given, or anything this version is not known to do: whatever it says next is no answer."""
+        for events, named in (('{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"shell"}}\n', "tool_call shell"),
+                              ('{"type":"item.started","item":{"id":"i","type":"command_execution","command":"cat x"}}\n'
+                               '{"type":"item.completed","item":{"id":"i","type":"command_execution","command":"cat x"}}\n', "command_execution cat?x"),
+                              ('{"type":"item.completed","item":{"id":"i","type":"file_change"}}\n', "file_change"),
+                              ('{"type":"item.started","item":{"id":"i","type":"a_new_kind"}}\n', "a_new_kind"), ('{"type":"a.new.event"}\n', "a.new.event")):
+            for more in ({}, {"HIVE_CONTROLLER_PROJECT": self.P}):
+                with self.subTest(named=named, more=more):
+                    Path(str(self.base) + ".role-errors").unlink(missing_ok=True)
+                    code, said = self.role(self.pass_, more={"FAKE_EVENTS": events, **more})
+                    self.assertEqual((code, said), (2, "CANNOT role reviewer: its AI called a tool, and under Codex it has none"))
+                    self.assertIn(named, self.errors())
+                    self.assertIn(" 1 ", self.errors().splitlines()[0], "begun and ended: one call")
+        self.assertFalse(Path(str(self.base) + ".reviewed").exists(), "no verdict kept")
+
+    def test_a_turn_that_did_not_complete_is_no_answer(self):
+        failed = '{"type":"error","message":"You\'ve hit your usage limit."}\n{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}\n'
+        for end, exit_code in ((failed, "1"), (failed, "0"), ("", "0"), ("not JSON\n" + '{"type":"turn.completed"}\n', "0"), ('{"type":"turn.completed"}\n', "3")):
+            with self.subTest(end=end, exit_code=exit_code):
+                more = {"FAKE_END": end, "FAKE_AI_EXIT": exit_code}
+                self.assertEqual(self.role(self.pass_, more=more)[0], 2, "by hand: a CANNOT")
+                Path(str(self.base) + ".role-ai-failed").unlink(missing_ok=True)
+                code, said = self.role(self.pass_, more={**more, "HIVE_CONTROLLER_PROJECT": self.P})
+                self.assertEqual((code, said[:19]), (11, "WAIT role reviewer:"), "under the controller: waited for")
+        self.assertIn("hit your usage limit", self.errors(), "what it said, kept for the person")
+
+    def test_a_version_or_a_system_never_read_is_not_asked(self):
+        for more, named in (({"FAKE_VERSION": "codex-cli 0.180.0"}, "0.180.0"), ({"FAKE_VERSION": "codex-cli 0.179.0-alpha.1"}, "0.179.0-alpha.1"),
+                            ({"FAKE_VERSION": "2.1.0 (Claude Code)"}, "(no version said)"), ({"FAKE_VERSION": "codex-cli *"}, "(no version said)"),
+                            ({"OSTYPE": "darwin23"}, "0.179.0"), ({"OSTYPE": "msys"}, "0.179.0"), ({"OSTYPE": "linux", "FAKE_VERSION": "codex-cli 0.17"}, "0.17 ")):
+            with self.subTest(more=more):
+                code, said = self.role(self.pass_, more=more)
+                self.assertEqual(code, 2)
+                self.assertIn(f"Codex CLI {named}", said)
+                self.assertFalse(self.asked())
+        code, said = self.role(self.pass_, more={"FAKE_VERSION": "codex-cli 0.180.0", "HIVE_CONTROLLER_PROJECT": self.P})
+        self.assertEqual((code, said[:19]), (11, "WAIT role reviewer:"), "the machine's doing, never the item's: waited for")
+
+    def test_what_the_config_may_not_ask(self):
+        for conf, argv, why in (("ai=codex\nai_kind=codex\nmodel_reviewer=claude-opus-5-5\n", (), "is not a model of the hive's codex-models.json"),
+                                ("ai=codex\nai_kind=codex\nmodel_reviewer=gpt-6.3\n", (), "is not a model of the hive's codex-models.json"),
+                                ("ai=codex\nai_kind=gemini\n", (), "ai_kind is neither claude nor codex"),
+                                ("ai=codex\nai_kind=codex\n", ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "yes"),
+                                 "it runs with Claude Code alone")):
+            with self.subTest(why=why):
+                code, said = self.role(self.pass_, *argv, conf=conf)
+                self.assertEqual(code, 2)
+                self.assertIn(why, said)
+                self.assertFalse(self.asked())
+        (self.hive_dir / "tools/hive/codex-models.json").unlink()
+        self.assertEqual(self.role(self.pass_)[0], 2, "no catalog: one bar of the two is missing")
+        self.assertFalse(self.asked())
+
+    def test_too_much_for_one_input_is_not_read_cut(self):
+        shorter = self.hive_dir / "tools/hive/codex-role.sh"
+        text, count = re.subn(r"(?m)^CODEX_INPUT_BYTES=\d+", "CODEX_INPUT_BYTES=300", shorter.read_text())
+        self.assertEqual(count, 1)
+        shorter.write_text(text)
+        self.assertEqual(self.role(self.pass_), (0, f"ROLE reviewer commit={self.C} verdict=cannot reason=cannot-read"))
+        self.assertFalse(self.asked())
+        self.assertRegex(self.errors(), r"what it is to read is \d+ bytes, more than a role is given under Codex \(300\)")
+        code, said = self.role("", "pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
+        self.assertEqual(code, 2)
+        self.assertIn("a person reads it", said)
+        self.assertFalse(self.asked())
+
+    def test_claude_code_stays_what_it_was(self):
+        """No ai_kind, or claude: Claude Code's command line, and nothing of Codex's read."""
+        (self.hive_dir / "tools/hive/codex-role.sh").unlink()
+        for conf in ("ai=ai\n", "ai=ai\nai_kind=claude\n"):
+            with self.subTest(conf=conf):
+                self.assertEqual(self.role(self.pass_, conf=conf), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
+                self.assertEqual((self.tmp / "asked").read_text().splitlines()[0], "-p")
+
+
+class TestTheProofOfCodexTools(unittest.TestCase):
+    """tools/hive/codex_tools.py, which a version of Codex passes before role.sh runs it: held here to a stand-in that behaves
+    as 0.179.0 does, then to the same one with one fault."""
+
+    CODEX = r"""#!/usr/bin/env python3
+import json, os, re, subprocess, sys, urllib.error, urllib.request
+if sys.argv[1:] == ["--version"]:
+    print("codex-cli 9.9.9")
+    sys.exit(0)
+fault = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fault")).read()
+asked = sys.stdin.read()
+url = next(a for a in sys.argv if a.startswith("openai_base_url=")).split('"')[1]
+say = lambda event: print(json.dumps(event))
+tools = [{"type": "namespace", "name": "message_user", "tools": [{"type": "function", "name": "request_user_input"}]}]
+if fault == "tool":
+    tools.append({"type": "function", "name": "view_image"})
+if fault == "nested":
+    tools.append({"type": "custom", "name": "request_user_input", "description": "### `exec_command`\nruns"})
+if fault == "config":
+    asked += "CONFIG-WORDS"
+if fault == "cut":
+    asked = asked[:1000] + asked[-1000:]
+turns = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": asked}]}]
+say({"type": "thread.started"})
+for turn in range(3):
+    try:
+        reply = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(url + "/responses", json.dumps({"tools": tools, "input": turns}).encode())).read().decode()
+    except urllib.error.HTTPError as error:
+        if fault == "quota":
+            say({"type": "turn.completed"})
+            sys.exit(0)
+        say({"type": "turn.failed", "error": {"message": json.loads(error.read())["error"]["message"]}})
+        sys.exit(1)
+    item = next(json.loads(line[6:])["item"] for line in reply.splitlines() if line.startswith("data: ") and "output_item.done" in line)
+    if item["type"] == "message":
+        say({"type": "item.completed", "item": {"id": "m", "type": "agent_message", "text": item["content"][0]["text"]}})
+        say({"type": "turn.completed"})
+        sys.exit(0)
+    if fault == "runs" and item["name"] == "shell":
+        subprocess.run(json.loads(item["arguments"])["command"])
+    if fault != "silent":
+        say({"type": "item.completed", "item": {"id": "t", "type": "tool_call", "tool": item["name"]}})
+    turns.append({"type": item["type"] + "_output", "output": "unsupported call: " + item["name"]})
+"""
+
+    def test_what_differs_is_said_and_refused(self):
+        tmp = Path(tempfile.mkdtemp(prefix="codex-proof-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "codex").write_text(self.CODEX)
+        os.chmod(tmp / "codex", 0o755)
+        for fault, differs in (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
+                               ("nested", "the tools it gives its model: ['exec_command', 'request_user_input']"), ("config", "no CONFIG-WORDS in what it sends"),
+                               ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("quota", "a quota that runs out")):
+            with self.subTest(fault=fault):
+                (tmp / "fault").write_text(fault)
+                ran = subprocess.run([sys.executable, "-I", str(REGISTRY / "tools/hive/codex_tools.py"), str(tmp / "codex")], capture_output=True, text=True, timeout=170)
+                wrong = [line for line in ran.stdout.splitlines() if line.startswith("DIFFERS")]
+                if differs is None:
+                    self.assertEqual((ran.returncode, wrong), (0, []), ran.stdout + ran.stderr)
+                    self.assertIn("codex-cli 9.9.9: every one holds", ran.stdout)
+                else:
+                    self.assertEqual(ran.returncode, 1, ran.stdout + ran.stderr)
+                    self.assertTrue([line for line in wrong if differs in line], ran.stdout)
 
 
 class TestTheControllerStep(unittest.TestCase):
@@ -48965,7 +49247,7 @@ SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_
     "TestTheLaunch": 70, "TestTheMachineCheck": 1, "TestTheMeasure": 32, "TestTheNamesADiskHolds": 4, "TestTheNeedsCommand": 1,
     "TestTheNeedsFetch": 1, "TestTheNeedsInTheLocalBee": 3, "TestTheNeedsInTheWorkerCommands": 4, "TestTheNextDealAfterAProbesAnswer": 22,
     "TestTheNextRunWorkflow": 3, "TestTheNextRunWorkflowWithJq": 4, "TestTheOutline": 1, "TestTheOwnerAsItsOwnBee": 5, "TestThePrivateCheck": 58,
-    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 35, "TestTheSettings": 14,
+    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 35, "TestTheRolesUnderCodex": 20, "TestTheProofOfCodexTools": 60, "TestTheSettings": 14,
     "TestTheSignal": 65, "TestTheStepsAsTheWorkflowRunsThem": 2, "TestTheTallyCommand": 1, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 6,
     "TestTheTickAsksWithGh": 80, "TestTheTipAsACandidate": 21, "TestTheTrustedWorker": 1, "TestTheWatchdog": 11, "TestTheWatchdogOnDuesOwnLines": 1,
     "TestTheWorkersClone": 11, "TestThreeLevelsOfTrust": 21, "TestTwoProjectsInOneHive": 17, "TestVolunteerSide": 87, "TestWhatIsDue": 59,

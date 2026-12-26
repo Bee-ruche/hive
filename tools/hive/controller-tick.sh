@@ -173,6 +173,7 @@ CHECK_FAILS="unit-differs"
 CHECK_CANNOTS="arguments|not-filled|same-paths|bounds|no-docker-or-git|docker-context|docker-host|docker-unsteady|no-controller-folder|no-log|no-work-folder|clone|commit-not-fetched|no-common-history|diff|empty-range|unmapped-path|unit-name|no-unit|same-path-absent|sandbox-changed|held-out-missing|held-out-changed|archive|no-sandbox|sandbox-build|unit-unchecked|nothing-run|out-of-time"
 CUT_WAKE_SECONDS=3600  # an open cut's pull request wakes the session once an hour at most
 CONF_BYTES=8192      # the config: the most it may weigh
+CODEX_OFFERED=no     # ai_kind=codex (docs/controller.md, "The roles under Codex"): refused until the hive's owner opens it, by this word alone
 CHECK_BYTES=1048576  # the private check
 CHECK_FAIL_MINUTES=360  # a FAIL of the private check is run again past six hours (revert.sh takes none older)
 JOURNAL_BYTES=1048576
@@ -538,7 +539,7 @@ take_busy() {
 
 main() {
   local variable project="" given="" print=0 dir lower base conf_file digest key value line seen_keys code every word was failed_list kept_failed
-  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode session=ai seconds private_check=""
+  local account gh gh_config_dir="" git_home="" cpus memory max_containers pace mode session=ai ai_kind=claude seconds private_check=""
   local machine_id daily_hour=6 login hive commit image name args notes advised pins main_tip daily=0 today stamp tried
   local next megabytes count listed published held cut_pull level cut_pr cut_sha cut_state endpoint self_blob tool_blob have record origin dockerfile first first_day confirmed tests_hive
   local hive_repository
@@ -678,6 +679,9 @@ main() {
       pace_minutes) [[ "$value" =~ ^[0-9]{1,4}$ ]] && [ "$value" -ge 5 ] && [ "$value" -le 1440 ] || { refuse "conf" "pace_minutes: 5 to 1440"; return 2; }; pace="$value" ;;
       mode) case "$value" in os-scheduler|ai-scheduler) mode="$value" ;; *) refuse "conf" "mode: os-scheduler or ai-scheduler"; return 2 ;; esac ;;
       session) case "$value" in ai|code) session="$value" ;; *) refuse "conf" "session: ai or code"; return 2 ;; esac ;;  # (controller-run.sh reads it)
+      ai_kind)
+        case "$value" in claude|codex) ai_kind="$value" ;; *) refuse "conf" "ai_kind: claude or codex"; return 2 ;; esac
+        [ "$ai_kind" != codex ] || [ "$CODEX_OFFERED" = yes ] || { refuse "conf" "ai_kind: codex is not offered yet (docs/controller.md, \"The roles under Codex\")"; return 2; } ;;
       model_routine|model_cutter|model_reviewer) [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { refuse "conf" "$key: a model's name"; return 2; } ;;
       ai) [[ "$value" =~ ^((/|[A-Za-z]:/)[^\"\'\`\$;\&\|\<\>]+|[A-Za-z0-9._-]{1,64})$ ]] && [ "${#value}" -le 400 ] || { refuse "conf" "ai: the headless AI's command, a name on the PATH or a whole path"; return 2; } ;;
       hive_clone) refuse "conf" "hive_clone: no longer read: the hive's clone is ~/.hive/controller/hive, the one the session's rules and prompt name (take the line out of the config, then controller.sh digest)"; return 2 ;;
@@ -691,6 +695,7 @@ main() {
   for key in project account gh docker_cpus docker_memory docker_max_containers pace_minutes mode tick_timeout machine_id; do
     case "$seen_keys" in *" $key "*) ;; *) refuse "conf" "the config lacks $key"; return 2 ;; esac
   done
+  [ "$ai_kind:$session" != codex:ai ] || { refuse "conf" "ai_kind: codex runs the reviewer and the pin reader alone: it needs session=code"; return 2; }
   [ "$mode:$session" != ai-scheduler:code ] || { refuse "conf" "session: code needs mode=os-scheduler (under ai-scheduler the AI's own scheduler starts the session)"; return 2; }
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }

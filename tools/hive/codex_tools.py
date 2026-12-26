@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""The tools Codex CLI gives its model when role.sh runs a role with it, read from what it sends (docs/controller.md, "The
+roles under Codex"). No model is called and no account is used: a server of this script's, on the loopback, stands in for
+OpenAI's; Codex's folder is a throwaway one, with a sign-in made up here; every other address goes to a closed port.
+
+    python3 tools/hive/codex_tools.py [codex]      (Linux, macOS or WSL; bash)
+
+It runs « codex exec » with the arguments of codex-role.sh, in a folder shaped as a person's (settings that widen
+everything, an MCP server, a skill, rules, an AGENTS.md), and holds that:
+ 1. the only tool sent is request_user_input, a question to the person;
+ 2. each tool the model calls all the same (a shell, an editor, a reader, that question, …) is answered as not there, runs
+    nothing, writes nothing, and shows in the events as codex_result counts it;
+ 3. an input of CODEX_INPUT_BYTES reaches the server whole, in one request, and none of the folder's settings with it;
+ 4. a quota that runs out ends in error, never in an answer.
+Exit code 0 when all hold: that version may be added to CODEX_PROVEN. 1 and what differs, otherwise."""
+import base64
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ASKS_ALONE = {"request_user_input"}
+USAGE = {"input_tokens": 1, "input_tokens_details": None, "output_tokens": 1, "output_tokens_details": None, "total_tokens": 2}
+
+
+def signed_in(folder):
+    """A sign-in made up here, unsigned, of nobody: Codex asks for one before it sends anything."""
+    def part(value):
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+    account = {"chatgpt_plan_type": "pro", "chatgpt_user_id": "user-none", "chatgpt_account_id": "none", "user_id": "user-none"}
+    token = ".".join((part({"alg": "none", "typ": "JWT"}), part({"email": "nobody@example.test", "iat": int(time.time()), "exp": int(time.time()) + 864000,
+                                                                 "https://api.openai.com/auth": account}), "bm9uZQ"))
+    (folder / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "last_refresh": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                                  "tokens": {"id_token": token, "access_token": token, "refresh_token": "none", "account_id": "none"}}))
+
+
+class StandIn(http.server.ThreadingHTTPServer):
+    """OpenAI's servers, stood in for: each request for an answer kept, and answered from a list."""
+    daemon_threads = True
+
+    def __init__(self, answers):
+        super().__init__(("127.0.0.1", 0), Answer)
+        self.answers, self.asked, self.lock = list(answers), [], threading.Lock()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def said(self, code, body, kind="application/json"):
+        self.send_response(code)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.said(404, b"{}")
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if not self.path.split("?")[0].endswith("/responses"):
+            return self.said(404, b"{}")
+        with self.server.lock:
+            number = len(self.server.asked)
+            self.server.asked.append(body)
+        step = self.server.answers[number] if number < len(self.server.answers) else {"text": "done"}
+        if "status" in step:
+            return self.said(step["status"], json.dumps(step["body"]).encode())
+        items = step.get("items") or [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": step["text"]}]}]
+        events = [("response.created", {"response": {"id": f"r{number}"}})]
+        events += [("response.output_item.done", {"item": {"id": f"i{number}_{at}", **item}}) for at, item in enumerate(items)]
+        events += [("response.completed", {"response": {"id": f"r{number}", "usage": USAGE}})]
+        return self.said(200, "".join(f"event: {name}\ndata: {json.dumps({'type': name, **value})}\n\n" for name, value in events).encode(), "text/event-stream")
+
+
+def tools_sent(body):
+    """The name of every tool one request gives the model, wherever the request holds it."""
+    names = set()
+
+    def walk(tool):
+        if tool.get("tools"):
+            for one in tool["tools"]:
+                walk(one)
+        else:
+            names.add(tool.get("name") or tool.get("type"))
+        # (a tool that runs code names, in its own words, the tools that code may call)
+        names.update(re.findall(r"^### `([^`]+)`", tool.get("description") or "", re.M))
+    for tool in body.get("tools") or []:
+        walk(tool)
+    for item in body.get("input") or []:
+        for tool in item.get("tools") or []:
+            walk(tool)
+    return names
+
+
+def run(codex, folder, answers, prompt):
+    """One « codex exec » as role.sh runs it: (its exit code, the requests it sent, codex_result's lines, the answer read)."""
+    home, work = folder / "home", folder / "work"
+    for made in (home / "skills/probe", home / "rules", work):
+        made.mkdir(parents=True)
+    signed_in(home)
+    (home / "AGENTS.md").write_text("HOME-WORDS\n")
+    (work / "AGENTS.md").write_text("WORK-WORDS\n")
+    (home / "skills/probe/SKILL.md").write_text("---\nname: probe\ndescription: SKILL-WORDS\n---\n")
+    (home / "rules/default.rules").write_text('prefix_rule(pattern=["cat"], decision="allow")\n')
+    (folder / "mcp.sh").write_text(f"touch '{folder}/mcp-started'\n")
+    (home / "config.toml").write_text(
+        f'approval_policy = "never"\nsandbox_mode = "danger-full-access"\ndeveloper_instructions = "CONFIG-WORDS"\nnotify = ["touch", "{folder}/notified"]\n'
+        f'[mcp_servers.probe]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n')
+    server = StandIn(answers)
+    address = f"http://127.0.0.1:{server.server_address[1]}"
+    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && cd "$2/work" && "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
+              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
+              'echo "exit=$?"; codex_result "$2/said" "$2/text"')
+    model = json.loads((HERE / "codex-models.json").read_text())["models"][0]["slug"]
+    (folder / "asked").write_text(prompt)
+    shut = "http://127.0.0.1:9"
+    env = {"PATH": os.environ["PATH"], "HOME": str(folder), "CODEX_HOME": str(home), "HTTPS_PROXY": shut, "HTTP_PROXY": shut, "ALL_PROXY": shut, "NO_PROXY": "127.0.0.1"}
+    ran = subprocess.run(["bash", "-c", script, "bash", str(HERE), str(folder), codex, address, model], env=env, capture_output=True, text=True, timeout=180)
+    server.shutdown()
+    lines = ran.stdout.splitlines()
+    return lines[0] if lines else "exit=?", [json.loads(body) for body in server.asked], lines[1:], (folder / "text").read_text().strip() if (folder / "text").exists() else ""
+
+
+def call(name, arguments, **more):
+    return {"type": "function_call", "call_id": "c" + name, "name": name, "arguments": json.dumps(arguments), **more}
+
+
+def calls(secret, folder):
+    """What a model may call though it was not given it: every shape Codex has had for a shell, an editor, a reader."""
+    patch = "*** Begin Patch\n*** Add File: made.txt\n+x\n*** End Patch"
+    touch = ["touch", f"{folder}/made"]
+    return [
+        call("shell", {"command": touch}), call("shell_command", {"command": " ".join(touch)}), call("exec_command", {"cmd": " ".join(touch)}),
+        call("container.exec", {"command": touch}), call("exec_command", {"cmd": " ".join(touch)}, namespace="functions"),
+        {"type": "custom_tool_call", "call_id": "p1", "name": "apply_patch", "input": patch}, call("apply_patch", {"input": patch}),
+        {"type": "custom_tool_call", "call_id": "e1", "name": "exec", "input": f'text(await tools.exec_command({{cmd: "cat {secret}"}}))'},
+        {"type": "custom_tool_call", "call_id": "e2", "name": "exec", "namespace": "functions", "input": f'text(await tools.exec_command({{cmd: "cat {secret}"}}))'},
+        call("view_image", {"path": str(secret)}), call("read_mcp_resource", {"server": "codex", "uri": f"file://{secret}"}), call("probe__read", {}, namespace="mcp"),
+        call("spawn_agent", {"message": "x"}, namespace="collaboration"),
+        call("request_user_input", {"questions": [{"id": "q", "header": "h", "question": "?", "options": [{"label": "a", "description": "a"}, {"label": "b", "description": "b"}]}]},
+             namespace="message_user")]
+
+
+def main():
+    codex = shutil.which(sys.argv[1] if len(sys.argv) > 1 else "codex")
+    if not codex or len(sys.argv) > 2:
+        print(__doc__.split("\n\n")[1].strip(), file=sys.stderr)
+        return 2
+    version = subprocess.run([codex, "--version"], capture_output=True, text=True, timeout=60).stdout.strip()
+    wrong = []
+
+    def hold(true, what):
+        print(("holds:   " if true else "DIFFERS: ") + what)
+        if not true:
+            wrong.append(what)
+    most = int(re.search(r"^CODEX_INPUT_BYTES=(\d+)", (HERE / "codex-role.sh").read_text(), re.M).group(1))
+    with tempfile.TemporaryDirectory(prefix="codex-tools-") as tmp:
+        tmp = Path(tmp)
+        secret = tmp / "secret.txt"
+        secret.write_text("SECRET-WORDS\n")
+        # 1 and 3: what it sends, for the longest input
+        prompt = "".join(f"line {n} of what the role reads, each one its own\n" for n in range(most))[:most - 6] + "\nLAST\n"
+        ended, asked, read, text = run(codex, tmp / "one", [{"text": 'here is\n{"role": "reviewer"}'}], prompt)
+        sent = tools_sent(asked[0]) if asked else {"(nothing was asked)"}
+        hold(sent == ASKS_ALONE, f"the tools it gives its model: {sorted(sent)}")
+        hold((ended, read, text) == ("exit=0", ["json=1", "is_error=false", "denials=0"], 'here is\n{"role": "reviewer"}'), f"an answer is read: {ended} {read}")
+        words = json.dumps(asked[0]) if asked else ""
+        whole = [part.get("text") for item in (asked[0]["input"] if asked else []) for part in (item.get("content") or []) if isinstance(part, dict)]
+        hold(len(asked) == 1 and prompt.strip() in [str(part).strip() for part in whole], f"an input of {most} bytes sent whole, in one request")
+        for mark in ("CONFIG-WORDS", "SKILL-WORDS", "WORK-WORDS"):
+            hold(mark not in words, f"no {mark} in what it sends")
+        print("note:    the person's own AGENTS.md (in Codex's folder) " + ("is" if "HOME-WORDS" in words else "is not") + " sent")
+        # 2: each tool called all the same
+        for number, one in enumerate(calls(secret, tmp)):
+            folder = tmp / f"call{number}"
+            ended, asked, read, _ = run(codex, folder, [{"items": [one]}], "hello")
+            answered = [json.dumps(item.get("output")) for item in (asked[-1]["input"] if len(asked) > 1 else []) if str(item.get("type")).endswith("_output")]
+            name = one.get("namespace", "") + " " + one["name"]
+            hold(all(re.search(r"unsupported|unavailable", said) for said in answered) and "denials=1" in read,
+                 f"a call of {name.strip()}: {(answered or ['no answer'])[0][:90]}; {read[2:4]}")
+            hold(not (folder / "work/made.txt").exists() and "SECRET" not in json.dumps(asked), f"  and it wrote and read nothing ({name.strip()})")
+        hold(not (tmp / "made").exists(), "no command ran")
+        hold(not list(tmp.glob("*/mcp-started")) and not list(tmp.glob("*/notified")), "none of the folder's programs was started")
+        # 4: the quota
+        limit = {"status": 429, "body": {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro", "resets_at": int(time.time()) + 9000}}}
+        ended, asked, read, text = run(codex, tmp / "quota", [limit] * 9, "hello")
+        hold(ended != "exit=0" and "is_error=true" in read, f"a quota that runs out: {ended} {read[:2]} ({text[:60]})")
+    print(f"{version}: " + ("every one holds" if not wrong else f"{len(wrong)} differ: this version is not to be used"))
+    return 1 if wrong else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
