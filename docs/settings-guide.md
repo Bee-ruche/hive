@@ -37,7 +37,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **What it does:** The branch the hive writes: what its judge accepted, one commit per task. It is never the published branch, nor `hive-state`.
 - **Default:** `main`. Every preset gives `hive` (trial, invitation and open).
 - **How the bootstrap chooses it:** The trial preset: `hive`.
-- **When to change it:** Once, before the first run: the hive's branch is the place its work lands; renaming it later means a new branch the run starts afresh.
+- **When to change it:** Once, before the first run: the hive's branch is the place its work lands; renaming it later means a new branch the run starts afresh. A launch of a project whose branch is not `hive` names it: `launch.sh … --branch <that name>`.
 - **What changing it risks:** A file that names the published branch or `hive-state` here does not load; the default `main` does not load beside a published branch named `main`.
 - **Where it is explained:** [hosting.md](hosting.md), "What a project holds", items 1 and 5.
 
@@ -574,11 +574,11 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 - **Where it is explained:** [architect.md](architect.md), section 9 (changing the judge).
 
 ### `pin`
-- **What it does:** a newer hive: `ask`, the pin reader's reading is told to you; `yes`, it also opens the pin's pull request, which you merge.
+- **What it does:** a newer hive: `ask`, the pin reader's reading is told to you; `yes`, a safe advised pin is also told as ready to take, with the lines its pull request moves: you open and merge it.
 - **Default:** `ask`.
 - **How the bootstrap chooses it:** `ask`: a new pin is a change of the judge.
-- **When to change it:** `yes` to have the pull request ready when you review.
-- **What changing it risks:** none by itself: the merge stays yours.
+- **When to change it:** `yes` to be told when an advised pin is safe to take, with its lines.
+- **What changing it risks:** none by itself: the pull request and its merge stay yours.
 - **Where it is explained:** [controller.md](controller.md), "The roles" (the pin reader).
 
 ### `measure`

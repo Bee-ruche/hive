@@ -355,9 +355,12 @@ stands in part for the fakes `measure --fakes` would judge; run `measure` once y
 ## 6. The repository's settings
 
 [hosting.md](hosting.md), "The repository's settings": Actions permissions, workflow permissions, and the rulesets
-that keep the run's token to the two branches the hive writes. You set them all with one command, in your own
-terminal, with your `gh` signed in as the repository's admin: it shows what it will set, takes one typed `yes`, sets
-them and reads them back.
+that keep the run's token to the two branches the hive writes. One command, in your own terminal, with your `gh`
+signed in as the repository's admin, sets the default branch, the rulesets and the approval of fork pull requests'
+workflows: it shows what it will set, takes one typed `yes`, sets them and reads them back. The other Actions
+settings (the actions allowed, a workflow's default token, whether Actions may create pull requests) it reads and
+does not change: a `WRONG` line gives the command you type to mend each, and a launch stops at its settings until
+you have typed it.
 
 ```bash
 bash ~/.hive/architect/tools/hive/settings.sh <owner/project>
@@ -436,7 +439,9 @@ is merged, the first run); a check that will not come (every run of the commit e
 no job at all, as for a workflow GitHub cannot read) stops its wait at once, saying why. Once it has set the settings, your published branch takes pull requests alone: a mend
 your AI makes after a stop there comes as a pull request from a branch `hive-pr/…`, which you merge, and then the same
 line again. It takes as published the branch your `hive/project.json` names (else `main`): `--published <branch>`
-names another, and `--check <name>` the judge check where its job is not called `judge`.
+names another, `--branch <name>` the hive's branch where your file's `branch` is not `hive`, and `--check <name>` the
+judge check where its job is not called `judge`. Each prompt for a typed `yes` (the launch's, `settings.sh`'s,
+`controller.sh`'s, `merge.sh`'s) waits ten minutes, then ends with nothing done: the same line shows its list again.
 
 ```bash
 bash ~/.hive/architect/tools/hive/launch.sh <owner/project> --clone <your clone>
@@ -817,9 +822,12 @@ runs anything of your project (git only fetches into your clone); your AI runs a
 ([its guide](../.claude/skills/bee-architect/SKILL.md), section 10, gives the commands for Linux):
 
 - **`hive.py doctor`**: whether the project is well formed now, and its tasks in one line (`left to do`, `open`,
-  `dealable now`, `stuck`, `short of members`). Four CANNOT lines, always there, are your repository's settings, which
-  it cannot see; `hive-commit` says how many commits behind the hive's main your pin is, and is a NOTE when the run
-  it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each.
+  `dealable now`, `stuck`, `short of members`). Its CANNOT lines on your repository's settings are those it cannot
+  see as it is run: six without `--network` (`default-branch`, `rulesets` and the four Actions settings), those four
+  with `--network` alone (as in the block for Windows and macOS), none with `--network --gh`, your own `gh` signed in
+  as the repository's admin; `hive-commit` says how many commits behind the hive's main your pin is, and is a NOTE
+  when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming
+  each.
   `concurrency` says WRONG unless your caller lets one run at a time (a `concurrency` group, `cancel-in-progress`
   false): two runs at once would undo each other's writes.
 - **`hive.py tally`**: each task's deals, acceptances, refusals, errors and deals given back, and for the project
@@ -900,8 +908,9 @@ your project has a file, it reads your default branch instead. Its `READ` line s
   subject's own cases (`docs/practices.md`, P27).
 
 **A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
-"Measuring a project") also judges two fake candidates for each open task: its first file emptied, and changed by
-one integer. Your judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
+"Measuring a project") also judges two fake candidates for each open task, the first ten by id where there are more
+(its `plan` line then says « the first 10 of N by id »): its first file emptied, and changed by one integer. Your
+judge must refuse both. A `WRONG` line means a careless worker would be accepted: read the change,
 then mend the judge's cases or the task's goal first. A `NOTE` leaves that task untried. Fakes catch a careless
 worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
 on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).

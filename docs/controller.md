@@ -315,10 +315,10 @@ GitHub notifies.
   December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). So
   `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest runs of
   `hive.yml` began (one page of GitHub's list, a hundred at most), takes those minutes on this machine's clock, and
-  writes the entry's minutes half-way across the widest stretch between them (6 minutes at least), saying so in one line; fewer than three starts read, or no such
-  stretch, it keeps the minutes from 0. The runs come a little later each day (each asks for the next once its own
-  20 minutes are past, and GitHub starts it some seconds after): when `controller.sh show` often says `WAIT window`,
-  `controller.sh digest` gives new minutes.
+  writes the entry's minutes half-way across the widest stretch between them (6 minutes at least), saying so in one
+  line; fewer than three starts read, or no such stretch, it keeps the minutes from 0. The runs come a little later
+  each day (each asks for the next once its own 20 minutes are past, and GitHub starts it some seconds after): when
+  `controller.sh show` often says `WAIT window`, `controller.sh digest` gives new minutes.
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.

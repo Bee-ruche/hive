@@ -167,8 +167,13 @@ your AI makes", below): you show them, and say once they are done. Any other cha
 **Ending sitting 1.** Once the judge accepted their own bee's work, say it plainly, then that this is a good place to
 stop, and how to come back: « Nous nous arrêtons ici si vous voulez : rien n'est publié ni ouvert sans vous. Pour
 reprendre, dans cette conversation, écrivez « on reprend la ruche » ; dans une nouvelle conversation, collez d'abord la
-ligne de départ ci-dessous, puis « on reprend la ruche ». » Then, alone in a code block, the line of `docs/architect.md`,
-"With your own AI", for this project and this clone, which a new conversation needs to find this guide.
+ligne de départ ci-dessous, puis « on reprend la ruche ». » Where the watchdog went with the launch (section 7), say
+too what they will see if they wait: the accepted work stays due until it is published, and once it has been so for
+the orders' `alarm_hours` (six hours unless they chose another), the watchdog opens the issue « Hive: action due » on
+their repository and GitHub writes to them (« Si la seconde séance attend plus de six heures, GitHub ouvrira sur
+votre dépôt l'alerte « Hive: action due » et vous écrira : c'est attendu, rien n'est cassé. »). Then, alone in a
+code block, the line of `docs/architect.md`, "With your own AI", for this project and this clone, which a new
+conversation needs to find this guide.
 
 A machine with no identity for git (`git config user.name`, `user.email`) makes no commit: the prerequisites' check
 says so, with GitHub's noreply address to give it.
@@ -248,8 +253,10 @@ browser), or one for another terminal, says which terminal: « in your own termi
 given as `! <command>`: they go to the architect's own terminal, always. A command that asks a typed yes (`launch.sh`,
 `settings.sh`, `controller.sh set`, `merge.sh`; not `launch.sh --rehearse`, which asks no yes and which you run yourself, section 7, its
 `--plugin-runs-here` on the person's own yes alone) is said to be typed « in a terminal of yours, not in this session », and its yes
-too: a yes written in this conversation is no yes there. You never type, relay or pipe that yes, never run such a script
-in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
+too: a yes written in this conversation is no yes there. Each of these prompts waits ten minutes for the typed `yes`,
+then ends by itself with nothing done (« not confirmed »): say so before they run a line whose list is long to read
+(the launch's, `controller.sh install`'s), and that the same line, run again, shows its list again. You never type,
+relay or pipe that yes, never run such a script in a terminal of your own making (a pseudo-terminal, `script`, `expect`), never read `settings.sh` or `launch.sh` into a
 shell (`.` or `source`), and never set `launch_yes`: their yes is the person's alone. **WSL from inside, or Windows' PowerShell: ask, never assume.** On Windows with
 the hive in WSL, WSL's signs (`WSL_DISTRO_NAME`, `/proc/sys/fs/binfmt_misc/WSLInterop`) say where the hive runs, never
 which terminals the person opens. Ask once, in plain words and in their language, unless they said it already (in
@@ -1240,8 +1247,9 @@ it can be run. `common` and `relay` projects need it: their step and bounds are 
 
 **The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges two
 fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
-would be judged. The first has the task's first file
-emptied. The second has one integer changed in the code of its longest function, as the line says.
+would be judged: the first ten such tasks by id where there are more (its `plan` line then says « the first 10 of N
+by id »; the others are not trialled: say so, and do not call the trial done for them). The first has the task's
+first file emptied. The second has one integer changed in the code of its longest function, as the line says.
 - `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
 - `WRONG`: a fake would be accepted. Read the change with the architect first: a mutant may touch code no case
   reaches (a branch never taken). Otherwise the judge's cases miss what that file does, or the goal asks too little:
@@ -1253,7 +1261,8 @@ emptied. The second has one integer changed in the code of its longest function,
 
 The architect sets them all with one command, in their own terminal, with their own `gh` signed in as the repository's
 admin: `tools/hive/settings.sh` shows what it will set, takes one `yes` typed at that terminal, sets the default
-branch, the four rulesets and the published branch's rule, and reads it all back (`docs/hosting.md`, "The repository's
+branch, the four rulesets (the published branch's rule among them) and the approval of fork pull requests' workflows,
+and reads it all back; the other Actions settings it reads and does not change (`docs/hosting.md`, "The repository's
 settings"). Give them this line, the project filled in, as a command for their own terminal (not this session's):
 
 ```bash
@@ -1267,17 +1276,19 @@ default branch is right), and again once the judge check has run on `<published>
 second run requires that check. Where GitHub's default branch is not `<published>` (a first push refused but for
 `hive-state`), add `--published <published>`. Then check, read-only: `hive doctor --network --gh` must read OK on
 `default-branch`, `rulesets`, `actions-permissions`, `workflow-permissions`, `pull-requests` and `fork-approval`; each WRONG names what
-the person types to mend it. What the command sets, as `docs/hosting.md` lists it, for your own reading and the
-person's questions:
+the person types to mend it. What the command sets, and the two items it only reads (said so below), as
+`docs/hosting.md` lists them, for your own reading and the person's questions:
 
 - **Actions, General, "Approval for running fork pull request workflows from contributors"**: "Require approval for all
   external contributors". A pull request from a fork runs its own workflows in the project once approved: tell the
   architect to approve one only after reading what it changes under `.github/`. Bees never need it: they push to their
   fork and open no pull request.
-- **Actions, General, "Actions permissions"**: actions and reusable workflows allowed; where the list is limited,
-  it holds `Bee-ruche/hive/.github/workflows/run.yml` and the three actions it names.
-- **"Workflow permissions"**: the default may stay at reading; **"Allow GitHub Actions to create and approve pull
-  requests"** off.
+- **Actions, General, "Actions permissions"** (read, not set): actions and reusable workflows allowed; where the
+  list is limited, it holds `Bee-ruche/hive/.github/workflows/run.yml` and the three actions it names.
+- **"Workflow permissions"** (read, not set): the default may stay at reading; **"Allow GitHub Actions to create and
+  approve pull requests"** off. Where one of these two reads otherwise than the hive wants (Actions off, a token
+  that writes by default, Actions allowed to create pull requests), `settings.sh` says WRONG with the `gh` line that
+  mends it, which the person types; a launch stops at its settings until then (section 7, "On a WRONG").
 - **Rules, Rulesets**: one ruleset on branches, its target all branches (`~ALL`) and its exclusions written as these
   patterns, each one, in "Exclude by pattern": `refs/heads/<published>`, `refs/heads/<branch>`,
   `refs/heads/hive-state`, `refs/heads/publish/*` (an architect that works alone, "When the architect is an agent
@@ -1385,7 +1396,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    find, a sandbox's image with no compiler, a hive's branch not made from the published one. The rehearsal reads all
    of it before the yes, and you run it yourself, in this session (it asks no yes, writes nothing on GitHub and pushes
    nothing; it reads GitHub with the gh of this machine where it is signed in), with the launch line's own options
-   (`--published`, `--check`, below). For a `common` project, **`--plugin-runs-here` only on the person's explicit yes**,
+   (`--published`, `--branch`, `--check`, below). For a `common` project, **`--plugin-runs-here` only on the person's explicit yes**,
    given in this conversation once they have read `bee/judge/project.py` at the tip of `<branch>` (section 5): it runs
    the plug-in on this machine, in the judge's own process, with what that process reaches; never add it in their place,
    and without it the judge's line reads CANNOT:
@@ -1415,8 +1426,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    counts**: with no Python 3 (Windows outside WSL, say), or a part of the files it could not read, it ends not green,
    saying what it did not read; rehearse where they are read (WSL, or a Linux machine that holds the clone), or, on
    Windows (in Git Bash) and macOS, in a container of the hive's tool image, with no network, on the hive and on the
-   commits of `<CLONE>`'s branches alone (put the launch's own `--published` or `--check`, where it needs one, at the
-   end of the `docker run`; a path with an apostrophe needs its own quoting):
+   commits of `<CLONE>`'s branches alone (put the launch's own `--published`, `--branch` or `--check`, where it needs
+   one, at the end of the `docker run`; a path with an apostrophe needs its own quoting):
 
    ```bash
    (
@@ -1472,8 +1483,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    then costs a pull request, its merge and the same line again.)
 
    The launch takes as published the branch `hive/project.json` names where the clone stands (else `main`): where that is not
-   the clone's `<published>`, add `--published <published>`; and `--check <name>` where the judge check's job is not
-   called `judge`. Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
+   the clone's `<published>`, add `--published <published>`; `--branch <branch>` where `hive/project.json`'s `branch`
+   is not `hive` (the launch pushes `hive` otherwise, and stops on a clone that holds no branch of that name); and
+   `--check <name>` where the judge check's job is not called `judge`. Tell them what it will list before its one `yes` (the repository made, public, if it is not there; the three pushes, the
    published branch first; the settings; the wait for the judge check; the pause lifted by a pull request of its own;
    `<branch>` brought forward; the check required; the first run), and how long: most often under an hour, two at
    worst, nearly all of it waiting (up to 30 minutes each for the judge check on `<published>`, for the pause's pull
@@ -1484,7 +1496,9 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    `git -C <CLONE> remote add origin https://github.com/<PROJECT> && git -C <CLONE> fetch --quiet origin && git -C
    <CLONE> remote set-head origin <published>`. Never run it, nor any part of it, yourself (its rehearsal aside, above): the launch is the person's.
 
-   **On a WRONG, mend what is yours, and give the same line again**: a second run passes over what is done. Once its
+   **On a WRONG, mend what is yours, and give the same line again**: a second run passes over what is done. A WRONG of
+   its settings on an item `settings.sh` only reads (section 6: the Actions permissions, a workflow's default token)
+   is the person's: they type the `gh` line it prints, in their own terminal, then the same launch line. Once its
    settings are set (its WRONG lines say what was done before the stop: « the settings set »), `<published>` changes by
    pull request alone (the ruleset « hive: the published branch »), and a mend pushed there from `<CLONE>` is refused:
    every mend of `<published>` then goes by a pull request from a branch `hive-pr/<one short word>` made from GitHub's
@@ -1838,7 +1852,7 @@ with `git ls-remote failed`.
 
 | What | Tells | Mind |
 | --- | --- | --- |
-| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Four CANNOT lines are always there, for the repository's settings, which it cannot see: hold them on GitHub's site to section 6; other CANNOT lines (`needs`, `needs-fetch`, `members-age`, `rulesets-branches`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here (`needs-fetch`, `members-age` and `rulesets-branches` ask the network, given `--network`). `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
+| `hive doctor` | Whether the project is well formed now: its settings, its tasks (`OK tasks: N listed, L left to do, O open, D dealable now, S stuck, M short of members`), its ledger's length (`hive-state`), its caller and pin (`hive-commit`), its caller's one run at a time (`concurrency`: a group, `cancel-in-progress` false), its judge's files, sandbox and members; `DECIDE`, the settings left to the hive's defaults. Exit 1 on a MISSING or a WRONG; a project with nothing left to do is `MISSING tasks`, and so is one whose tasks left are all probes (a newcomer is dealt none). | It reads the clone as its last fetch left it, and fetches nothing. Its CANNOT lines on the repository's settings are those it cannot see as it is run: six without `--network`, as here (`default-branch`, `rulesets` and the four Actions settings), those four with `--network` alone, none with `--network --gh` (the person's gh, an admin's): hold them to section 6; other CANNOT lines (`needs`, `needs-fetch`, `members-age`, `rulesets-branches`, `backlog-needs`, `backlog-dry`, `goals-tip`) say what it could not check here (`needs-fetch`, `members-age` and `rulesets-branches` ask the network, given `--network`). `hive-commit` says how many commits behind the hive's main the pin is, and is a NOTE when the run it pins lacks what main's worker tool uses (the bees' signals, duties, publish-cut, the page), naming each. |
 | `hive tally` | Each task's `status` (`open`, `dealt`, `done`, `closed`), its deals, acceptances, refusals by reason, errors by kind, deals given back by code (`out_of_reach`, `cannot_run`); for the project, `left`, `open`, `dealable`, `starving` (nothing left to do), `stuck` (tasks that three members with an earlier acceptance failed), `short_of_members`, `tip` (the latest acceptance's report), and the members' signals: `alarms`, `headroom`, `disagreements`, `signalled` (`docs/cutter.md`, "Signals"). | It asks GitHub for the published tip at the moment it runs; the state is taken again each time. |
 | `hive cut` | What the cutter's rules would do now, with nothing pushed: `closed` (stuck tasks), `added`, `waiting` (backlog lines held back, and stuck tasks left open, with why), `for_the_cutter` (what the rules leave to the cutter). It writes the file `--out` names; when the rules' own proposal fails the gate, it prints `REFUSED` lines, writes no file and ends with 2. With `--plan <file>` in place of `--out`, a dry run on a backlog not published yet: nothing written, 2 when the file does not read (off Linux, `docs/architect.md`, "On Windows or macOS"); `hive doctor --plan <file>` reads the same file in place of the published backlog for every check that reads the backlog. Without `--plan` the doctor checks the backlog as merged alone. | A backlog line held back gives what holds it back of its own first (`gate`, `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` (the cut's own `left`, counted after its closings and additions, at `aim` or more) or `changes` only when nothing else does. |
 | The pin's log | The commits of the hive's main after the one the project pins, one line each. | A run at an old pin lacks what came after: read the list for what the project's workers and cutter already use. |
