@@ -42148,6 +42148,9 @@ if args[:1] == ["run"]:
     unit = "/work" in mounts
     if unit:
         open(os.path.join(fake, "unit-ran"), "w").close()
+    if unit and os.environ.get("FAKE_PRINTS"):  # (the unit's code prints on and on: more than the log keeps of one call)
+        sys.stdout.write("x" * int(os.environ["FAKE_PRINTS"]))
+        sys.stdout.flush()
     if unit and os.environ.get("FAKE_FILL"):  # (the unit fills its /out: more than the check takes)
         open(os.path.join(mounts["/out"], "huge"), "wb").truncate(int(os.environ["FAKE_FILL"]))
     if unit and os.environ.get("FAKE_SPARSE"):  # (a file that claims far more than it fills: its holes take no page)
@@ -42431,6 +42434,25 @@ check_unit() {
                 self.assertEqual(os.listdir(self.tmp / "volumes"), [], "no volume left")
                 self.assertEqual((self.tmp / "unit-ran").exists(), "no unit run" not in why)
 
+    def test_the_log_keeps_the_first_bytes_of_what_a_call_prints_and_docker_keeps_no_log_of_its_own(self):
+        """What a container prints went to the check's log whole while it ran, bounded only once the unit had ended, and
+        Docker kept a second copy. The log keeps the first LOG_MOST bytes of each call, the rest read and dropped as it
+        comes: the call neither waits nor ends on it, and its exit code stays its own (a unit's call that failed is still
+        no pass). Every container of the check runs with no log of Docker's (--log-driver none), the /out's holder too."""
+        self.check.write_text(self.check.read_text().replace("LOG_MOST=33554432", "LOG_MOST=65536"))
+        log = self.home / ".hive/controller/owner__toy.check-log"
+        for more, expected in (({}, (0, "PASS ok\n")), ({"FAKE_UNIT_CODE": "1"}, (2, "CANNOT unit-unchecked\n"))):
+            with self.subTest(expected=expected):
+                (self.tmp / "docker.log").unlink(missing_ok=True)
+                code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_PRINTS": str(4 << 20), **more})
+                self.assertEqual((code, word), expected, err)
+                self.assertIn("x" * 60000, log.read_text(), "the first bytes of what the unit printed, kept")
+                self.assertLess(log.stat().st_size, 2 * 65536, "and no more of it than LOG_MOST, of four mebibytes printed")
+                runs = [c for c in self.docker_calls() if c[:1] == ["run"]]
+                self.assertEqual((len(runs), len([c for c in runs if "-d" in c])), (4, 1), "the three calls and the /out's holder")
+                for run in runs:
+                    self.assertIn("--log-driver none", " ".join(run), "no log of Docker's own")
+
     def test_a_folder_the_unit_left_unreadable_is_removed_all_the_same(self):
         """docker cp writes what the unit left as this account's, its modes kept: a folder with no right to read it (0300)
         cannot be emptied by its user's removal, nor by the containers' user's. The check makes it readable first (u+rwX):
@@ -42536,7 +42558,7 @@ exit $status
         (left,) = work()
         self.assertTrue(clears(), "the removal as the containers' user was tried")
         for run in (c for c in self.docker_calls() if c[:1] == ["run"] and "-clear-" in c[c.index("--name") + 1]):
-            for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--read-only"]):
+            for words in (["--network", "none"], ["--cap-drop", "ALL"], ["--user", "65534:65534"], ["--read-only"], ["--log-driver", "none"]):
                 self.assertTrue(any(run[i:i + len(words)] == words for i in range(len(run))), (words, run))
             self.assertEqual([a.split(",target=")[1] for a in run if a.startswith("type=bind,")], ["/x/keep"], "what this account could not remove of the exchange, and nothing else")
         (self.tmp / "cleared").unlink()

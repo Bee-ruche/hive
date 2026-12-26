@@ -247,7 +247,7 @@ clear_exchange() {  # clear_exchange FOLDER: an exchange (in, out, keep, out.saf
       || mounts+=(--mount "type=bind,source=$(host_path "$1/$part"),target=/x/$part")
   done
   [ "${#mounts[@]}" -gt 0 ] || return 1
-  bounded 120 docker run --rm --name "$RUN_ID-clear-$((SANDBOX_COUNT + 1))" --label "$LABEL" --network none --cap-drop ALL \
+  bounded 120 docker run --rm --name "$RUN_ID-clear-$((SANDBOX_COUNT + 1))" --label "$LABEL" --log-driver none --network none --cap-drop ALL \
     --security-opt no-new-privileges --user 65534:65534 --read-only "${mounts[@]}" "$IMAGE" \
     sh -c 'chmod -R u+rwX /x 2>/dev/null; for d in /x/*; do rm -rf "$d"/* "$d"/.[!.]* "$d"/..?*; done' < /dev/null >> "$LOG" 2>&1
   chmod -R u+rwX "$1" 2>/dev/null; rm -rf "$1/in" "$1/out" "$1/keep" 2>/dev/null
@@ -273,7 +273,7 @@ out_volume() {  # out_volume VOLUME HOLDER: the volume made and its holder runni
   bounded 60 docker volume create --driver local --opt type=tmpfs --opt device=tmpfs \
     --opt "o=size=$((OUT_BYTES_MOST + OUT_FILES_MOST * 16384 + 1048576)),nr_inodes=$((OUT_FILES_MOST + 16)),uid=65534,gid=65534,mode=0700" \
     --label "$LABEL" "$1" < /dev/null >> "$LOG" 2>&1 || return 1
-  MSYS_NO_PATHCONV=1 bounded 60 docker run -d -i --name "$2" --label "$LABEL" --init --pids-limit 8 --memory 64m --cpus 0.1 --network none \
+  MSYS_NO_PATHCONV=1 bounded 60 docker run -d -i --name "$2" --label "$LABEL" --log-driver none --init --pids-limit 8 --memory 64m --cpus 0.1 --network none \
     --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --read-only --mount "type=volume,source=$1,target=/hold,readonly" \
     "$IMAGE" sh -c 'read -r held || :' < /dev/null >> "$LOG" 2>&1 || return 1
   held_running "$2"
@@ -340,7 +340,7 @@ run_container() {
             --mount "type=bind,source=$(host_path "$EXCHANGE/out.safe"),target=/out,readonly" -w /base)
     [ -z "$HELD_OUT" ] || mounts+=(--mount "type=bind,source=$(host_path "$WORK/held-out"),target=/held-out,readonly")
   fi
-  aside "$UNIT_SECONDS" docker run --rm --name "$name" --label "$LABEL" --init --pids-limit "$PIDS" --memory "$MEMORY" \
+  aside "$UNIT_SECONDS" docker run --rm --name "$name" --label "$LABEL" --log-driver none --init --pids-limit "$PIDS" --memory "$MEMORY" \
     --memory-swap "$MEMORY" --cpus "$CPUS" --network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
     --read-only --tmpfs /tmp:rw,exec,size=1g -e HOME=/tmp "${mounts[@]}" "$IMAGE" "$@"
   code=$?
@@ -359,7 +359,10 @@ aside() {  # aside SECONDS COMMAND…: the command in the background, its output
   # bound of its own); 124 when it was
   local seconds="$1" pid waited=0 q_
   shift
-  MSYS_NO_PATHCONV=1 "$@" < /dev/null >> "$LOG" 2>&1 &
+  # (of its output the log keeps the first LOG_MOST bytes, as they come; the rest is read and dropped, so that the command
+  # neither waits on a full pipe nor ends on a closed one, and its exit code stays its own. The reader a program of its
+  # own, sh, which nothing waits for and which holds none of this check's output)
+  MSYS_NO_PATHCONV=1 "$@" < /dev/null > >(exec sh -c 'head -c "$1" >> "$2"; exec cat > /dev/null' kept "$LOG_MOST" "$LOG" > /dev/null 2>&1) 2>&1 &
   pid=$! ASIDE_PID=$!
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$seconds" -gt 0 ] && [ "$waited" -ge "$seconds" ]; then
@@ -559,7 +562,7 @@ stop_all() {  # stop_all [quick]: every container this check started, removed in
 }
 
 SANDBOX_COUNT=0 CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 OUT_UNREAD=0 ASIDE_PID="" WORK="" TREE="" PUBLISHED_TREE="" EXCHANGE="" IMAGE="" LOG="" RUN_ID="" LABEL="" WORD_FILE=""
-LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept
+LOG_MOST=33554432  # the log's most, 32 MiB: past it, its newest mebibyte is kept; and the most it keeps of one call's output (aside)
 OUT_FILES_MOST=10000 OUT_BYTES_MOST=1073741824  # what the unit may leave in /out for the trusted side: files, bytes
 OUT_STREAM_MOST=$((OUT_BYTES_MOST + (OUT_FILES_MOST + 16) * 3072 + 1048576))  # the most of docker cp's stream of it: those bytes, and each entry's headers
 if [ "${1:-}" = --self-test ]; then shift; self_test "$@"; exit; fi
