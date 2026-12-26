@@ -715,6 +715,42 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual(seen[0], seen[1])
         self.assertEqual((len(seen[0]), "61000" in seen[0]), (1 + MANIFEST["jobs"], True), seen)
 
+    SEES = r'''static void sees(void)  /* leaves, in a folder of the test's, whether the first shard's outcomes are where the host reads them */
+{
+    char self[4096], path[4400];
+    struct stat found;
+    char *name;
+    int fd, length = (int)readlink("/proc/self/fd/0", self, sizeof self - 1);
+    if (length <= 0)
+        return;
+    self[length] = '\0';
+    if ((name = strrchr(self, '/')) == NULL)
+        return;
+    *name = '\0';
+    if ((name = strrchr(self, '/')) == NULL)
+        return;
+    snprintf(path, sizeof path, "%.*s/%03d-results/kills0", (int)(name - self), self, atoi(name + 1) + 3);
+    snprintf(self, sizeof self, "WITNESS/%s-%d", stat(path, &found) ? "none" : "seen", (int)getpid());
+    if ((fd = open(self, O_WRONLY | O_CREAT, 0666)) >= 0)
+        close(fd);
+}
+
+'''
+
+    def test_no_run_sees_what_the_shards_write_for_the_host(self):
+        """What a shard of mutants writes (its outcomes, its answers) is where root alone reads it until the shards have all
+        ended: no run sees it appear or grow between a shard's control and its mutants, to answer by it. Here the library
+        leaves, on a case of the tip's, whether the first shard's outcomes are where the host will read them (the folder of
+        the results, found from that of its input: the third after it)."""
+        witness = self.tmp / "witness"
+        witness.mkdir()
+        os.chmod(witness, 0o777)
+        tip = self.library_with("sees", self.SEES.replace("WITNESS", str(witness)), "    if (size == 3 && text[0] == '1' && text[1] == '+')\n        sees();\n",
+                                includes="#include <fcntl.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <sys/stat.h>\n#include <unistd.h>\n")
+        code, report = self.judge(tip=tip, itself=True)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(sorted({path.name.split("-")[0] for path in witness.iterdir()}), ["none"], "the runs looked, and none saw them")
+
     def test_a_runner_that_fails_on_a_mutant_names_it_and_its_case(self):
         """A play whose runner fails on a mutant's run (here the file of its answer cannot be made, at the second run of a
         mutant that answers otherwise) fails, and its words name the mutant and the case: where a case of the tip's does

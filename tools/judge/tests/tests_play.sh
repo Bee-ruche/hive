@@ -357,18 +357,16 @@ play_shard() {
     shard=$1
     uid=$((MUTANTS + shard))
     export RUN_PROCESSES
-    out="$WORK/s$shard"
-    mkdir -p "$out"
-    mkdir -m 777 "$WORK/t$uid"
-    : > "$RESULTS/kills$shard"
+    out="$WORK/s$shard"  # (root's alone, made by play with this shard's list: no run sees what is written here)
+    : > "$out/kills"
     # The control first: the library unmutated, linked as a mutant is, once on each case as this shard's user. Where it
     # does not answer as the library's own run did, another answer of a mutant's there would say nothing of its mutation:
     # said to the host (control<shard>: the case, the control's word), which refuses the case.
-    : > "$RESULTS/control$shard"
+    : > "$out/control"
     for c in $LIST; do
         first=$(run "$uid" "$BIN/control" "$CASES/c$c.in" "$out/1") || failed "the control" "$c"
         read -r expected < "$RESULTS/p/c$c.st"
-        [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out" || echo "$c $first" >> "$RESULTS/control$shard"
+        [ "$first" = "$expected" ] && cmp -s "$out/1" "$RESULTS/p/c$c.out" || echo "$c $first" >> "$out/control"
     done
     while read -r id; do
         said="none $id"
@@ -391,10 +389,9 @@ play_shard() {
             done
             break
         done
-        echo "$said" >> "$RESULTS/kills$shard"
-    done < "$WORK/play$shard"
-    rm -rf "$out"
-    : > "$RESULTS/kills$shard.done"
+        echo "$said" >> "$out/kills"
+    done < "$out/play"
+    : > "$out/done"
 }
 
 play() {
@@ -480,17 +477,29 @@ play() {
         n=$((n + 1))
     done < "$PLAN/library"
     rm -rf "$WORK/acc" "$WORK/final"
-    # 3. The mutants to play, each on the cases in their order, in shards side by side.
+    # 3. The mutants to play, each on the cases in their order, in shards side by side. What a run may see is made before
+    #    the first of them and stays as it is to the last: every shard's two folders are there from the start, and what a
+    #    shard writes (its answers, its outcomes) is in a folder root alone reads, copied for the host once the shards have
+    #    all ended. So no run sees it appear or grow between a shard's control and its mutants, to answer by it.
     shard=0
     while [ "$shard" -lt "$JOBS" ]; do
-        awk -v jobs="$JOBS" -v shard="$shard" '(NR - 1) % jobs == shard' "$PLAN/play" > "$WORK/play$shard"
+        mkdir -p -m 700 "$WORK/s$shard"
+        mkdir -m 777 "$WORK/t$((MUTANTS + shard))"
+        awk -v jobs="$JOBS" -v shard="$shard" '(NR - 1) % jobs == shard' "$PLAN/play" > "$WORK/s$shard/play"
+        shard=$((shard + 1))
+    done
+    shard=0
+    while [ "$shard" -lt "$JOBS" ]; do
         play_shard "$shard" &
         shard=$((shard + 1))
     done
     wait
     shard=0
     while [ "$shard" -lt "$JOBS" ]; do
-        [ -e "$RESULTS/kills$shard.done" ] || { echo "a shard of the mutants' play did not end" >&2; exit 3; }
+        [ -e "$WORK/s$shard/done" ] || { echo "a shard of the mutants' play did not end" >&2; exit 3; }
+        cp "$WORK/s$shard/kills" "$RESULTS/kills$shard"
+        cp "$WORK/s$shard/control" "$RESULTS/control$shard"
+        : > "$RESULTS/kills$shard.done"
         shard=$((shard + 1))
     done
     : > "$RESULTS/played"
