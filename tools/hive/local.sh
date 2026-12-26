@@ -1020,9 +1020,9 @@ leave() {
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
   # What a command in the sandbox that was stopped left is held to the links' rule first, as after a command that ended
-  # (aside_now). On a miss, what is named as an agent's instructions is set aside all the same, the mark and the record
-  # of the start stay, and one line says so: the next hive or sandbox command lists the clone first, removes that
-  # record and stops (pending_aside), whether this line was read or not.
+  # (aside_now). On a miss, what is named as an agent's instructions is set aside all the same, the record of the start
+  # goes (start_gone), the mark stays, and one line says so: the next hive or sandbox command lists the clone first and,
+  # where a link that misses is still there, names it and stops (pending_aside), whether this line was read or not.
   local unremoved="" listed passed
   within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
@@ -1038,10 +1038,12 @@ leave() {
     local pending="$PUT_BACK_PENDING"
     PUT_BACK_PENDING=""
     remove_placeholders
+    MARK_HELD=""  # (here the links are held by the start's record alone: aside_now)
     ( trap 'rm -f ${LISTED:+"$LISTED" "$LISTED.tip"} ${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null
     passed=$?
     if [ "$passed" -eq 4 ]; then
-      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the next hive or sandbox command of the launcher says what was found, and stops. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
+      start_gone
+      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the record of the start was removed, so that no command runs in the sandbox and nothing of the clone is read before a new start. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
     elif [ "$passed" -ne 0 ] && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
       if [ "$pending" = back ]; then
         printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
@@ -2305,11 +2307,14 @@ shown() {  # a name of the clone, as a line may show it: printable ASCII, 120 ch
   printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 120
 }
 
-left_stop() {  # <what was found>: the launcher stops after a command in the sandbox, or as it lists the clone after a start or
-  # a submit (a candidate it pushed stays pushed, and the record of an ended task stays: ended_refused)
+start_gone() {  # the record of the start removed (the record of an ended task stays: ended_refused)
   local first=""
   [ -f "$STARTED" ] && IFS= read -r first < "$STARTED"
   case "$first" in "ENDED "*) ;; *) rm -f "$STARTED" ;; esac
+}
+left_stop() {  # <what was found>: the launcher stops after a command in the sandbox, or as it lists the clone after a start or
+  # a submit (a candidate it pushed stays pushed, and the record of an ended task stays: start_gone)
+  start_gone
   printf 'hive: STOP: %s. Open nothing in the clone and run nothing more from it: tell the user (%s)\n' "$1" \
     "$([ -n "$PUSHED_NOW" ] && echo "the candidate was pushed before this stop" || echo "nothing was pushed")" >&2
   exit 3
@@ -2603,9 +2608,10 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   # Where a command in the sandbox may have run and the record of the start stands (a command that was stopped: links_left
   # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss, what
   # the listing names as an agent's instructions is set aside all the same, the mark stays, the code is 4 and LINKS_MISS
-  # says what was found: the caller stops. (With no record of a start there is none to remove: the next start removes
-  # what the tip does not hold. Nor under the record of a task that ended, which a stop leaves as it is, left_stop: held
-  # there, a miss would stop every later command.)
+  # says what was found: the caller stops. With no record of a start, the next command after a stop still holds them,
+  # where the mark names the commit its command ran on (MARK_HELD, pending_aside): leave removed the record on a miss,
+  # and a link that is still there is named by that command. Never under the record of a task that ended, which a stop
+  # leaves as it is (start_gone): held there, a miss would stop every later command.
   local list_user="$OWNER_IDS" first="" held=""
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   [ "$2" != made ] || restore_writable
@@ -2614,6 +2620,8 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   if [ "$2" = made ] && [ -f "$STARTED" ]; then
     IFS= read -r first < "$STARTED"
     case "$first" in "ENDED "*) ;; *) held=1 ;; esac
+  elif [ "$2" = made ] && [ -n "$MARK_HELD" ]; then
+    held=1
   fi
   if [ -n "$held" ] && ! links_held; then
     # (The whole listing read again for those names: links_held stopped at the miss. The mark and what leave has to do
@@ -2651,8 +2659,9 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   # or a listing past its bound, then moves the clone aside whole (quarantine_clone).
   # After a command in the sandbox, the clone's links are held first, as links_left holds them after a command that
   # ended (aside_now): on a miss, what is named as an agent's instructions is set aside all the same, the record of the
-  # start goes and this command stops, exit code 3; leave then clears the mark, so that the next start runs.
-  local mode="" commit="" container="" label i
+  # start goes and this command stops, exit code 3; leave then clears the mark, so that the next start runs. (Held where
+  # the start's record stands, and, where none does, where the mark names the commit its command ran on: MARK_HELD.)
+  local mode="" commit="" container="" label i passed
   [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ] || return 0
   [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ] && IFS=' ' read -r mode commit container < "$PUT_BACK_MARK"
   if [ "$mode" = tip ] && [ -z "$commit" ]; then
@@ -2674,8 +2683,11 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   fi
   [ -n "$OWNER_IDS" ] || watch_clock_and_owner "$CLONE"
   QUARANTINE_OK=1  # (a clone this cannot list or clear is moved aside whole, never left to stop every later command)
+  [ "$mode" != made ] || ! [[ $commit =~ $SHA_RE ]] || MARK_HELD=1
   aside_now "before this command (an earlier one was stopped with the tip's files put back, or in the sandbox)" "$LEAVE_MODE"
-  [ $? -ne 4 ] || left_stop "$LINKS_MISS"
+  passed=$?
+  MARK_HELD=""
+  [ "$passed" -ne 4 ] || left_stop "$LINKS_MISS"
   QUARANTINE_OK=""
 }
 # The sandbox's containers, as a stopped launcher may leave them: Docker asked within a short bound each time, its answers
@@ -3168,6 +3180,7 @@ shown_here() {  # <name>: 0 if the root's name is one sandbox_view may show from
 }
 
 LINKS_MISS=""  # what links_held found, in the words of its stop
+MARK_HELD=""   # set by pending_aside for its own listing: the mark names its command's commit, and holds the links where no record stands
 links_held() {  # the listing (LISTED) held to the links' rule: every link of the clone the tip's own, leading inside, and
   # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
   # saying what it is (a miss stops nothing here: after a command that ended, links_left stops; after one that was
