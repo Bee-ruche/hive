@@ -1185,8 +1185,10 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
     repetitions (`measurements`: {variant: [{name: value}], one per repetition}), the median gain, and whether B is better or
     worse beyond the noise.
 
-    A measured figure takes the sign test (stats.sign_test); a fixed figure no scenario returns (`without_measurement`, read on
-    verification alone) is never beyond the noise, better or worse, the same value at every repetition. A figure the plugin declares EXACT takes
+    A measured figure takes the sign test (stats.sign_test), whose pairs are the repetitions: a value missing at some of
+    them but not at all would leave the test to the others, and is JudgeError for A's, B's refusal, as an exact figure's
+    is below. A fixed figure no scenario returns (`without_measurement`, read on verification alone) is never beyond the
+    noise, better or worse, the same value at every repetition. A figure the plugin declares EXACT takes
     stats.exact_test instead, whether a scenario returns it or not: one number for A and one for B at every repetition, else
     JudgeError, or B's refusal when A gave its one number and B's judged files are not A's own (`same_code` False); B better
     than A, or worse, is then certain. Its entry says « exact »: true (false for every other)."""
@@ -1204,6 +1206,14 @@ def metrics_section(metrics, exact, measurements, without_measurement, repetitio
                 raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
             except ValueError as error:
                 raise JudgeError(f"the exact figure {clean(name, 60)} is not exact: {error}: the plugin or the judge is wrong") from None
+        else:
+            for side, values in (("A", values_a), ("B", values_b)):  # (A first: its own failure is never B's refusal)
+                missing = sum(1 for value in values if value is None)
+                if 0 < missing < len(values):
+                    error = f"{side} gave no value at {missing} of the {len(values)} repetitions"
+                    if side == "B" and not same_code:
+                        raise Refusal(f"the figure {clean(name, 60)}: {error}")
+                    raise JudgeError(f"the figure {clean(name, 60)} is not measured: {error}: the plugin or the judge is wrong")
         a, b = stats.summary(values_a), stats.summary(values_b)
         sign = stats.sign_test(values_a, values_b, direction)
         entry = {

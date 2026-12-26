@@ -782,6 +782,26 @@ class TestExactFigures(unittest.TestCase):
         self.assertEqual(plain["sign_test"]["degradation_beyond_noise"], True, "the sign test recorded as it is, read by no one")
         self.assertEqual(self.section(a[:1], better[:1], repetitions=1)["frames"]["beyond_noise"], True)  # one repetition is enough
 
+    def test_a_measured_figure_missing_at_some_repetitions_only(self):
+        """The sign test never runs on the repetitions that happen to hold a value: A's missing is a failure to judge, B's
+        its refusal (an error where B's code is A's); a figure missing at every repetition is judged as before."""
+        def section(a, b, same_code=False):
+            return judge.metrics_section(self.METRICS[1:], (), {"A": a, "B": b}, [], 10, same_code=same_code)["speed"]
+
+        whole = [{"speed": 1}] * 10
+        for some in ([{"speed": 2}] * 7 + [{"speed": None}] * 3, [{}] + [{"speed": 2}] * 9, [{"speed": 2}] + [{}] * 9):
+            missing = sum(1 for m in some if m.get("speed") is None)
+            with self.subTest(missing=missing, side="B"), \
+                    self.assertRaisesRegex(reading.Refusal, f"^the figure speed: B gave no value at {missing} of the 10 repetitions$"):
+                section(whole, some)
+            for a, b, same_code, side in ((some, whole, False, "A"), (some, some, False, "A"), (whole, some, True, "B")):
+                with self.subTest(missing=missing, side=side, same_code=same_code), \
+                        self.assertRaisesRegex(reading.JudgeError, f"the figure speed is not measured: {side} gave no value at") as raised:
+                    section(a, b, same_code)
+                self.assertIs(type(raised.exception), reading.JudgeError)
+        for a, b in ((whole, [{}] * 10), ([{}] * 10, whole), ([{}] * 10, [{}] * 10)):
+            self.assertEqual((section(a, b)["beyond_noise"], section(a, b)["degradation_beyond_noise"]), (False, False))
+
     def test_an_exact_figure_that_is_not_is_the_judges_error_when_A_is_not_and_Bs_refusal_when_B_alone_is_not(self):
         a = [{"frames": 10, "speed": 1}] * 3
         for b in ([{"frames": 9}, {"frames": 9}, {"frames": 8}], [{"frames": 9}, {}, {"frames": 9}], [{"frames": None}] * 3,
