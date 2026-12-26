@@ -672,6 +672,14 @@ class TestStatistics(unittest.TestCase):
         self.assertAlmostEqual(stats.relative_gain(100, 103, "higher"), 0.03)
         self.assertIsNone(stats.relative_gain(0, 1, "higher"))
 
+    def test_the_gain_on_a_base_below_zero(self):
+        """Better is above zero and worse below it, whatever the base's sign: relative to the base's size."""
+        for direction, a, b, gain in (("higher", -10, -5, 0.5), ("higher", -10, -20, -1.0), ("higher", -10, 10, 2.0),
+                                      ("lower", -10, -20, 1.0), ("lower", -10, -5, -0.5), ("lower", 10, -10, 2.0),
+                                      ("higher", 10, -10, -2.0), ("higher", -10, -10, 0.0), ("lower", -10, -10, 0.0)):
+            with self.subTest(direction=direction, a=a, b=b):
+                self.assertAlmostEqual(stats.relative_gain(a, b, direction), gain)
+
 
 class TestExactFigures(unittest.TestCase):
     """A plugin's EXACT figures: no statistical test; A and B one number each at every repetition, else the judge's error."""

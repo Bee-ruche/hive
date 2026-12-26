@@ -96,7 +96,8 @@ def summary(values_of):
 def relative_gain(a, b, direction):
     if a in (None, 0) or b is None:
         return None
-    return (b / a - 1.0) if direction == "higher" else (1.0 - b / a)
+    gain = (b / a - 1.0) if direction == "higher" else (1.0 - b / a)
+    return gain if a > 0 else 0.0 - gain  # (a base below zero: relative to its size, so that better is always above zero)
 
 
 def description_machine():
