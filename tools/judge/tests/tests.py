@@ -808,6 +808,12 @@ def results_megabytes(manifest, cases, mutants):
     return (answers + len(manifest["library"]) * COVERAGE_BYTES + mutants * 64) // (1 << 20) + 16
 
 
+def built_files(mutants):
+    """What the build container may make in its folder: a binary or a mark for each mutant, beside what every build makes
+    (its objects, its binaries, each shard's own folder: far fewer than 16,384)."""
+    return 16384 + mutants
+
+
 # What the play says of the library's runs on one case: how its first and its second run ended, whether their answers
 # are the same, the first's answer; the sanitizers' build's end and whether its answer is the first's (None, False where
 # it did not play), and the report it left where it was asked for one (None where not, or where it left none); each reference's two Answers, where they were asked.
@@ -1029,7 +1035,7 @@ def judge(args, work):
 
     STATE["step"] = 3
     STATE["seconds"] = {}  # (each container's time on this machine, for hive.py measure: never a figure)
-    with steps.bounded("built", manifest["output_mb"]) as built:
+    with steps.bounded("built", manifest["output_mb"], built_files(len(made))) as built:
         build(steps, sources, plan, kind, built, manifest, "the build of the library and its mutants",
               None if bugs is None else "and-reported", references)
         try:
@@ -1136,14 +1142,16 @@ def judge(args, work):
 
 
 def not_a_case(manifest, ran):
-    """Where a bug goes, said to a case that shows one: to the bugs level only where a report of the sanitizers shows it, and
-    no stack overflow, which that level does not take."""
+    """Where a bug goes, said to a case that shows one: to the bugs level only where a report of the sanitizers shows it, of
+    a kind that level takes, and no stack overflow."""
     if "bugs" not in manifest:
         return "bugs are not taken at this level"
     if ran.sanitized != f"exit:{SANITIZERS_STATUS}":
         return "no report of the sanitizers shows it, and the bugs level takes none without"
     if ran.report is not None and is_stack_overflow(ran.report.decode("latin-1").split("\n")):
         return "a stack overflow, which the bugs level does not take"
+    if ran.report is not None and report_kind(ran.report.decode("latin-1").split("\n"))[0] is None:
+        return "the sanitizers' report is of no kind the bugs level takes"
     return f"claim it as a bug, under {manifest['bugs']['folder']}/"
 
 

@@ -250,12 +250,15 @@ answered() {
 
 references() {
     # references INPUT INTO: the two references on one input, twice each, each as a user of its own and with RUN_PROCESSES
-    # processes at most: the first's two runs, then the second's, a line each (answered).
+    # processes at most: the first's two runs, then the second's, a line each (answered). A reference's TMPDIR is made
+    # for its two runs and gone after them: no run of another user finds it, before them or after.
     (
         [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
         for k in 0 1; do
+            mkdir -m 777 "$WORK/t$((REFEREE + k))"
             answered "$((REFEREE + k))" "$BIN/reference$k" "$1"
             answered "$((REFEREE + k))" "$BIN/reference$k" "$1"
+            rm -rf "$WORK/t$((REFEREE + k))"
         done
     ) > "$2"
     rm -f "$RESULTS/answer"
@@ -404,9 +407,6 @@ play() {
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE" "$WORK/t$TOOL"  # (where the library's runs write their counters; the TMPDIRs)
     CAT=$(command -v cat) GCOV=$(command -v gcov) GCOV_TOOL=$(command -v gcov-tool)
-    if [ "$SANITIZE" = bugs ] && [ -e "$BIN/reference0" ]; then
-        mkdir -m 777 "$WORK/t$REFEREE" "$WORK/t$((REFEREE + 1))"
-    fi
     # 1. The library on each case, twice: how each run ended (one word each), whether the two answers are the same, its
     #    counters (of the first run). With SANITIZE, once more built with its sanitizers, and whether its answer is the
     #    library's. All of it in p/c<case>.st (the first run's word), p/c<case>.out and p/c<case>.words. With SANITIZE
@@ -532,7 +532,6 @@ bugs() {
     done
     if [ -e "$PLAN/differences" ]; then
         STRIP=$(cat "$BIN/p/strip")
-        mkdir -m 777 "$WORK/t$REFEREE" "$WORK/t$((REFEREE + 1))"
         for c in $(cat "$PLAN/differences"); do
             for _ in 1 2; do
                 empty "$WORK/g"

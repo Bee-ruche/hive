@@ -431,6 +431,9 @@ int main(void)
         said = self.call("", 5, program, "61000", "ONLY=given")
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
         self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1], [b"run", b"ONLY=given", b"X=-"])
+        said = self.call("", 5, program, "61000", "--")  # (« -- » alone, nothing before it and nothing after: its path, and no more)
+        self.assertEqual((said.returncode, said.stdout.strip()), (0, "exit:0"), said.stderr)
+        self.assertEqual((self.tmp / "out").read_bytes().split(b"\0")[:-1], [str(program).encode(), b"ONLY=-", b"X=-"])
 
     def test_the_containers_own_hard_limits_are_kept(self):
         """The judges' containers give a hard bound of 256 MB on a file (container.Docker.BOUNDS): the runner keeps to it."""
@@ -709,6 +712,18 @@ class TestWholeJudgements(unittest.TestCase):
         code, report = self.judge(tip=tip, itself=True)
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
         self.assertIn("the tip's case home: the library does not answer its input the same way when it is run as its mutants are", report["reason"])
+
+    def test_the_built_folder_may_hold_a_file_for_each_mutant(self):
+        """The build leaves a binary or a mark for each mutant: its folder is given that many files more than a build's own."""
+        asked, real = {}, tests.Steps.bounded
+
+        def bounded(steps, name, megabytes, inodes=16384):
+            asked.setdefault(name, inodes)
+            return real(steps, name, megabytes, inodes)
+        with mock.patch.object(tests.Steps, "bounded", bounded):
+            code, report = self.judge(itself=True)
+        self.assertEqual(code, 0, report)
+        self.assertEqual(asked["built"], 16384 + report["mutants"])
 
     def test_a_tip_case_whose_answer_is_not_the_librarys_is_the_tips_fault(self):
         (self.tip / "cases/add.case").write_bytes(case("1+2", "4\n"))
@@ -1708,8 +1723,11 @@ class TestBugsAtTheTip(BugsLevel):
 
 class TestTheDataLevelBesideBugs(BugsLevel):
 
-    # (three bugs alone, for few mutants more than the toy's: each judgement here plays them all)
+    # (four bugs alone, for few mutants more than the toy's: each judgement here plays them all)
     CODE = '''static int deep(int n) { volatile char pad[4096]; pad[0] = (char)n; return n ? deep(n - 1) + pad[0] * 0 : CALC_SYNTAX; }
+#ifdef __SANITIZE_ADDRESS__
+void __asan_poison_memory_region(void const volatile *, size_t);
+#endif
 static int planted(const char *text)
 {
     volatile char *p = malloc(4);
@@ -1717,6 +1735,14 @@ static int planted(const char *text)
         abort();
     if (text[1] == 'S')
         return deep(1000000);
+    if (text[1] == 'p') {  /* (a report of a kind the bugs level does not take: the write of a byte the sanitizers were told is not to be used) */
+#ifdef __SANITIZE_ADDRESS__
+        __asan_poison_memory_region(p, 4);
+#endif
+        p[0] = 1;
+        free((void *)p);
+        return CALC_SYNTAX;
+    }
     p[4] = 1;
     free((void *)p);
     return CALC_SYNTAX;
@@ -1729,11 +1755,12 @@ static int planted(const char *text)
 
     def test_an_ordinary_case_is_judged_the_same_with_and_without_bugs(self):
         """The same commands in the containers (but for the word that asks the sanitizers' build for its report), the same
-        verdict, the same figures, whatever the folder of bugs holds. What the bugs level does not take, an abort() or a
-        stack overflow, is not told to go there."""
+        verdict, the same figures, whatever the folder of bugs holds. What the bugs level does not take, an abort(), a
+        stack overflow or a report of a kind that is not of its list, is not told to go there."""
         without, with_bugs = self.two_tips(held={"first": "!h123"})
         (with_bugs / "bugs/ill.case").write_bytes(b"ill-formed\n")  # (a case's own question reads no bug file)
-        for given, answer, code in (("2147483647+1", "error: overflow\n", 0), ("3-1", "3\n", 1), ("!h", "error: syntax\n", 1), ("!a", "", 1), ("!S", "", 1)):
+        for given, answer, code in (("2147483647+1", "error: overflow\n", 0), ("3-1", "3\n", 1), ("!h", "error: syntax\n", 1), ("!a", "", 1), ("!S", "", 1),
+                                    ("!p", "error: syntax\n", 1)):
             with self.subTest(given):
                 seen = []
                 for tip in (without, with_bugs):
@@ -1749,7 +1776,8 @@ static int planted(const char *text)
                 self.assertEqual(seen[0], seen[1])
                 self.assertEqual(seen[0][0], code, seen)
                 where = {"!h": "claim it as a bug, under bugs/", "!a": "a crash is a bug: no report of the sanitizers shows it",
-                         "!S": "a crash is a bug: a stack overflow, which the bugs level does not take"}.get(given)
+                         "!S": "a crash is a bug: a stack overflow, which the bugs level does not take",
+                         "!p": "the library's sanitizers report on its input (the sanitizers' report is of no kind the bugs level takes)"}.get(given)
                 if where:
                     self.assertIn(where, reason)
                 self.assertEqual("claim it" in reason, given == "!h", reason)
@@ -2080,7 +2108,32 @@ class Referred(BugsLevel):
         return report
 
 
+# The library asked whether the folder of the first reference's runs is there, beside that of its own.
+BESIDE = r'''
+static long beside(void)
+{
+    static char path[4200];
+    const char *home = getenv("HOME");
+    size_t size = home ? strlen(home) : 0;
+    if (size < 5 || size >= sizeof path)
+        return 2;
+    memcpy(path, home, size + 1);
+    memcpy(path + size - 5, "61100", 5);
+    return access(path, F_OK) == 0;
+}
+'''
+BESIDE_AT = "    if (size == 3 && text[0] == '?' && text[1] == 'x') {\n        *value = beside();\n        return CALC_OK;\n    }\n"
+
+
 class TestDifferences(Referred):
+
+    def test_a_references_folder_is_there_for_its_own_runs_alone(self):
+        """A reference's TMPDIR is made for its two runs and gone after them: no run of the library, of a mutant or of the
+        other reference finds it, to leave something in it. Here the library says whether it is there (« ?xa », on which
+        the references do not agree: the verdict is the case's own)."""
+        tip = self.referred(planted=True, code=BESIDE, at=BESIDE_AT)
+        code, report = self.judge("new", case("?xa", "0\n"), tip=tip)
+        self.assertEqual(code, 0, report)
 
     def test_an_answer_the_references_give_and_the_library_does_not_is_taken(self):
         tip = self.referred()
