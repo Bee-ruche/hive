@@ -3652,6 +3652,28 @@ Q=$(quarantined)
 check "the mark of a stopped command, an entry that reads as .git left in a folder: the next command moves the clone aside whole, its tool not run" eval \
   '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ -d "$Q/clone/deep/.git" ] && ! ran tool && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (deep/.git); "'
 unquarantine && rm -rf "$CLONE/deep"
+# Such an entry in a folder, left together with what is only a miss at the root, which the listing names first (a name
+# that folds to a guarded one, a pipe): the listing is read to its end, and the clone is moved aside all the same.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_WRITE="claude.md." STUB_SANDBOX_MAKES="src/.git/hooks" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "an entry that reads as .git in a folder, with a name at the root that folds to a guarded one: the clone moved aside whole, not the stop alone" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/src/.git/hooks" ] && [ -f "$Q/clone/claude.md." ] && [ ! -e "$PUT_BACK_MARK" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (src/.git); " && ! printf "%s\n" "$ERR" | grep -q "spelled otherwise"'
+unquarantine && rm -rf "$CLONE/src/.git" "$CLONE/claude.md."
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_MAKES="src/.git/hooks" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "an entry that reads as .git in a folder, with a pipe at the root: the clone moved aside whole, not the stop alone" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -d "$Q/clone/src/.git/hooks" ] && [ -p "$Q/clone/pipe" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $DOT_GIT (src/.git); " && ! printf "%s\n" "$ERR" | grep -q "neither a file, a folder nor a link"'
+unquarantine && rm -rf "$CLONE/src/.git" "$CLONE/pipe"
+# With no such entry, the first miss of the listing is the one said, whatever misses after it.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_LINK="deep/leak=>/etc/passwd" launch "${SANDBOX[@]}"
+check "a pipe at the root and a link out of the clone in a folder: the stop names the pipe, the listing's first miss" eval \
+  'refused 3 "STOP: the sandbox'"'"'s command left in the clone what is neither a file, a folder nor a link (pipe)" && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ]'
+rm -rf "$CLONE/deep" "$CLONE/pipe"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_SANDBOX_MAKES="Bee/sandbox" launch "${SANDBOX[@]}"
 check "the sandbox's command made a name at the root that folds to a guarded one and is spelled otherwise: a stop, the start's record removed" eval \

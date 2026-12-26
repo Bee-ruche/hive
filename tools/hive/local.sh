@@ -3218,9 +3218,11 @@ LINKS_MISS=""  # what links_held found, in the words of its stop
 HELD_NAMES=()  # the root's guarded names a sandbox command is shown read-only from the clone itself: there after it, or a miss
 MARK_HELD=""   # set by pending_aside for its own listing: the mark names its command's commit, and holds the links where no record stands
 links_held() {  # the listing (LISTED) held to the links' rule: every link of the clone the tip's own, leading inside, and
-  # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
-  # saying what it is (a miss stops nothing here: after a command that ended, links_left stops; after one that was
+  # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 if an entry misses, LINKS_MISS saying what
+  # the first one is (a miss stops nothing here: after a command that ended, links_left stops; after one that was
   # stopped, aside_now's callers do)
+  # The listing is read to its end whatever misses on the way, and what moves the clone aside is held first: a miss
+  # only stops, and the stop removes the start's record, under which alone the next pass would hold the clone again.
   # Bounded: each link is compared with every other and with the tip's, so LINKS_MOST links at most are held, of the
   # clone's and of the tip's. A clone that holds more is moved aside whole, or stops, as one whose listing passes its own
   # bound (not_moved); a tip that holds more is a miss.
@@ -3242,7 +3244,7 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   # would leave such an entry where any tool that runs git in the clone reads its settings and runs its hooks. A name
   # at the root that folds to a guarded one and is spelled otherwise, unless the tip holds that very spelling, or a
   # guarded name the command was shown read-only from the clone (HELD_NAMES) that is there no more: a miss.
-  local paths=() targets=() other under tipped j here=" "
+  local paths=() targets=() other under tipped j here=" " miss=""
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
@@ -3250,9 +3252,12 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
       g) quarantine_clone "the clone holds an entry that reads as .git and is not its own .git ($(shown "$path"))" ;;
       h) here="$here$path "; continue ;;
       t) if store_git cat-file -e "$TIP:$path" 2>/dev/null; then here="$here$target "; continue; fi
-         LINKS_MISS="the clone's root holds a name that reads as the guarded name $(shown "$target") and is spelled otherwise ($(shown "$path"))"; return 1 ;;
+         [ -n "$miss" ] || miss="the clone's root holds a name that reads as the guarded name $(shown "$target") and is spelled otherwise ($(shown "$path"))"
+         continue ;;
+      l) ;;
+      *) [ -n "$miss" ] || miss="the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"
+         continue ;;
     esac
-    [ "$kind" = l ] || { LINKS_MISS="the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"; return 1; }
     paths+=("$path") targets+=("$target")
     [ ${#paths[@]} -le "$LINKS_MOST" ] \
       || not_moved "the clone holds more than $LINKS_MOST links, more than this launcher holds one by one to its rule after a command in the sandbox"
@@ -3261,6 +3266,7 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
     *" .git "*) ;;
     *) quarantine_clone "the clone's own .git is not there under its name, as the tool's image lists the clone" ;;
   esac
+  [ -z "$miss" ] || { LINKS_MISS="$miss"; return 1; }
   for other in ${HELD_NAMES[@]+"${HELD_NAMES[@]}"}; do
     case "$here" in
       *" $other "*) ;;
