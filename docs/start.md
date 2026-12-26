@@ -215,7 +215,8 @@ You may ask it where things stand at any time.
 - **Your machine could not run the project's sandbox.** If your assistant gives a task back for that reason
   (`cannot_run`), it costs the wait of any task given back, and from then on the hive's tool asks for no task for your
   account on that project by itself (`CANNOT-ASK`). Once the machine runs the sandbox and that wait is over, paste the
-  line again: when your assistant shows you that stop, tell it, in a message of your own, to ask again.
+  line again: when your assistant shows you that stop, tell it, in a message of your own, that
+  this machine now runs the sandbox, and to ask again.
 - **A tool that drives your computer.** Your assistant stops. Open a new session without it. Claude's desktop app may
   give that tool to every session while computer use is on in its settings: open Claude Code in a terminal instead, in
   your empty folder, with `claude --strict-mcp-config`, which leaves out what the app adds, and paste the line there.

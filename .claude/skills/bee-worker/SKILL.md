@@ -308,15 +308,18 @@ hive ready --project <PROJECT> --login <LOGIN> --prefer <file>
 
 Ask for no task. The `NEEDS-…` lines before it say what is missing; tell the user each of them, word for word, in
 a `Note:` line of your final message. Nothing was asked, and nothing costs the account anything.
-After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, with no `NEEDS-MISSING` nor `NEEDS-UNACCEPTED`
-line before it: ask for no task, and tell the user that this machine cannot run the project's sandbox; they ask again
-(`hive.py ready`) once a machine runs it.
+After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, in its own sentence (« your last deal was
+given back because this machine cannot run the project's sandbox »), whatever `NEEDS-…` lines come before it: ask
+for no task, and tell the user that this machine cannot run the project's sandbox; they ask again (`hive.py ready`)
+once a machine runs it.
 Once the wait that release cost is over, `next` says so at every run while no ask of the account's waits, until a
 later deal of its own has ended. In "One task now" this is the one `CANNOT-ASK` that does not end the mode for good:
 in a session opened by a new task line (in the local way, after `go` without `--wait`), once `next` has printed it,
 and on the user's own later word that a machine runs the sandbox now, and on nothing else, make that ask, once for
 that word: `hive ready --project <PROJECT> --login <LOGIN>` (in the local way through the launcher, as every command,
-though the line names `hive.py ready`), then wait as "One task now", point 2, says.
+though the line names `hive.py ready`), then wait as "One task now", point 2, says. A `CANNOT-ASK` of this kind
+printed after your `ASKED` (the tool could not see your ask) is no reason to ask again, nor to stop: wait on, as on
+your ask.
 For the project's owner working from the project's own repository (`hive-own/hive/...`), `CANNOT-ASK` says that the
 project is open to any account: the hive reads none of those branches then (`docs/protocol.md`, "The project's owner,
 as its own bee"). Ask for no task, and tell the user: only a project that lists its members, the owner among them,
