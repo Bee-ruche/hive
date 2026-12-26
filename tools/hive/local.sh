@@ -3144,8 +3144,8 @@ shown_here() {  # <name>: 0 if the root's name is one sandbox_view may show from
 LINKS_MISS=""  # what links_held found, in the words of its stop
 links_held() {  # the listing (LISTED) held to the links' rule: every link of the clone the tip's own, leading inside, and
   # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
-  # saying what it is (nothing stopped here: after a command that ended, links_left stops; after one that was stopped,
-  # aside_now's callers do)
+  # saying what it is (a miss stops nothing here: after a command that ended, links_left stops; after one that was
+  # stopped, aside_now's callers do)
   # Bounded: each link is compared with every other and with the tip's, so LINKS_MOST links at most are held, of the
   # clone's and of the tip's. A clone that holds more is moved aside whole, or stops, as one whose listing passes its own
   # bound (not_moved); a tip that holds more is a miss.
