@@ -518,7 +518,11 @@ def outcome(m, cpu_most, wall, blame, what, said=b"", build=False):
     had NOT used its processor time: behind the gate a phase has no call that waits and no signal that stops it, so
     the machine did not give it a processor; a build may also wait on its own processes. Neither is held against
     anyone: a failure to judge, after which the hive asks about the tip itself."""
-    cpu, said = m["user_s"] + m["system_s"], plain(said, 400)  # (what the program said: one line of it)
+    cpu = m["user_s"] + m["system_s"]
+    # What the program wrote on its error output is a stranger's text: one line of it goes to the judge's own log, and
+    # the reason, which the hive shows, says the step and how it ended alone.
+    if said and (m["signal"] or m["code"]):
+        log(f"{what}: its error output: {plain(said, 400)}")
     # A signal, the processor time, the memory: what the bytes do not decide alone (undecided: the tip's are run once
     # more). An exit status that is not 0: what they decide.
     if m["signal"] == signal.SIGKILL and m["wall_s"] >= wall - 1:
@@ -528,14 +532,14 @@ def outcome(m, cpu_most, wall, blame, what, said=b"", build=False):
                          f"{cpu_most} s: the machine gave it no processor, or it waits for something; the judge cannot say which")
     if m["signal"]:
         killed = " (killed: past its memory bound, most likely)" if m["signal"] == signal.SIGKILL else ""
-        raise undecided(blame, f"{what}: ended by signal {m['signal']}{killed}. {said}")
+        raise undecided(blame, f"{what}: ended by signal {m['signal']}{killed}")
     if m["code"] == GATE_FAILED:
-        raise undecided(blame, f"{what}: exit status {GATE_FAILED} (the gate could not set itself up, or the program said so). {said}")
+        raise undecided(blame, f"{what}: exit status {GATE_FAILED} (the gate could not set itself up, or the program said so)")
     if build and m["code"] == KILLED_IN_A_BUILD:
         raise undecided(blame, f"{what}: exit status {KILLED_IN_A_BUILD} (a process of the build was killed: past its memory bound, "
-                               f"most likely). {said}")
+                               "most likely)")
     if m["code"]:
-        raise blame(f"{what}: exit status {m['code']}. {said}")
+        raise blame(f"{what}: exit status {m['code']}")
     if cpu > cpu_most:
         raise undecided(blame, f"{what}: took {cpu:.1f} s of processor time; its bound is {cpu_most} s")
 

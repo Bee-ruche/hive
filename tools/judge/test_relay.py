@@ -689,12 +689,17 @@ class TestWhatAnOutcomeMeans(unittest.TestCase):
             for name, m, said in (
                     ("past its time and ended", ended(user_s=4.0, system_s=0.01), r"took 4\.0 s of processor time; its bound is 4 s"),
                     ("stopped by the clock, its time used", ended(signal=9, user_s=10.5, wall_s=11.0), r"stopped after 11.0 s of processor time"),
-                    ("killed before the clock", ended(signal=9, wall_s=2.0), r"ended by signal 9 \(killed: past its memory bound, most likely\)"),
-                    ("it aborts", ended(signal=6), r"ended by signal 6\. said : :warning: : \?\[31m"),
-                    ("it fails", ended(code=3), r"exit status 3\. said")):
-                with self.subTest(outcome=name, blame=blame.__name__), self.assertRaisesRegex(blame, "the phase: " + said) as raised:
+                    ("killed before the clock", ended(signal=9, wall_s=2.0), r"ended by signal 9 \(killed: past its memory bound, most likely\)$"),
+                    ("it aborts", ended(signal=6), r"ended by signal 6$"),
+                    ("it fails", ended(code=3), r"exit status 3$")):
+                with self.subTest(outcome=name, blame=blame.__name__), contextlib.redirect_stderr(io.StringIO()) as log, \
+                        self.assertRaisesRegex(blame, "the phase: " + said) as raised:
                     relay.outcome(m, 4, 11, blame, "the phase", b"said ::warning:: \x1b[31m")
                 self.assertIs(type(raised.exception), blame)
+                # what the program wrote is in the judge's own log, on one line, and never in the reason
+                shown = "judge: the phase: its error output: said : :warning: : ?[31m\n" if m["signal"] or m["code"] else ""
+                self.assertEqual(log.getvalue(), shown)
+                self.assertNotIn("said", str(raised.exception))
             # the clock stopped it and it had used a tenth of its time: the machine starved it, or it waits; never a refusal
             with self.assertRaisesRegex(JudgeError, "the judge cannot say which") as raised:
                 relay.outcome(ended(signal=9, user_s=0.3, system_s=0.1, wall_s=11.02), 4, 11, blame, "the phase")
@@ -727,7 +732,7 @@ class TestWhatAnOutcomeMeans(unittest.TestCase):
                     with self.assertRaisesRegex(blame, "the step: " + said) as raised:
                         relay.outcome(ended(code=code), 4, 11, blame, "the step", build=build)
                     self.assertIs(type(raised.exception), blame, "a candidate's: its refusal, as before")
-        with self.assertRaisesRegex(relay.TipFault, r"the phase: exit status 137\. ") as raised:
+        with self.assertRaisesRegex(relay.TipFault, r"the phase: exit status 137$") as raised:
             relay.outcome(ended(code=137), 4, 11, relay.TipFault, "the phase")
         self.assertIs(type(raised.exception), relay.TipFault, "a phase's 137 is its program's own: not run again")
         for code in (1, 125, 127, 136, 138):
@@ -925,12 +930,13 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                  {"build": 1, "encode": 2, "decode": 0}),
                 ("a decoding that is not the data", {"decode": {1: "another message"}}, "the tip's own program does not give the data back",
                  {"build": 1, "encode": 2, "decode": 1}),
-                ("a phase's own status 137", {"encode": {1: {"code": 137}}}, "the tip's first encoding: exit status 137. ",
+                ("a phase's own status 137", {"encode": {1: {"code": 137}}}, "the tip's first encoding: exit status 137",
                  {"build": 1, "encode": 1, "decode": 0})):
             with self.subTest(failed=name):
                 error, log, started = self.judge_with(ends, candidate=True)
                 self.assertIs(type(error), relay.TipFault, error)
                 self.assertIn(said, str(error))
+                self.assertNotIn("a process of the build was killed", str(error))
                 self.assertNotIn(relay.ONCE_MORE, log)
                 self.assertEqual(started, started_then)
                 self.assertEqual(relay.STATE["tip_retried"], 0)
