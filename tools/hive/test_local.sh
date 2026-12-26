@@ -466,6 +466,9 @@ case "$role" in
     # (An entry the command renames, « <path>=><path> », as it could under another spelling of its name where the disk
     # folds case: STUB_SANDBOX_MOVES.)
     [ -z "${STUB_SANDBOX_MOVES:-}" ] || mv "$work/${STUB_SANDBOX_MOVES%%=>*}" "$work/${STUB_SANDBOX_MOVES#*=>}"
+    # (What the command writes in the clone's own .git, as it could under another spelling of that name where the disk
+    # folds case: STUB_SANDBOX_GIT, a path below .git, its folder made, a line added to it.)
+    [ -z "${STUB_SANDBOX_GIT:-}" ] || { mkdir -p "$(dirname "$work/.git/$STUB_SANDBOX_GIT")" && echo planted >> "$work/.git/$STUB_SANDBOX_GIT"; }
     # (A command that runs on, STUB_SANDBOX_SLEEP: a container of its name and labels, as docker ps and inspect see it.)
     # (STUB_CLIENT_WAITS with it: the client ignores TERM and ends only once its container is removed, as Docker's own
     # does; it says so in client-saw-removal.)
@@ -552,6 +555,19 @@ case "$role" in
     [ -n "$protocol" ] || { echo "stub docker: the listing has no protocol's tools" >&2; exit 125; }
     script="${4//b\"\/work\/\"/b\"$work/\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" "${@:5}" ;;
+  git-held)
+    # The tool's image reads the clone's own .git and says its digest: the launcher's own script (local.sh GIT_HELD_PY,
+    # the command's fourth word), run here by this machine's python3 on the place mounted at /work, read-only, with no
+    # network. STUB_GIT_HELD_FAIL: a reading that does not end well, « before » the sandbox's container of this run is
+    # made, or « after ».
+    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
+    case " ${full[*]} " in *" --network none "*) ;; *) echo "stub docker: the reading of .git has a network" >&2; exit 125 ;; esac
+    grep -qx "type=bind,source=.*,target=/work,readonly" "$S/mounts" && [ "$(wc -l < "$S/mounts")" -eq 1 ] \
+      || { echo "stub docker: the reading of .git is shown more than the clone, read-only" >&2; exit 125; }
+    when=before; ! grep -q "^create .*hive.role=sandbox" "$S/calls" || when=after
+    [ "${STUB_GIT_HELD_FAIL:-}" != "$when" ] || exit 1
+    work=$(source_of /work)
+    exec python3 -I -c "${4//b\"\/work\/.git\"/b\"$work/.git\"}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -3734,6 +3750,91 @@ printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee src no-such-name" > "$PUT
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a mark whose line of names holds words that are no guarded name: those are not read, the guarded ones there pass" eval \
   '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+# The clone's own .git, held by a digest of what git reads its settings from and of what it runs or takes rules from
+# (config, config.worktree, commondir, hooks, info: names, modes, bytes), taken by the tool's image right before the
+# command and again after it. What a command wrote there (as it could under another spelling of .git where the disk
+# folds case), or a mode it changed, moves the clone aside whole; what a hive command's tool writes there between two
+# commands in the sandbox is held to no digest.
+GIT_MOVED="the clone.s own .git does not hold the settings, the hooks and the info it held before the sandbox.s command"
+cp "$CLONE/.git/config" "$T/git-config.kept"
+mkdir -p "$CLONE/.git/info" && echo "# nothing" > "$CLONE/.git/info/exclude"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "sandbox: the clone's own .git read before the command and after it, by the tool's image with no network, the clone alone read-only, as the clone's owner" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(grep -c "^run --rm --init --read-only .* --network none --label hive.role=git-held --user 1000:1000 -w /tmp " "$STUB_DIR/calls")" -eq 2 ] \
+   && [ "$(grep -n "hive.role=git-held" "$STUB_DIR/calls" | head -1 | cut -d: -f1)" -lt "$(grep -n "^create .*hive.role=sandbox" "$STUB_DIR/calls" | cut -d: -f1)" ] \
+   && [ "$(grep -n "hive.role=git-held" "$STUB_DIR/calls" | tail -1 | cut -d: -f1)" -gt "$(grep -n "^start -a " "$STUB_DIR/calls" | cut -d: -f1)" ] && [ ! -e "$PUT_BACK_MARK" ]'
+echo "# as the tool's setup writes the project's remote" >> "$CLONE/.git/config"
+launch "${SANDBOX[@]}"
+check "what a hive command's tool wrote in the clone's .git between two commands in the sandbox: held to no digest, the next command runs" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(quarantined)" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+cp "$T/git-config.kept" "$CLONE/.git/config"
+for wrote in config config.worktree commondir hooks/post-checkout info/attributes info/exclude; do
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_SANDBOX_GIT="$wrote" launch "${SANDBOX[@]}"
+  Q=$(quarantined)
+  check "the sandbox's command wrote in the clone's own .git ($wrote): the clone moved aside whole, said, the start's record removed" eval \
+    '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && grep -qx planted "$Q/clone/.git/$wrote" && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] \
+     && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined ~/.hive/quarantine/Bee-ruche/toy/[0-9]*-[0-9]*: $GIT_MOVED; " \
+     && printf "%s\n" "$ERR" | grep -q "^hive: STOP: $GIT_MOVED: the clone was moved aside whole"'
+  unquarantine && rm -f "$CLONE/.git/$wrote" && cp "$T/git-config.kept" "$CLONE/.git/config" && echo "# nothing" > "$CLONE/.git/info/exclude"
+done
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_CHMOD=".git/info/exclude" launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the sandbox's command changed the mode of a file of the clone's .git/info, its bytes as they were: the clone moved aside whole" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine && chmod u+w "$CLONE/.git/info/exclude"
+# With a miss of the links too (a pipe at the root), the clone is moved aside all the same, not stopped alone.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_FIFO=pipe STUB_SANDBOX_GIT=hooks/post-checkout launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the sandbox's command wrote a hook in the clone's .git and left a pipe at the root: the clone moved aside whole, not the stop alone" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ -p "$Q/clone/pipe" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine && rm -f "$CLONE/.git/hooks/post-checkout" "$CLONE/pipe"
+# After a command that was stopped with no trap run, the mark keeps the digest, and the next command holds the clone's
+# .git to it before its tool runs; so does it under the record of a task that ended, and a line that holds no digest
+# moves the clone aside as one that differs does.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+killed_in_sandbox STUB_SANDBOX_GIT=hooks/post-checkout STUB_SANDBOX_SLEEP=60
+check "killed while its command runs: the mark keeps, on a line of its own, the digest of the clone's .git taken before the command" eval \
+  'grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" && [ "$(grep -c . "$PUT_BACK_MARK")" -eq 3 ] && grep -qx planted "$CLONE/.git/hooks/post-checkout"'
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "the next command: the clone's .git is not what the mark's digest says: the clone moved aside whole, its tool not run" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && [ ! -e "$CLONE" ] && ! ran tool && [ ! -e "$PUT_BACK_MARK" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine && rm -f "$CLONE/.git/hooks/post-checkout"
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "ENDED submit toy-0001" > "$HOME/.hive/started/Bee-ruche/toy"
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee" "git not-a-digest" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+Q=$(quarantined)
+check "a mark whose line for the digest holds none, under the record of a task that ended: the clone moved aside whole all the same, that record kept" eval \
+  '[ "$CODE" -eq 3 ] && [ -n "$Q" ] && ! ran tool && [ "$(cat "$HOME/.hive/started/Bee-ruche/toy")" = "ENDED submit toy-0001" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: $GIT_MOVED; "'
+unquarantine
+# A digest that cannot be taken: before the command, nothing runs and no mark is written; after it, the clone is moved
+# aside whole where Docker answers, and with Docker not answering the launcher stops, the mark kept.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_GIT_HELD_FAIL=before launch "${SANDBOX[@]}"
+check "the clone's .git that cannot be read before the command: a stop, said, no container of the sandbox made, no mark, the start kept" eval \
+  'refused 2 "the clone'"'"'s own .git could not be read before the sandbox'"'"'s command" && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+STUB_GIT_HELD_FAIL=after launch "${SANDBOX[@]}"
+Q=$(quarantined)
+check "the clone's .git that cannot be read after the command, Docker answering: the clone moved aside whole" eval \
+  '[ "$CODE" -eq 3 ] && ran sandbox && [ -n "$Q" ] && [ ! -e "$CLONE" ] && [ ! -e "$PUT_BACK_MARK" ] \
+   && printf "%s\n" "$OUT" | grep -q "^LOCAL quarantined .*: the clone.s own .git could not be read after the sandbox.s command, to see that it holds the settings, the hooks and the info it held before the sandbox.s command; "'
+unquarantine
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SERVER_DOWN=1 STUB_GIT_HELD_FAIL=after launch "${SANDBOX[@]}"
+check "the clone's .git that cannot be read after the command, Docker not answering: the stop, the clone left where it is, the mark kept for the next command" eval \
+  '[ "$CODE" -eq 3 ] && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ] && grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" \
+   && printf "%s\n" "$ERR" | sed -n 1p | grep -q "^hive: STOP: the clone.s own .git could not be read after the sandbox.s command"'
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command after that stop: the clone's .git read, as the mark's digest says: it runs, the mark cleared" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -z "$(quarantined)" ]'
+rm -f "$T/git-config.kept"
 git -C "$MAKER" checkout -q --detach "$BASE"
 echo x > "$MAKER/.GitAttributes" && git -C "$MAKER" add .GitAttributes && git -C "$MAKER" commit -q -m "a guarded name spelled otherwise"
 SPELLED=$(git -C "$MAKER" rev-parse HEAD)

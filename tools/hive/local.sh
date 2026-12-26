@@ -2382,6 +2382,86 @@ not_moved() {  # <what was found>: where a command in the sandbox may have run (
   left_stop "$1"
 }
 
+# The clone's own .git, before and after each command in the sandbox. The command sees of it a few names read-only,
+# below a tmpfs at its exact name, and on Windows the folder is root's alone meanwhile (opened). That rests on a name
+# and on modes: where the disk answers for .git under another spelling, and wherever those modes do not hold, a command
+# could write there what git obeys on this machine, for any tool that later runs git in the clone. So what git reads
+# its settings from, and what it runs or takes rules from, is held by a digest of its own, on every system: config,
+# config.worktree and commondir (each: absent, or a file with its mode and its bytes, or a link with its target, or
+# what else it is), and hooks and info the same way with every entry below them, by name. The digest is taken right
+# before a command in the sandbox and kept with its mark (put_back_mark); it is taken again after the command
+# (links_left), as the launcher leaves after a stop (aside_now) and by the next command where the mark stands
+# (pending_aside). A difference moves the clone aside whole (quarantine_clone), as an entry that reads as .git does: a
+# stop alone would leave those settings where git reads them.
+# What the tool's own git writes there (setup adds the project's remote) is written by a hive command, which runs
+# between two commands in the sandbox, never between the two digests of one.
+# Taken by the tool's image, with no network and the clone read-only, as the account that holds the clone (root on
+# Docker Desktop, the one a .git that is root's alone lets in), not by this machine: the image reads each entry as it
+# is, a link never followed, a pipe never opened, a mode as Docker keeps it, within bounds of its own; this machine's
+# shell would follow a link the command made, wait on a pipe, and on Windows sees neither those links nor those modes.
+# Bounded: 2000 entries and 8 MiB read in all; past either, or with an entry that cannot be read, no digest is said.
+GIT_HELD_PY='import hashlib, os, stat, sys
+git, said, left = b"/work/.git", hashlib.sha256(), [2000, 8388608]
+def told(*words):
+    for word in words:
+        said.update(b"%d:" % len(word) + word)
+if not stat.S_ISDIR(os.lstat(git).st_mode):
+    sys.exit(3)
+waiting = [b"info", b"hooks", b"commondir", b"config.worktree", b"config"]
+while waiting:
+    name = waiting.pop()
+    left[0] -= 1
+    if left[0] < 0:
+        sys.exit(3)
+    path = git + b"/" + name
+    try:
+        entry = os.lstat(path)
+    except FileNotFoundError:
+        told(name, b"absent")
+        continue
+    mode = b"%o" % stat.S_IMODE(entry.st_mode)
+    if stat.S_ISLNK(entry.st_mode):
+        told(name, b"link", os.readlink(path))
+    elif stat.S_ISDIR(entry.st_mode):
+        told(name, b"folder", mode)
+        waiting.extend(name + b"/" + below for below in sorted(os.listdir(path), reverse=True))
+    elif stat.S_ISREG(entry.st_mode):
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                sys.exit(3)
+            data = file.read(left[1] + 1)
+        left[1] -= len(data)
+        if left[1] < 0:
+            sys.exit(3)
+        told(name, b"file", mode, hashlib.sha256(data).digest())
+    else:
+        told(name, b"other", mode)
+print(said.hexdigest())'
+GIT_DIGEST=""  # the digest taken before the sandbox's command of this run, or the one a stopped command's mark holds
+GIT_NOW=""     # the digest as git_digest last took it
+git_digest() {  # GIT_NOW, the digest of the clone's own .git as the tool's image reads it now; 1 if none was said
+  local said
+  GIT_NOW=""
+  CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
+  said=$(GIT_MEMORY_KB="" within 600 /dev/null "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=git-held --user "$OWNER_IDS" -w /tmp \
+    --mount "type=bind,source=$(host_path "$CLONE_SOURCE"),target=/work,readonly" "$IMAGE" python3 -I -c "$GIT_HELD_PY" 2>/dev/null | head -c 65)
+  [[ $said =~ ^[0-9a-f]{64}$ ]] || return 1
+  GIT_NOW="$said"
+}
+git_kept() {  # <when>: the clone's own .git held to the digest taken before the sandbox's command (GIT_DIGEST, if any): one
+  # that differs moves the clone aside whole; one that cannot be taken, too, where a command in the sandbox may have run
+  # and Docker answers (as a clone that cannot be listed: clone_listing), and stops elsewhere, the mark kept
+  local what
+  [ -n "$GIT_DIGEST" ] || return 0
+  if git_digest; then
+    [ "$GIT_NOW" != "$GIT_DIGEST" ] || return 0
+    quarantine_clone "the clone's own .git does not hold the settings, the hooks and the info it held before the sandbox's command"
+  fi
+  what="the clone's own .git could not be read $1, to see that it holds the settings, the hooks and the info it held before the sandbox's command"
+  if [ -n "$QUARANTINE_OK" ] && "$DOCKER" version --format '{{.Server.Version}}' >/dev/null 2>&1; then quarantine_clone "$what"; fi
+  left_stop "$what"
+}
+
 # What an agent reads as its instructions or settings (CLAUDE.md, AGENTS.md, .claude/, .cursor/, SKILL.md…), found in
 # the clone at any depth, the root included, is set aside whenever the assistant may read the clone: the assistant reads
 # the task's files by their path, and a coding tool loads such a file from the folder of a file it reads.
@@ -2603,8 +2683,9 @@ said_left_aside() {  # <word> <what> <so> <paths…>: the one line of the tip's 
 put_back_mark() {  # <tip | made <commit> <container>> [<line>…]: PUT_BACK_MARK, how the next command tells the tip's files apart
   # (Written aside, then renamed into place: a stop on the way leaves the earlier mark or none, never half of one.)
   # A sandbox command's mark holds more lines after its first, each a word and what it says of the clone as the command
-  # found it: « names », the root's guarded names it was shown read-only from the clone itself (HELD_NAMES). The first
-  # line is all an older launcher wrote and reads: its mark still reads here, and says nothing more (pending_aside).
+  # found it: « names », the root's guarded names it was shown read-only from the clone itself (HELD_NAMES); « git »,
+  # the digest of the clone's own .git (git_digest). The first line is all an older launcher wrote and reads: its mark
+  # still reads here, and says nothing more (pending_aside).
   local written
   mkdir -p "${PUT_BACK_MARK%/*}" && written=$(mktemp "${PUT_BACK_MARK%/*}/.mark.XXXXXX") || return 1
   printf '%s\n' "$@" > "$written" && mv -f "$written" "$PUT_BACK_MARK" || { rm -f "$written"; return 1; }
@@ -2632,7 +2713,10 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   # where the mark names the commit its command ran on (MARK_HELD, pending_aside): leave removed the record on a miss,
   # and a link that is still there is named by that command. Never under the record of a task that ended, which a stop
   # leaves as it is (start_gone): held there, a miss would stop every later command.
-  local list_user="$OWNER_IDS" first="" held=""
+  # In made mode the clone's own .git is held too, against the digest taken before the sandbox's command, where one is
+  # known (git_kept: this run's, or the mark's), whatever record stands: a difference moves the clone aside whole, and
+  # is looked for before a miss of the links stops.
+  local list_user="$OWNER_IDS" first="" held="" missed=""
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   [ "$2" != made ] || restore_writable
   ASIDE_WHEN="$1" ASIDE_FATE="${3:-out of the clone the assistant reads}"
@@ -2643,9 +2727,12 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
   elif [ "$2" = made ] && [ -n "$MARK_HELD" ]; then
     held=1
   fi
-  if [ -n "$held" ] && ! links_held; then
-    # (The whole listing read again for those names: links_held stopped at the miss. The mark and what leave has to do
-    # stay as they are, so that the links are held again by the next pass, which is the one that clears them.)
+  if [ -n "$held" ] && ! links_held; then missed=1; fi
+  [ "$2" != made ] || git_kept "$1"
+  if [ -n "$missed" ]; then
+    # (The whole listing read again for those names: links_held may have ended before it read any, where the tip could not
+    # be listed. The mark and what leave has to do stay as they are, so that the links are held again by the next pass,
+    # which is the one that clears them.)
     protected_listed
     rm -f "$LISTED" "$LISTED.tip"; LISTED=""
     protected_aside "$2" stays
@@ -2684,20 +2771,23 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   # The root's guarded names the stopped command was shown read-only are held with the links, as after a command that
   # ended: the mark names them (its « names » line, each held to be one of GUARDED), and one that is there no more is
   # a miss. A mark with no such line, an older launcher's, names none.
+  # And the clone's own .git is held to the digest the mark keeps (its « git » line: git_kept), whatever record stands:
+  # one that differs, or a line that holds no digest, moves the clone aside whole. A mark with no such line holds none.
   local mode="" commit="" container="" label i passed words=() name other
   [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ] || return 0
-  HELD_NAMES=()
+  HELD_NAMES=() GIT_DIGEST=""
   if [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ]; then
     # (The launcher's own file, a few lines: no more of it is read than they take.)
     { IFS=' ' read -r mode commit container
       while IFS=' ' read -r -a words; do
         case "${words[0]-}" in
           names) for name in ${words[@]+"${words[@]:1}"}; do for other in $GUARDED; do [ "$other" != "$name" ] || HELD_NAMES+=("$name"); done; done ;;
+          git) GIT_DIGEST="${words[1]-none}" ;;
         esac
       done
     } < <(head -c 4096 "$PUT_BACK_MARK" 2>/dev/null)
   fi
-  [ "$mode" = made ] || HELD_NAMES=()
+  [ "$mode" = made ] || { HELD_NAMES=(); GIT_DIGEST=""; }
   if [ "$mode" = tip ] && [ -z "$commit" ]; then
     PUT_BACK_PENDING=back LEAVE_MODE=tip
   else
@@ -2722,6 +2812,7 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   passed=$?
   MARK_HELD="" HELD_NAMES=()
   [ "$passed" -ne 4 ] || left_stop "$LINKS_MISS"
+  GIT_DIGEST=""  # (the stopped command's: what this command's own tool then writes in .git is not held to it)
   QUARANTINE_OK=""
 }
 # The sandbox's containers, as a stopped launcher may leave them: Docker asked within a short bound each time, its answers
@@ -3324,8 +3415,13 @@ links_held() {  # the listing (LISTED) held to the links' rule: every link of th
   return 0
 }
 links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
+  # (What moves the clone aside is held before a miss stops: the listing's own, in links_held, then the clone's .git
+  # against its digest, git_kept.)
+  local missed=""
   clone_listing "$user" "after the sandbox's command"
-  links_held || left_stop "$LINKS_MISS"
+  links_held || missed=1
+  git_kept "after the sandbox's command"
+  [ -z "$missed" ] || left_stop "$LINKS_MISS"
   rm -f "$LISTED" "$LISTED.tip"
   LISTED=""
   ASIDE_WHEN="after the sandbox's command" ASIDE_FATE="out of the clone the assistant reads"
@@ -3732,7 +3828,13 @@ case "$COMMAND" in
     # as it ran, with its container's name, cleared once everything is set aside: a launcher killed meanwhile with no trap
     # run leaves it, and the next command removes that container, then lists the clone first, taking as the tip's only
     # what holds the tip's bytes, and holding the guarded names this command is shown read-only to be there still.)
-    put_back_mark "made $TIP $sandboxing" "names${HELD_NAMES[*]+ ${HELD_NAMES[*]}}" \
+    # (And the digest of the clone's own .git, taken now, once no earlier container of the sandbox is left and before
+    # this command's is made, kept with the mark: the clone's .git is held to it after the command. With no digest,
+    # no command runs.)
+    git_digest \
+      || die "the clone's own .git could not be read before the sandbox's command (its settings, its hooks and its info, which are held again after it): nothing was run. Run the command again; if it fails again, tell the user"
+    GIT_DIGEST="$GIT_NOW"
+    put_back_mark "made $TIP $sandboxing" "names${HELD_NAMES[*]+ ${HELD_NAMES[*]}}" "git $GIT_DIGEST" \
       || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
     # (sandbox_view's mounts, each from out of the clone: as many as the command line holds with every other word.)
     sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
