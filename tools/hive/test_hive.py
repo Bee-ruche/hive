@@ -38455,6 +38455,12 @@ if said == "refuse":
     print("REFUSED toy-0009: its id is not above every id of the tasks file")
     print("== 1")
     sys.exit(0)
+if said in ("said", "said-published"):  # (the tool's own error line, as a test wrote it; and whether the published files read)
+    print(open(os.path.join(fake, "gate-says")).read())
+    if said == "said-published":
+        print("== PUBLISHED")
+    print("== 2")
+    sys.exit(0)
 if said in ("unreadable", "lines", "broken"):
     print({"unreadable": "hive: the proposal cannot be read (ValueError): publish nothing of it", "lines": "hive: the proposal:1: files: a non-empty list of paths (a folder ends with /)"}.get(said, "hive: the project's state could not be fetched"))
     print("== 2")
@@ -38610,6 +38616,43 @@ sys.exit(int(mode("code", "0")))
         (read / "codes.txt").write_text("tally 0\noutline 0\ncut 0\ndoctor 1\nrm -rf 0\n")
         code, said = self.cut("read", "--project", self.P)
         self.assertEqual((code, said), (2, "CANNOT cut: the container's answer is not of the shape it writes"))
+
+    def test_a_proposed_line_the_hive_does_not_take_is_refused_and_a_published_one_is_the_architects(self):
+        """cut-check ends on one line, « hive: <a sentence> », for a proposed task whose goal or links are none the hive
+        takes and for a backlog that does not read: the cutter's to mend (REFUSED, 1), whose sentences are hive.py's own,
+        made here by its functions. The same words of a published task are the architect's (CANNOT, 2)."""
+        task, config, made = {"id": "toy-0002", "files": ["lib.c"]}, {"judge": {"confirm": [], "metrics": ["gain"]}}, []
+        for check in (lambda: hive.check_goals(config, {"toy-0002": {**task, "goal": {"kind": "metric", "name": "none", "min": 1}}}),
+                      lambda: hive.check_goals(config, {"toy-0002": {**task, "goal": "faster"}}),
+                      lambda: hive.check_links({"toy-0002": {**task, "tier": 9}}),
+                      lambda: hive.check_links({"toy-0002": {**task, "needs": ["toy-0404"]}}),
+                      lambda: hive.check_links({"toy-0002": {**task, "parent": "toy-0404"}}),
+                      lambda: hive.check_links({"toy-0002": {**task, "kind": "chore"}}),
+                      lambda: hive.tasks_of(['{"id": "toy-0003", "files": []}'], "the backlog")):
+            with self.assertRaises(hive.HiveError) as caught:
+                check()
+            made.append(f"hive: {hive.safe_text(caught.exception, 400)}")  # (as main prints it)
+        made.append("hive: the backlog cannot be read (JSONDecodeError): publish nothing of it")
+        (self.tmp / "gate").write_text("said")
+        for told in made:
+            with self.subTest(told=told):
+                (self.tmp / "gate-says").write_text(told)
+                code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+                self.assertEqual((code, said.splitlines()[0], said.splitlines()[1].split(":")[0]), (1, told, "REFUSED cut"))
+        (self.tmp / "gate-says").write_text(made[0])
+        (self.tmp / "gate").write_text("said-published")
+        code, said = self.cut("check", "--project", self.P, "--proposal", str(self.proposal), lines=2)
+        self.assertEqual((code, said.splitlines()[1].split(":")[0]), (2, "CANNOT cut"), "the published tasks: nothing the cutter mends")
+        # The gate's last lines in the container, run here with a hive of the test's: after a task's own fault alone, the
+        # published files are read once more, with no proposal.
+        script = self.sent(0)["run.sh"].decode()
+        ends = script[script.index("\nhive cut-check "):].replace("/tmp/gate.txt", str(self.tmp / "gate.txt"))
+        stub = 'hive() { [ "$1" = cut-check ] || return "$READS"; echo "$TOLD"; return 2; }\nPROJECT=x\n'
+        for told, reads, expected in ((made[0], "0", [made[0], "", "== 2"]), (made[0], "2", [made[0], "", "== PUBLISHED", "== 2"]),
+                                      ("hive: the state is not there", "2", ["hive: the state is not there", "", "== 2"])):
+            with self.subTest(told=told, reads=reads):
+                ran = subprocess.run(["sh", "-c", stub + ends], env={**os.environ, "TOLD": told, "READS": reads}, capture_output=True, text=True, timeout=60)
+                self.assertEqual((ran.returncode, ran.stdout.splitlines(), ran.stderr), (0, expected, ""))
 
     def test_check_holds_the_very_bytes_given_to_the_gate(self):
         backlog = self.tmp / "backlog.jsonl"
