@@ -94,7 +94,7 @@ case ${1:-all} in
     [ $# -eq 3 ] && [ -f "$2" ] || { echo "usage: sh bee/check.sh case INPUT NAME" >&2; exit 2; }
     case $3 in ''|[!a-z0-9]*|*[!a-z0-9_-]*) set -- "$1" "$2" "" ;; esac
     [ -n "$3" ] && [ ${#3} -le 64 ] || { echo "a name is 1 to 64 of a-z, 0-9, - and _, a letter or a digit first" >&2; exit 2; }
-    [ ! -e "$CASES/$3.case" ] || { echo "$CASES/$3.case exists already: take another name" >&2; exit 2; }
+    [ ! -e "$CASES/$3.case" ] || { echo "$CASES/$3.case exists already: keep the name your task gives; if this file is your own earlier try, remove it and run this again" >&2; exit 2; }
     both "$2" || { echo "no case written: $why" >&2; exit 1; }
     frame "$2" > "$build/new"
     [ "$(size "$build/new")" -le "$CASE_BYTES" ] || { echo "the case file is over $CASE_BYTES bytes" >&2; exit 1; }

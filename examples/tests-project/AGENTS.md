@@ -1,5 +1,8 @@
-<!-- ARCHITECT: every volunteer's assistant reads this file. Replace the library, the paths and the numbers with yours
-     (they are those of bee/tests/project.json), and keep it short. -->
+<!-- ARCHITECT: a hive bee does not read this file: the hive's entry guide has it leave unread every file named like an
+     agent's instructions (docs/enter.md of https://github.com/Bee-ruche/hive). So what a bee needs goes in each task's
+     words (hive/tasks.jsonl) and at the head of bee/check.sh; this page serves a person, or an assistant outside the
+     hive. Replace the library, the paths and the numbers with yours (they are those of bee/tests/project.json), and
+     keep it short. -->
 # Working on this project
 
 A small C library that evaluates integer expressions (`lib/`) and a driver (`bee/tests/driver.c`) that reads an input
