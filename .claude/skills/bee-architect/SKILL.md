@@ -1760,14 +1760,18 @@ The details of each way:
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
   `hive/controller.json`. With the orders there (they ride in the launch's push: section 7), a publication is the
   controller's: the script opens one only on the controller's machine, for a commit its tick's proven check and its
-  reviewer passed (or one the person released there, section 11: a commit a check failed or the reviewer held, which
-  they read). On a machine with no config of the controller's it answers `CANNOT … state=no-controller-here`; with
-  one, and no pass of a proven check for that commit (no private check named, a self-test not held yet), `REFUSED …
-  state=unchecked` or `state=not-proven`. The person's own publication is then a pull request like any other of yours:
-  push `hive-pr/publish` at the accepted commit, open its pull request into `<published>`, show its diff, wait for
-  its check, and give the person its `merge.sh` line (a plain merge, which `due` follows by ancestry: never a squash or
-  a rebase). That merge is theirs: an agent session merges no publication but by `publish.sh`. Once it is merged, the
-  sync is yours as after any change of `<published>` (`publish.sh --project <PROJECT>`: "The merges your AI makes").
+  reviewer passed (or one the person released there, section 11), and answers `CANNOT … state=no-controller-here` on
+  a machine with no config of the controller's, `REFUSED … state=unchecked` where its tick holds no pass for the
+  commit. The person then publishes by hand in two cases alone: no controller is installed for the project (they go
+  without one, or its installation waits: section 8), or its config names no private check (a kind the skeleton does
+  not serve: section 11). There the publication is a pull request like any other of yours: push `hive-pr/publish` at
+  the accepted commit, open its pull request into `<published>`, show its diff, wait for its check, and give the
+  person its `merge.sh` line (a plain merge, which `due` follows by ancestry: never a squash or a rebase). That merge
+  is theirs: an agent session merges no publication but by `publish.sh`. Once it is merged, the sync is yours as
+  after any change of `<published>` (`publish.sh --project <PROJECT>`: "The merges your AI makes"). Never so for a
+  commit the controller's check answered `fail` or `cannot` on, or one its reviewer held: those are section 11's (the
+  revert, the person's reading and their `controller.sh release`); and where the check's self-test has only not been
+  run yet, it is run first (section 11, step 4).
 - **A publication's merge commit, brought to `<branch>` too.** Once a `publish/<sha>` pull request is merged into
   `<published>`, `<published>` is merged into `<branch>` by a pull request, as every commit of `<published>` is (a
   fast-forward of `<branch>` where nothing else moved there; GitHub may make a merge commit all the same): `publish.sh`'s
@@ -2023,7 +2027,7 @@ install it.
    reads, and you may run it). Run again, it writes the same entry, and skips a self-test already proven for those
    bytes. Where it refuses before the yes for a pace cron cannot keep evenly or for no `crontab` (`sudo apt install
    cron`), its line says what to do. **A first config is written under cron alone.** Where it refuses the system (Git
-   Bash on Windows with no WSL) or the mode (`mode=ai-scheduler`), it keeps nothing, and the `set` or `digest` its line
+   Bash on Windows) or the mode (`mode=ai-scheduler`), it keeps nothing, and the `set` or `digest` its line
    names serve a config that is there already: no command writes a first one off cron yet. Say so to the person in plain
    words and stop the controller's installation there, the file never written by you in its place: they run the hive
    in WSL, where cron is, or go on without a controller (section 8 says what they then do by hand).

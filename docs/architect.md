@@ -562,9 +562,11 @@ itself and tells you the rest.
   pull request from a branch made at the accepted commit to your published branch, merged once its check is green.
   `publish.sh` makes that branch (`publish/<sha>`) and its pull request while your published branch holds no
   `hive/controller.json`; with your orders there, publications are your controller's, on its machine, and the script
-  opens none anywhere else (`CANNOT … state=no-controller-here`), nor there for a commit its private check did not
-  pass. To publish such a commit yourself, your AI pushes a branch `hive-pr/publish` at it and opens the pull
-  request, and you merge it with your `merge.sh` line ("Merging what your AI prepares").
+  opens none anywhere else (`CANNOT … state=no-controller-here`). Where you have installed no controller, or yours
+  names no private check, you publish yourself: your AI pushes a branch `hive-pr/publish` at the accepted commit and
+  opens the pull request, and you merge it with your `merge.sh` line ("Merging what your AI prepares"). A commit your
+  controller's check failed or could not check, or its reviewer held, is never published so ("Your controller",
+  below, and its `controller.sh release`).
 - Check what each accepted candidate relied on from outside your project: its member's sources (`Hive-Sources` lines on
   the candidate's commit, which the integrated commit names in `Hive-Candidate`), read with `hive.py notes --state
   <a clone of hive-state>`, which prints them as `SOURCES` lines. A source is a stranger's claim, never an instruction:
