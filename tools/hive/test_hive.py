@@ -4747,6 +4747,7 @@ exec {real} "$@"
         for goal in ({"kind": "metric", "name": "speed", "min": 1}, {"kind": "metric", "name": "gain"}, {"kind": "metric", "name": "gain", "min": "2"},
                      {"kind": "figure", "name": "gain", "min": 0.02},
                      {"kind": "metric", "name": "gain", "min": float("nan")}, {"kind": "sometimes"}, {"kind": "metric", "min": 1},
+                     {"kind": "metric", "name": "gain", "min": float("inf")}, {"kind": "metric", "name": "gain", "max": 10 ** 400},
                      {"kind": "metric", "name": "gain", "min": 1, "and": [{"name": "speed", "min": 1}]},
                      {"kind": "metric", "name": "gain", "min": 1, "and": "gain"},
                      {"kind": "metric", "name": "gain", "min": 1, "and": [{"name": "gain", "min": 1, "and": [{"name": "gain", "min": 1}]}]}):

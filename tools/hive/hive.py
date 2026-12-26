@@ -1673,11 +1673,12 @@ def waivable(config):
 
 def condition_ok(condition, metrics, nested=True):
     """A condition on one of the judge's figures: {"name": a listed figure, "min": n} or {..., "max": n}; a goal may
-    add others that must hold too: "and": [conditions]."""
+    add others that must hold too: "and": [conditions]. A bound is a finite number, a whole one no larger than a
+    decimal number can be (compared, never converted: a whole number of any length is read without an error)."""
     bounds = [condition.get(k) for k in ("min", "max") if k in condition] if isinstance(condition, dict) else []
     more = condition.get("and", []) if isinstance(condition, dict) else None
     return bool(bounds) and condition.get("name") in metrics \
-        and all(isinstance(b, (int, float)) and not isinstance(b, bool) and math.isfinite(b) for b in bounds) \
+        and all(isinstance(b, (int, float)) and not isinstance(b, bool) and -sys.float_info.max <= b <= sys.float_info.max for b in bounds) \
         and isinstance(more, list) and (not more or nested) and all(condition_ok(c, metrics, nested=False) for c in more)
 
 
