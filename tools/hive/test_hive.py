@@ -42455,10 +42455,10 @@ check_unit() {
                 self.assertEqual((self.tmp / "unit-ran").exists(), "no unit run" not in why)
 
     def test_the_log_keeps_the_first_bytes_of_what_a_call_prints_and_docker_keeps_no_log_of_its_own(self):
-        """What a container prints went to the check's log whole while it ran, bounded only once the unit had ended, and
-        Docker kept a second copy. The log keeps the first LOG_MOST bytes of each call, the rest read and dropped as it
-        comes: the call neither waits nor ends on it, and its exit code stays its own (a unit's call that failed is still
-        no pass). Every container of the check runs with no log of Docker's (--log-driver none), the /out's holder too."""
+        """Of what a container prints, the check's log keeps the first LOG_MOST bytes of each call, as they come; the rest
+        is read and dropped: the call neither waits nor ends on it, and its exit code stays its own (a unit's call that
+        failed is still no pass). Every container of the check runs with no log of Docker's (--log-driver none), the /out's
+        holder too."""
         self.check.write_text(self.check.read_text().replace("LOG_MOST=33554432", "LOG_MOST=65536"))
         log = self.home / ".hive/controller/owner__toy.check-log"
         for more, expected in (({}, (0, "PASS ok\n")), ({"FAKE_UNIT_CODE": "1"}, (2, "CANNOT unit-unchecked\n"))):
@@ -42496,6 +42496,18 @@ check_unit() {
                 self.assertEqual((code, said), (0, "PASS ok\n") if word is None else (2, f"CANNOT {word}\n"), err)
         units = [c[-2] for c in self.docker_calls() if c[:1] == ["run"] and c[-3] == "unit"]
         self.assertEqual(sorted(set(units)), ["lib2", "rstrip"], "each unit checked, the ignored path checked by none")
+
+    def test_a_filled_part_that_reads_its_input_takes_no_unit_from_the_list(self):
+        """check_unit's standard input is none, never the list of the units its caller reads: a command of the filled part
+        that reads its input takes no unit's name from that list, and each unit the range changes is checked."""
+        sh("git", "checkout", "--quiet", "-B", "two", self.accepted, cwd=self.repo)
+        (self.repo / "port/src/lib2.rs").write_text("// another leaf\n")
+        commit = self.commit("two units")
+        self.fill(filled=self.FILLED.replace("check_unit() {\n", "check_unit() {\n  cat > /dev/null\n"))
+        code, word, err = self.run_check(commit, self.published)
+        self.assertEqual((code, word), (0, "PASS ok\n"), err)
+        units = [c[-2] for c in self.docker_calls() if c[:1] == ["run"] and c[-3] == "unit"]
+        self.assertEqual(sorted(units), ["lib2", "rstrip"], "both units run, whatever the filled part read")
 
     def test_what_it_refuses_to_check(self):
         for argv, more, filled, digest, word in (

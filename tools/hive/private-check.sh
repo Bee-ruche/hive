@@ -173,7 +173,7 @@ main() {
     docker_steady || { word CANNOT docker-unsteady; return; }
     fresh || { word CANNOT unit-unchecked; return; }   # (an exchange that cannot be emptied: no unit run on what it held)
     before="$SANDBOX_COUNT" CALL_FAILED=0 TRUSTED_RUNS=0 VERDICT_SAME=0 OUT_UNREAD=0
-    check_unit "$unit" >> "$LOG" 2>&1
+    check_unit "$unit" < /dev/null >> "$LOG" 2>&1   # (its input none: never this loop's own, the units left to check)
     code=$?
     docker_steady || { word CANNOT docker-unsteady; return; }
     bound_log
