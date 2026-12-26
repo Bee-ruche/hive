@@ -525,12 +525,13 @@ case "$role" in
     [ -n "$state" ] && [ -n "$protocol" ] || { echo "stub docker: the refresh has no state or no protocol's tools" >&2; exit 125; }
     script="${6//\"\/hive\/state\"/\"$state\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" ;;
-  # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it; or a clone that
-  # runs on, STUB_CLONE_SLEEP, its process id said.)
+  # (The clone: a .git holding its index written where /work is mounted, as a finished clone holds it, with the files
+  # the fork holds, STUB_CLONE_HOLDS; or a clone that runs on, STUB_CLONE_SLEEP, its process id said.)
   # (The watcher of Docker's disk: one Docker will not start, STUB_DISK_RUN_FAIL.)
   disk) [ -z "${STUB_DISK_RUN_FAIL:-}" ] || { echo "docker: Error response from daemon: Conflict." >&2; exit 125; }; exit 0 ;;
   clone) [ -z "${STUB_CLONE_SLEEP:-}" ] || { echo $$ > "$S/in-clone"; exec sleep "$STUB_CLONE_SLEEP"; }
-         work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"; exit 0 ;;
+         work=$(source_of /work); mkdir -p "$work/.git" && echo "ref: refs/heads/main" > "$work/.git/HEAD" && : > "$work/.git/index"
+         for p in ${STUB_CLONE_HOLDS:-}; do mkdir -p "$(dirname "$work/$p")" && echo "the fork's" > "$work/$p"; done; exit 0 ;;
   opened)
     # (The launcher's own find, played on the clone, as this machine's user in place of the container's; its words and its
     # mounts kept by user, and the modes of .git and of a guarded folder as it leaves them: here one user holds all, and the
@@ -1946,7 +1947,7 @@ STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy
 check "go: check, refresh, setup and next, in that order, their lines passed through, check's login given to the rest" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && printf "%s\n" "$OUT" | grep -qx "LOCAL state $HOME/.hive/state/Bee-ruche/toy" \
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
-   && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=tool " ] \
+   && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=links hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
 STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/toy --login alice
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
@@ -2601,6 +2602,43 @@ check "clone: made in a folder of its own beside the clone's place, by a contain
   'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
    && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls" \
    && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
+# What the fork holds named as an agent's instructions is out of the clone when the clone's command ends, whatever an
+# earlier start recorded of the account's trust, and when setup ends, whatever its tool answered; setup's tool and
+# start's find it back where it was. What the last start keeps in the clone for that trust stays there at setup.
+FORKS="CLAUDE.md src/.claude/settings.json"
+fork_files_out() { [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] && [ "$(cat "$(aside_file CLAUDE.md)")" = "the fork's" ] && [ -f "$(aside_file src/.claude)/settings.json" ]; }
+rm -rf "$CLONE" "$HOME/.hive/aside" "$HOME/.hive/aside-files"
+printf 'STARTED hive/work/toy-0001 at %s\nASIDE off trusted\n' "$BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_CLONE_HOLDS="$FORKS" launch clone --project Bee-ruche/toy --login alice
+check "clone: what the fork holds named as an agent's instructions set aside before the command ends" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE" && [ "$(aside_count)" = 2 ] && fenced_five && fork_files_out && [ ! -e "$PUT_BACK_MARK" ]'
+rm -f "$HOME/.hive/started/Bee-ruche/toy"
+STUB_TOOL_SEES="$FORKS" STUB_TOOL_OUT="$(said "PROJECT Bee-ruche/toy")" launch hive setup --project Bee-ruche/toy --login alice
+check "setup after it: its tool finds them back, and they are out again when it ends" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(grep -c . "$STUB_DIR/tool-saw")" -eq 2 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 2" && [ "$(aside_count)" = 2 ] && fork_files_out'
+STUB_TOOL_SEES="$FORKS" STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $BASE" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start after it: its tool finds them back, and they stay for an account whose trust keeps them" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(grep -c . "$STUB_DIR/tool-saw")" -eq 2 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 2" && [ -z "$(aside_count)" ] && [ -f "$CLONE/CLAUDE.md" ]'
+STUB_TOOL_OUT="$(said "PROJECT Bee-ruche/toy")" launch hive setup --project Bee-ruche/toy --login alice
+check "setup after such a start: they stay in the clone" eval \
+  '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/CLAUDE.md" ] && [ -f "$CLONE/src/.claude/settings.json" ]'
+rm -f "$HOME/.hive/started/Bee-ruche/toy"
+STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch hive setup --project Bee-ruche/toy --login alice
+check "setup in a clone that holds them, none recorded (made by an older launcher): set aside when it ends, its tool's code kept" eval \
+  '[ "$CODE" -eq 3 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL put-back" && [ "$(aside_count)" = 2 ] && fork_files_out'
+rm -rf "$CLONE" "$HOME/.hive/aside" "$HOME/.hive/aside-files"
+STUB_LINKS_FAIL=1 STUB_CLONE_HOLDS="$FORKS" launch clone --project Bee-ruche/toy --login alice
+check "clone: made, and not listed: a stop, and the mark that has the next command set them aside first" eval \
+  'refused 3 "STOP: the clone could not be listed after the clone was made" && [ -f "$CLONE/CLAUDE.md" ] && grep -qx tip "$PUT_BACK_MARK"'
+STUB_TOOL_SEES="$FORKS" STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command after it, one that puts nothing back: set aside before its tool runs" eval \
+  '[ "$CODE" -eq 0 ] && [ ! -s "$STUB_DIR/tool-saw" ] && [ "$(aside_count)" = 2 ] && fork_files_out && [ ! -e "$PUT_BACK_MARK" ]'
+rm -rf "$CLONE" "$HOME/.hive/aside" "$HOME/.hive/aside-files" "$HOME/.hive/set-aside"
+mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $BASE" > "$PUT_BACK_MARK"
+STUB_CLONE_HOLDS="$FORKS" launch clone --project Bee-ruche/toy --login alice
+check "clone where the mark of an earlier command stands: the mark left as it is for the next hive or sandbox command, and said" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL clone-unsettled: " && [ -z "$(aside_count)" ] && grep -qx "made $BASE" "$PUT_BACK_MARK"'
+rm -f "$PUT_BACK_MARK"
 # A half-made folder, beside the clone's place (a clone stopped as it was made, its launcher killed with no trap run) or
 # at it (an older launcher's clone stopped in place, with no index): never used, never removed by the launcher; one line
 # says plainly that the user removes it. An empty folder left beside: taken away, and the clone made.

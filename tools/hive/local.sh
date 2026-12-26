@@ -2555,12 +2555,13 @@ guarded_kept() {  # after git_kept, whose reading it takes: the root's guarded f
 # the clone at any depth, the root included, is set aside whenever the assistant may read the clone: the assistant reads
 # the task's files by their path, and a coding tool loads such a file from the folder of a file it reads.
 # - The tip's own are moved out of the clone, to ~/.hive/aside-files/<owner>/<name>/<n>/<k>, numbered (path and place kept in
-#   ASIDE_RECORD), after start, after submit and after each command in the sandbox. They are put back (put_back) for
-#   setup, start and submit, which take the work tree as the tip holds it, for as long as that command runs; put back,
-#   they are set aside again as the launcher leaves, whatever happened (leave), or, if it was killed with no trap run,
-#   by the next command on the clone, first (PUT_BACK_MARK, pending_aside). A command in the sandbox sees them read-only
-#   at their paths, from where they were set aside, and they stay there; the few a mount cannot show stay aside, never
-#   put back for it: the command runs without them, and one line says so (sandbox_view, sandbox_shown).
+#   ASIDE_RECORD), once the clone is made, after setup, start and submit, and after each command in the sandbox. They are
+#   put back (put_back) for setup, start and submit, which take the work tree as the tip holds it, for as long as that
+#   command runs; put back, they are set aside again as the launcher leaves, whatever happened (leave), or, if it was
+#   killed with no trap run, by the next command on the clone, first (PUT_BACK_MARK, pending_aside). A command in the
+#   sandbox sees them read-only at their paths, from where they were set aside, and they stay there; the few a mount
+#   cannot show stay aside, never put back for it: the command runs without them, and one line says so (sandbox_view,
+#   sandbox_shown).
 # - What a command in the sandbox made, or changed of the tip's, goes out of the clone, below
 #   ~/.hive/made-in-sandbox/<owner>/<name>/<n>/, at the same path: left in the clone under another name, submit would
 #   take it as a new file of a folder the task names. (A link it holds was held by links_left to stay inside the clone,
@@ -2801,7 +2802,7 @@ stale_placeholders() {  # what a sandbox command killed with no trap run left of
   rm -rf "$HIVE/staged/$OWNER/$NAME"
 }
 aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds named as an agent's instructions set aside: as the
-  # tip's (tip: after setup, start and submit, when nothing ran in the clone since they were put back), or as the tip's
+  # tip's (tip: once the clone is made, after setup, start and submit, when nothing ran in the clone since), or as the tip's
   # only if it holds the tip's bytes (made: where a command in the sandbox may have run)
   # Where a command in the sandbox may have run and the record of the start stands (a command that was stopped: links_left
   # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss, what
@@ -2845,7 +2846,8 @@ aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds 
 # project's file: hive.py worker_trust) and, for a trusted member, the user's own word (--trusted <owner/name>, the
 # project --project names, which only the trusted line of docs/join.md asks for, on a start of its own: never through
 # do); the owner's own project needs none. Kept in the start's record (« ASIDE off <level> »), which every later command on the
-# clone reads, until the next start. What a command in the sandbox makes or changes goes out of the clone all the same.
+# clone reads, until the task ends (ENDED takes its place) or the next start. What a command in the sandbox makes or changes
+# goes out of the clone all the same.
 aside_off_recorded() {
   ASIDE_OFF=""
   if [ -f "$STARTED" ] && [ ! -L "$STARTED" ] && grep -Eqx 'ASIDE off (owner|trusted)' "$STARTED"; then ASIDE_OFF=1; fi
@@ -3624,10 +3626,22 @@ case "$COMMAND" in
     "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1; CLONER=""
     [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
     [ ! -d "$CLONE" ] || rmdir "$CLONE" 2>/dev/null
+    # What the fork holds named as an agent's instructions is set aside before the assistant reads the clone, as the tip's
+    # own: setup and start put it back. Whatever an earlier start recorded: whether the user trusts the project is decided
+    # at « start » (ASIDE_OFF). The mark is written first: a launcher stopped before they are all out leaves it, and
+    # the next hive or sandbox command sets them aside before anything else (pending_aside), as it does where the mark of
+    # an earlier command still stands (LOCAL clone-unsettled), which is left to it.
+    settling=""
+    if [ ! -e "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ]; then
+      put_back_mark tip || die "the mark of a clone just made could not be written under $HIVE: run the command again"
+      settling=1
+    fi
     mv "$CLONING" "$CLONE" 2>/dev/null && [ ! -e "$CLONE/${CLONING##*/}" ] \
-      || die "the clone could not be put in its place ($CLONE): run the command again; if it fails again, tell the user"
+      || { [ -z "$settling" ] || rm -f "$PUT_BACK_MARK"
+           die "the clone could not be put in its place ($CLONE): run the command again; if it fails again, tell the user"; }
     CLONING=""
     say "LOCAL clone $CLONE"
+    [ -z "$settling" ] || aside_now "after the clone was made" tip
     ;;
   needs)
     # What the project needs of a worker's machine, read by the tool in its container, through the gate: the
@@ -3779,6 +3793,8 @@ case "$COMMAND" in
         exit "$code"
       fi
       rm -f "$out"
+      # (After setup, whatever the clone holds, a clone made by an older launcher included.)
+      [ "$SUB" != setup ] || aside_now "after setup" tip
       [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit" tip
       exit "$code"
     fi
