@@ -655,6 +655,23 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual((code, report.get("fault")), (2, "tip"), report)
         self.assertIn("its answer is not the library's", report["reason"])
 
+    def test_a_compiler_ended_otherwise_than_by_its_own_refusal_fails_the_build(self):
+        """A mutant is stillborn, and the sanitizers are given up, only where the compiler itself refused what it was given
+        (its status 1). A compiler ended otherwise, here by a kill, on a mutant's file and then on the sanitizers' build, is
+        the machine's: the build fails, on the tip's side, and no count is made without what it did not build."""
+        real = shutil.which("gcc")
+        for folder, word, what in (("kills-a-mutant", "-iquote", "the build of mutant"),
+                                   ("kills-the-sanitizers", "-fsanitize=address,undefined", "the library's build with its sanitizers")):
+            with self.subTest(what):
+                (self.tmp / folder).mkdir()
+                (self.tmp / folder / "gcc").write_text(f'#!/bin/sh\ncase " $* " in *" {word} "*) kill -KILL $$ ;; esac\nexec {real} "$@"\n')
+                os.chmod(self.tmp / folder / "gcc", 0o755)
+                with mock.patch.dict(os.environ, {"PATH": f"{self.tmp / folder}{os.pathsep}{os.environ['PATH']}"}):
+                    code, report = self.judge(itself=True)
+                self.assertEqual((code, report.get("fault")), (2, "tip"), report)
+                self.assertIn(what, report["reason"])
+                self.assertIn(": the compiler ended with status 137, which is no refusal of its own", report["reason"])
+
     def test_a_larger_library_is_measured_the_same(self):
         """The library with eight more copies of its code, each copy's functions renamed and never called: its coverage's
         counters are far larger than an answer, and the figures of the code the cases run are the toy's own."""

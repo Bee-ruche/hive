@@ -37,10 +37,24 @@ others() {
     done < "$PLAN/library"
 }
 
+refused() {
+    # refused STATUS WHAT: a compiler that ended with STATUS on WHAT refused it only where STATUS is 1, a compiler's own
+    # status for an error in what it compiles. Any other end (a signal, a compiler that could not run) is the machine's:
+    # the build fails, and nothing is said stillborn, nor played without its sanitizers, for it.
+    [ "$1" = 1 ] || { echo "$2: the compiler ended with status $1, which is no refusal of its own: the build fails" >&2; exit 3; }
+}
+
+memory_ends() {
+    # How many processes the container's memory bound has ended so far, where its count can be read (tests_run.c reads
+    # the same): nothing where it cannot.
+    [ ! -r /sys/fs/cgroup/memory.events ] || awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events
+}
+
 mutant() {
     # One mutant: its file rewritten at one place, compiled where the file's own folder holds nothing else (so that
     # its own includes come from the tip's folder, -iquote), linked with the library's other objects. A mutant that
-    # does not compile or link is stillborn: said by a file of its own, never played.
+    # does not compile or link is stillborn: said by a file of its own, never played. Stillborn only where the compiler
+    # refused it (refused).
     id=$1 k=$2 off=$3 len=$4 rep=$5
     file=$(sed -n "$((k + 1))p" "$PLAN/library")
     work="$OUT/w/$id"
@@ -50,6 +64,7 @@ mutant() {
         && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work/m.o" "$OUT/steps.o" -o "$OUT/m/$id" > /dev/null 2>&1; then
         :
     else
+        refused $? "the build of mutant $id"
         rm -f "$OUT/m/$id"
         : > "$OUT/m/$id.stillborn"
     fi
@@ -59,22 +74,22 @@ mutant() {
 sanitized() {
     # The library and the driver built with AddressSanitizer and UndefinedBehaviorSanitizer, for the candidate's case
     # alone: a case on which they report is refused. A library that cannot be built so is played without them (said by
-    # sanitized.none), never refused for it.
+    # sanitized.none), never refused for it. Its status is that of the compiler that failed (build reads it: refused).
     mkdir -p "$OUT/a" "$OUT/ad"
     SANITIZERS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
     n=0
     while IFS= read -r file; do
-        (cd "$SRC" && gcc $FLAGS $SANITIZERS -c "$file" -o "$OUT/ad/$n.o") || return 1
+        (cd "$SRC" && gcc $FLAGS $SANITIZERS -c "$file" -o "$OUT/ad/$n.o") || return $?
         n=$((n + 1))
     done < "$PLAN/driver"
     n=0
     while IFS= read -r file; do
-        (cd "$SRC" && gcc $FLAGS $SANITIZERS -fsanitize-coverage=trace-pc -c "$file" -o "$OUT/a/$n.o") || return 1
+        (cd "$SRC" && gcc $FLAGS $SANITIZERS -fsanitize-coverage=trace-pc -c "$file" -o "$OUT/a/$n.o") || return $?
         n=$((n + 1))
     done < "$PLAN/library"
     # (its own step budget, four times the library's: the sanitizers' checks may add blocks of their own)
-    gcc -O0 -DBEE_STEPS="$((STEPS * 4))" -c "$KIND/tests_steps.c" -o "$OUT/steps4.o" || return 1
-    gcc $SANITIZERS "$OUT"/ad/*.o "$OUT"/a/*.o "$OUT/steps4.o" -o "$OUT/sanitized" || return 1
+    gcc -O0 -DBEE_STEPS="$((STEPS * 4))" -c "$KIND/tests_steps.c" -o "$OUT/steps4.o" || return $?
+    gcc $SANITIZERS "$OUT"/ad/*.o "$OUT"/a/*.o "$OUT/steps4.o" -o "$OUT/sanitized" || return $?
 }
 
 reported() {
@@ -126,6 +141,7 @@ build() {
     # Every compiler of this build is told the same date, the first second of 2000, whatever the day of the judgement:
     # __DATE__ and __TIME__ say it in the library, in its sanitizers' build, in the mutants and in the references alike.
     export SOURCE_DATE_EPOCH=946684800
+    ENDS=$(memory_ends)
     FLAGS=$(flags "$SRC")
     mkdir -p "$OUT/d" "$OUT/l" "$OUT/p" "$OUT/m" "$OUT/w"
     gcc -O2 -Wall -o "$OUT/runner" "$KIND/tests_run.c"
@@ -155,7 +171,10 @@ build() {
         : > "$OUT/built"
         return 0
     fi
-    if ! sanitized > /dev/null 2>&1; then
+    if sanitized > /dev/null 2>&1; then
+        :
+    else
+        refused $? "the library's build with its sanitizers"
         rm -f "$OUT/sanitized"
         : > "$OUT/sanitized.none"
     fi
@@ -177,6 +196,9 @@ build() {
         [ -e "$OUT/w/shard$shard.done" ] || { echo "a shard of the mutants' build did not end" >&2; exit 3; }
         shard=$((shard + 1))
     done
+    # A compiler the memory bound ended says nothing of what it was given: where the container's count of such ends grew
+    # during this build, no mutant is believed stillborn and the sanitizers are not given up: the build fails.
+    [ "$(memory_ends)" = "$ENDS" ] || { echo "the memory bound ended a process of the build: nothing it left is read" >&2; exit 3; }
     rm -rf "$OUT/w"
     : > "$OUT/built"
 }
