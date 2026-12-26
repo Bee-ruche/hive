@@ -226,7 +226,7 @@ refused for it:
 
 | What happens | Where | What the judge says |
 | --- | --- | --- |
-| the address does not answer, or not in ten minutes | image step | `the data could not be fetched` |
+| the address does not answer, not in ten minutes, or sends to another one: it must answer directly, as the judge refuses a redirect | image step | `the data could not be fetched` |
 | what was fetched has another size or fingerprint | image step | `what was fetched: not the N bytes whose SHA-256 the manifest gives` |
 | the archive holds no such member, or the member is other data | image step | `the archive fetched does not hold the data`, `the data fetched: not the N bytes…` |
 | the image step did not run on this machine | judging | `the project's data is fetched at the image step (--image-only), which has not run on this machine` |

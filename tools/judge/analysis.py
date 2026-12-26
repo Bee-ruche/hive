@@ -152,6 +152,8 @@ def sections(text):
         if len(chunks) == 6 and SECTION_COLUMNS.fullmatch(" ".join(chunks[1:])):
             number, _, name = chunks[0].strip().partition(" ")
             names.add(name.strip() if number.isdigit() else chunks[0].strip())  # (a row cut by its own name: said, never dropped)
+        elif line_text.split(None, 1)[:1] and line_text.split(None, 1)[0].isdigit():
+            names.add(line_text.strip())  # (a numbered row without the five columns: an unusual section, never dropped)
     return names
 
 

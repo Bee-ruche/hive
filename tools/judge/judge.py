@@ -973,7 +973,8 @@ def judged(args, parser, beginning):
         suspects.sort(key=lambda s: SEVERITY.index(s["type"]) if s["type"] in SEVERITY else len(SEVERITY))
         omitted, suspects = max(0, len(suspects) - SUSPICIOUS_MAX), suspects[:SUSPICIOUS_MAX]
         for s in suspects:
-            log(f"suspicious construct: {plain(s['detail'], 300)}" + (f"; where: {plain(s['where'], 600)}" if "where" in s else ""))
+            # (twice the bounds analysis.py cut them to: plain at most doubles a text, and keeps its end; the head names the construct)
+            log(f"suspicious construct: {plain(s['detail'], 600)}" + (f"; where: {plain(s['where'], 1200)}" if "where" in s else ""))
 
         # The seed is drawn now, after compilation: nothing that was compiled knows it.
         seed = bytes.fromhex(args.seed) if args.seed else secrets.token_bytes(16)
@@ -1065,7 +1066,7 @@ def judged(args, parser, beginning):
             "machine": stats.description_machine(),
             "method": {
                 "retained_value": "median of the repetitions",
-                "gain": "median(B)/median(A) - 1 (higher); 1 - median(B)/median(A) (lower); positive = better",
+                "gain": "(B - A) / |A| (higher); (A - B) / |A| (lower), A and B the medians; positive = better",
                 "beyond_noise": f"sign test on the interleaved pairs, as in ab.py (k = {stats.sign_threshold(args.repetitions)} of {args.repetitions})",
                 "stopwatch": ("processor time (user + system) of the process that runs a scenario, read by the "
                               "common judge's chrono launcher with wait4; one execution per scenario and per repetition, "

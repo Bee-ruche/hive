@@ -203,7 +203,9 @@ a fixed metric that no scenario returns, read on verification alone, is named in
 `verification_only` in `metrics` and never `beyond_noise` nor `degradation_beyond_noise`: its value is the same at
 every repetition (unless the plugin declares it exact: "Exact figures", below). Such a figure, not declared exact, thus
 never gives `worse_<figure>` 1 (it once could, its one value copied into every repetition): a project that guards it
-with a requirement such as `worse_<figure>` at most 0 declares it EXACT, or has a scenario return it.
+with a requirement such as `worse_<figure>` at most 0 declares it EXACT, or has a scenario return it. A measured
+figure missing at some repetitions and not at others is a failure to judge for the tip and a refusal for the candidate: a
+plugin gives a figure at every repetition or at none.
 
 **State kept from one case to the next.** When the harness plays a scripted sequence of cases in one process (games,
 sessions, a list of inputs), a candidate that keeps state from one case to the next (a static, a cache, a counter) can give

@@ -260,7 +260,9 @@ class TestAnalyse(unittest.TestCase):
                 self.assertEqual([(s["type"], s["detail"].split(":")[0]) for s in analysis.analyse(surveys(), one_more, {}, {}, prefixes=("rle_",))],
                                  [("section", name)])
                 self.assertEqual(analysis.analyse(one_more, one_more, {}, {}, prefixes=("rle_",)), [])
-        self.assertEqual(analysis.sections(self.with_section("x\nfoo")["sections"]), {".text", "foo"}, "a name that breaks its row is said too")
+        self.assertEqual(analysis.sections(self.with_section("x\nfoo")["sections"]), {".text", "1 x", "foo"}, "a name that breaks its row is said too")
+        odd = surveys(sections=SECTIONS_A + "  1 .data         00000008  0000000000000000\n")
+        self.assertEqual([s["type"] for s in analysis.analyse(surveys(), odd, {}, {}, prefixes=("rle_",))], ["section"], "a row without its columns")
 
     def test_source(self):
         b = {"rle.c": "    __asm__ volatile(\"\");\n#include <time.h>\n    int ordinaire = 1;\n"}
@@ -2866,6 +2868,13 @@ class TestExactThroughTheJudge(unittest.TestCase):
             self.judged(self.toy("suspect"))
         self.assertEqual([line for line in said if "octocat" in line or "x.example" in line],
                          ["suspicious construct: a judge: b @ octocat; where: .text+0x1 (c : :d hxxps://x.example)"])
+        # the longest detail and « where » analysis.py gives, each character doubled once shown: the head is there still
+        found, said = {"type": "bytes", "detail": "syscall: " + "@" * 291, "where": ".text+0x1 " + ":" * 590}, []
+        with mock.patch.object(judge, "analysed", return_value=[found]), mock.patch.object(judge, "log", side_effect=said.append):
+            self.judged(self.toy("padded"))
+        shown = [line for line in said if line.startswith("suspicious construct: ")]
+        self.assertEqual(len(shown), 1, shown)
+        self.assertRegex(shown[0], r"^suspicious construct: syscall: (@ )+; where: \.text\+0x1 (: )+:$")
 
     @staticmethod
     def table(report_):
