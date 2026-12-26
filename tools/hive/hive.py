@@ -10333,19 +10333,38 @@ def closed_needs(planned, closed, done):
     again), and a line that needs it, or needs a line that does, is never published. `closed`: the ids of the tasks
     closed and not done; `done`: those done, which are never followed further, and a closed task that is done is
     done. A published task that is not closed is not followed either: it may yet be done (the deal does not read
-    `needs`). Walked without recursion; an id that names nothing is no closed task."""
+    `needs`). Walked without recursion; an id that names nothing is no closed task.
+
+    The task a line is given is the one a walk of its needs meets first, level by level, each line's needs in their
+    order: the nearest, and among those as near, the one reached through the needs named first. Each line and each
+    need is read a fixed number of times, however long the chains: the steps from an id to the nearest closed task
+    are counted once for all the lines, outward from the closed tasks (`steps`), and an id then takes the task of the
+    first of its needs that is one step nearer (`leads`)."""
+    needing, steps, order = {}, {}, []  # (order: each id that leads to a closed task, the nearest first)
+    for line_id, task in planned.items():
+        for other in task.get("needs") or ():
+            needing.setdefault(other, []).append(line_id)
+            if other not in steps and other in closed and other not in done:
+                steps[other] = 0
+                order.append(other)
+    for other in order:  # (the list grows as it is read: a line that needs this id is one step further, unless nearer already)
+        for line_id in needing.get(other, ()):
+            if line_id not in steps and line_id not in done and line_id not in closed:
+                steps[line_id] = steps[other] + 1
+                order.append(line_id)
+    leads = {}
+
+    def nearest(needs):  # (the closed task the first of these needs that is nearest leads to; None when none leads to any)
+        least = min((steps[other] for other in needs if other in steps), default=None)
+        return None if least is None else next(leads[other] for other in needs if steps.get(other) == least)
+
+    for other in order:
+        leads[other] = other if steps[other] == 0 else nearest((planned.get(other) or {}).get("needs") or ())
     found = {}
     for line_id, task in planned.items():
-        seen, todo = set(), list(task.get("needs") or ())
-        while todo:
-            other = todo.pop(0)
-            if other in seen or other in done:
-                continue
-            seen.add(other)
-            if other in closed:
-                found[line_id] = other
-                break
-            todo.extend((planned.get(other) or {}).get("needs") or ())
+        reached = nearest(task.get("needs") or ())
+        if reached is not None:
+            found[line_id] = reached
     return found
 
 
@@ -11406,6 +11425,7 @@ LEDGER_FILE = "ledger.jsonl"  # the ledger, at the root of a project's branch hi
 UNREAD_BECAUSE = ("unreachable", "no_state", "unfetched", "heavy", "settings", "ledger", "tasks")  # why a project was not read
 NO_WORD = "(none)"  # a task's size or kind the tally could not read (no word of a tasks file is spelt so: plain_word)
 HEALTH_FILES_MOST = 2000  # the most entries all the tasks of one project may name in their files, for health to count them (rivals_of)
+HEALTH_BACKLOG_MOST = 20000  # the most lines not published one project's backlog may hold, for health to forecast from them (forecast reads each)
 HEALTH_ACCOUNTS_MOST = MEMBERS_NAMED_MOST  # the most accounts a project's file may name in members.only and members.banned together, for health (barred)
 ID_CHARS = 64  # the longest project name or task id health prints
 # The only variables of the machine's that the gits of « health » see (anonymous): where programs are, the language,
@@ -11667,7 +11687,8 @@ def health(projects, read, instant):
     A project whose name, or a task's id, is longer than ID_CHARS, whose file names more than HEALTH_ACCOUNTS_MOST
     accounts in members.only and members.banned, or whose tasks name more than HEALTH_FILES_MOST entries in their
     files, is not read: the tally's cost grows with the square of those entries (rivals_of), and the count of active
-    members with the accounts named times the members (barred). No project holds up the others."""
+    members with the accounts named times the members (barred). Nor is one whose backlog holds more than
+    HEALTH_BACKLOG_MOST lines not published, which the forecast would read one by one. No project holds up the others."""
     summaries, unread = [], []
     for repository in projects:
         try:
@@ -11676,6 +11697,8 @@ def health(projects, read, instant):
             if len(config["project"]) > ID_CHARS or len(members.get("only") or ()) + len(members.get("banned") or ()) > HEALTH_ACCOUNTS_MOST:
                 raise Unread("settings")
             if any(len(task_id) > ID_CHARS for task_id in tasks) or sum(len(task["files"]) for task in tasks.values()) > HEALTH_FILES_MOST:
+                raise Unread("tasks")
+            if more and more[0] is not None and len(more[0]) > HEALTH_BACKLOG_MOST:
                 raise Unread("tasks")
             try:
                 active = active_members(ledger, instant, config)

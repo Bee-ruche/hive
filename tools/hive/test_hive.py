@@ -20162,6 +20162,38 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(hive.closed_needs(planned, {"c"}, {"c"}), {}, "a task closed once done is done")
         self.assertEqual(hive.closed_needs(planned, set(), set()), {}, "and a cycle ends")
 
+    def test_closed_needs_names_the_task_a_walk_level_by_level_meets_first(self):
+        """Chains worked out by hand. The nearest closed task is named, and among those as near the one reached through
+        the needs named first; a task done is followed no further, a closed task that is a line too ends the walk, a
+        cycle with a way out leads there and one with none leads nowhere."""
+        planned = {
+            "a": {"needs": ["b", "c2"]}, "b": {"needs": ["c1"]},  # (a: c2 at one step, before c1 at two through b)
+            "d": {"needs": ["e", "f"]}, "e": {"needs": ["c1"]}, "f": {"needs": ["c2"]},  # (d: both at two steps, e is named first)
+            "g": {"needs": ["h", "i"]}, "h": {"needs": ["j"]}, "i": {"needs": ["j", "c2"]}, "j": {"needs": ["c1"]},  # (g: c2 through i, at two)
+            "k": {"needs": ["l"]}, "l": {"needs": ["k", "c1"]},  # (a cycle with a way out)
+            "m": {"needs": ["n"]}, "n": {"needs": ["m"]}, "v": {"needs": ["v"]},  # (cycles with none)
+            "q": {"needs": ["r"]}, "r": {"needs": ["c1"]},  # (r is done: q follows it no further; r's own needs are read all the same)
+            "s": {"needs": ["c3"]},  # (c3 is closed and done: done)
+            "t": {"needs": ["u"]}, "u": {"needs": ["c1"]},  # (u is closed: t stops there)
+            "w": {"needs": ["nothing", "left-open", "x"]}, "x": {"needs": ["c2"]},
+            "y2": {"needs": ["y1"]}, "y1": {"needs": ["y0"]}, "y0": {"needs": ["c1"]}}
+        self.assertEqual(hive.closed_needs(planned, {"c1", "c2", "c3", "u"}, {"c3", "r"}),
+                         {"a": "c2", "b": "c1", "d": "c1", "e": "c1", "f": "c2", "g": "c2", "h": "c1", "i": "c2", "j": "c1", "k": "c1", "l": "c1",
+                          "r": "c1", "t": "u", "u": "c1", "w": "c2", "x": "c2", "y2": "c1", "y1": "c1", "y0": "c1"})
+
+    def test_closed_needs_reads_a_chain_of_lines_once(self):
+        """A backlog whose every line needs the one before, down to a closed task: each line is read once, not once more
+        for every line that leads to it."""
+        class Counted(dict):
+            reads = 0
+
+            def get(self, key, default=None):
+                Counted.reads += 1
+                return super().get(key, default)
+        planned = Counted({f"t{n}": {"needs": [f"t{n - 1}"]} for n in range(1, 2001)})
+        self.assertEqual(hive.closed_needs(planned, {"t0"}, set()), dict.fromkeys(planned, "t0"))
+        self.assertLessEqual(Counted.reads, 2 * len(planned), "the lines are read a fixed number of times, however long the chain")
+
     def test_a_project_that_starves_says_so(self):
         proposal, said = self.cut(done=["toy-0001", "toy-0002", "toy-0004", "toy-0005"])
         self.assertEqual((said["left"], said["short"], said["starving"], proposal), (0, 3, True, self.published))
@@ -22998,6 +23030,19 @@ class TestHealth(unittest.TestCase):
                          "more accounts named than health counts members against (barred)")
         self.assertEqual([p["repository"] for p in said["projects"]], ["o/most", "o/fine", "o/accounts"])
         self.assertEqual(said["projects"][0]["tasks"]["open"], hive.HEALTH_FILES_MOST)
+
+    def test_a_project_whose_backlog_is_longer_than_health_forecasts_from_is_not_read(self):
+        """A backlog of more than HEALTH_BACKLOG_MOST lines not published: the project is not read (« tasks »), before any
+        forecast is made of it; one of that many lines, and one whose backlog could not be read, are read."""
+        ledger, instant = hive.Ledger(self.tmp.name), hive.parse_iso(self.at("20:00:00"))
+        config, tasks = {"project": "toy", "members": {"active_days": 30, "only": None, "banned": []}}, {"t-0001": {"id": "t-0001", "title": "t", "files": ["f.c"]}}
+        planned = lambda count: {f"p-{i:05d}": {"id": f"p-{i:05d}", "title": "t", "files": ["g.c"]} for i in range(count)}  # noqa: E731
+        backlogs = {"o/most": planned(hive.HEALTH_BACKLOG_MOST), "o/more": planned(hive.HEALTH_BACKLOG_MOST + 1), "o/unread": None}
+        with mock.patch.object(hive, "forecast", return_value=None) as forecast:
+            said = hive.health(list(backlogs), lambda repository: (config, tasks, ledger, "a" * 40, "b" * 40, backlogs[repository], None, None), instant)
+        self.assertEqual(said["unread"], [{"repository": "o/more", "because": "tasks"}])
+        self.assertEqual([p["repository"] for p in said["projects"]], ["o/most", "o/unread"])
+        self.assertEqual([call.args[5] for call in forecast.call_args_list], [backlogs["o/most"], None], "no forecast of the longer one")
 
     def test_the_report_holds_numbers_and_ids_alone(self):
         summary = self.summary(*self.lines())
