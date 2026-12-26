@@ -511,7 +511,8 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
     token="" why="curl is not on this machine's PATH: it asks GitHub which account this machine's git pushes as"
   fi
   if [ -n "$token" ]; then
-    answer=$(mktemp "${TMPDIR:-/tmp}/hive-user.XXXXXX") || { token=""; die "no room for a temporary file"; }
+    # (GitHub's answer, read back below, in a file of the launcher's own under ~/.hive, as fork_weight keeps its own.)
+    answer=$(mktemp "$HIVE/.user.XXXXXX") || { token=""; die "no room under $HIVE"; }
     LOGIN_ANSWER="$answer"
     # (The header on curl's standard input, never in its arguments; no ~/.curlrc read; https only, no redirect; no
     # proxy and no certificates of the caller's environment, which could see the token: NET_OWN.)
@@ -1077,14 +1078,14 @@ esac
 # login nor repository is, so that a project's own lock, whatever its name, is never one of them; never a link; a
 # launcher running now has younger ones).
 find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
-  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' -o -name '.weight.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
+  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' -o -name '.weight.*' -o -name '.user.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
 find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
 [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
 # (And the folders of the commands within runs, and those git was asked its credential from: found_login, git_token.)
 find "$HIVE_REAL" -maxdepth 1 -type d \( -name '.within.*' -o -name '.ask.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
-# (And found_login's, in the temporary folder: GitHub's answer about the account, and the folder an older launcher
-# asked git from, older than a day; another account's there, if any, stays, as rm leaves it.)
+# (And an older launcher's found_login's, in the temporary folder: GitHub's answer about the account, and the folder
+# git was asked from, older than a day; another account's there, if any, stays, as rm leaves it.)
 find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
 WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || WITHIN_RUN=""  # (within, within_stop)
 true

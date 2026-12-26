@@ -2588,8 +2588,8 @@ check "the login read from git's credential and asked of GitHub: no --login need
 check "the token: sent on curl's standard input, never in an argument, an output, a log or a file, its temporaries removed" eval \
   '[ "$(cat "$STUB_DIR/curl-token")" = "$TOKEN" ] && ! grep -q "$TOKEN" "$STUB_DIR/curl-args" "$T/git.log" "$STUB_DIR/calls" \
    && ! printf "%s%s" "$OUT" "$ERR" | grep -q "$TOKEN" && [ -z "$(grep -rl "$TOKEN" "$HOME/.hive" "$T/tmpd" 2>/dev/null)" ] \
-   && [ -z "$(ls -A "$T/tmpd")" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.ask\.")" ] \
-   && grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o $T/tmpd/hive-user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"'
+   && [ -z "$(ls -A "$T/tmpd")" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.ask\.\|^\.user\.")" ] \
+   && grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o $HOME/.hive/\.user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"'
 # git is asked from a folder of the launcher's own under ~/.hive, the folder above it, as it resolves, its ceiling:
 # git stops below a ceiling, never at the folder it starts in, so that folder as its own ceiling would stop nothing.
 check "git asked for its credential from a folder of its own under ~/.hive, the folder above it git's ceiling" eval \
@@ -2598,9 +2598,9 @@ check "git asked for its credential from a folder of its own under ~/.hive, the 
 : > "$STUB_DIR/curl-args"
 TMPDIR="$T/tmpd" STUB_UNAME=MINGW64_NT-10.0-26100 STUB_CYGPATH_MARK=1 launch check --project Bee-ruche/toy
 check "on Windows, curl given the answer's place in Windows' form (the launcher turns Git Bash's conversion off: curl.exe wrote nothing, the real smoke)" \
-  grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o W:$T/tmpd/hive-user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"
+  grep -qx -- "-q -sS --noproxy \* --proto =https --max-redirs 0 --connect-timeout 10 --max-time 20 --max-filesize 65536 -o W:$HOME/.hive/\.user\.[A-Za-z0-9]* -w %{http_code} --config -" "$STUB_DIR/curl-args"
 check "on Windows, git given its ceiling in Windows' form too" eval '[ "$(sed -n 1p "$T/git.asked")" = "W:$(cd -P "$HOME/.hive" && pwd -P)" ]'
-rm -f "$T/tmpd"/hive-user.*
+rm -f "$HOME/.hive"/.user.*
 # The token traced by nothing, in no program's environment: bash -x, bash -v, SHELLOPTS (xtrace, verbose, allexport),
 # bash -a, and given to no function exported under a program's name.
 leaked=""; rm -f "$STUB_DIR/env-token"
@@ -2643,7 +2643,7 @@ rmdir "$HOME/bin"
 # says when it runs, the launcher is stopped, then the stub's sleep, so that the launcher goes on to its trap.
 stopped_while() {  # <the stub's knob> <its marker> <the temporary that must be there then> [<the folder it lies in>]
   local pid i where="${4:-$T/tmpd2}"
-  rm -rf "$T/tmpd2" "$HOME/.hive"/.ask.*; mkdir -p "$T/tmpd2"; rm -f "$STUB_DIR/$2"
+  rm -rf "$T/tmpd2" "$HOME/.hive"/.ask.* "$HOME/.hive"/.user.*; mkdir -p "$T/tmpd2"; rm -f "$STUB_DIR/$2"
   (cd "$T/desk" && exec env PATH="$BASE_PATH" TMPDIR="$T/tmpd2" "$1=1" bash "$LAUNCHER" check --project Bee-ruche/toy < /dev/null > /dev/null 2>&1) &
   pid=$!
   for i in $(seq 150); do [ -s "$STUB_DIR/$2" ] && break; sleep 0.2; done
@@ -2654,7 +2654,7 @@ stopped_while() {  # <the stub's knob> <its marker> <the temporary that must be 
   wait "$pid"
   [ -z "$(ls -A "$T/tmpd2")" ] && ! ls -A "$where" | grep -q "^$3"
 }
-check "found_login's answer removed when the launcher is stopped while GitHub is asked" stopped_while STUB_API_SLOW in-curl hive-user.
+check "found_login's answer removed when the launcher is stopped while GitHub is asked" stopped_while STUB_API_SLOW in-curl '\.user\.' "$HOME/.hive"
 check "found_login's folder removed when the launcher is stopped while git is asked for its credential" stopped_while STUB_CRED_SLOW in-cred '\.ask\.' "$HOME/.hive"
 check "git asked for its credential asking nothing (no terminal, no askpass, no window)" \
   grep -q -- "-c core.askPass= -c credential.interactive=never credential fill" "$T/git.log"
@@ -2778,8 +2778,8 @@ for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-r
 done
 mkdir -p "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1" \
   "$HOME/.hive/.ask.old1"
-touch "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
-touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
+touch "$HOME/.hive/.out.old1" "$HOME/.hive/.user.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/.out.young1"
+touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.user.old1" "$HOME/.hive/.links.old1.tip" "$HOME/.hive/push/.context.old1" "$HOME/.hive/locks/Bee-ruche/+toy.old1" \
   "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1" "$HOME/.hive/.ask.old1"
 # (Of a process of another account's, kill -0 says « not permitted »: 999997 as ps cannot see it, /proc mounted hidepid,
 # and 999998 as ps sees it.)
@@ -2793,7 +2793,7 @@ check "a clone's, a state's and a disk watcher's container a killed launcher lef
 check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
   '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
-  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.ask.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
+  '[ ! -e "$HOME/.hive/.within.old1" ] && [ ! -e "$HOME/.hive/.ask.old1" ] && [ ! -e "$HOME/.hive/.out.old1" ] && [ ! -e "$HOME/.hive/.user.old1" ] && [ ! -e "$HOME/.hive/.links.old1.tip" ] && [ ! -e "$HOME/.hive/push/.context.old1" ] \
    && [ ! -e "$HOME/.hive/locks/Bee-ruche/+toy.old1" ] && [ ! -e "$HOME/.hive/locks/+builder.old1" ] && [ -e "$HOME/.hive/.out.young1" ] \
    && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
 rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"
