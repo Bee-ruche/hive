@@ -842,9 +842,10 @@ workers read its settings and its state the same way.
 
 ## The repository's settings
 
-**With one typed yes.** `tools/hive/settings.sh <owner/name>` sets them all with the person's own gh, signed in as an
-admin of the repository; the person runs it in their own terminal (it refuses with none, so that no schedule and no plain shell of an AI sets
-anything by mistake; a yes an AI relays is not the person's), reads what it will set and types `yes`:
+**With one typed yes.** `tools/hive/settings.sh <owner/name>` sets those it can, and reads the rest, with the
+person's own gh, signed in as an admin of the repository; the person runs it in their own terminal (it refuses with
+none, so that no schedule and no plain shell of an AI sets anything by mistake; a yes an AI relays is not the
+person's), reads what it will set and types `yes`:
 
 ```bash
 bash ~/.hive/architect/tools/hive/settings.sh <owner/name>
@@ -889,7 +890,7 @@ that covers the published branch too, say). `--check <name>` names the judge che
 An AI never runs it, nor sets any of these, even where the person's gh, signed in on the same machine, would let it
 (the terminal's yes guards against a run by mistake, not against an AI that would go round its guide): it prints the line
 for the person, and checks the result with `hive.py doctor --network --gh`, which only reads (`default-branch`, `rulesets`, and the four Actions settings: "Checking a project").
-What it sets, one by one:
+What it sets or reads, one by one:
 
 No secret, no GitHub App and no environment: the run's only key is the project's own `GITHUB_TOKEN`, which GitHub
 makes for each job and whose reach is this repository alone. (The page, which a project may add, deploys to GitHub
@@ -1022,9 +1023,11 @@ hand or on the architect's schedule with the project's own account. It needs:
 - a full clone of the project whose `origin` is its `https://` address;
 - git settings that let that account push the published branch, and a rule on that branch that lets it too: the
   publisher pushes its commit there directly, with no pull request, and the rule `settings.sh` sets (a pull request
-  for every change, no bypass list) refuses such a push (`REFUSED push`). Under that rule the account needs a place
-  in its bypass list, added on GitHub's site: it may then change anything there without a pull request, and a later
-  run of `settings.sh` takes it out again ([architect.md](architect.md), "6. The repository's settings");
+  for every change, no bypass list) refuses such a push (`REFUSED push`). Under that rule the push needs a bypass,
+  which only the person may add, on GitHub's site, never an AI; a later run of `settings.sh` takes it out again. On
+  a personal repository a bypass list takes roles alone, so it is the Repository admin role: every admin of the
+  repository, and any tool that holds an admin's `gh`, may then change that branch without a pull request
+  ([architect.md](architect.md), "6. The repository's settings");
 - `gh` signed in as that account.
 
 The cutter's guide runs it at the start of each of the architect's runs (`.claude/skills/bee-cutter/`, "For the

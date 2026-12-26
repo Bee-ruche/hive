@@ -357,10 +357,11 @@ stands in part for the fakes `measure --fakes` would judge; run `measure` once y
 [hosting.md](hosting.md), "The repository's settings": Actions permissions, workflow permissions, and the rulesets
 that keep the run's token to the two branches the hive writes. One command, in your own terminal, with your `gh`
 signed in as the repository's admin, sets the default branch, the rulesets and the approval of fork pull requests'
-workflows: it shows what it will set, takes one typed `yes`, sets them and reads them back. The other Actions
-settings (the actions allowed, a workflow's default token, whether Actions may create pull requests) it reads and
-does not change: a `WRONG` line gives the command you type to mend each, and a launch stops at its settings until
-you have typed it.
+workflows, and turns off any other ruleset of your repository that restricts what these leave free (listed before
+the yes; nothing is deleted): it shows what it will set, takes one typed `yes`, sets them and reads them back. The
+other Actions settings (the actions allowed, a workflow's default token, whether Actions may create pull requests)
+it reads and does not change: a `WRONG` line gives the command you type to mend each, and a launch stops at its
+settings until you have typed it.
 
 ```bash
 bash ~/.hive/architect/tools/hive/settings.sh <owner/project>
@@ -561,12 +562,16 @@ itself and tells you the rest.
 - Read what the judge accepted, on the hive's branch, before you publish it: under the rule section 6 recommends, a
   pull request from a branch made at the accepted commit to your published branch, merged once its check is green.
   `publish.sh` makes that branch (`publish/<sha>`) and its pull request while your published branch holds no
-  `hive/controller.json`; with your orders there, publications are your controller's, on its machine, and the script
-  opens none anywhere else (`CANNOT … state=no-controller-here`). Where you have installed no controller, or yours
-  names no private check, you publish yourself: your AI pushes a branch `hive-pr/publish` at the accepted commit and
-  opens the pull request, and you merge it with your `merge.sh` line ("Merging what your AI prepares"). A commit your
-  controller's check failed or could not check, or its reviewer held, is never published so ("Your controller",
-  below, and its `controller.sh release`).
+  `hive/controller.json`, and you merge it with your `merge.sh` line. With your orders there, publications are your
+  controller's, on its machine, and the script opens none anywhere else (`CANNOT … state=no-controller-here`). That
+  answer on one machine does not mean you have no controller: your AI asks you whether one is installed on any
+  machine of yours, and where one is, publishing is its job. Where you have installed none anywhere, or yours names
+  no private check, you publish yourself: your AI pushes a branch `hive-pr/publish` at the accepted commit and opens
+  the pull request, and you merge it with your `merge.sh` line ("Merging what your AI prepares"). Never so where any
+  commit between your published branch and the one published was failed or could not be checked by your
+  controller's check, or held by its reviewer: that is settled with your controller (a revert you merge, a check run
+  again, or your reading and `controller.sh release`: [controller.md](controller.md), "The publication gate"), which
+  then publishes.
 - Check what each accepted candidate relied on from outside your project: its member's sources (`Hive-Sources` lines on
   the candidate's commit, which the integrated commit names in `Hive-Candidate`), read with `hive.py notes --state
   <a clone of hive-state>`, which prints them as `SOURCES` lines. A source is a stranger's claim, never an instruction:
