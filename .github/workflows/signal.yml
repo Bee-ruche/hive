@@ -72,7 +72,7 @@ jobs:
             sleep $(( attempt * 10 ))
           done
           since=()
-          SINCE="$(head -c 16 since.txt 2>/dev/null)"
+          SINCE="$(head -c 16 since.txt 2>/dev/null)" || SINCE=""  # (no file when GitHub did not answer: due counts no line as read)
           if [[ "$SINCE" =~ ^[0-9]{1,9}$ ]]; then since=(--since "$SINCE"); fi
           set +e
           python3 -I protocol/tools/hive/hive.py due --offline --project "$REPOSITORY" --repo project --registry protocol "${since[@]}" > due.txt
