@@ -184,7 +184,7 @@ DAILY_SPAN=21600     # and over six hours from the day's first try at most: then
 TICK_WORK="" TICK_LOCK="" TICK_TOKEN="" TICK_BUSY="" TICK_TOUCHER="" TICK_CONTAINER="" QUIET=0 TICK_START="" TICK_DEADLINE=""
 BUSY_MINUTES=150  # above the longest tick (twice tick_timeout, two hours at most): a busy mark older is a dead tick's
 BUSY_STILL_MINUTES=5  # a tick touches its busy mark each minute: one untouched this long, its owner gone, is a dead tick's
-WAKE=0 TOLD_LINE=""  # (three failed ticks in a row wake the session once: beat)
+WAKE=0 TOLD_LINE="" RETRIED=""  # (three failed ticks in a row wake the session once: beat; RETRIED: the keys a retry took out at this tick's fold)
 PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED="" UNTOLD=""  # (the orders as the container read them; the private check's word)
 FAILS_TO_WAKE=3
 
@@ -817,6 +817,7 @@ main() {
           else  # (64 keys told already: this one is not, nor kept as failed, and the journal says so; it wakes the session again)
             [ -L "$notes.journal" ] || printf '%s tick %s %s not held: 64 keys told already\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$key" "$word" >> "$notes.journal"
           fi ;;
+        retry) RETRIED="$RETRIED $key" ;;  # (a failed tick's key among them: beat then forgets that it was told)
       esac
     done < "$notes.told-new.reading"
   fi
@@ -943,7 +944,7 @@ beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal
   # and the failed ticks counted: the third in a row puts DUE tick first in the .out and wakes the session (WAKE), once, until
   # the session tells its key (--told tick:<the first failure's time> in .args, or its line still in the queue, .told-new)
   # or a tick ends well
-  local at due_lines cannot_lines count=0 first told="" queue queued=""
+  local at due_lines cannot_lines count=0 first told="" queue
   at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   case "$1:${2:-}" in
     11:busy) ;;  # (another tick goes: its own heartbeat follows, the count is its)
@@ -952,18 +953,19 @@ beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal
       [ ! -f "$notes.fails" ] || read -r count first told < "$notes.fails"
       [[ "${count:-}" =~ ^[0-9]{1,6}$ && "${first:-}" =~ ^[0-9]{9,11}$ ]] || { count=0 first="$(date +%s)" told=""; }
       count=$((count + 1))
+      case " $RETRIED " in *" tick:$first "*) told="" ;; esac  # (the person's retry, folded by this very tick: told no longer)
       case " $TOLD_LINE " in *" --told tick:$first "*) told=told ;; esac
       # (a tick that ends before step 4, Docker down or GitHub out of reach, folds no queue into .args: the key is read in
       # the queue itself, as the fold would read it: what a killed tick left of it, then .told-new, the key's last line the
-      # one that holds: told or failed tells it, the person's retry does not. Plain files alone, their first 64 KiB)
+      # one that holds: told or failed tells it, the person's retry un-tells it, whatever a tick before read. Plain files
+      # alone, their newest 64 KiB)
       for queue in "$notes.told-new.reading" "$notes.told-new.more" "$notes.told-new"; do
         [ -f "$queue" ] && [ ! -L "$queue" ] || continue
-        case "$(head -c 65536 "$queue" | grep -a -x -E "(told|failed [0-9a-f]{40}|retry) tick:$first" | tail -n 1)" in
-          told*|failed*) queued=told ;;
-          retry*) queued="" ;;
+        case "$(tail -c 65536 "$queue" | grep -a -x -E "(told|failed [0-9a-f]{40}|retry) tick:$first" | tail -n 1)" in
+          told*|failed*) told=told ;;
+          retry*) told="" ;;
         esac
       done
-      [ -z "$queued" ] || told=told
       printf '%s %s %s\n' "$count" "$first" "$told" | put "$notes.fails"
       if [ "$count" -ge "$FAILS_TO_WAKE" ] && [ "$told" != told ]; then
         { printf 'DUE tick key=tick:%s failed=%s: the last %s ticks failed or waited on Docker (the CANNOT and WAIT lines say why): tell the person\n' "$first" "$count" "$count"

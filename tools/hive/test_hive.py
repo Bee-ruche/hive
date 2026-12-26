@@ -39837,7 +39837,7 @@ print("{}")
     def test_a_tick_key_told_is_read_in_the_queue_while_the_ticks_end_before_the_fold(self):
         # (a tick that ends before step 4, Docker down here, folds no queue into .args: the key the session told is read where
         # controller-run.sh queued it, .told-new, or where a killed tick left it, as the fold would read it: told or failed
-        # tells it, the person's retry after it does not; the queue is left for the tick that reaches the fold)
+        # tells it, the person's retry after it un-tells it; the queue is left for the tick that reaches the fold)
         down = {"FAKE_DOCKER_DOWN": "1"}
         for queue, lines, expected in (("told-new", "told {key}\n", 2), ("told-new.reading", "failed " + "a" * 40 + " {key}\n", 2),
                                        ("told-new", "told {key}\nretry {key}\n", 10)):
@@ -39853,8 +39853,38 @@ print("{}")
                     code, out, err = self.tick(more=down, keep_fails=True)
                     self.assertEqual(code, expected, (out, err, self.file("out"), self.file("fails")))
                 self.assertEqual((self.file(queue), self.file("args")), (lines.format(key=key), None), "the queue left as it is: no tick reached the fold")
+        # (the person's retry once a tick has read the key told: told no longer, the session is woken again; told again, it
+        # is not. Of a long queue the newest lines are the ones read)
+        queue = self.dir / "bee-ruche__toy.told-new"
+        for suffix in ("fails", "told-new", "told-new.reading"):
+            (self.dir / f"bee-ruche__toy.{suffix}").unlink(missing_ok=True)
+        for woken in (2, 2, 10):
+            self.assertEqual(self.tick(more=down, keep_fails=True)[0], woken)
+        key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
+        for lines, expected, why in ((f"told {key}\n", 2, "told"), (f"retry {key}\n", 10, "the person's retry after a tick read it told"),
+                                     (("no line of its shape " * 3 + "\n") * 1200 + f"told {key}\n", 2, "told again, past 64 KiB of other lines")):
+            with self.subTest(why=why):
+                with open(queue, "a") as added:
+                    added.write(lines)
+                code, out, err = self.tick(more=down, keep_fails=True)
+                self.assertEqual(code, expected, (why, out, err, self.file("fails")))
         code, out, err = self.tick(keep_fails=True)
         self.assertEqual((code, self.file("fails"), self.file("told-new")), (10, None, None), "a tick that ends well clears the count, and folds the queue")
+
+    def test_a_retry_folded_by_a_tick_that_fails_after_the_fold_un_tells_the_ticks_key(self):
+        # (a tick that folds the queue and fails after it, due ending in error here: the key told is in .args; the person's
+        # retry, folded by such a tick, takes it out, and the session is woken again though an earlier tick read it told)
+        crash = {"FAKE_DUE_CODE": "1"}
+        for woken in (2, 2, 10):
+            code, out, err = self.tick(more=crash, keep_fails=True)
+            self.assertEqual(code, woken, (out, err, self.file("out")))
+        key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
+        self.assertEqual(self.tick(more=crash, keep_fails=True)[0], 2, "told, and folded into .args")
+        self.assertEqual((self.file("args").strip(), self.file("told-new")), (f"--told {key}", None))
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"retry {key}\n")
+        code, out, err = self.tick(more=crash, keep_fails=True)
+        self.assertEqual((code, self.file("args").strip()), (10, ""), (out, err, self.file("fails")))
 
     def test_the_orders_are_the_projects_own_read_on_its_published_branch(self):
         code, out, err = self.tick(more={"FAKE_ORDERS": json.dumps({"publish": "no"})})
