@@ -16391,6 +16391,31 @@ class TestGuardians(Base):
                 self.assertEqual((world.tip(), self.standing(world=world), len(self.verdicts(world))), before,
                                  "nothing is integrated, no verdict is added, and the member stands where it stood")
 
+    def test_a_ruling_on_a_commit_the_projects_branch_already_holds_is_answered_as_a_candidate_that_changes_nothing(self):
+        """The project took by hand a commit the hive had refused for a figure, and a guardian admits it afterwards. The
+        commit is in the project's own history: the plan's file of candidates holds nothing of it (git writes no file
+        for commits the tip holds, so there is none when it is alone in the plan), each step finds it in its own clone,
+        and the ruling is answered as a candidate that changes nothing is: refused, « empty », at nobody's cost."""
+        for name, beside in (("alone in the plan", False), ("beside another member's candidate", True)):
+            with self.subTest(name):
+                world, alice, gina = self.another()
+                candidate = self.flagged(alice, world=world)
+                sh("git", "push", "--quiet", str(world.upstream), f"{candidate}:refs/heads/main", cwd=alice.work)
+                world.upstream_commit("src/a.c", "int a; /* the project moved on */\n")
+                ruling = gina.rule(alice, "toy-0001", candidate, {"suspects": 1})
+                if beside:
+                    world.fork("bob", 102).submit("toy-0002", path="src/b.c", content="int b;\n")
+                before = (self.standing(world=world), len(self.verdicts(world)))
+                self.assertEqual({o["login"]: (o["result"], o.get("reason")) for o in self.hour(world)},
+                                 {"alice": ("refused", "empty"), **({"bob": ("accepted", None)} if beside else {})})
+                self.assertEqual((bool(world.made["bundle_sha256"]), world.bundle.exists()), (beside, beside),
+                                 "a file of candidates for the other member's commit, and none without it")
+                line = self.one(self.lines(world))
+                self.assertEqual((line["ruling"], line["result"], line["reason"], line["judged"], line["sha"]), (ruling, "refused", "empty", False, candidate))
+                self.assertEqual((self.standing(world=world), len(self.verdicts(world))), (before[0], before[1] + beside),
+                                 "the commit's member stands where it stood")
+                self.assertEqual((self.hour(world), len(self.lines(world))), ([], 1), "and the ruling is answered once")
+
     def test_a_ruling_in_a_fork_whose_owner_the_project_does_not_name_is_no_ruling_and_leaves_no_line(self):
         """A ruling counts in the fork of the account the project's file names, under that account's own name, and
         nowhere else: in a member's fork, in the fork of the commit's own member, in the guardian's name in another

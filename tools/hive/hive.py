@@ -5765,11 +5765,21 @@ def carried(plan_):
     return [candidate for candidate in plan_["queue"] if not (candidate["long"] or candidate["heavy"] or candidate["large"])]
 
 
+def in_the_file(repo, plan_):
+    """The candidates whose commits the plan's file holds: those the plan carries (carried), but a commit a guardian
+    admitted that the plan's tip already holds in this clone (the project took it by hand before the ruling; no
+    member's own candidate is such a commit: discover leaves a tip in the project's history unread). Every step's clone
+    holds such a commit with the project's own history, git writes no file for such commits alone, and each step
+    refuses it as a candidate that changes nothing (« empty », check_structure): the ruling has its answer."""
+    return [candidate for candidate in carried(plan_) if not ("admit" in candidate and ancestor(repo, candidate["sha"], plan_["tip"]))]
+
+
 def write_bundle(repo, plan_, path, seconds=900):
     """The candidates' objects in one file, for the steps that never talk to a fork; records its SHA-256 in the plan.
     No file when there is no candidate. `seconds`: how long git may take to write it (cmd_plan: what its deadline leaves). A file heavier than twice what the plan measured is the hive's own failure,
-    said loudly: the steps that take it accept no more."""
-    shas = [candidate["sha"] for candidate in carried(plan_)]
+    said loudly: the steps that take it accept no more. No file either when the plan's tip holds every commit it
+    carries (in_the_file)."""
+    shas = [candidate["sha"] for candidate in in_the_file(repo, plan_)]
     if not shas:
         return
     path = whole(path)  # git runs inside `repo` and reads a relative path from there: the caller's folder is meant
@@ -5820,8 +5830,9 @@ def write_bundle_within(repo, plan_, path, seconds):
 
 
 def read_bundle(repo, plan_, path):
-    """Brings the plan's candidates into this clone from the plan's own file, checked against the plan."""
-    if not carried(plan_):
+    """Brings the plan's candidates into this clone from the plan's own file, checked against the plan. No file is
+    read when the plan's tip holds, in this clone, every commit the plan carries (in_the_file: none was written)."""
+    if not in_the_file(repo, plan_):
         return
     path = whole(path)  # (as in write_bundle: the file the caller named, whatever folder git runs in)
     if not plan_["bundle_sha256"] or file_sha256(path) != plan_["bundle_sha256"]:
