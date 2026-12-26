@@ -60,29 +60,30 @@ memory_ends() {
 }
 
 mutant() {
-    # One mutant: its file rewritten at one place, compiled where the file's own folder holds nothing else (so that
-    # its own includes come from the tip's folder, -iquote), from the tip's folder as the library's own file is, so
-    # that a header beside it has the path it has for the library, and under the library's own name for itself
-    # (-fmacro-prefix-map: __FILE__ says the same in both); linked with the library's other objects. A mutant that
+    # One mutant: its file rewritten at one place, compiled in a folder where it stands in the place of the library's
+    # own file, beside links to what stands beside that file in the tip: a header there has, for the mutant, the path
+    # it has for the library (a path a header says by __FILE__), and the mutant's own file the library's name. Its other
+    # includes come from the tip's folder (-iquote, -I). Linked with the library's other objects. A mutant that
     # does not compile or link is stillborn: said by a file of its own, never played. Stillborn only where the compiler
     # refused it (refused).
     id=$1 k=$2 off=$3 len=$4 rep=$5
     file=$(sed -n "$((k + 1))p" "$PLAN/library")
     work="$OUT/w/$id"
     mkdir -p "$work/$(dirname "$file")"
+    ln -s "$SRC/$(dirname "$file")"/* "$work/$(dirname "$file")/"
+    rm "$work/$file"  # (the link to the library's own file: the mutant's is written in its place, never through it)
     { head -c "$off" "$SRC/$file"; printf '%s' "$rep"; tail -c +"$((off + len + 1))" "$SRC/$file"; } > "$work/$file"
     touch -r "$SRC/$file" "$work/$file"  # (the time of the library's own file, which the host fixed: __TIMESTAMP__ says it)
     # (what the compiler writes is kept for refused alone, and quotes no line of the source: -fno-diagnostics-show-caret)
-    if said=$( { (cd "$SRC" && gcc $FLAGS -fno-diagnostics-show-caret -iquote "$(dirname "$file")" -fmacro-prefix-map="$work/=" -fmacro-prefix-map=./= \
-            -fsanitize-coverage=trace-pc -c "$work/$file" -o "$work/m.o") \
-        && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work/m.o" "$OUT/steps.o" -o "$OUT/m/$id"; } 2>&1); then
+    if said=$( { (cd "$work" && gcc $FLAGS -fno-diagnostics-show-caret -iquote "$SRC/$(dirname "$file")" -fsanitize-coverage=trace-pc -c "$file" -o "$work.o") \
+        && gcc -s "$OUT"/d/*.o $(others "$k" "$OUT/l") "$work.o" "$OUT/steps.o" -o "$OUT/m/$id"; } 2>&1); then
         :
     else
         refused $? "the build of mutant $id" "$said"
         rm -f "$OUT/m/$id"
         : > "$OUT/m/$id.stillborn"
     fi
-    rm -rf "$work"
+    rm -rf "$work" "$work.o"
 }
 
 sanitized() {

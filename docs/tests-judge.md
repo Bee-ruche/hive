@@ -134,8 +134,9 @@ literals and preprocessing lines (`#…`, their continuations included) are neve
 **All the mutants are played: no draw, and no list kept apart** (the hive's run holds no secret, and needs none: a
 case that kills a mutant pins a behaviour of the library, whoever knows the mutant). A library that gives more than
 `mutants_most` is a failure to judge: the project raises the bound, or cuts the library into the files it measures.
-Each mutant is compiled on its own: its file rewritten at its one place, compiled where its own folder holds nothing
-else (its includes come from the tip's folder through `-iquote`, and `__FILE__` is the same as the library's), and
+Each mutant is compiled on its own: its file rewritten at its one place, compiled in a folder where it stands in the
+place of the library's own file, beside links to what stands beside that file in the tip (a header there has the path it
+has for the library, and `__FILE__` is the same as the library's), and
 linked with the library's other files. A mutant that does not compile is stillborn.
 
 A mutant is played on the tip's cases in the order of their names **up to its first kill**: one kill is enough to
