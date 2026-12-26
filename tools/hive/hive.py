@@ -3048,14 +3048,13 @@ def check_structure(repo, tip_tree, merged_tree, task, config):
             # And a new name is one that every disk a bee works on holds (names_not_held): no name Windows keeps for a
             # device (aux.c, NUL, com1.txt), and none that a disk which keeps no case apart reads as another name of its
             # folder, as the merged tree holds that folder: once integrated, no clone on such a disk would hold the tip.
-            # Asked of the name the candidate adds, never of the project's own names: a folder in which the project
-            # itself holds two names such a disk reads as one was never held there, and the search may end on those two.
+            # Asked of the name the candidate adds, never of the project's own names. The folder's names are read once,
+            # each as such a disk reads it (as names_not_held reads two names as one: under NFC, then without case): a
+            # folder holds a name once, so the new name read so twice is that name and another.
             folder, _, name = path.rpartition("/")
             if folder not in beside:
-                beside[folder] = [other.encode("utf-8", "surrogateescape") for other in folder_entries(repo, folders[folder])[0]]
-            mine = name.encode()
-            others = [other for other in beside[folder] if other != mine]
-            if names_not_held([mine], "windows") or names_not_held([mine, *others], "macos")[:1] == [mine]:
+                beside[folder] = [unicodedata.normalize("NFC", other).casefold() for other in folder_entries(repo, folders[folder])[0]]
+            if names_not_held([name.encode()], "windows") or beside[folder].count(unicodedata.normalize("NFC", name).casefold()) > 1:
                 raise Refusal("bad_path")
         if TREE_MODE in (old_mode, new_mode):  # a folder: its files are judged one by one
             if (old_mode not in ("000000", TREE_MODE)) or (new_mode not in ("000000", TREE_MODE)):

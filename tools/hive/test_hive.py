@@ -1939,8 +1939,12 @@ class TestStructure(Base):
                 result = self.one(world.run())
                 self.assertEqual((result["result"], result.get("reason")), ("refused", "bad_path"))
         world = World(tempfile.mkdtemp(dir=self.tmp.name))
-        for path in ("src/aux.c", "src/Notes.md", "src/notes.md"):
+        for path in ("src/aux.c", "src/Notes.md", "src/notes.md", "src/zed.c"):
             world.upstream_commit(path, "the project's own\n")
+        world.fork("bob", 102).write("src/Zed.c", "int z;\n").commit().marker("toy-0002").push()
+        result = self.one(world.run())
+        self.assertEqual((result["result"], result.get("reason")), ("refused", "bad_path"),
+                         "a twin of one name, in a folder where the project itself holds two names that differ by their case")
         world.fork("alice", 101).write("src/aux.c", "int changed;\n").write("src/console.c", "int c;\n").write("src/com10.h", "int h;\n") \
             .commit().marker("toy-0002").push()
         self.assertEqual(self.one(world.run())["result"], "accepted",
