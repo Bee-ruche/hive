@@ -6307,15 +6307,27 @@ def grace_spans(lines, config, exempt=()):
         if newcomer(member, at):
             endings.setdefault(at, []).append(member)
     spans, window, head, counts = [], [], 0, {}
+    # The accounts that count at the instant reached (`enough`: TIGHTEN_ENDINGS endings at least in the window, newcomers
+    # still) are kept as the window moves, not counted anew at each instant: an account joins them with the ending that
+    # makes its TIGHTEN_ENDINGS, leaves them when fewer are left in the window, and leaves them for good at the instant
+    # of its first acceptance (`accepted`, by instant): it makes no ending of a newcomer's from then on.
+    enough, accepted, known = set(), sorted(first.items(), key=lambda pair: pair[1]), 0
     for at in sorted(endings):
         for member in endings[at]:
             window.append((at, member))
             counts[member] = counts.get(member, 0) + 1
+            if counts[member] >= TIGHTEN_ENDINGS:
+                enough.add(member)
         since = iso(parse_iso(at) - dt.timedelta(hours=TIGHTEN_HOURS))
         while head < len(window) and window[head][0] <= since:  # (out of the TIGHTEN_HOURS up to this instant)
             counts[window[head][1]] -= 1
+            if counts[window[head][1]] < TIGHTEN_ENDINGS:
+                enough.discard(window[head][1])
             head += 1
-        if sum(1 for member, made in counts.items() if made >= TIGHTEN_ENDINGS and newcomer(member, at)) >= TIGHTEN_ACCOUNTS:
+        while known < len(accepted) and accepted[known][1] <= at:  # (accepted at or before this instant: no newcomer at it)
+            enough.discard(accepted[known][0])
+            known += 1
+        if len(enough) >= TIGHTEN_ACCOUNTS:
             until = iso(parse_iso(at) + dt.timedelta(days=TIGHTEN_DAYS))
             if spans and at < spans[-1][1]:
                 spans[-1] = (spans[-1][0], until)

@@ -24044,6 +24044,31 @@ class TestTheGraceTightening(unittest.TestCase):
         self.assertEqual(sorted(hive.tally(self.TASKS, lines, hive.parse_iso(self.at("11:00:00")), config=self.CONFIG)["grace_tightened"]),
                          ["since", "until"], "two instants: no account")
 
+    def test_the_accounts_that_count_at_an_instant_are_those_of_the_day_up_to_it_and_newcomers_at_it_still(self):
+        """A ledger whose spans are worked out by hand, instant by instant: an account counts while two of its graced
+        endings lie within the day up to the instant, no longer once one of them has left that day, again when it makes
+        another; and never from the instant of its first acceptance on, whatever endings it made before."""
+        lines = [*self.gave(31, "08:00:00"), *self.gave(31, "08:30:00"), *self.gave(32, "09:00:00"), *self.gave(32, "09:30:00"),
+                 *self.accepted(32, "09:45:00", day="12"), *self.gave(33, "10:00:00"), *self.gave(33, "10:30:00"), *self.gave(34, "11:00:00")]
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [],
+                         "three accounts with two endings each, one of them accepted since: two count, and the fourth has one ending")
+        lines += self.gave(34, "11:30:00")
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("11:30:00", "19"))], "31, 33 and 34")
+        lines += [*self.gave(35, "08:10:00", day="13"), *self.gave(35, "08:20:00", day="13")]
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("08:20:00", "20"))],
+                         "31's first ending has left the day by 08:10 on the 13th; at 08:20, 33, 34 and 35 hold it again")
+        lines += self.gave(36, "10:10:00", day="13")
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("08:20:00", "20"))],
+                         "at 10:10, 33's ending of 10:00 the day before has left it too: 34 and 35 alone")
+        lines += self.gave(33, "10:20:00", day="13")
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("10:20:00", "20"))],
+                         "33 makes another ending: it counts again, with 34 and 35")
+        lines += self.gave(36, "11:10:00", day="13")
+        self.assertEqual(self.ledger(*lines).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("10:20:00", "20"))],
+                         "at 11:10, 33 and 34 each have one ending left in the day: 35 and 36 alone")
+        self.assertEqual(self.ledger(*reversed(lines)).grace_spans(self.CONFIG), [(self.at("11:30:00"), self.at("10:20:00", "20"))],
+                         "whatever the ledger's order")
+
     def test_it_is_the_same_on_a_replayed_ledger_whatever_its_order(self):
         """Each instant reads only the lines dated at or before it: a ledger cut at any line (an older ledger, a run's
         reading before the next run wrote) says the same of every instant it holds; a ledger in another order too."""
