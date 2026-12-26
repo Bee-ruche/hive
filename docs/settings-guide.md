@@ -617,8 +617,9 @@ the controller does not take stops it (`CANNOT orders`), and the doctor says so 
 
 On the architect's machine, outside the repository, changed with `controller.sh install <owner/name> <key>=<value>`
 under cron (one yes: the change and the scheduler's entry that carries it), or `controller.sh set <owner/name>
-<key>=<value>` (which prints the scheduler's new line for you to install: until then the scheduled tick refuses). The bootstrap writes each
-value once it has checked it on the machine ([controller.md](controller.md), "The machine's config").
+<key>=<value>` (which prints the scheduler's new line for you to install: until then the scheduled tick refuses). Under
+cron, `controller.sh install` writes the first one on your yes, of values the bootstrap has checked on the machine;
+off cron no command writes a first config yet ([controller.md](controller.md), "The machine's config").
 
 | Key | What it does | Default, and how the bootstrap chooses it | When to change it, and what it risks |
 | --- | --- | --- | --- |
@@ -631,7 +632,7 @@ value once it has checked it on the machine ([controller.md](controller.md), "Th
 | `docker_max_containers` | The most containers the machine runs | Asked: 3 proposed | Too low: ticks wait (`WAIT docker`); too high: a slow machine |
 | `pace_minutes` | How often the tick runs | The project's `next_minutes` or more | Faster: more questions and wakes; slower: items wait longer |
 | `mode` | `os-scheduler` or `ai-scheduler` | The cheapest the machine offers (a headless AI: the first) | — |
-| `ai` | The headless AI's command: Claude Code's, whatever AI the architect works with (`controller.sh set` refuses one that does not run as `claude -p`) | `claude`; the bootstrap writes the whole path it found | Another AI's command line; nothing on a command line chooses another |
+| `ai` | The headless AI's command: Claude Code's, whatever AI the architect works with (`controller.sh set` refuses one that does not run as `claude -p`) | `claude`; `controller.sh install` and `set` keep the whole path they find | Another AI's command line; nothing on a command line chooses another |
 | `model_routine`, `model_cutter`, `model_reviewer` | The session's and the roles' models | Proposed from the work: a strong model for the reviewer and the pin reader | A weaker model costs less and reads less well |
 | `hive_clone` | No longer read: a config that names it is refused (the clone is `~/.hive/controller/hive`, the one the session's rules name) | — | Never: take the line out, then `controller.sh digest` |
 | `tick_timeout` | The tick's time, 10 to 3600 seconds | 900 | Longer for a large project; a tick past it is killed |

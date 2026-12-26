@@ -99,7 +99,7 @@ add the line the installer prints, `echo 'export PATH="$HOME/.local/bin:$PATH"' 
 | --- | --- | --- | --- |
 | The doctor, the tally, a dry cut | yes | in the tool's container ("On Windows or macOS") | in the tool's container, not yet tried |
 | The cutter | yes | `tools/hive/cutter.sh` | `tools/hive/cutter.sh`, not yet tried |
-| The controller | yes, under cron (real ticks since December 2026) | its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried | not yet tried |
+| The controller | yes, under cron (real ticks since December 2026) | in WSL, as on Linux; not yet in Git Bash itself: `controller.sh install` writes a first config under cron alone (with a config already there, its ticks run by hand in Git Bash; the Task Scheduler's entry not yet tried) | not yet tried |
 | `hive measure` (step 2) | yes, with Docker (your account may reach it, as the `docker` group does) and root or `sudo -n` for its memory mounts | not on the machine itself: a Linux machine, or a privileged Linux container of your own with its own Docker (no script yet: your AI's guide, "5. Measuring", "Off Linux") | the same |
 
 ## Is the hive the right tool for this?

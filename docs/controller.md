@@ -19,9 +19,10 @@ project with a controller does not run them.
 
 ## The machine's config
 
-`~/.hive/controller/<owner>__<name>.conf`, the project's name in lower case: `key=value` lines, no secret, written by the
-bootstrap once it has checked each value on this machine, and read by every tick, which holds each key to its own
-pattern and refuses a key it does not know, one said twice, or one missing.
+`~/.hive/controller/<owner>__<name>.conf`, the project's name in lower case: `key=value` lines, no secret, written by
+`controller.sh install` on the person's yes ("The digest", below: under cron alone), of values the bootstrap has
+checked on this machine, and read by every tick, which holds each key to its own pattern and refuses a key it does
+not know, one said twice, or one missing.
 
 | Key | What it says |
 | --- | --- |
@@ -39,7 +40,7 @@ pattern and refuses a key it does not know, one said twice, or one missing.
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
-| `machine_id` | 32 hexadecimal digits the bootstrap draws once |
+| `machine_id` | 32 hexadecimal digits, drawn once, when the config is first written |
 | `daily_hour` | optional: the local hour (0 to 23, 6 unless given) from which the day's items are read, once a day |
 
 ## The digest
@@ -78,9 +79,10 @@ is kept as `<owner>__<name>.crontab.previous`, never written over by a later one
 written. A `crontab -l` that fails other than for having no crontab yet is no empty
 crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
 entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
-keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). It says whether cron
-runs, and in WSL what keeps it awake. The barrier is `set`'s: the person's yes at their terminal, and the digest the
-entry carries, which a tick holds the files to.
+keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). Refused so, it has
+written no config either, and `set` and `digest` read one that is there already: off cron (another mode, another
+system) no command writes a first config yet. It says whether cron runs, and in WSL what keeps it awake. The barrier
+is `set`'s: the person's yes at their terminal, and the digest the entry carries, which a tick holds the files to.
 
 The person changes the config at any time, with the tool beside the tick, in their own terminal:
 

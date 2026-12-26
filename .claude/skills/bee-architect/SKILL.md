@@ -1977,8 +1977,13 @@ install it.
    here that summary (no secret in it), so that you read the ticks against its digest. Never compose a cron line and
    never ask for a digest: the entry carries the digest of the files `install` wrote, which `crontab -l` shows you (it
    reads, and you may run it). Run again, it writes the same entry, and skips a self-test already proven for those
-   bytes. Where it refuses before the yes (another system, a pace cron cannot keep evenly, no `crontab`: `sudo apt
-   install cron`), its line says what to do. A later change of a key: `controller.sh install <owner/name> <key>=<value>`,
+   bytes. Where it refuses before the yes for a pace cron cannot keep evenly or for no `crontab` (`sudo apt install
+   cron`), its line says what to do. **A first config is written under cron alone.** Where it refuses the system (Git
+   Bash on Windows with no WSL) or the mode (`mode=ai-scheduler`), it keeps nothing, and the `set` or `digest` its line
+   names serve a config that is there already: no command writes a first one off cron yet. Say so to the person in plain
+   words and stop the controller's installation there, the file never written by you in its place: they run the hive
+   in WSL, where cron is, or go on without a controller (section 8 says what they then do by hand).
+   A later change of a key: `controller.sh install <owner/name> <key>=<value>`,
    one yes, the entry rewritten with it. At an advised hive older than `install` (`grep -c '^  install)'
    ~/.hive/controller/hive/tools/hive/controller.sh` says 0), the person runs that hive's three steps instead, each in
    their terminal: `controller.sh set <owner/name> private_check=<its whole path>` (with none, `controller.sh digest
@@ -2113,7 +2118,8 @@ install it.
      `install`'s summary is pasted here (no secret in it), nothing else;
    - **the AI's own scheduler** (each tick one short session): create the task with the person's yes, its prompt the
      session's, step 0 included, its pace and its model named, and its rules those `controller.sh digest` prints for it
-     (the hive's settings file's, and the tick's own, which that file leaves out), no other.
+     (the hive's settings file's, and the tick's own, which that file leaves out), no other. Only for a config that is
+     there already: `digest` reads one, and `install` writes none in this mode (step 2).
 
    **Before the entry is installed, the AI's own sign-in.** A headless AI under a scheduler sees none of the terminal's
    environment: it needs a sign-in the AI keeps itself (a file of the account; on macOS, its Keychain), made once by the person in a terminal of theirs, as the account the
