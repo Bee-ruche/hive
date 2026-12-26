@@ -42168,6 +42168,9 @@ if args[:1] == ["run"]:
     unit = "/work" in mounts
     if unit:
         open(os.path.join(fake, "unit-ran"), "w").close()
+        check_log = os.path.join(os.environ["HOME"], ".hive/controller/owner__toy.check-log")  # (the check's log as each call of the unit begins: its size)
+        with open(os.path.join(fake, "log-sizes"), "a") as f:
+            f.write(f"{os.path.getsize(check_log) if os.path.exists(check_log) else 0}\n")
     if unit and os.environ.get("FAKE_PRINTS"):  # (the unit's code prints on and on: more than the log keeps of one call)
         sys.stdout.write("x" * int(os.environ["FAKE_PRINTS"]))
         sys.stdout.flush()
@@ -42472,6 +42475,21 @@ check_unit() {
                 self.assertEqual((len(runs), len([c for c in runs if "-d" in c])), (4, 1), "the three calls and the /out's holder")
                 for run in runs:
                     self.assertIn("--log-driver none", " ".join(run), "no log of Docker's own")
+
+    def test_the_log_is_cut_after_each_call_however_many_calls_a_unit_takes(self):
+        """A unit run case by case takes many calls. The log is cut to its newest mebibyte after each call that brings it
+        past LOG_MOST: it never holds more than LOG_MOST and one call's output, however many calls a unit takes."""
+        most = 2 << 20
+        filled = self.FILLED.replace("  sandbox sh -c 'cat /in/cases > /out/answers' unit \"$1\" \"$(seed)\"\n",
+                                     "  for case_ in 1 2 3 4; do sandbox sh -c 'cat /in/cases > /out/answers' unit \"$1\" \"$(seed)\"; done\n")
+        self.assertIn("for case_ in 1 2 3 4", filled)
+        self.fill(filled=filled)
+        self.check.write_text(self.check.read_text().replace("LOG_MOST=33554432", f"LOG_MOST={most}"))
+        code, word, err = self.run_check(self.accepted, self.published, more={"FAKE_PRINTS": str(2 * most)})
+        self.assertEqual((code, word), (0, "PASS ok\n"), err)
+        sizes = [int(line) for line in (self.tmp / "log-sizes").read_text().split()]
+        self.assertEqual(len(sizes), 4, "four calls of the unit")
+        self.assertLess(max(sizes), most, "as each call begins, the log holds less than LOG_MOST: cut after the call before")
 
     def test_a_folder_the_unit_left_unreadable_is_removed_all_the_same(self):
         """docker cp writes what the unit left as this account's, its modes kept: a folder with no right to read it (0300)

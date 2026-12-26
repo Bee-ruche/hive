@@ -344,6 +344,7 @@ run_container() {
     --memory-swap "$MEMORY" --cpus "$CPUS" --network none --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
     --read-only --tmpfs /tmp:rw,exec,size=1g -e HOME=/tmp "${mounts[@]}" "$IMAGE" "$@"
   code=$?
+  bound_log   # (after each call: a unit run case by case adds no more than one call's output to the log at a time)
   stop_containers "name=^$name\$"
   # (what the unit wrote, read whole or not at all: unread, no trusted call takes it, and the unit is CANNOT)
   if [ -n "$volume" ] && ! out_copied "$volume" "$name-hold"; then
