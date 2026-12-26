@@ -19978,11 +19978,21 @@ def resolved_addresses(host, port):
     return addresses
 
 
+class HeldResponse(http.client.HTTPResponse):
+    """An answer that keeps the socket it is read from (`socket`), so that what reads it can say anew, before each
+    read, how long the host may stay silent (keep_need)."""
+
+    def __init__(self, sock, *args, **named):
+        super().__init__(sock, *args, **named)
+        self.socket = sock
+
+
 class CheckedConnection(http.client.HTTPSConnection):
     """An https connection to the addresses the name was resolved to and held to (resolved_addresses), made anew at
     each connection, so at each redirection: each address in turn until one answers (a machine with an IPv6 address
     and no IPv6 route reaches the next), each within the connection's timeout. TLS is still given the name, for the
-    host's certificate and its check."""
+    host's certificate and its check. Its answer keeps its socket (HeldResponse)."""
+    response_class = HeldResponse
 
     def connect(self):
         failed = None
@@ -20091,15 +20101,20 @@ def fetch_need(entry, folder, opener=None, until=None):
 
 
 def keep_need(entry, folder, answer, host, deadline, late):
-    """The bytes of an answer, held to the entry and put in place (fetch_need)."""
+    """The bytes of an answer, held to the entry and put in place (fetch_need). Each read takes what has arrived
+    (read1), never waits for a whole piece, and lets the host stay silent NEED_READ_SECONDS at most and never past the
+    deadline (the timeout of the answer's socket, set anew before each read): the deadline is looked at after each."""
     partial = os.path.join(folder, f".partial-{entry['name']}-{secrets.token_hex(8)}")
     digest, size, kept = hashlib.sha256(), 0, False
     try:
         with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600), "wb") as out:
             while size <= entry["bytes"]:
-                if time.monotonic() > deadline:
+                left = deadline - time.monotonic()
+                if left <= 0:
                     return "unreached", late
-                piece = answer.read(min(PIECE_BYTES, entry["bytes"] + 1 - size))
+                if not answer.isclosed():  # (an answer read to its end has let go of its socket)
+                    answer.socket.settimeout(min(NEED_READ_SECONDS, left))
+                piece = answer.read1(min(PIECE_BYTES, entry["bytes"] + 1 - size))
                 if not piece:
                     break
                 out.write(piece)
@@ -20113,6 +20128,8 @@ def keep_need(entry, folder, answer, host, deadline, late):
                 kept = True
                 return None
     except (OSError, ValueError, http.client.HTTPException) as error:
+        if isinstance(error, TimeoutError) and time.monotonic() >= deadline:  # (a read's wait ended with the time, not with the host's silence)
+            return "unreached", late
         return "unreached", f"{host} could not be read to the end, or the file not kept ({type(error).__name__})"
     finally:
         if not kept:
