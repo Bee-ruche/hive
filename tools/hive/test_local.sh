@@ -1280,6 +1280,15 @@ check "the listing failing after a sandbox that put nothing back: its stop, one 
 # a link).
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 mkdir -p "$T/outside" && mv "$CLONE/src" "$T/src-real" && ln -s "$T/outside" "$CLONE/src"
+# (The mark of the run above still stands, its command taken for stopped midway: the next command holds the clone's
+# links first, as after a command that ended. That link leads out: the stop, the start's record removed, nothing run,
+# nothing set aside before it; the mark goes as the launcher leaves, so that a start runs.)
+launch sandbox --project Bee-ruche/toy --login alice -- make
+check "the mark of a command stopped midway, and a link out of the clone: the next command holds the links first: the stop, the start's record removed, nothing run" eval \
+  'refused 3 "STOP: the clone holds a link that leads out of the clone, or one below another link (src)" && ! ran sandbox \
+   && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ] && [ -L "$CLONE/src" ] && [ -z "$(ls -A "$T/outside")" ] \
+   && [ "$(aside_entries)" -eq 7 ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 launch sandbox --project Bee-ruche/toy --login alice -- make
 check "a folder on the way to a file set aside made a link: refused before the sandbox, nothing written through it, the record whole" eval \
   'refused 2 "a folder of the clone on the way to src/" && [ -z "$(ls -A "$T/outside")" ] && ! ran sandbox \
@@ -1367,12 +1376,17 @@ check "after that kill, the next start lists the clone as after a sandbox: place
    && ! grep -rqx "changed by the command" "$ASIDE_FILES" && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] \
    && [ ! -e "$HOME/.hive/staged/Bee-ruche/toy" ]'
 # After a killed run, a folder of the tip's found as a link to a folder holding the very same bytes: not the tip's (the
-# clone holds a link where the tip holds files), so it goes out for good, never recorded to come back.
+# clone holds a link where the tip holds files), so it goes out for good, never recorded to come back. That link leads
+# out of the clone: the next command holds the links first and stops there, the start's record removed, its tool not
+# run; the link goes out as the launcher leaves, and the mark with it.
 cp -R "$(aside_file src/.claude)" "$T/claude-copy" && ln -s "$T/claude-copy" "$CLONE/src/.claude"
 mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP hive-sandbox-1-1" > "$PUT_BACK_MARK"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "after a killed run, a tip's folder made a link to the same bytes: the stop on a link out of the clone, the start's record removed, nothing run" eval \
+  'refused 3 "STOP: the clone holds a link that leads out of the clone, or one below another link (src/.claude)" && ! ran tool \
+   && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ]'
 check "after a killed run, a tip's folder made a link to the same bytes: moved out for good, the link alone, never recorded" eval \
-  '[ "$CODE" -eq 0 ] && [ ! -L "$CLONE/src/.claude" ] && [ ! -e "$CLONE/src/.claude" ] && [ -f "$T/claude-copy/settings.json" ] \
+  '[ ! -L "$CLONE/src/.claude" ] && [ ! -e "$CLONE/src/.claude" ] && [ -f "$T/claude-copy/settings.json" ] \
    && grep -q "^src/.claude -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ "$(aside_entries)" -eq 48 ] && [ ! -e "$PUT_BACK_MARK" ]'
 rm -rf "$T/claude-copy"
 # The mark of files put back, and Docker's answer refused at the next command (its clock), the listing failing as the
@@ -1476,6 +1490,27 @@ check "a stop with the trap run while the command runs on: its container removed
    && [ ! -e "$PUT_BACK_MARK" ] && [ ! -e "$CLONE/src/CLAUDE.md" ] && [ -n "$(grep -rlx loop "$HOME/.hive/made-in-sandbox")" ] && ! grep -rqx loop "$ASIDE_FILES"'
 [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
 rm -f "$STUB_DIR/container.$CONTAINER" "$STUB_DIR/labels.$CONTAINER" "$STUB_DIR/id.$CONTAINER"
+# The same stop, its command having left a link out of the clone: as the launcher leaves, the clone's links are held as
+# after a command that ended. Nothing is set aside, the mark and the start's record stay, and one line says so. The next
+# command holds the links again first: the stop, that record removed, its tool not run; the mark goes as it leaves.
+rm -f "$STUB_DIR/in-sandbox"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_LINK="leak=>/etc/passwd" STUB_SANDBOX_SLEEP=60 bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make \
+  < /dev/null > "$T/out" 2> "$T/err") &
+termed=$!
+for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+SLEEPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null)
+kill -TERM "$termed" 2>/dev/null; wait "$termed" 2>/dev/null
+check "a stop while the command runs, a link out of the clone left: the links held as the launcher leaves, the mark and the start's record kept, one line" eval \
+  '[ -n "$SLEEPER" ] && gone "$SLEEPER" && [ -L "$CLONE/leak" ] && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" \
+   && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] && [ "$(grep -c "^hive: STOP" "$T/err")" -eq 1 ] \
+   && grep -q "^hive: STOP: the clone ($CLONE) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: .* Read nothing of the clone and run nothing more: tell the user$" "$T/err"'
+[ -z "$SLEEPER" ] || kill -9 "$SLEEPER" 2>/dev/null
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command holds the links first: the stop that names the link, the start's record removed, nothing run, the mark gone as it leaves" eval \
+  'refused 3 "STOP: the clone holds a link that leads out of the clone, or one below another link (leak)" && ! ran tool \
+   && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.links\.")" ]'
+rm -f "$CLONE/leak"
 # A container that outlives its client, its command ended well (or killed before Docker made it, and made after): looked
 # for by its name once more after the run, removed by its id and waited for before the clone is listed.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -3462,6 +3497,7 @@ STUB_SERVER_DOWN=1 STUB_LINKS_FAIL=1 launch "${SANDBOX[@]}"  # (Docker not answe
 check "refused: the clone that cannot be listed after the command (and again as the launcher leaves: one more line says so)" eval \
   '[ "$CODE" -eq 3 ] && [ "$(printf "%s\n" "$ERR" | grep -c .)" -eq 2 ] && printf "%s\n" "$ERR" | sed -n 1p | grep -q "^hive: STOP: the clone could not be listed after the sandbox'"'"'s command" \
    && printf "%s\n" "$ERR" | sed -n 2p | grep -q "^hive: STOP: the clone (.*) could not be listed again as the launcher left"'
+rm -f "$PUT_BACK_MARK"  # (the mark that stop left: the case below is of a command that ended, held by links_left)
 ln -s .. "$CLONE/up"
 echo "STARTED hive/work/toy-0001 at $CLIMBING" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"

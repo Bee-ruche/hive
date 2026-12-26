@@ -999,7 +999,10 @@ leave() {
   # clone once it is listed; if it will not go, the clone is not listed, the mark stays, and one line says so.
   # (Its watchdog first, so that nothing of this run is left sleeping; its client, if it still waits, once it is gone.)
   # (The fence of its output closed then, its client ended if it still waits, before any line of the launcher's.)
-  local unremoved="" listed
+  # What a command in the sandbox that was stopped left is held to the links' rule first, as after a command that ended
+  # (aside_now). On a miss nothing is set aside here, the mark and the record of the start stay, and one line says so:
+  # the next command lists the clone first, removes that record and stops (pending_aside), whether this line was read or not.
+  local unremoved="" listed passed
   within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
   [ -z "$SANDBOX_DISK" ] || stop_disk_watch
@@ -1014,8 +1017,11 @@ leave() {
     local pending="$PUT_BACK_PENDING"
     PUT_BACK_PENDING=""
     remove_placeholders
-    if ! ( trap 'rm -f ${LISTED:+"$LISTED"} ${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null \
-        && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
+    ( trap 'rm -f ${LISTED:+"$LISTED" "$LISTED.tip"} ${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"}' EXIT; aside_now "as the launcher leaves" "$LEAVE_MODE" ) 2>/dev/null
+    passed=$?
+    if [ "$passed" -eq 4 ]; then
+      printf 'hive: STOP: the clone (%s) was listed as the launcher left, and what the command in the sandbox left there did not pass the check of its links: the next command of the launcher says what was found, and stops. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
+    elif [ "$passed" -ne 0 ] && { [ -e "$CLONE" ] || [ -L "$CLONE" ]; }; then  # (moved aside whole, its own line said so)
       if [ "$pending" = back ]; then
         printf 'hive: STOP: the files named as an agent'"'"'s instructions that were put back in the clone could not be set aside again: the clone (%s) holds them now. Read nothing of the clone and run nothing more: tell the user\n' "$CLONE" >&2
       else
@@ -2219,6 +2225,9 @@ run_tool() {  # the tool in its container at /work, on the clone; extra mounts i
 # holds the tip's links to (hive.py link_stays_inside); and nothing in it may be other than a file, a folder or a
 # link (a pipe, a socket). Otherwise the launcher stops (exit code 3), and the record of the start goes: the sandbox
 # runs again only after a new « start », which removes what the tip does not hold.
+# After a command that ended, links_left holds them. After one that was stopped midway (the launcher stopped, or killed
+# with no trap run), the same rule is held before the mark of that command is cleared: as the launcher leaves, and by
+# the next command, which is the one that removes the record and stops (aside_now, leave, pending_aside).
 # The clone is listed by the tool's image, with no network and the clone read-only, not by this machine: on Windows,
 # a link a Linux container wrote on the user's disk is an entry Git Bash can neither list as a link nor read.
 # The same listing names, at any depth, every entry named as an agent reads its instructions or settings, or an editor
@@ -2445,7 +2454,7 @@ protected_aside() {  # <tip|made>: each path of PROTECTED_FOUND set aside (made:
   PUT_BACK_PENDING=""
   rm -f "$PUT_BACK_MARK"
 }
-protected_listed() {  # PROTECTED_FOUND from LISTED (its links and other entries are links_left's)
+protected_listed() {  # PROTECTED_FOUND from LISTED (its links and other entries are links_held's)
   local kind path target
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
@@ -2566,13 +2575,21 @@ stale_placeholders() {  # what a sandbox command killed with no trap run left of
 aside_now() {  # <when> <tip|made> [<why>]: the clone listed, and what it holds named as an agent's instructions set aside: as the
   # tip's (tip: after setup, start and submit, when nothing ran in the clone since they were put back), or as the tip's
   # only if it holds the tip's bytes (made: where a command in the sandbox may have run)
+  # Where a command in the sandbox may have run and the record of the start stands (a command that was stopped: links_left
+  # never held what it left), the listing's links are held first, to links_left's own rule (links_held). On a miss nothing
+  # is set aside and the mark stays, the code is 4 and LINKS_MISS says what was found: the caller stops. (With no record
+  # of a start there is none to remove: the next start removes what the tip does not hold.)
   local list_user="$OWNER_IDS"
   [ "${list_user%%:*}" = 0 ] && list_user=65534:65534
   [ "$2" != made ] || restore_writable
   ASIDE_WHEN="$1" ASIDE_FATE="${3:-out of the clone the assistant reads}"
   clone_listing "$list_user" "$1"
-  protected_listed
-  rm -f "$LISTED"; LISTED=""
+  if [ "$2" = made ] && [ -f "$STARTED" ]; then
+    links_held || { rm -f "$LISTED" "$LISTED.tip"; LISTED=""; return 4; }
+  else
+    protected_listed
+  fi
+  rm -f "$LISTED" "$LISTED.tip"; LISTED=""
   protected_aside "$2"
 }
 # The owner, and a user who trusts the project: the tip's files named as an agent's instructions stay in the clone
@@ -2597,6 +2614,9 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   # sandbox's container, which a kill leaves running, is removed first, by its name and only if it is this project's
   # sandbox, and waited for: nothing writes in the clone once it is listed. A file that cannot be moved out of the clone,
   # or a listing past its bound, then moves the clone aside whole (quarantine_clone).
+  # After a command in the sandbox, the clone's links are held first, as links_left holds them after a command that
+  # ended (aside_now): on a miss the record of the start goes and this command stops, exit code 3, before anything is
+  # set aside; leave then sets aside and clears the mark, so that the next start runs.
   local mode="" commit="" container="" label i
   [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ] || return 0
   [ -f "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ] && IFS=' ' read -r mode commit container < "$PUT_BACK_MARK"
@@ -2620,6 +2640,7 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
   [ -n "$OWNER_IDS" ] || watch_clock_and_owner "$CLONE"
   QUARANTINE_OK=1  # (a clone this cannot list or clear is moved aside whole, never left to stop every later command)
   aside_now "before this command (an earlier one was stopped with the tip's files put back, or in the sandbox)" "$LEAVE_MODE"
+  [ $? -ne 4 ] || left_stop "$LINKS_MISS"
   QUARANTINE_OK=""
 }
 # The sandbox's containers, as a stopped launcher may leave them: Docker asked within a short bound each time, its answers
@@ -3108,10 +3129,15 @@ shown_here() {  # <name>: 0 if the root's name is one sandbox_view may show from
   return 1
 }
 
-links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
-  local code kind path target id known i tip_paths=() tip_ids=() entry
-  clone_listing "$user" "after the sandbox's command"
-  store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null || left_stop "the project's commit the last start was on could not be listed to check the clone's links"
+LINKS_MISS=""  # what links_held found, in the words of its stop
+links_held() {  # the listing (LISTED) held to the links' rule: every link of the clone the tip's own, leading inside, and
+  # PROTECTED_FOUND set from it on the way, as protected_listed sets it; 1 at the first entry that misses, LINKS_MISS
+  # saying what it is (nothing stopped here: after a command that ended, links_left stops; after one that was stopped,
+  # aside_now's callers do)
+  local kind path target id known i tip_paths=() tip_ids=() entry
+  LINKS_MISS=""
+  store_git ls-tree -r -z "$TIP" > "$LISTED.tip" 2>/dev/null \
+    || { LINKS_MISS="the project's commit the last start was on could not be listed to check the clone's links"; return 1; }
   while IFS= read -r -d '' entry; do
     case "$entry" in "120000 blob "*) tip_ids+=("${entry:12:40}"); tip_paths+=("${entry#*$'\t'}") ;; esac
   done < "$LISTED.tip"
@@ -3123,23 +3149,28 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
   PROTECTED_FOUND=()
   while IFS= read -r -d '' kind && IFS= read -r -d '' path && IFS= read -r -d '' target; do
     if [ "$kind" = p ]; then PROTECTED_FOUND+=("$path"); continue; fi
-    [ "$kind" = l ] || left_stop "the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"
+    [ "$kind" = l ] || { LINKS_MISS="the sandbox's command left in the clone what is neither a file, a folder nor a link ($(shown "$path"))"; return 1; }
     paths+=("$path") targets+=("$target")
   done < "$LISTED"
   for i in ${paths[@]+"${!paths[@]}"}; do
     path=${paths[$i]} target=${targets[$i]}
-    id=$(printf '%s' "$target" | store_git hash-object --stdin) || left_stop "a link of the clone could not be read ($(shown "$path"))"
+    id=$(printf '%s' "$target" | store_git hash-object --stdin) || { LINKS_MISS="a link of the clone could not be read ($(shown "$path"))"; return 1; }
     known="" tipped="" under=""
     for j in ${tip_paths[@]+"${!tip_paths[@]}"}; do
       if [ "${tip_paths[$j]}" = "$path" ]; then tipped=1; [ "${tip_ids[$j]}" = "$id" ] && known=1; fi
     done
-    [ -z "$tipped" ] || [ -n "$known" ] || left_stop "the sandbox's command changed a link of the project's tip ($(shown "$path"))"
+    [ -z "$tipped" ] || [ -n "$known" ] || { LINKS_MISS="the sandbox's command changed a link of the project's tip ($(shown "$path"))"; return 1; }
     for other in ${paths[@]+"${paths[@]}"} ${tip_paths[@]+"${tip_paths[@]}"}; do
       case "$path" in "$other"/*) under=1 ;; esac
     done
     [ -z "$under" ] && link_inside "$path" "$target" \
-      || left_stop "the clone holds a link that leads out of the clone, or one below another link ($(shown "$path"))"
+      || { LINKS_MISS="the clone holds a link that leads out of the clone, or one below another link ($(shown "$path"))"; return 1; }
   done
+  return 0
+}
+links_left() {  # after the sandbox's command: every link of the clone the tip's own, leading inside, or a stop
+  clone_listing "$user" "after the sandbox's command"
+  links_held || left_stop "$LINKS_MISS"
   rm -f "$LISTED" "$LISTED.tip"
   LISTED=""
   ASIDE_WHEN="after the sandbox's command" ASIDE_FATE="out of the clone the assistant reads"
