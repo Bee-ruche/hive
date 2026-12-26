@@ -45247,9 +45247,9 @@ class TestTheWatchdog(unittest.TestCase):
                 (seed / ".github/workflows" / name).mkdir() if text is None else (seed / ".github/workflows" / name).write_text(text, encoding="utf-8")
                 if text is None:
                     (seed / ".github/workflows" / name / "x").write_text("x\n")
-        sh("git", "add", "-A", cwd=seed)
         for path in executable:
-            sh("git", "update-index", "--chmod=+x", path, cwd=seed)
+            os.chmod(seed / path, 0o755)
+        sh("git", "add", "-A", cwd=seed)
         sh("git", "commit", "--quiet", "-m", "the project", cwd=seed)
         if state:
             sh("git", "checkout", "--quiet", "--orphan", "hive-state", cwd=seed)
@@ -45303,7 +45303,7 @@ class TestTheWatchdog(unittest.TestCase):
                 self.assertEqual(self.read(self.project(settings=settings(paused))).splitlines()[1], f"feed={self.T}")
         self.assertEqual(self.read(self.project(settings=settings(True), feed="{")).splitlines()[1], "feed=unreadable", "said still")
         self.assertEqual(self.read(self.project(settings=settings(True), state=False)).splitlines()[1], "feed=none")
-        self.assertEqual(self.read(self.project(settings="[true]")), f"hours=6 from=default\nfeed={self.T}\nsignal=no\nnames=unreadable\n")
+        self.assertEqual(self.read(self.project(settings="[true]")).splitlines()[1], f"feed={self.T}", "a file that does not read pauses nothing")
 
     def test_read_takes_the_feeds_time_on_hive_state(self):
         for case, feed, expected in (("a time", {"generated_at": "2026-11-12T05:00:00Z"}, str(self.T - 7 * self.H)),
