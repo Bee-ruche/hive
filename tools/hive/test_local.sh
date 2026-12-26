@@ -1257,6 +1257,15 @@ check "a run that stops on a link: as the launcher leaves, what the command made
    && [ "$(tr "\0" "\n" < "$HOME/.hive/aside/Bee-ruche/toy" | grep -c "lib2")" -eq 0 ] && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] \
    && [ "$(aside_entries)" -eq 7 ] && no_leftovers'
 rm -f "$CLONE/leak"; rm -rf "$CLONE/lib2"
+# A folder that holds placeholders made a link by the command, out of the clone, to a folder that holds an empty file
+# and an empty folder of their names: no placeholder is looked for nor removed through that link; the run stops on it.
+mkdir -p "$T/outside-ph/.claude" && : > "$T/outside-ph/CLAUDE.md"
+printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_SANDBOX_LINK="src=>$T/outside-ph" launch sandbox --project Bee-ruche/toy --login alice -- make
+check "a folder of placeholders made a link out of the clone by the command: nothing removed through it, the stop on that link" eval \
+  'refused 3 "STOP: the clone holds a link that leads out of the clone, or one below another link (src)" && [ -f "$T/outside-ph/CLAUDE.md" ] \
+   && [ -d "$T/outside-ph/.claude" ] && [ "$(aside_entries)" -eq 7 ]'
+rm -f "$CLONE/src"; mkdir -p "$CLONE/src"; rm -rf "$T/outside-ph"
 # The listing failing after a sandbox run while Docker answers: the clone moved aside whole (a tree the command made may
 # be what the listing cannot read), its work said to be there.
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"

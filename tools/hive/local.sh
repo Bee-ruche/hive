@@ -2983,9 +2983,12 @@ quarantine_clone() {  # <what stopped>: the clone moved aside whole, with the re
 # out of the clone first.
 SHOWN_PATHS=() SHOWN_WORDS=() SHOWN_SOURCES=() SHOWN_MOUNTS=() NOT_SHOWN=() PLACEHOLDERS=() STAGE="" KEPT=""
 remove_placeholders() {  # the empty placeholders of a run, removed (one that holds anything is left to the listing), and
-  # the copies staged for it
-  local path
+  # the copies staged for it; none looked for through a folder that is no longer one of the clone's own (a link the
+  # command put in its place leads elsewhere), as stale_placeholders holds them
+  local path dir
   for path in ${PLACEHOLDERS[@]+"${PLACEHOLDERS[@]}"}; do
+    folder_of dir "$path"
+    folder_inside "$dir" || continue
     if [ -f "$CLONE/$path" ] && [ ! -L "$CLONE/$path" ] && [ ! -s "$CLONE/$path" ]; then rm -f "$CLONE/$path"
     elif [ -d "$CLONE/$path" ] && [ ! -L "$CLONE/$path" ]; then rmdir "$CLONE/$path" 2>/dev/null; fi
   done
