@@ -1390,9 +1390,18 @@ check "after that kill, the next start lists the clone as after a sandbox: place
    && ! grep -rqx "changed by the command" "$ASIDE_FILES" && [ ! -e "$CLONE/CLAUDE.md" ] && [ ! -e "$CLONE/src/.claude" ] \
    && [ ! -e "$HOME/.hive/staged/Bee-ruche/toy" ]'
 # After a killed run, a folder of the tip's found as a link to a folder holding the very same bytes: not the tip's (the
-# clone holds a link where the tip holds files), so it goes out for good, never recorded to come back. That link leads
-# out of the clone: the next command holds the links first and stops there, the start's record removed, its tool not
-# run; the link goes out as the launcher leaves, and the mark with it.
+# clone holds a link where the tip holds files), so it goes out for good, never recorded to come back. A link that
+# leads inside the clone passes, and the command runs.
+cp -R "$(aside_file src/.claude)" "$CLONE/claude-copy" && ln -s ../claude-copy "$CLONE/src/.claude"
+mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP hive-sandbox-1-1" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "after a killed run, a tip's folder made a link inside the clone to the same bytes: the links pass, the link moved out for good, the link alone, never recorded" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -L "$CLONE/src/.claude" ] && [ ! -e "$CLONE/src/.claude" ] && [ -f "$CLONE/claude-copy/settings.json" ] \
+   && grep -q "^src/.claude -> ~/.hive/made-in-sandbox/Bee-ruche/toy/" "$HOME/.hive/set-aside/Bee-ruche/toy" && [ "$(aside_entries)" -eq 48 ] && [ ! -e "$PUT_BACK_MARK" ] \
+   && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+rm -rf "$CLONE/claude-copy"
+# One that leads out of the clone: the next command holds the links first and stops there, the start's record removed,
+# its tool not run; the link goes out all the same, and the mark as the launcher leaves.
 cp -R "$(aside_file src/.claude)" "$T/claude-copy" && ln -s "$T/claude-copy" "$CLONE/src/.claude"
 mkdir -p "${PUT_BACK_MARK%/*}" && echo "made $DEEP_TIP hive-sandbox-1-1" > "$PUT_BACK_MARK"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
