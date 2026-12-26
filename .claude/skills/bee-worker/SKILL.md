@@ -929,7 +929,8 @@ Everything in this guide holds, with these changes and no others:
     sandbox. The launcher first refuses a Dockerfile with a frontend of its own (`# syntax=`), a cache mount, or an
     image not pinned by its digest (`name@sha256:…`), and builds it in a builder of its own (`hive-project-builder`),
     which sees none of this machine's images. It runs the command there with no network, as an unprivileged user,
-    with the project's guarded files read-only.
+    with the project's guarded files read-only (at the clone's root, a file of theirs written all the same, as the disk
+    of Windows or macOS may let it be under another spelling, is a `STOP` after the command).
   - A command that needs a git repository of its own (`git init`, `git clone`) makes it under the sandbox's `/tmp`, which
     goes with the command, never in the clone: one left there, bare or not, moves the clone aside with its work.
   - On Windows, at the clone's root alone, a command can neither remove nor rename a file or a folder the project

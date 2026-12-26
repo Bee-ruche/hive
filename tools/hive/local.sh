@@ -1165,13 +1165,10 @@ if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != statu
   fi
 fi
 command -v "$GIT" >/dev/null 2>&1 || die "git is not on this machine's PATH: install git (Git for Windows on Windows)"
-if ! command -v "$DOCKER" >/dev/null 2>&1; then
-  # (Docker Desktop on macOS may put its command in a folder of the person's own, which their sign-in shell's PATH alone names.)
-  if [ "$SYSTEM" = macos ] && [ -x "$HOME/.docker/bin/docker" ]; then
-    die "docker is installed, in $HOME/.docker/bin, and this shell's PATH does not name that folder: run the command again after « export PATH=\"\$HOME/.docker/bin:\$PATH\" »"
-  fi
-  die "docker is not on this machine's PATH: install Docker (Docker Desktop on Windows and macOS) and start it"
-fi
+# (Docker Desktop on macOS may put its command in a folder of the person's own, which their sign-in shell's PATH alone names:
+# taken from there, behind every folder this shell names.)
+if [ "$SYSTEM" = macos ] && ! command -v "$DOCKER" >/dev/null 2>&1 && [ -x "$HOME/.docker/bin/docker" ]; then PATH="$PATH:$HOME/.docker/bin"; export PATH; fi
+command -v "$DOCKER" >/dev/null 2>&1 || die "docker is not on this machine's PATH: install Docker (Docker Desktop on Windows and macOS) and start it"
 
 # One run at a time for a project: two would share its slot. The lock is a folder that holds its run's process id
 # from the moment it exists: made aside with its pid, then renamed into place (a rename over no folder is one step;
@@ -2540,7 +2537,7 @@ git_kept() {  # <when>: the clone's own .git held to the digest taken before the
 guarded_kept() {  # after git_kept, whose reading it takes: the root's guarded files held to the digest taken before the
   # sandbox's command (HELD_DIGEST, if any); 1, and LINKS_MISS, if one holds other bytes or could not be read
   [ -n "$HELD_DIGEST" ] && [ "$HELD_NOW" != "$HELD_DIGEST" ] || return 0
-  LINKS_MISS="a guarded file at the clone's root, which the sandbox's command was shown read-only, does not hold what it held before that command, or could not be read again"
+  LINKS_MISS="a guarded file at the clone's root, which the sandbox's command was shown read-only, does not hold what it held before that command, or could not be read again (a new start of the task puts the project's own back)"
   return 1
 }
 
@@ -3933,7 +3930,7 @@ case "$COMMAND" in
     git_digest \
       || die "the clone's own .git could not be read before the sandbox's command (its settings, its hooks and its info, which are held again after it): nothing was run. Run the command again; if it fails again, tell the user"
     [ "$HELD_NOW" != unread ] \
-      || die "the guarded files at the clone's root (.gitignore, .gitattributes…) could not be read before the sandbox's command, or hold more than 8 MiB, and are held again after it: nothing was run. Run the command again; if it fails again, tell the user"
+      || die "the guarded files at the clone's root (.gitignore, .gitattributes…) could not be read before the sandbox's command, or hold more than 8 MiB, and are held again after it: nothing was run. Tell the user"
     GIT_DIGEST="$GIT_NOW" HELD_DIGEST="$HELD_NOW"
     put_back_mark "made $TIP $sandboxing" "names${HELD_NAMES[*]+ ${HELD_NAMES[*]}}" "git $GIT_DIGEST" "held $HELD_DIGEST" \
       || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"

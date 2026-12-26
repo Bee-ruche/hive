@@ -733,10 +733,12 @@ ln -s "$(command -v git)" "$T/nodocker/git" && ln -s "$T/bin/curl" "$T/nodocker/
 CASE_PATH="$T/nodocker:/usr/bin:/bin" launch hive next --project Bee-ruche/toy --login alice
 check "refused: no docker" eval '{ refused 2 "docker is not on this machine" || [ -x /usr/bin/docker ]; }'
 ln -s "$T/bin/uname" "$T/nodocker/uname"
-mkdir -p "$HOME/.docker/bin" && printf '#!/bin/sh\nexit 1\n' > "$HOME/.docker/bin/docker" && chmod +x "$HOME/.docker/bin/docker"
-CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_UNAME=Darwin launch hive next --project Bee-ruche/toy --login alice
-check "refused: docker on macOS in the person's own folder, off this shell's PATH: the line names that folder" eval \
-  '{ refused 2 "docker is installed, in $HOME/.docker/bin, and this shell" || [ -x /usr/bin/docker ]; }'
+mkdir -p "$HOME/.docker/bin" && ln -s "$T/bin/docker" "$HOME/.docker/bin/docker"
+CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_UNAME=Darwin STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
+check "docker on macOS in the person's own folder, off this shell's PATH: taken from there (and asked: it does not answer)" eval \
+  '{ refused 2 "Docker does not answer" || [ -x /usr/bin/docker ]; }'
+CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
+check "that folder elsewhere than on macOS: not looked at" eval '{ refused 2 "docker is not on this machine" || [ -x /usr/bin/docker ]; }'
 rm -rf "$HOME/.docker"
 STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: Docker does not answer" eval 'refused 2 "Docker does not answer" && nothing_ran'
@@ -3898,9 +3900,16 @@ printf '%s\n' "made $BASE hive-sandbox-1-1" "names .gitignore" > "$PUT_BACK_MARK
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a mark with no digest of the guarded files, as an older launcher wrote it: none is held, the command runs, the mark cleared" eval \
   '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
-printf '%s\n' "made $BASE hive-sandbox-1-1" "names .gitignore" "held not-a-digest" > "$PUT_BACK_MARK"
+killed_in_sandbox STUB_SANDBOX_SLEEP=60
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
-check "a mark whose line for that digest holds none: a stop, nothing run" eval 'refused 3 "$HELD_MISS" && ! ran tool'
+check "killed while its command runs, the guarded files as they were: the next command runs, the mark cleared, the start kept" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+killed_in_sandbox STUB_SANDBOX_SLEEP=60
+sed -i 's/^held .*/held not-a-digest/' "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark whose line for that digest holds none, all the rest as it was: a stop, nothing run" eval 'refused 3 "$HELD_MISS" && ! ran tool'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 head -c 8400000 /dev/zero > "$CLONE/.gitignore"
 launch "${SANDBOX[@]}"

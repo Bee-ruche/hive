@@ -181,8 +181,8 @@ your account.
    minutes the first time, while Docker builds the hive's own image (an estimate). It asks nothing of the hive and
    costs nothing: when it ends well, that is your first success, and your assistant says so.
 3. It tells you which GitHub account your git pushes as. If that account is not yours, it stops.
-4. The project's own image is built later, at its first command in the sandbox: several minutes. The two images take
-   about a gigabyte of disk (a project's own build is stopped past 8 GiB of Docker's disk, or with less than 1 GiB left
+4. The project's own image is built later, at its first command in the sandbox: several minutes. In all, Docker
+   keeps about three gigabytes of disk (a project's own build is stopped past 8 GiB of Docker's disk, or with less than 1 GiB left
    free there).
 5. It makes a clone of your fork at `~/.hive/work/<your-login>/<fork>`. Never open your assistant there, never run git
    there, and never copy a clone there: the launcher owns that folder.

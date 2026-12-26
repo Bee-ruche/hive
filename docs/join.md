@@ -435,8 +435,8 @@ waits for its verdict, since the hive reads it there.
   hold there too.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
-  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS and on Linux
-  that way is written for, but nobody has run it yet.
+  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS its first
+  steps and its sandbox have run, not yet a whole task; on Linux nobody has run it yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
   counts as ordinary individual use is not settled. Asking the providers was the recommendation put to the founder
   ([the founder's decisions, D1](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md#d1-ask-the-ai-providers-whether-quota-donation-is-allowed)); no
