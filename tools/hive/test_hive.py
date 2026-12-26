@@ -36735,17 +36735,33 @@ class TestWhatIsDue(Base):
         self.quiet_project()
         real, tasks, told = hive.tally_of, [f"toy-{n:04d}" for n in range(100, 170)], []
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": [], "released_by_all": tasks}):
-            for due, more, ended in ((8, 62, hive.DUE_ACT), (4, 58, hive.DUE_ACT), (0, 58, 0)):
+            for due, more, ended, full in ((8, 62, hive.DUE_ACT, False), (4, 58, hive.DUE_ACT, True), (0, 58, 0, True)):
                 with self.subTest(told=len(told)):
                     code, lines = self.due(*[word for key in told for word in ("--told", key)])
                     new = [fields["key"] for _, item, fields in self.items(lines, "DUE") if item == "released"]
                     self.assertEqual((code, len(new), [fields for _, item, fields in self.items(lines, "NOTE") if item == "released"]),
                                      (ended, due, [{"more": str(more)}]), lines)
+                    self.assertEqual(next(line for line in lines if line.startswith("NOTE released")).endswith(hive.DUE_KIND_FULL), full,
+                                     "the NOTE says when the others wait behind the keys the kind holds")
                     self.assertEqual(sorted(fields["key"] for _, _, fields in self.items(lines, "HELD")), sorted(told), "each key told is held")
                     self.assertEqual(lines[-1].count(" --told "), len(told), "and kept for the next call")
                     told += new
         self.assertEqual((len(told), hive.DUE_HELD_MOST * 4 < hive.DUE_TOLD_MOST), (hive.DUE_HELD_MOST, True),
                          "four such items leave room among the keys a controller holds")
+
+    def test_with_no_room_left_among_the_keys_told_a_new_line_is_said_and_wakes_nobody(self):
+        """The controller holds DUE_TOLD_MOST told keys and no more (its tick's own number), the last DUE_FOREIGN_MOST for
+        its own items. Once DUE_ROOM keys are told, whatever told them (here keys no line names any more), a line whose
+        key is new is a NOTE that says it is held back, and the call wakes nobody; with one key fewer it is DUE."""
+        self.assertIn(f"-lt {hive.DUE_TOLD_MOST} ]", (REGISTRY / "tools/hive/controller-tick.sh").read_text(), "the tick's own bound on the keys it holds")
+        self.assertEqual(hive.DUE_ROOM, hive.DUE_TOLD_MOST - hive.DUE_FOREIGN_MOST)
+        self.quiet_project(self.verdict("toy-0001", "e" * 40))
+        stale, lost = [f"stale:{n:04d}" for n in range(hive.DUE_ROOM)], {"task": "toy-0001", "commit": "e" * 40, "line": "1"}
+        for told, level, fields, ended in ((stale[1:], "DUE", {"key": f"lost:{'e' * 12}", **lost}, hive.DUE_ACT), (stale, "NOTE", lost, 0)):
+            with self.subTest(told=len(told)):
+                code, lines = self.due(*[word for key in told for word in ("--told", key)])
+                self.assertEqual((code, [e for e in self.items(lines) if e[1] == "lost"]), (ended, [(level, "lost", fields)]), lines)
+                self.assertEqual(next(line for line in lines if " lost " in line).endswith(": " + hive.DUE_NO_ROOM), level == "NOTE")
 
     def test_the_tightening_of_the_grace_is_due_once_keyed_on_the_instant_it_began(self):
         """members.grace_tightening: once three accounts with no acceptance each ended two deals given back, left to run
