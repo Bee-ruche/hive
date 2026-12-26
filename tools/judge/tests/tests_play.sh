@@ -227,27 +227,25 @@ PRISTINE=61000
 MUTANTS=61001
 REFEREE=61100  # (the first reference, the second one above; as the bug files' runs, users drawn for the play: drawn)
 TOOL=62000
-SHIFT=0  # what a play adds to each of these numbers to make a run's user (play draws it, as root): a folder keeps its number
 COUNTERS_BYTES=67108864  # the most one file of the library's counters may weigh (gcov's .gcda), as root copies it
 COVERAGE_BYTES=33554432  # the most gcov's JSON for one file of the library may weigh (tests.COVERAGE_BYTES)
 REPORT_BYTES=262144  # the most a sanitizer's report may weigh (tests.REPORT_BYTES)
-RUN_PROCESSES=32  # the most processes a run's user may have at once (as root: play, bugs)
+RUN_PROCESSES=32  # the most processes a run's user may have at once: the runner sets it, as root, where this is exported
 
 run() {
     # run UID PROGRAM INPUT OUTPUT [NAME=VALUE ...]: the runner's word for one run (tests_run.c: exit:N, signal:N, long,
     # steps, clock, oom, killed, setup), its answer into OUTPUT, at most FILE_BYTES, its address space at most
     # MEMORY_BYTES, its TMPDIR and HOME the folder WORK/t<UID>, emptied after it. A runner that fails (it could not kill
-    # what a run left, or found a process of UID alive before it) fails the play: set -e. (The run's user is UID + SHIFT.)
+    # what a run left, or found a process of UID alive before it) fails the play: set -e.
     uid=$1 program=$2 given=$3 output=$4
     shift 4
-    "$BIN/runner" "$((uid + SHIFT))" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
+    "$BIN/runner" "$uid" "$BOUND" "$FILE_BYTES" "$MEMORY_BYTES" "$given" "$output" "$WORK/t$uid" "$program" "$@"
 }
 
 drawn() {
-    # drawn [COUNT]: the first of COUNT users in a row (three where none is said), all of them from 30000 to 59999, drawn
-    # for one play: the kernel counts a user's processes over the whole machine, not by container, and a run held to
-    # RUN_PROCESSES must not share them with a run of another judgement beside it.
-    echo $((30000 + $(od -An -N4 -tu4 /dev/urandom) % (30001 - ${1:-3})))
+    # The first of three users in a row, drawn for one play: the kernel counts a user's processes over the whole machine,
+    # not by container, and a run held to RUN_PROCESSES must not share them with a run of another judgement beside it.
+    echo $((30000 + $(od -An -N4 -tu4 /dev/urandom) % 29998))
 }
 
 answered() {
@@ -265,7 +263,7 @@ references() {
     # processes at most: the first's two runs, then the second's, a line each (answered). A reference's TMPDIR is made
     # for its two runs and gone after them: no run of another user finds it, before them or after.
     (
-        [ "$(id -u)" != 0 ] || ulimit -p "$RUN_PROCESSES"
+        export RUN_PROCESSES
         for k in 0 1; do
             mkdir -m 777 "$WORK/t$((REFEREE + k))"
             answered "$((REFEREE + k))" "$BIN/reference$k" "$1"
@@ -283,7 +281,7 @@ as_user() {
     # BYTES, nothing given but its arguments, within the time of one run. True when it ended with status 0.
     user=$1 bytes=$2 output=$3 program=$4
     shift 4
-    word=$("$BIN/runner" "$((user + SHIFT))" "$BOUND" "$bytes" 0 /dev/null "$output" "$WORK/t$user" "$program" -- "$@")
+    word=$("$BIN/runner" "$user" "$BOUND" "$bytes" 0 /dev/null "$output" "$WORK/t$user" "$program" -- "$@")
     [ "$word" = "exit:0" ]
 }
 
@@ -358,6 +356,7 @@ play_shard() {
     # machine's, said as such: the host fails the judgement.
     shard=$1
     uid=$((MUTANTS + shard))
+    export RUN_PROCESSES
     out="$WORK/s$shard"
     mkdir -p "$out"
     mkdir -m 777 "$WORK/t$uid"
@@ -408,13 +407,17 @@ play() {
     STRIP=$(cat "$BIN/p/strip")
     LIST=$(cat "$PLAN/cases")
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
-    # A run's user has at most RUN_PROCESSES processes, as a bug file's run has (bugs): none takes from the runner those
-    # it needs to end the run, and a mutant that takes all it may is left out at its clock, the play going on. The kernel
-    # counts a user's processes over the whole machine: so this play's users are a row drawn for it (drawn), SHIFT away
-    # from the numbers above, which stay their folders' names. The limit never holds root; a stand-in has none.
+    # As root, a mutant's run has at most RUN_PROCESSES processes of its user (play_shard), as a bug file's run has: none
+    # takes from the runner those it needs to end the run, and a mutant that takes all it may is left out at its clock,
+    # the play going on. The kernel counts a user's processes over the whole machine, so the shards' users are no fixed
+    # ones: a row of this library's own, drawn from its bytes, the same in every judgement of one library (what a run
+    # shows of its user does not change from one judgement to the next) and another for another library's judgement
+    # beside this one. The library's own runs keep their fixed user, and have no such bound: a case on which the library
+    # takes every process is the tip's fault, or a failure to judge the candidate, as one that runs to its clock is. A
+    # reference's runs have the bound, and users drawn for the play (references).
     if [ "$(id -u)" = 0 ]; then
-        ulimit -p "$RUN_PROCESSES"
-        SHIFT=$(($(drawn $((TOOL - PRISTINE + 1))) - PRISTINE))
+        MUTANTS=$((30000 + $(while IFS= read -r file; do cat "$SRC/$file"; done < "$PLAN/library" | cksum | cut -d ' ' -f 1) % (30001 - JOBS)))
+        [ "$SANITIZE" != bugs ] || [ ! -e "$BIN/reference0" ] || REFEREE=$(drawn)
     fi
     mkdir -p "$RESULTS/p" "$WORK/acc" "$WORK/final" "$WORK/s"
     mkdir -m 777 "$WORK/g" "$WORK/t$PRISTINE" "$WORK/t$TOOL"  # (where the library's runs write their counters; the TMPDIRs)
@@ -439,7 +442,7 @@ play() {
         } > "$RESULTS/p/c$c.words"
         if [ "$SANITIZE" != 0 ] && [ -e "$BIN/sanitized" ]; then
             # (no bound on its address space: the sanitizers reserve far more than they use; the container bounds its memory)
-            sanitized=$("$BIN/runner" "$((PRISTINE + SHIFT))" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
+            sanitized=$("$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                 "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1" \
                 "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0")
             same=0
@@ -450,7 +453,7 @@ play() {
             } >> "$RESULTS/p/c$c.words"
             if [ "$SANITIZE" = bugs ] && [ "$sanitized" = exit:86 ]; then
                 empty "$WORK/g"
-                "$BIN/runner" "$((PRISTINE + SHIFT))" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
+                "$BIN/runner" "$PRISTINE" "$BOUND" "$FILE_BYTES" 0 "$CASES/c$c.in" "$WORK/s/sanitized" "$WORK/t$PRISTINE" "$BIN/sanitized" \
                     "ASAN_OPTIONS=detect_leaks=0:exitcode=86:abort_on_error=0:allocator_may_return_null=1:log_path=$WORK/g/r" \
                     "UBSAN_OPTIONS=halt_on_error=1:exitcode=86:print_stacktrace=0" > "$WORK/s/word"
                 one_report "$RESULTS/p/c$c.report"
@@ -519,10 +522,10 @@ bugs() {
     CAT=$(command -v cat)
     [ -r /sys/fs/cgroup/memory.events ] || echo "no memory.events: a run the memory bound ends is said « killed »" > "$RESULTS/notes"
     # A run's user has at most RUN_PROCESSES processes, so that none takes them all from the runner that ends it: a tip's
-    # bug file would then stop every play. The user is one drawn for this play (drawn). The limit never holds root; a
-    # stand-in, one user for all, has none.
+    # bug file would then stop every play. The user is one drawn for this play (drawn). The runner sets the limit, on the
+    # run alone; a stand-in, one user for all, has none.
     if [ "$(id -u)" = 0 ]; then
-        ulimit -p "$RUN_PROCESSES"
+        export RUN_PROCESSES
         PRISTINE=$(drawn)
         REFEREE=$((PRISTINE + 1))
     fi

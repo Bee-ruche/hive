@@ -686,6 +686,35 @@ class TestWholeJudgements(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertGreaterEqual(report["left_out_tip"], 1, report)
 
+    USERS = r'''static void who(void)  /* leaves, in a folder of the test's, a file named by the user this run is */
+{
+    char path[4200];
+    int fd;
+    snprintf(path, sizeof path, "WITNESS/%d", (int)getuid());
+    if ((fd = open(path, O_WRONLY | O_CREAT, 0666)) >= 0)
+        close(fd);
+}
+
+'''
+
+    @unittest.skipUnless(os.geteuid() == 0, "as root alone does the runner give each run its own user (the play containers' way)")
+    def test_as_root_the_users_of_a_librarys_runs_are_the_same_in_every_judgement(self):
+        """The library's own runs keep one fixed user, and each shard of mutants has a user of the library's own row: two
+        judgements of one tip are run by the same users, so that an answer that shows something of its user is the same
+        in both. Here the library leaves a file named by its user, on a case of the tip's."""
+        witness = self.tmp / "witness"
+        witness.mkdir()
+        os.chmod(witness, 0o777)
+        tip = self.library_with("who", self.USERS.replace("WITNESS", str(witness)), "    if (size == 3 && text[0] == '1' && text[1] == '+')\n        who();\n",
+                                includes="#include <fcntl.h>\n#include <stdio.h>\n#include <unistd.h>\n")
+        seen = []
+        for _ in range(2):
+            code, report = self.judge(tip=tip, itself=True)
+            self.assertEqual(code, 0, report)
+            seen.append(sorted(path.name for path in witness.iterdir()))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual((len(seen[0]), "61000" in seen[0]), (1 + MANIFEST["jobs"], True), seen)
+
     def test_a_runner_that_fails_on_a_mutant_names_it_and_its_case(self):
         """A play whose runner fails on a mutant's run (here the file of its answer cannot be made, at the second run of a
         mutant that answers otherwise) fails, and its words name the mutant and the case: where a case of the tip's does

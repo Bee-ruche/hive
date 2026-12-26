@@ -26,7 +26,8 @@
    nor signal it, nor reach another run of another UID. Its standard input is INPUT; its standard output a pipe the runner
    reads into OUTPUT (FILE_BYTES of it kept: past them the run is ended); its standard error nothing; what it writes into
    files at most 1 GiB each (and never above the container's own bound); its address space at most MEMORY_BYTES (0: no
-   bound, for the sanitizers' build). Before it, no process of UID may be alive (else the runner fails: exit status 3).
+   bound, for the sanitizers' build); its user has at most RUN_PROCESSES processes at once, where the runner's own
+   environment holds that number. Before it, no process of UID may be alive (else the runner fails: exit status 3).
    When it ends, or at its time bound, every process of UID is killed and reaped (the runner is their subreaper), what
    UID owns at the top of /tmp and /dev/shm and in SCRATCH is removed, and no process of UID may be left: else the runner
    fails (exit status 3), and the play with it. Run as any other user (the tests' own stand-in, without a container), the
@@ -311,7 +312,7 @@ static void failed_setup(int report)
 int main(int argc, char **argv)
 {
     uid_t uid;
-    unsigned long long seconds, file_bytes, memory_bytes, total = 0;
+    unsigned long long seconds, file_bytes, memory_bytes, processes = 0, total = 0;
     int marker[2], answer[2], setup[2], status = 0, clocked = 0, long_ = 0, stepped, failed, output, ended = 0;
     long before, after;
     long long deadline;
@@ -327,6 +328,8 @@ int main(int argc, char **argv)
     seconds = number(argv[2]);
     file_bytes = number(argv[3]);
     memory_bytes = number(argv[4]);
+    if (getenv("RUN_PROCESSES") != NULL)  /* (the runner's own environment, never the program's) */
+        processes = number(getenv("RUN_PROCESSES"));
     if (uid == 0 || uid >= KILLERS || seconds == 0 || pipe(marker) != 0 || pipe(answer) != 0 || pipe2(setup, O_CLOEXEC) != 0) {
         fprintf(stderr, "tests_run: a run is never root's, nor a user from %d up (the killers' own), and has a time bound\n", KILLERS);
         return 3;
@@ -376,6 +379,10 @@ int main(int argc, char **argv)
         /* (its stack too: a recursion ends where it ends here, whatever stack the machine gives its own programs) */
         if (bound(RLIMIT_FSIZE, 1ULL << 30) != 0 || bound(RLIMIT_CORE, 1) != 0 || stack() != 0
             || (memory_bytes != 0 && bound(RLIMIT_AS, memory_bytes) != 0))
+            failed_setup(report);
+        /* (as root, where the play asks for it: the most processes the run's user may have at once, set here, in the run's
+           own process and before it takes that user, so that it holds neither the play's shell nor the runner) */
+        if (getuid() == 0 && processes != 0 && bound(RLIMIT_NPROC, processes) != 0)
             failed_setup(report);
         if (getuid() == 0 && (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 || getuid() != uid
                               || geteuid() != uid))
