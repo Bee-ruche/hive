@@ -38120,6 +38120,21 @@ class TestTheSignal(unittest.TestCase):
         _, said, writes, _ = self.signal({**self.issue(), f"GET repos/{self.P}/issues/3": {"body": marker}}, "write", "due.txt", "10", due=many)
         self.assertEqual(([m for m, _, f in writes], said), (["PATCH"], "signal: issue 3 brought up to date, nothing newly due: nobody notified"))
 
+    def test_lines_too_long_for_an_issue_leave_a_text_github_takes(self):
+        """GitHub takes 65536 characters at most: past 60000 the text keeps its marker alone, so that it is written, and an item
+        said is not said again at the next run. A text GitHub fails to take is a warning, its comment posted."""
+        many = f"NOTE read published={self.A} branch={self.B} state={self.A} lines=12 since=10\n" + "".join(
+            f"DUE stuck key=stuck:{n:04d} task=toy-{n:04d} why=failed: {'cut it ' * 80}\n" for n in range(120))
+        _, _, writes, _ = self.signal(self.issue(keys=""), "write", "due.txt", "10", due=many)
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"])
+        self.assertEqual([len(fields["body"]) < 60000 for _, _, fields in writes], [True, True])
+        self.assertIn("stuck:0119", writes[0][2]["body"], "the keys, their lines too long")
+        self.assertRegex(writes[1][2]["body"], r"\n<!-- hive-due lines=12 keys=stuck:0000 .*stuck:0119 -->\Z")
+        _, _, writes, _ = self.signal({**self.issue(), f"GET repos/{self.P}/issues/3": {"body": writes[1][2]["body"]}}, "write", "due.txt", "10", due=many)
+        self.assertEqual([m for m, _, _ in writes], ["PATCH"], "nothing newly due")
+        _, said, writes, _ = self.signal({**self.issue(keys=""), f"PATCH repos/{self.P}/issues/3": {"__error__": "gh: Server Error (HTTP 502)"}}, "write", "due.txt", "10")
+        self.assertEqual(([m for m, _, _ in writes], said.startswith("::warning::signal: ")), (["POST", "PATCH"], True))
+
     def test_what_it_cannot_read_leaves_the_issue_as_it_is(self):
         for case, world, argv, due in (("due failed", {self.ISSUES: []}, ("write", "due.txt", "2"), None),
                                        ("no due output", {self.ISSUES: []}, ("write", "missing.txt", "10"), None),

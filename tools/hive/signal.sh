@@ -117,6 +117,9 @@ if [ -z "$keys" ]; then
   exit 0
 fi
 text="What is due on this project as of $when, as hive.py due says it offline after the run (docs/architect.md, \"Working alone\"). This issue is opened, reopened or commented on when an item is due that it did not list, and closed when nothing is due. The hive's run writes it from the ledger and the project's branches alone."$'\n\n```\n'"$lines"$'```\n\n'"<!-- hive-due lines=$lines_read keys=$kept -->"
+if [ "${#text}" -gt 60000 ]; then  # (GitHub holds 65536 characters at most, and would refuse the text at every run, its comment posted each time)
+  text="What is due on this project as of $when: due's lines are too long for this issue, and the log of the run's signal holds them."$'\n\n'"<!-- hive-due lines=$lines_read keys=$kept -->"
+fi
 if [ -z "$found" ]; then
   api made --method POST "repos/$REPOSITORY/issues" -f "title=$TITLE" -f "body=$text" --jq .number
   echo "signal: issue $made opened"
@@ -137,6 +140,7 @@ while IFS= read -r said; do
 done <<EOF
 $lines
 EOF
+[ "${#fresh}" -le 50000 ] || fresh="${new:0:50000}"$'\n'  # (the keys alone)
 # The comment first, then the text that lists its keys: a comment that failed leaves them unlisted, and the next run posts it
 # again (as tools/hive/watchdog.sh does; a closed issue is reopened before it, which notifies too).
 if [ "$state" = closed ]; then
