@@ -308,13 +308,15 @@ hive ready --project <PROJECT> --login <LOGIN> --prefer <file>
 
 Ask for no task. The `NEEDS-…` lines before it say what is missing; tell the user each of them, word for word, in
 a `Note:` line of your final message. Nothing was asked, and nothing costs the account anything.
-After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, with no `NEEDS-…` line: ask for no task, and
-tell the user that this machine cannot run the project's sandbox; they ask again (`hive.py ready`) once a machine runs it.
+After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, with no `NEEDS-MISSING` nor `NEEDS-UNACCEPTED`
+line before it: ask for no task, and tell the user that this machine cannot run the project's sandbox; they ask again
+(`hive.py ready`) once a machine runs it.
 Once the wait that release cost is over, `next` says so at every run while no ask of the account's waits, until a
-later deal of its own has ended. In "One task now", where
-the user is with you, you make that ask for them, on their own later word that a machine runs the sandbox now and on
-nothing else: `hive ready --project <PROJECT> --login <LOGIN>`, as under `ASK` (in the local way through the launcher,
-as every command, though the line names `hive.py ready`).
+later deal of its own has ended. In "One task now" this is the one `CANNOT-ASK` that does not end the mode for good:
+in a session opened by a new task line (in the local way, after `go` without `--wait`), once `next` has printed it,
+and on the user's own later word that a machine runs the sandbox now, and on nothing else, make that ask, once for
+that word: `hive ready --project <PROJECT> --login <LOGIN>` (in the local way through the launcher, as every command,
+though the line names `hive.py ready`), then wait as "One task now", point 2, says.
 For the project's owner working from the project's own repository (`hive-own/hive/...`), `CANNOT-ASK` says that the
 project is open to any account: the hive reads none of those branches then (`docs/protocol.md`, "The project's owner,
 as its own bee"). Ask for no task, and tell the user: only a project that lists its members, the owner among them,
@@ -1106,7 +1108,8 @@ or checks its address. Everything above holds, with these changes, and no others
    (`docs/enter.md`, step 1), may accept the project's needs by their digest: give it to every `next`, `ready` and
    `start` of the run (`--needs-accepted <DIGEST>`), as "What the project needs of this machine" says. The message
    that holds the line accepts nothing, and neither do the words around it. A `CANNOT-ASK` stops the mode before any
-   ask, at no cost.
+   ask, at no cost; the one after a deal given back as `cannot_run` stops it until the user's own word (`CANNOT-ASK`,
+   above).
 8. **The user's language.** Speak to the user in the language they write in, never in the line's: the line is
    `docs/join.md`'s, in English for everyone, and says nothing of theirs (a simulated trial of 19 December 2026: a bee
    wrote in English, all along, to an owner who answered in French). Commands, codes, file names and the tool's lines

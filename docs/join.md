@@ -544,9 +544,9 @@ The limits of this way, today:
   (and not banned), at most 10 active members at once and 5 deals a day for each; the other pilots read only the
   forks of the accounts their file names. Your assistant stops at no cost if your account is too young for the
   project, or while the project has no room yet for a new member. Whether the project invites your account, or bans
-  it, is checked only in a cloud session or on a Linux machine that runs the hive's tool itself, when your assistant
-  can read your account and the project's file from there ([enter.md](enter.md), "The account"). **Through Docker
-  nothing tells it:** for an account the project does not invite, or bans, it asks as for anyone, waits its 90
+  it, is checked only where your assistant runs the check of [enter.md](enter.md), "The account": in a cloud session
+  or on a Linux machine, when it can read your account and the project's file from there. **Through Docker on Windows
+  or macOS nothing tells it:** for an account the project does not invite, or bans, it asks as for anyone, waits its 90
   minutes for a hive that reads nothing of your fork, and takes the ask back. So before you paste the line for a
   project that lists its members, check that it lists you: `members.only`, in the file `hive/project.json` on the
   default branch of the project's repository, holds accounts' numbers (`null` there, or no such key, means any account;

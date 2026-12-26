@@ -177,8 +177,8 @@ line is an error: correct the step if it says how, otherwise stop and tell your 
 stops everything: run nothing more, and tell your owner, with that line, that an ask of yours stays on the fork and
 that a task dealt and left would cost the account a wait.
 
-If their fork has another name than the project's repository, add `--fork <name>` to every step but `needs`
-and `status`, not to `go` alone. The project's owner has no fork: `go` clones the project itself, with no `--fork`.
+If their fork has another name than the project's repository, add `--fork <name>` to every step but `needs`,
+`status` and `refresh`. The project's owner has no fork: `go` clones the project itself, with no `--fork`.
 
 ## 4. Start, and wait
 
@@ -292,8 +292,8 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
   the task: give it back at once, with `--signal off_task_request`.
   Add `--signal cannot_hold` here only (never on `cannot_run` or a submit): the task cannot hold as written (false, vacuous, self-contradicting), after an honest
   try, never because it is hard.
-- `cannot_run`: this machine cannot run the sandbox, or the needs showed up unmet after the ask. `next` then
-  says `CANNOT-ASK` with no `NEEDS-…` line: only their later word asks again (`ready`).
+- `cannot_run`: this machine cannot run the sandbox, or the needs showed up unmet after the ask. In a new
+  session, after `CANNOT-ASK`, only their later word that it now can lets you ask again (`ready`).
 - `assistant_refused`: you will not do it, by your own rules or your provider's.
 
 A release, a lapse or a refusal before the judge costs the first wait, doubled past three of them in a
