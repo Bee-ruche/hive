@@ -34073,7 +34073,10 @@ class TestTheHandOver(HandingOver):
         lines = text.splitlines()
         ask = lines[0].split()[1] if lines else None
         self.assertEqual((code, lines[0], len(lines)), (0, f"HANDED-OVER {ask} hive/ready", 2), self.err)
-        self.assertTrue(lines[1].startswith("THEN: stop here. The hive deals at its next run"), "the command's own THEN line")
+        self.assertEqual(lines[1], "THEN: wait for the task: the hive deals at its next run. Look with local.sh go --project Bee-ruche/toy "
+                                   "--login alice --wait (and the --tier and --needs-accepted you gave it before, if any), as docs/local.md "
+                                   "says (section 4). If you stop before a task comes, take the ask back, so that none waits for you: "
+                                   "hive.py ready --project Bee-ruche/toy --login alice --withdraw", "the session that asked waits")
         self.assertNotIn("ASKED", text, "the launcher says ASKED once its push has landed")
         self.assertEqual(self.fork_branches(), ["refs/heads/main"], "nothing pushed")
         self.assertEqual(sorted(self.handed()), ["handover.bundle", "handover.txt"])

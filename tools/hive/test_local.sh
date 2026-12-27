@@ -2285,6 +2285,24 @@ check "refused after RELEASED: next too, before anything runs" eval \
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 check "go without --wait, a new task line: the record of the ended task taken away, next run" eval \
   '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && grep -qx next "$STUB_DIR/argv.tool"'
+# After ASKED too (hive.py asked_then, called as ready --hand-over calls it): the session waits for the task, no longer
+# « stop here », and both commands the line gives are ones this launcher runs: the look, and the ask taken back.
+ASKED_SAID=$(cd "$ROOT/tools/hive" && python3 -I -c 'import sys, types; sys.path.insert(0, "."); from hive import asked_then
+print("THEN:", asked_then(types.SimpleNamespace(login="alice", fork=None, hand_over="/hive/outbox"), {"repo": "Bee-ruche/toy"}))')
+reset_world
+STUB_HANDOVER="$(hand_over ready hive/ready "$ASK")" STUB_TOOL_OUT="$(said "HANDED-OVER $ASK hive/ready" "$ASKED_SAID")" launch "${READY[@]}"
+check "ready: after ASKED, the line says to wait for the task, in the launcher's own spelling" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | head -n 1)" = "ASKED $ASK" ] && ! printf "%s\n" "$OUT" | grep -q "stop here\|hive\.py" \
+   && printf "%s\n" "$OUT" | grep -q "^THEN: wait for the task: .* Look with local\.sh go --project Bee-ruche/toy --login alice --wait .*: local\.sh hive ready --project Bee-ruche/toy --login alice --withdraw$"'
+LOOK=$(printf '%s\n' "$OUT" | sed -n 's/.* Look with local\.sh \(go [^(]*[^ (]\) (.*/\1/p')
+BACK=$(printf '%s\n' "$OUT" | sed -n 's/.*: local\.sh \(hive ready .* --withdraw\)$/\1/p')
+read -r -a argv <<< "$LOOK"
+STUB_TOOL_OUT="$(said "WAIT: your ask is pushed and the hive has not answered it yet")" CASE_PATH="$T/sleepbin:$BASE_PATH" launch ${argv[@]+"${argv[@]}"}
+check "the look the line after ASKED gives: five minutes, then next" eval \
+  '[ "$LOOK" = "go --project Bee-ruche/toy --login alice --wait" ] && [ "$CODE" -eq 0 ] && grep -qx "sleep 300" "$STUB_DIR/calls" && grep -qx next "$STUB_DIR/argv.tool"'
+read -r -a argv <<< "$BACK"
+STUB_HANDOVER="$(hand_over withdraw hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive/ready")" launch ${argv[@]+"${argv[@]}"}
+check "and the ask taken back, as the line after ASKED gives it" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = WITHDRAWN ] && [ -z "$(fork_ref hive/ready)" ]'
 reset_world
 RELEASE_ENDS=$(commit_tree "$EMPTY_TREE" "$(release_message toy-0001)")
 STUB_HANDOVER="$(hand_over release hive/release/toy-0001 "$RELEASE_ENDS" toy-0001)" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/release/toy-0001")" \

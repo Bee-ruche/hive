@@ -1098,7 +1098,7 @@ or checks its address. Everything above holds, with these changes, and no others
    theirs and that no other worker of theirs runs, take it back (point 4's command) and start again from the ask;
    otherwise stop, and do not wait on it.
 3. **One task.** After `PUSHED`, do not ask for a next task: the paragraph after `PUSHED` above, and `submit`'s
-   `THEN` line, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
+   `THEN` line where it says to ask, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
    answered, look for its verdict (below), and stop there, whatever `next` says to do next (`ASK` included).
 4. **The bound.** The hive must run between your ask and the deal, and again between your candidate and its verdict.
    Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), runs come at the

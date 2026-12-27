@@ -185,7 +185,7 @@ whose git pushes): ready, submit, release and duty take --hand-over <folder>, an
 commit is made and checked as for a push, and the push is handed over to the launcher: the folder receives a bundle of
 the one branch (handover.bundle) and a file that says what it is (handover.txt), and the command prints, in place of
 ASKED, PUSHED, RELEASED or WITHDRAWN, « HANDED-OVER <commit> <branch> » (« HANDED-OVER delete <branch> » to take an
-ask back), then its THEN line (submit's: wait for the verdict, a session doing one task). submit --hand-over refuses
+ask back), then its THEN line (ready's: wait for the task; submit's: wait for the verdict, a session doing one task). submit --hand-over refuses
 besides, in one line, a file whose lines end in CR LF where the project's commit has none. hand-over-check holds such a
 folder to the checks the command ran, in a store of its own and with no clone, and prints « CHECKED <commit> <SHA-256
 of handover.txt> <SHA-256 of handover.bundle> » (« CHECKED delete <branch> <SHA-256 of handover.txt> »), or REFUSED as
@@ -23911,11 +23911,22 @@ def cmd_ready(args):
             push(store, fork, commit, READY_BRANCH)
     if slot is None:
         print(f"ASKED {commit}")
-    print("THEN: stop here. The hive deals at its next run: the next run of this worker finds the task. If this "
-          f"worker will not run again, take the ask back so that no task waits for it: hive.py ready --project {config['repo']} "
-          f"{said_again(args)} --withdraw"
+    print(f"THEN: {asked_then(args, config)}"
           + (". The owner of a project open to any account: « next » says whether the project's run reads this ask (CANNOT-ASK: it does not)"
              if OWN_BRANCHES["prefix"] and config["members"]["only"] is None else ""))
+
+
+def asked_then(args, config):
+    """What ready's THEN line says, once the ask is on the fork. A worker that runs again finds the task then. Through the
+    local bee's launcher (--hand-over, which only it gives) the session that asked waits for the task itself: the line
+    says how to look (as submitted_then), and that the ask is taken back where the session stops first."""
+    back = f"ready --project {config['repo']} {said_again(args)} --withdraw"
+    if args.hand_over is not None:
+        return (f"wait for the task: the hive deals at its next run. Look with local.sh go --project {config['repo']} {said_again(args)} --wait "
+                "(and the --tier and --needs-accepted you gave it before, if any), as docs/local.md says (section 4). If you stop before a "
+                f"task comes, take the ask back, so that none waits for you: hive.py {back}")
+    return ("stop here. The hive deals at its next run: the next run of this worker finds the task. If this worker will not run again, take "
+            f"the ask back so that no task waits for it: hive.py {back}")
 
 
 DEAL_CLOCK_MINUTES = 10  # how far past this machine's clock a deal's instant may lie (the hive's clock and this one never agree to the second)
