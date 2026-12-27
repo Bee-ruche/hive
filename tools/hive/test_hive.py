@@ -37407,7 +37407,14 @@ class TestWhatIsDue(Base):
         self.assertEqual([json.dumps(entry) in text for text in (next(line for line in lines if f"pin:retire:{old}" in line), *missing)], [True, True],
                          "the same entry, written out, said by both")
         self.assertIn("in the same change as the new pin", missing[0])
+        self.assertIn("Where the feed's judges.current is still that version once the new pin runs, add nothing", missing[0])
         self.assertEqual(self.due("--told", f"pin:retire:{old}", offline=True)[0], 0, "said once")
+        # (a hole in nothing the version's name is made of: the new pin deals under the same name, which is then the run's own)
+        self.quiet_project(ledger + deal(6, old, self.main), ref=self.main)
+        self.assertEqual((said()[0], said()[2]), ([], []), "the new pin's own version: nothing to retire")
+        self.quiet_project(ledger + deal(6, old, self.main) + deal(7, fine, self.main), ref=self.main)
+        self.assertEqual([fields["deals"] for _, fields in said()[0]], ["2"], "no longer the run's own: those of the pin advised against are judged by its code")
+        self.quiet_project(ledger, ref=self.main)
         advise([self.hive_commit, self.old_pin])
         self.assertEqual([fields["judge"] for _, fields in said()[0]], [old, kept], "each version of each such pin")
         self.w.set_config({"judge": {**JUDGE, "retire": entry}})  # the entry as it was given: the file takes it

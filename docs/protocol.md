@@ -1153,7 +1153,7 @@ What makes them hold:
   landed, or with GitHub's words that its content is why (a secret its scanning found, a file too large). Six runs or
   more without an answer for any other cause, over at least a day from the first of them (the judging stopped while on
   it, the judge's machine down or the tip at fault included; the project declines every push), and the deal is closed
-  at no cost to its member: a machine down for some hours, however close its runs, ends no deal. Taking a
+  at no cost to its member: a machine down for some hours, however close its runs, ends no deal by itself. Taking a
   candidate away before its third failure and putting another in its place starts nothing afresh. And a candidate
   that git itself cannot read as it is written is refused at once.
 - **The judging has a time allowed** (four hours by default): no judgement is started that could end after it, and

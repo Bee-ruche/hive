@@ -2372,7 +2372,7 @@ class Ledger:
     def given_up(self, entry, instant):
         """True where the runs spent without an answer on a candidate of the plan end its deal (or, of a commit a
         guardian admitted, its ruling) at `instant`, for no fault the hive can pin on it: UNANSWERED_RUNS of them or more,
-        the first UNANSWERED_HOURS old at least. A machine down for some hours, however close its runs, ends no deal."""
+        the first UNANSWERED_HOURS old at least. A machine down for some hours, however close its runs, ends no deal by itself."""
         spent = self.spent(entry["task"], entry["member_id"], entry["deal"], entry["admit"]["ruling"] if entry.get("admit") else None)
         return len(spent) >= UNANSWERED_RUNS and instant - parse_iso(min(e["at"] for e in spent)) >= dt.timedelta(hours=UNANSWERED_HOURS)
 
@@ -18129,11 +18129,16 @@ def judges_to_retire(ledger, config, holes):
     (Ledger.deals: live until the deal ends, its grace and the wait of its candidate included) whose code is a pin among
     `holes` (pins_advice), and that the project's file does not retire: {version: (that pin, how many live deals)}. A
     run reads neither the hive's main nor its advice: it judges those deals by that version until they end, or until
-    judge.retire names it (judged_under). Read, and said, by due and the doctor; nothing here changes what a run does."""
+    judge.retire names it (judged_under). A version's name holds no pin: where the hole is not in what it names, the next
+    pin's version is the same one, the run's own, and the run judges those deals with that pin's code. The ledger says so
+    once the latest deal was dealt under it by another pin: there is nothing to retire then. Read, and said, by due and
+    the doctor; nothing here changes what a run does."""
     retired, found = config["judge"].get("retire", {}), {}
+    latest = next((e["judge"] for e in reversed(ledger.events) if e.get("type") == "deal" and version_ok(e.get("judge"))), None) if holes else None
+    kept = latest["id"] if latest and latest["hive"] and latest["hive"] not in holes else None
     for deal in ledger.deals().values() if holes else ():
         version = (ledger.deal_line(deal["task"], deal["member_id"], deal["at"]) or {}).get("judge") if deal["state"] == "live" else None
-        if version_ok(version) and version["hive"] in holes and version["id"] not in retired:
+        if version_ok(version) and version["hive"] in holes and version["id"] not in retired and version["id"] != kept:
             found[version["id"]] = (version["hive"], found.get(version["id"], (None, 0))[1] + 1)
     return dict(sorted(found.items()))
 
@@ -18145,7 +18150,8 @@ def retire_said(version, pin, deals):
     return (f"{deals} live deal(s) were dealt under judge version {version}, of a pin the hive advises against ({PINS_FILE}), "
             f"and are judged by it until they end: in the same change as the new pin (now, if that is merged), judge.retire takes "
             f"{entry}. They are then judged by the current judge, a refusal at no cost to their members (docs/common-judge.md, "
-            "\"Changing the judge while deals run\")")
+            "\"Changing the judge while deals run\"). Where the feed's judges.current is still that version once the new pin runs, "
+            "add nothing: the new pin's own judge has the same name, and judges them already")
 
 
 def due_hive_main(registry):

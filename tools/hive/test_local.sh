@@ -4370,6 +4370,23 @@ CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-fi
 check "find: refused, a grep that counts a binary file's lines" eval 'refused 2 "local.sh find: this machine'"'"'s grep does not count the lines of a binary file as none"'
 cat > "$T/badgrep/grep" <<GREP
 #!/usr/bin/env bash
+# (a grep that, told -c -I, says nothing at all of a binary file, as BSD's does: macOS)
+case " \$* " in *" -c -I "*) ;; *) exec $(command -v grep) "\$@" ;; esac
+said=\$($(command -v grep) "\$@"); code=\$?
+while IFS= read -r line; do
+  case "\$line" in "(standard input):0") ;; *:0) [ -s "\${line%:0}" ] || printf '%s\n' "\$line" ;; *) printf '%s\n' "\$line" ;; esac
+done <<< "\$said"
+exit "\$code"
+GREP
+: > "$CLONE/docs/nothing.txt"
+check "the stand-in says nothing of a binary file, and 0 of an empty one" eval '[ "$("$T/badgrep/grep" -c -I -e "" -- "$CLONE/docs/bin.dat" "$CLONE/docs/nothing.txt" /dev/null)" = "$CLONE/docs/nothing.txt:0
+/dev/null:0" ]'
+CASE_PATH="$T/badgrep:$BASE_PATH" launch find "${READER[@]}" --text-file hive-find.txt
+check "find: the binary files counted alike with a grep that says nothing of them, the empty ones left out" eval '[ "$CODE" -eq 0 ] \
+  && printf "%s\n" "$OUT" | grep -qx "LOCAL find-binary: 1 binary files (a NUL byte) not searched"'
+rm -f "${CLONE:?}/docs/nothing.txt"
+cat > "$T/badgrep/grep" <<GREP
+#!/usr/bin/env bash
 # (grep as the case says: STUB_GREP=fail ends a search with code 2, slow sleeps first; its own checks and counts are grep's)
 case " \$* " in *" -c "*|*" -- - "*) exec $(command -v grep) "\$@" ;; esac
 [ "\${STUB_GREP:-}" != slow ] || sleep 5

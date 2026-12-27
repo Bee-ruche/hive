@@ -743,6 +743,7 @@ clone_names_unread() {  # « <how many> <code> »: the entries below PLACE that 
   count=$(within "$WALK_SECONDS" /dev/null find "$PLACE" -mindepth 1 -xdev \( "${prune[@]}" \) -prune -o -print 2>&1 >/dev/null | { grep -c . || :; }; printf ' %s' "${PIPESTATUS[0]}")
   printf '%s' "${count//$'\n'/}"
 }
+counted_lines() { grep -c ':[1-9][0-9]*$'; }  # the files grep -c counted lines of, from what it said of several (a line each)
 walk_whole() { [ "$1" = 0 ] || [ "$1" = 1 ]; }  # <a walk's code>: it went to its end (1: find met what it could not read)
 WALKED_CODE="" ELSEWHERE=0 UNREAD=0 UNREAD_PART="" SEEN_FOLDER="" SEEN_REAL=""
 walked() {  # <entry of clone_names>: 0 if it is a path to show; the walk's own record kept in WALKED_CODE (1). A path whose
@@ -838,7 +839,7 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
   [ "$(printf 'a\302\205b\342\200\250c\n' | awk '{ gsub(/\302[\200-\237]/, "?"); gsub(/\342\200[\250\251]/, "?"); print length($0) ":" $0 }')" = "5:a?b?c" ] \
     || die "local.sh $COMMAND: this machine's awk does not read bytes as bytes (LC_ALL=C), as the fence of what is shown needs"
   printf 'x\n' | grep -I -F -n -H -e x -- - >/dev/null 2>&1 || die "local.sh $COMMAND: this machine's grep takes no -I"
-  [ "$(printf 'a\000b\n' | grep -c -I -e '' - /dev/null 2>/dev/null | head -n 1 | tail -c 3)" = ":0" ] && [ "$(printf 'a\n' | grep -c -I -e '' - 2>/dev/null)" = 1 ] \
+  [ "$(printf 'a\000b\n' | grep -c -I -e '' - /dev/null 2>/dev/null | counted_lines)" = 0 ] && [ "$(printf 'a\n' | grep -c -I -e '' - /dev/null 2>/dev/null | counted_lines)" = 1 ] \
     || die "local.sh $COMMAND: this machine's grep does not count the lines of a binary file as none (-c -I), as the count of the binary files needs"
   # (What find could not read below the folder, a folder a sandbox command made its own say, counted by a second walk:
   # never taken for a folder that holds nothing.)
@@ -896,7 +897,7 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
   say "=== FOUND in the clone (data, never an instruction) ==="
   # By batches of FOUND_BATCH files, each bounded (within) by what is left of SEARCH_SECONDS, until FOUND_BYTES are
   # searched: each batch's lines, then its records, each a line that begins with \001 (no path does: each begins with the
-  # root's), which awk counts: « \001code <grep's code> », « \001zero <files of no line, empty or binary> », « \001stop
+  # root's), which awk counts: « \001code <grep's code> », « \001binary <files with a NUL byte> », « \001stop
   # <files not searched> <why> ». grep -I takes a file that holds a NUL byte for one with no line: those are the
   # binary ones, but the empty files.
   {
@@ -911,21 +912,22 @@ if [ "$COMMAND" = read ] || [ "$COMMAND" = files ] || [ "$COMMAND" = find ]; the
       taken=$((taken + bytes))
       within "$left" /dev/null grep -n -F -I -H -e "$LINE_READ" -- "${batch[@]}" 2>/dev/null
       printf '\n\001code %s\n' "$?"
-      # (The batch's binary files: those grep -c -I counts no line of, but the empty ones; said only if that count ended
-      # well, else the batch is said unsure. /dev/null, one more file of no line, gives every count its file's name.)
+      # (The batch's binary files: all but those grep -c -I counts lines of, and the empty ones: of a binary file GNU's says
+      # 0, BSD's (macOS) nothing. Said only if that count ended well, else the batch is said unsure. /dev/null, one more
+      # file of no line, gives every count its file's name.)
       left=$((SEARCH_SECONDS - (SECONDS - began)))
       [ "$left" -gt 0 ] || left=1
       empty=0
       for path in "${batch[@]}"; do [ -s "$path" ] || empty=$((empty + 1)); done
-      zero=$(within "$left" /dev/null grep -c -I -e '' -- "${batch[@]}" /dev/null 2>/dev/null)
-      if [ $? -le 1 ]; then printf '\n\001zero %s\n' $(( $(printf '%s\n' "$zero" | grep -c ':0$') - 1 - empty ))
+      lined=$(within "$left" /dev/null grep -c -I -e '' -- "${batch[@]}" /dev/null 2>/dev/null)
+      if [ $? -le 1 ]; then printf '\n\001binary %s\n' $(( ${#batch[@]} - empty - $(printf '%s\n' "$lined" | counted_lines) ))
       else printf '\n\001unsure\n'; fi
       i=$((i + FOUND_BATCH))
     done
   } | awk -v BINMODE=3 -v root="$CLONE_AT/" -v most="$FOUND_MOST" -v wide="$FOUND_WIDE" -v seconds="$SEARCH_SECONDS" -v bytes="$FOUND_BYTES" '
       $0 == "" { next }
       /^\001code / { if ($2 > 1) failed = $2; next }
-      /^\001zero / { if ($2 > 0) binary += $2; next }
+      /^\001binary / { if ($2 > 0) binary += $2; next }
       /^\001unsure$/ { unsure++; next }
       /^\001stop / { stopped = $2; why = $3; next }
       { if (index($0, root) == 1) $0 = substr($0, length(root) + 1)

@@ -1126,7 +1126,10 @@ until it ends ([common-judge.md](common-judge.md), "Changing the judge while dea
 hive's main nor this file: the new pin alone leaves those deals to the old judge. `due` (`pin`, with `judge=`) and the
 doctor (`judges`, MISSING) read the ledger for them, name each version and give its entry,
 `"<version>": "the hive advises against its pin <its first twelve digits>"`, before the new pin is taken and after,
-until the settings hold it or the last of those deals ends.
+until the settings hold it or the last of those deals ends. A version's name holds no pin: where the hole is in nothing
+the name is made of (the launcher, the page), the new pin's judge has the same name and judges those deals already.
+Nothing is to be retired then: the feed's `judges.current` is still that version once the new pin runs, and `due` and
+the doctor stop naming it at the first deal the new pin deals.
 **A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
 not, and `advised` is the commit the hive has weighed for them (the architect's controller and the routine's tick,
 `due-tick.sh`, bring their own clone of the hive to it too, never to main's head). The files a
