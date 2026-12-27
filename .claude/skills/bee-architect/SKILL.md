@@ -437,6 +437,7 @@ else
   git clone --quiet https://github.com/Bee-ruche/hive ~/.hive/architect
 fi
 git -C ~/.hive/architect rev-parse HEAD   # the hive's main as you read it: this guide and the tools you run
+# (A tick of the routine leaves this clone at the advised commit: run these lines again before you use it after one.)
 git -C ~/.hive/architect show HEAD:hive/pins.json   # its "advised", forty hexadecimal digits: the commit you will propose to pin
 ```
 

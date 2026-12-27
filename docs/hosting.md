@@ -1117,7 +1117,8 @@ at the hive's main and says `DUE pin why=advised` (or `why=hole`) while the proj
 listed), keyed on what the file says, so it wakes the architect once each time the hive moves it; a pin that is no
 commit of the hive's main is due too (`why=offmain`); the doctor says them on its line `pin`, MISSING or WRONG. A new pin stays the person's change of the judge, reviewed as below.
 **A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
-not, and `advised` is the commit the hive has weighed for them (the architect's controller runs it too). The files a
+not, and `advised` is the commit the hive has weighed for them (the architect's controller and the routine's tick,
+`due-tick.sh`, bring their own clone of the hive to it too, never to main's head). The files a
 project copies from the hive's `examples/` are taken as that commit holds them (`git show <advised>:examples/...`):
 the doctor holds the watchdog to the example at the pinned commit. A pin newer than `advised` is the lead's own
 choice.

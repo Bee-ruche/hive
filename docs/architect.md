@@ -711,8 +711,11 @@ Three tools carry it:
 **The tick**: [`tools/hive/due-tick.sh`](../tools/hive/due-tick.sh), a bash script of the hive itself (Git Bash on
 Windows, Terminal on macOS, Linux; Docker and git, as for the block "On Windows or macOS" below). Once, before the first
 tick, take the hive: `git clone https://github.com/Bee-ruche/hive ~/.hive/architect`. Each tick then runs
-`bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name>`, which brings that clone to the hive's main, runs `due` in
-the hive's tool image on fresh clones of the hive and your project, keeps the `NEXT` line in
+`bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name>`, which brings that clone to the commit the hive advises
+(`advised` in `hive/pins.json` on its main, as the controller's tick; never main itself, which moves with every merge.
+When that file names no full commit id of main, or one that names another hive, the tick stops with a line that says so,
+the clone left as it was), runs `due` in
+the hive's tool image on fresh clones of the hive, at that commit, and your project, keeps the `NEXT` line in
 `~/.hive/due/<owner>__<name>.args`, writes due's lines to `~/.hive/due/<owner>__<name>.out` (what else the container said
 goes to `.err`, which the routine does not read), and ends with due's exit code (3: a clone failed; 4: the container ran
 out of its time, 900 seconds unless `--timeout` gives another, and was killed, as each step inside it is bounded too;
