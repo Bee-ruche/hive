@@ -232,7 +232,7 @@ and tells you when to come back. You never have to tell it when to look: when yo
 - **a run of your project**: one starts within a minute or two of a bee's push, and every 20 minutes while nobody
   pushes (`next_minutes` in your `hive.yml`), and a run judges each candidate within your judge's time;
 - **your first bee's task**: half an hour to an hour and a half, its session waiting up to 90 minutes each time and
-  looking every five minutes by itself;
+  looking by itself each time the hive has run, at least every five minutes;
 - **the controller**: a tick every 5 minutes or so (its pace), at the minutes of the line you installed; a publication
   takes two or three ticks after the judge's acceptance (10 to 15 minutes, or its check's time where that is longer), then one or two more to copy it onto the
   hive's branch, all with nothing from you; a tick may be spent updating the controller itself, when the hive has just

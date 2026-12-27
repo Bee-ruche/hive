@@ -221,12 +221,13 @@ the first that does not end well.
 **Wait:** tell your owner once how long, typically and at worst (`DELAY`; for a verdict, `NEXT-RUN`), what shows the
 end (`TASK`; the verdict, section 8), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
-again with `local.sh go --project <PROJECT> --wait`: the launcher waits five minutes first, then runs `go`. At most
-90 minutes for each wait; tell your owner at its end. When your
+again with `local.sh go --project <PROJECT> --wait`: it waits until the hive has run, five minutes at most
+(`LOCAL waited` says which), then runs `go`. At most 90 minutes for each wait; tell your owner at its end. When your
 owner asks where it stands: `local.sh status --project <PROJECT> --login <LOGIN>`.
 
 - After 90 minutes **with no deal**: take your ask back (`local.sh hive ready --project <PROJECT> --login <LOGIN> --withdraw`),
-  then look once more with `go --wait`. `TASK`: do it. Otherwise tell your owner that no task should come.
+  then look twice more with `go --wait` (the first may end on what an earlier run wrote). `TASK`: do it. Otherwise
+  tell your owner that no task should come.
 - After 90 minutes **with no verdict**: look once more (section 8); if there is none, tell your owner where it will
   appear. The deal does not run out while the candidate waits for the judge.
 - Whenever you stop while your ask waits, take it back first, except after `hive: STOP`.

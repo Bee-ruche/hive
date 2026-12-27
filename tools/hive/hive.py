@@ -89,8 +89,8 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
                                   within <n> minutes », « unknown » (no time can be given), « unlikely » (two thirds
                                   of the members dealt in the last 7 days waited longer than the bound) or « nothing » (« nothing
                                   before <instant> »: no deal within it; an ask made after that instant may have one)
-  NEXT-RUN <instant>: <sentence>  next --within: beside ASK, an ask or a candidate that waits: when the hive's next run
-                                  is due (or NEXT-RUN unknown: <sentence>, why no time can be given)
+  NEXT-RUN <instant>: <sentence>  next --within: beside ASK, an ask or a candidate that waits: by when the hive's next
+                                  run is due (or NEXT-RUN unknown: <sentence>, why no time can be given)
   PLACES <sentence>               next --within: beside ASK, the places the project has for a new member: « <n> free
                                   of <m> », or « unbounded »
   DELAY <sentence>                next --within, beside ASK and an ask that waits; status: how long the project's asks
@@ -98,6 +98,8 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
                                   owing no wait): « typical <n> minute(s), worst <m> minute(s) », or « unmeasured »
   ELSEWHERE: <sentence>           next --within, where nothing can be dealt for a while (ESTIMATE nothing or unlikely,
                                   WAIT until, a full base): the hive's home page, which lists the projects open now; asks nothing
+  LOOK after <n> seconds: <sentence>
+                                  wait: the wait between two looks is over: take the state afresh, then run next
   TASK <id>                       next: the task the hive dealt you; then, in this order:
   DEAL <instant>                  next: the deal's instant, which start and submit need
   UNTIL <instant>                 next: the task is yours alone until then
@@ -19287,7 +19289,7 @@ WORK_MARGIN_HOURS = 1  # a worker starts on a deal only if it has this long left
 ASK_PATIENCE_HOURS = 6  # an ask the hive has not answered for this long is the user's to look at
 # next --within (estimate): what an ask made now may bring within the bound of a worker that waits with its user.
 ESTIMATE_RUN_MINUTES = 15  # from the instant a project's next run is due until its deals are in the state a worker takes
-ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes (the guide's « One task now »): an estimate rounds up to it
+ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes at least (the guide's « One task now »): an estimate rounds up to it
 WITHIN_MOST = 24 * 60  # the longest bound --within takes, in minutes
 DELAY_DAYS = 30  # the deals whose ask's wait DELAY measures (delays): those of the last 30 days
 DELAY_LEAST = 5  # the fewest members measured lately that may turn an « unknown » estimate into « unlikely » (measured_estimate)
@@ -21008,12 +21010,12 @@ class NoRepository(HiveError):
 NO_REPOSITORY = re.compile(r"repository not found|repository '[^'\n]*' not found|does not appear to be a git repository", re.I)
 
 
-def listed_tip(clone, address, branch):
+def listed_tip(clone, address, branch, timeout=60):
     """The commit a branch is at, as the repository at `address` says it now, or None if it lists no such branch. git
     lists a remote's references by the end of their names: the branch is the one of exactly that name. A repository
     that cannot be asked (git failing, or not within its time) is no answer: HiveError, never « no such branch »; one
     that git is told does not exist there, NoRepository."""
-    listed = clone.git("ls-remote", address, f"refs/heads/{branch}", to=address, timeout=60, check=False)
+    listed = clone.git("ls-remote", address, f"refs/heads/{branch}", to=address, timeout=timeout, check=False)
     if listed.returncode != 0:
         raise (NoRepository if NO_REPOSITORY.search(listed.stderr or "") else HiveError)(f"git ls-remote failed ({listed.returncode})")
     tips = [line.split("\t")[0] for line in listed.stdout.splitlines() if line.split("\t")[1:] == [f"refs/heads/{branch}"]]
@@ -22520,6 +22522,45 @@ def cmd_status(args):
     print(f"DELAY {delay_line(delays(events, now()))}")
 
 
+# hive wait: the wait between two looks of a worker that waits with its user (the guide's « One task now », point 2), the
+# same as the local bee's launcher's (local.sh go --wait: GO_WAIT_SECONDS, GO_LOOK_EVERY, GO_LOOK_SECONDS).
+WAIT_SECONDS, WAIT_EVERY, WAIT_LOOK = 300, 20, 15  # at most; between two questions to the project's address; for one of them
+
+
+def wait_pause(seconds):
+    """The pause of cmd_wait between two questions (the tests replace it)."""
+    time.sleep(seconds)
+
+
+def cmd_wait(args):
+    """Waits until the hive has run: until the project's branch hive-state, as the project's own address gives it, is at
+    another commit than the clone of it given (--state), which each run moves as it starts and as it ends; WAIT_SECONDS at
+    most. Compared with that clone, the state this worker last read, never with the branch as the wait begins: a run
+    that ended since it was taken would be missed. (The first move after a push may be a run's that began before it: next
+    says to wait, and the worker waits again.) A question that fails, an answer that names no commit, a folder that is no
+    clone: nothing is known to have moved, and the wait goes on to its end. Nothing is written, no login is needed, and no
+    commit is printed: one line, LOOK, with this tool's own words."""
+    address, state = project_address(project_repository(args.project), args.upstream_url), Path(args.state).absolute()
+    began = time.monotonic()
+    try:
+        held = Clone(state, {}).git("rev-parse", "--verify", "--quiet", "HEAD^{commit}", timeout=WAIT_LOOK).stdout.strip()
+    except (HiveError, OSError):
+        held = None
+    unseen, ended = "whether the project's state moved could not be seen", None
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        store = own_store(None, folder)
+        while (left := began + WAIT_SECONDS - time.monotonic()) > 0:
+            try:
+                tip = listed_tip(store, address, STATE_BRANCH, timeout=min(left, WAIT_LOOK)) if is_sha(held) else None
+            except HiveError:
+                tip = None
+            ended = unseen if tip is None else "the project's state did not move" if tip == held else "the project's state moved"
+            if tip not in (None, held):
+                break
+            wait_pause(max(0, min(began + WAIT_SECONDS - time.monotonic(), WAIT_EVERY)))
+    print(f"LOOK after {round(time.monotonic() - began)} seconds: {ended or unseen}: take it afresh, then run next")
+
+
 TOOL_FILES_HELD = {True: "the project itself holds it (its architect takes it out: the doctor's tool-files)",
                    False: "the project does not hold it (the fork's own: the user may take it out of the fork)",
                    None: "this tool could not read whether the project holds it (its tree could not be listed here)"}
@@ -23065,8 +23106,9 @@ def run_due(feed, cadence, judging, at):
     run after each run (cadence: run_cadence, or None where it could not be read), the feed names the instant of the run
     that wrote it, no run may be judging (`judging`: a held deal whose candidate the feed says was seen) and the next run
     is not late; else (None, None, why), the reason no time can be given, in the tool's own words. The next starts
-    `next_minutes` after the last one began, never sooner, and the last run wrote its feed after it began: a run due by
-    then is due now, or under way, and its plan may have read the asks already, so an ask made after it is due reaches the
+    `next_minutes` after the last one began at the latest (a minute or two after a member's push in a project whose
+    hive looks for one, which this tool cannot tell), and the last run wrote its feed after it began: a run due by then
+    is due now, or under way, and its plan may have read the asks already, so an ask made after it is due reaches the
     first run due after the ask (runs shorter than ESTIMATE_RUN_MINUTES may be past by more than one)."""
     minutes = cadence.get("next_minutes") if isinstance(cadence, dict) else None
     written = instant(feed.get("generated_at"))
@@ -23099,8 +23141,9 @@ def run_line(feed, cadence, mine=None):
     due, minutes, why = run_due(feed, cadence, any(deal.get("candidate") is True for deal in held), now())
     if due is None:
         return f"unknown: {why}"
-    return (f"{iso(due)}: the hive's next run is due by then (the project's runs come about every {minutes} minutes); what it deals and "
-            f"judges is in the state about {ESTIMATE_RUN_MINUTES} minutes after it starts, or later when it judges")
+    return (f"{iso(due)}: the hive's next run is due by then at the latest (the project's runs come about every {minutes} minutes, or a "
+            "minute or two after a push where its hive looks for one); what it deals and judges is in the state about "
+            f"{ESTIMATE_RUN_MINUTES} minutes after it starts, or later when it judges")
 
 
 def delays(events, at):
@@ -23201,21 +23244,21 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     instants and hashes alone: feed_room, the deals' ends), the tasks the project publishes at `commit`, and how its runs
     come (cadence: run_cadence, or None where it could not be read). A time is given only where one can be worked out:
     in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
-    began, never sooner (or as soon as that one ends, where it ran longer), and the last run wrote its feed after it
-    began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's instant and
-    `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due reaches the first
-    run due after the ask (its plan may have read the asks already); and a deal a member holds ends at its time, with
-    the project's grace. A run that may be judging (a held deal whose candidate the feed says was seen), a next run
-    already late, a project whose runs come when GitHub's schedule or a person starts one: no time can be given,
-    « unknown ». So too a next run due past the bound: due by then at the latest, it may start sooner, by how long the
-    last run took, which the feed does not say. « nothing » only where an ask made now cannot be dealt within the
-    bound: no task left of a tier the worker takes (published since the feed included), or none free before the first
-    deal held ends; « nothing before » names that instant. Free tasks are those the feed says look
-    free of a tier the worker takes, and those published since the feed, which the next run deals; a probe goes only to
-    a member with an acceptance of its own, which this tool cannot tell: a probe that looks free, or a task of the feed
-    this tool does not read, makes « unknown » what would be « nothing ». It sees neither the other members' asks, nor
-    the worker's day, nor the tasks it held in vain, which the deal weighs: « likely » is no promise. Numbers, instants
-    and the tool's own words: no text of the feed."""
+    began at the latest (or as soon as that one ends, where it ran longer; run_due), and the last run wrote its feed
+    after it began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's
+    instant and `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due
+    reaches the first run due after the ask (its plan may have read the asks already); and a deal a member holds ends
+    at its time, with the project's grace. A run that may be judging (a held deal whose candidate the feed says was
+    seen), a next run already late, a project whose runs come when GitHub's schedule or a person starts one: no time
+    can be given, « unknown ». So too a next run due past the bound: due by then at the latest, it may start sooner, by
+    how long the last run took or after a member's push, which the feed does not say. « nothing » only where an ask
+    made now cannot be dealt within the bound: no task left of a tier the worker takes (published since the feed
+    included), or none free before the first deal held ends; « nothing before » names that instant. Free tasks are
+    those the feed says look free of a tier the worker takes, and those published since the feed, which the next run
+    deals; a probe goes only to a member with an acceptance of its own, which this tool cannot tell: a probe that looks
+    free, or a task of the feed this tool does not read, makes « unknown » what would be « nothing ». It sees neither
+    the other members' asks, nor the worker's day, nor the tasks it held in vain, which the deal weighs: « likely » is
+    no promise. Numbers, instants and the tool's own words: no text of the feed."""
     at, listed = now(), feed_tasks(feed)
     entries = feed["tasks"] if isinstance(feed.get("tasks"), list) else []
     known = {entry["id"] for entry in entries if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
@@ -23259,9 +23302,11 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
                                                                        f"the first an ask made now can reach is due by {iso(due)}; other members "
                                                                        "may ask too, and the hive deals in its own order")
     # Due by then at the latest, not due then: the last run wrote its feed again as it ended, and the next one may start
-    # sooner than that, by how long the last one took, which cannot be told here. So never « nothing » on it.
+    # sooner than that, by how long the last one took or after a member's push, which cannot be told here. So never
+    # « nothing » on it.
     return "unknown", (f"{looks}, but the first run an ask made now can reach is due by {iso(due)} (the project's runs come about every "
-                       f"{minutes} minutes), past the bound; it may start sooner, by how long the last run took, which cannot be told here")
+                       f"{minutes} minutes), past the bound; it may start sooner, by how long the last run took, or after a push where its hive "
+                       "looks for one, which cannot be told here")
 
 
 def feed_family(feed, task_id):
@@ -25116,6 +25161,13 @@ def main(argv=None):
     p.add_argument("--login", required=True, help="the GitHub account whose standing is read")
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state")
     p.set_defaults(run=cmd_status)
+    p = sub.add_parser("wait", help="wait until the hive has run (the project's branch hive-state moved from the clone of it given), five minutes "
+                                    "at most: between two looks of a worker that waits with its user; no token")
+    p.set_defaults(volunteer=True)
+    p.add_argument("--project", required=True, help="the project's repository on GitHub, owner/name")
+    p.add_argument("--state", required=True, help="the clone of the project's branch hive-state this worker last read")
+    p.add_argument("--upstream-url", help=argparse.SUPPRESS)
+    p.set_defaults(run=cmd_wait)
     args = parser.parse_args(argv)
     # A volunteer-side command, and a quiet one (the publisher), whichever function runs git for it, repeats nothing git
     # said (VOLUNTEER_SIDE), and ends on one line whatever happens.

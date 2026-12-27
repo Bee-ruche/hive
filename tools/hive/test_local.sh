@@ -127,9 +127,18 @@ cat > "$T/gitbin/git" <<GIT
 #!/usr/bin/env bash
 # The tests' git: what this machine's git is asked, logged, then git itself (a fetch that runs on, STUB_GIT_FETCH_SLEEP).
 # Asked for its credential, the ceiling it is given and the folder it is asked from, as it resolves, kept in git.asked.
+# Asked for a branch's commit (go --wait's look), what the case says: its environment and its folder kept (look.env,
+# look.where), no answer the first STUB_LOOK_FAILS times, STUB_LOOK_SAYS for an answer, or none ever, with a helper of its
+# own that outlives it (STUB_LOOK_HANGS: the two numbers in in-look), as git's git-remote-https does.
 printf '%s\n' "\$*" >> "$T/git.log"
 case " \$* " in *" credential fill "*) printf '%s\n%s\n' "\${GIT_CEILING_DIRECTORIES-}" "\$(pwd -P)" > "$T/git.asked" ;; esac
 case " \$* " in *" fetch "*) [ -z "\${STUB_GIT_FETCH_SLEEP:-}" ] || exec sleep "\$STUB_GIT_FETCH_SLEEP" ;; esac
+case " \$* " in *" ls-remote "*)
+  env > "$T/look.env"; pwd -P > "$T/look.where"
+  [ "\$(grep -c " ls-remote " "$T/git.log")" -gt "\${STUB_LOOK_FAILS:-0}" ] || exit 128
+  if [ -n "\${STUB_LOOK_HANGS:-}" ]; then sleep 60 & printf '%s\n%s\n' "\$\$" "\$!" > "$T/in-look"; wait; exit 0; fi
+  if [ -n "\${STUB_LOOK_SAYS+x}" ]; then printf '%b' "\$STUB_LOOK_SAYS"; exit 0; fi ;;
+esac
 exec $(command -v git) "\$@"
 GIT
 chmod +x "$T/gitbin/git"
@@ -1502,6 +1511,16 @@ killed_in_sandbox() {  # <env words…>: the sandbox run with them, killed with 
   kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
 }
 gone() { local i; for i in $(seq 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+sleeping_for() {  # <seconds>: 0 if a « sleep <seconds> » of this run's own is there (a watchdog of the launcher's): its environment names
+  # this run's STUB_DIR, which another copy of these tests on the machine has not (the tests run on Linux, /proc)
+  local p
+  for p in /proc/[0-9]*; do
+    [ "$(tr '\0' ' ' 2>/dev/null < "$p/cmdline")" = "sleep $1 " ] && tr '\0' '\n' 2>/dev/null < "$p/environ" | grep -qxF "STUB_DIR=$STUB_DIR" && return 0
+  done 2>/dev/null
+  return 1
+}
+seen_sleeping() { local i; for i in $(seq 30); do ! sleeping_for "$1" || return 0; sleep 0.1; done; return 1; }  # (within the time it may take to start)
+none_sleeping() { local i; for i in $(seq 30); do sleeping_for "$1" || return 0; sleep 0.1; done; return 1; }  # (and to leave: as gone)
 killed_in_sandbox STUB_SANDBOX_LOOP=src/CLAUDE.md
 LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
@@ -2056,8 +2075,9 @@ for option in --command-file --message-file --note-file --sources-file; do
   done
 done
 
-# go --wait: the five minutes between two looks waited first, by the launcher (sleep 300 recorded by a stand-in; any
-# other sleep, the watchdog's, is the real one).
+# go --wait: the wait between two looks taken first, by the launcher; here the five minutes whole, for the state of these
+# tests is no copy of the branch hive-state to look by (sleep 300 recorded by a stand-in; any other sleep, the watchdog's,
+# is the real one).
 mkdir -p "$T/sleepbin"
 cat > "$T/sleepbin/sleep" <<'STUB'
 #!/bin/bash
@@ -2071,6 +2091,131 @@ check "go --wait: five minutes first, then go as alone" eval \
 CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --needs-accepted nothex
 check "refused: go with a digest of another shape, before anything (no wait, no check)" eval \
   'refused 2 "--needs-accepted: the digest of the project" && nothing_ran && ! grep -q "^sleep 300" "$STUB_DIR/calls"'
+# go --wait, cut short once the hive has run (go_wait): the commit of the project's branch hive-state, asked of the
+# project's address, against the one of the copy this machine holds, made here as take_state makes it. With the launcher's
+# own bounds where nothing is waited for (launch gives a case 120 seconds: the 300 would fail it), else in a copy whose wait
+# is of seconds.
+sed -e 's|^GO_WAIT_SECONDS=300 |GO_WAIT_SECONDS=5   |' -e 's|^GO_LOOK_EVERY=20 |GO_LOOK_EVERY=1  |' -e 's|^GO_LOOK_SECONDS=15 |GO_LOOK_SECONDS=2  |' "$LAUNCHER" > "$T/local-wait.sh"
+sed 's|^GO_WAIT_SECONDS=5 |GO_WAIT_SECONDS=90|' "$T/local-wait.sh" > "$T/local-wait-long.sh"
+check "the wait's copies differ in its three bounds alone" eval \
+  '[ "$(diff "$LAUNCHER" "$T/local-wait.sh" | grep -c "^>")" -eq 3 ] && [ "$(diff "$T/local-wait.sh" "$T/local-wait-long.sh" | grep -c "^>")" -eq 1 ]'
+HELD_STATE="$HOME/.hive/state/Bee-ruche/toy" TOY="$T/github/Bee-ruche/toy" LOOKED="LOCAL waited [0-9]* seconds:"
+WAITED=(go --project Bee-ruche/toy --login alice --wait)
+state_moves() {  # one more commit on the project's branch hive-state, as a run writes one
+  local parent
+  parent=$(git -C "$TOY" rev-parse --verify --quiet refs/heads/hive-state)
+  git -C "$TOY" update-ref refs/heads/hive-state "$(git -C "$TOY" commit-tree -m "run $RANDOM" ${parent:+-p "$parent"} "$EMPTY_TREE")"
+}
+state_held() {  # the copy this machine holds, taken again as take_state takes it, and what git is asked from here on
+  if [ -f "$HELD_STATE/.git/refs/heads/hive-state" ] || [ -f "$HELD_STATE/.git/packed-refs" ]; then
+    git -C "$HELD_STATE" fetch --quiet --depth 1 "file://$TOY" hive-state && git -C "$HELD_STATE" reset --quiet --hard FETCH_HEAD
+  else
+    rm -rf "$HELD_STATE" && git clone --quiet --depth 1 --branch hive-state "file://$TOY" "$HELD_STATE" 2>/dev/null
+  fi
+  : > "$T/git.log"
+}
+looks() { grep -c " ls-remote " "$T/git.log"; }
+waited() {  # <how the wait ended>: 0 if the line says so, first, once and with nothing else said of it, and go went on to next
+  [ "$CODE" -eq 0 ] && [ -z "$ERR" ] && [ "$(printf '%s\n' "$OUT" | grep -c '^LOCAL waited ')" = 1 ] \
+    && printf '%s\n' "$OUT" | head -n 1 | grep -qx "$LOOKED $1" && grep -qx next "$STUB_DIR/argv.tool" && [ -z "$(ls -d "$HOME"/.hive/.ask.* 2>/dev/null)" ]
+}
+waited_for() { printf '%s\n' "$OUT" | sed -n 's/^LOCAL waited \([0-9]*\) seconds: .*/\1/p'; }
+MOVED="the project's state moved" STILL="the project's state did not move" UNSEEN="whether the project's state moved could not be seen"
+mv "$HELD_STATE" "$T/state-aside"
+export STUB_TOOL_OUT; STUB_TOOL_OUT="$(said "WAIT until later")"
+state_moves; state_held; state_moves
+launch "${WAITED[@]}"
+check "go --wait, the state moved since this machine took it (a run that ended before the wait began): no wait, one look, then next" eval \
+  'waited "$MOVED" && [ "$(looks)" = 1 ] && [ "$(waited_for)" -le 15 ]'
+# (The person's own settings would send the look elsewhere, or have a helper hand it a credential: none is read; nor a
+# proxy or a variable of the environment's; nor the settings of a repository above ~/.hive.)
+state_held; rm -f "$T/look-cred"
+git config --global "url.file://$T/nowhere/.insteadOf" "file://$T/github/"
+git config --global credential.helper "!touch '$T/look-cred'; true"
+LAUNCHER="$T/local-wait.sh" HTTPS_PROXY=http://127.0.0.1:9 GIT_TRACE=1 launch "${WAITED[@]}"
+cp "$T/gitconfig" "$HOME/.gitconfig"
+check "go --wait, the state not moved: the whole wait, looked at all along" eval 'waited "$STILL" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 5 ] && [ "$(waited_for)" -le 30 ]'
+check "go --wait: the look reads no settings, asks no credential, goes through no proxy, from an empty folder git does not climb out of" eval \
+  '[ ! -e "$T/look-cred" ] && ! grep -q "^HTTPS_PROXY=\|^GIT_TRACE=\|gho_" "$T/look.env" && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$T/look.env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$T/look.env" \
+   && grep -qx "GIT_TERMINAL_PROMPT=0" "$T/look.env" && grep -qx "GCM_INTERACTIVE=never" "$T/look.env" && grep -qx "GIT_CEILING_DIRECTORIES=$HOME/.hive" "$T/look.env" \
+   && grep -q "^$HOME/\.hive/\.ask\.[A-Za-z0-9]*\$" "$T/look.where" && grep " ls-remote " "$T/git.log" | grep -qF -- "-c credential.helper= " \
+   && [ "$(sed -n "s/.* ls-remote //p" "$T/git.log" | sort -u)" = "file://$TOY refs/heads/hive-state" ]'
+state_held
+( for i in $(seq 300); do [ "$(looks)" -lt 2 ] || break; sleep 0.1; done; state_moves ) &
+LAUNCHER="$T/local-wait-long.sh" launch "${WAITED[@]}"
+wait $!
+check "go --wait, the state moved while it waits: the wait ends at the next look" eval 'waited "$MOVED" && [ "$(looks)" -ge 3 ] && [ "$(waited_for)" -lt 60 ]'
+state_held
+LAUNCHER="$T/local-wait.sh" STUB_LOOK_FAILS=1000 launch "${WAITED[@]}"
+check "go --wait, every look failing (no network, GitHub down): the whole wait, no more and no less, then next" eval \
+  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 5 ] && [ "$(waited_for)" -le 30 ]'
+state_moves; : > "$T/git.log"
+LAUNCHER="$T/local-wait-long.sh" STUB_LOOK_FAILS=2 launch "${WAITED[@]}"
+check "go --wait, two looks failing, then the state seen to have moved: the wait ends there" eval 'waited "$MOVED" && [ "$(looks)" = 3 ]'
+# (What is no answer of git's for that branch, or no commit: nothing of it said, nor taken for a move.)
+state_held; HELD_TIP=$(git -C "$HELD_STATE" rev-parse HEAD); OTHER=$(printf 'a%.0s' $(seq 40))
+sed 's|^GO_WAIT_SECONDS=5 |GO_WAIT_SECONDS=1 |' "$T/local-wait.sh" > "$T/local-wait-short.sh"
+for odd in '' 'x\n' '\033[31mnot a commit\trefs/heads/hive-state\n' "${OTHER%a}\trefs/heads/hive-state\n" "${OTHER}a\trefs/heads/hive-state\n" "$OTHER\trefs/heads/hive-state-2\n" \
+    "$OTHER\n" "$OTHER\trefs/heads/hive-state more\n" "\$(touch $T/look-ran)\trefs/heads/hive-state\n"; do
+  LAUNCHER="$T/local-wait-short.sh" STUB_LOOK_SAYS="$odd" launch "${WAITED[@]}"
+  check "go --wait, an odd answer ($(printf '%s' "$odd" | tr -c 'A-Za-z0-9\n' '.' | cut -c 1-60)): the whole wait, nothing of it printed" eval \
+    'waited "$UNSEEN" && [ "$(waited_for)" -ge 1 ] && [ ! -e "$T/look-ran" ] && ! printf "%s" "$OUT" | grep -q "not a commit\|aaaa"'
+done
+LAUNCHER="$T/local-wait.sh" STUB_LOOK_SAYS="$OTHER\trefs/heads/a/refs/heads/hive-state\n$HELD_TIP\trefs/heads/hive-state\n" launch "${WAITED[@]}"
+check "go --wait, another branch whose name ends as this one's (git lists it too): the branch itself is compared" eval 'waited "$STILL"'
+git -C "$HELD_STATE" pack-refs --all
+LAUNCHER="$T/local-wait.sh" launch "${WAITED[@]}"
+check "go --wait, the held commit in git's packed references: read there" eval '[ ! -e "$HELD_STATE/.git/refs/heads/hive-state" ] && waited "$STILL"'
+# (A look that never ends, held to its bound with what git started: neither the wait nor the launcher's end waits for it.)
+rm -f "$T/in-look"
+LAUNCHER="$T/local-wait.sh" STUB_LOOK_HANGS=1 launch "${WAITED[@]}"
+check "go --wait, a look that hangs: ended at its bound, git's helper with it, the wait no longer than its own bound" eval \
+  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 5 ] && [ "$(waited_for)" -le 30 ] && [ "$(wc -l < "$T/in-look")" -eq 2 ] \
+   && gone "$(sed -n 1p "$T/in-look")" && gone "$(sed -n 2p "$T/in-look")"'
+# (No copy of the state here yet, or one that is no copy of that branch: nothing to compare with, one plain wait.)
+mv "$HELD_STATE" "$T/state-held"
+for case in "no copy" "a copy on another branch" "a copy whose commit is none"; do
+  rm -rf "$HELD_STATE"; : > "$T/git.log"
+  case "$case" in
+    "a copy on another branch") cp -R "$T/state-aside" "$HELD_STATE" ;;
+    "a copy whose commit is none") mkdir -p "$HELD_STATE/.git/refs/heads"; echo "ref: refs/heads/hive-state" > "$HELD_STATE/.git/HEAD"; echo "../x" > "$HELD_STATE/.git/refs/heads/hive-state" ;;
+  esac
+  CASE_PATH="$T/sleepbin:$BASE_PATH" launch "${WAITED[@]}"
+  # (With no copy, the stub docker makes none at refresh: go stops there.)
+  check "go --wait, $case of the project's state here: the five minutes whole, nothing asked" eval \
+    '{ [ "$case" = "no copy" ] || waited "$UNSEEN"; } && printf "%s\n" "$OUT" | head -n 1 | grep -qx "$LOOKED $UNSEEN" && [ "$(looks)" = 0 ] && [ "$(grep -c "^sleep 300$" "$STUB_DIR/calls")" = 1 ]'
+done
+# The launcher stopped (TERM, or INT as a Ctrl-C) while it waits: in the pause between two looks, in a look, and in the
+# wait of a machine that holds no state. Every sleep it started (their numbers kept by a stand-in: its pauses, the look's
+# watchdog), git and what git started, gone with it, and the look's folder.
+mkdir -p "$T/napbin"
+printf '#!/bin/bash\necho "$$ $*" >> "%s"\nexec /bin/sleep "$@"\n' "$T/naps" > "$T/napbin/sleep"
+chmod +x "$T/napbin/sleep"
+stopped_waiting() {  # <the signal> <the file that says the moment came> <what it holds then> [NAME=VALUE…]
+  local signal="$1" file="$2" said="$3" pid i p
+  shift 3
+  rm -f "$T/naps" "$T/in-look"; : > "$STUB_DIR/calls"
+  # (--default-signal: a job of a shell with no job control starts deaf to INT, as these tests do where they are one)
+  (cd "$T/desk" && exec env --default-signal=INT PATH="$T/napbin:$BASE_PATH" "$@" bash "$LAUNCHER" "${WAITED[@]}" < /dev/null > "$T/out" 2> "$T/err") &
+  pid=$!
+  for i in $(seq 300); do grep -q "$said" "$file" 2>/dev/null && break; sleep 0.1; done
+  grep -q "$said" "$file" 2>/dev/null || { kill -9 "$pid"; wait "$pid"; return 1; }
+  sleep 0.3
+  kill "-$signal" "$pid"
+  gone "$pid" || { kill -9 "$pid"; wait "$pid"; return 1; }
+  wait "$pid" 2>/dev/null
+  for p in $(cut -d' ' -f1 "$T/naps") $(cat "$T/in-look" 2>/dev/null); do gone "$p" || { kill -9 "$p"; return 1; }; done
+  [ ! -s "$T/out" ] && [ ! -s "$STUB_DIR/calls" ] && [ -z "$(ls -d "$HOME"/.hive/.ask.* 2>/dev/null)" ]
+}
+check "go --wait stopped while it waits with no state here: its sleep gone with it, nothing run after" stopped_waiting TERM "$T/naps" " 300$"
+rm -rf "$HELD_STATE" && mv "$T/state-held" "$HELD_STATE"
+check "go --wait stopped between two looks: its sleep gone with it, nothing run after, no folder left" stopped_waiting TERM "$T/naps" " 20$"
+check "go --wait stopped between two looks by INT: the same" stopped_waiting INT "$T/naps" " 20$"
+check "go --wait stopped in a look: git, git's helper and the look's watchdog gone with it, no folder left" stopped_waiting TERM "$T/in-look" "[0-9]" STUB_LOOK_HANGS=1
+check "go --wait stopped in a look by INT: the same" stopped_waiting INT "$T/in-look" "[0-9]" STUB_LOOK_HANGS=1
+unset STUB_TOOL_OUT
+rm -rf "$HELD_STATE" && mv "$T/state-aside" "$HELD_STATE"
+git -C "$TOY" update-ref -d refs/heads/hive-state
 mkdir -p "$SLOT" && touch "$SLOT/handover.bundle"
 launch "${READY[@]}"
 check "refused: a slot an earlier run left full, emptied" eval 'refused 2 "the hand-over slot held what an earlier run left" && slot_empty && ! ran tool'
@@ -2710,17 +2855,18 @@ rm -rf "$CLONE" "$STUB_DIR/in-clone"; : > "$STUB_DIR/calls"
 (cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_CLONE_SLEEP=40 bash "$LAUNCHER" clone --project Bee-ruche/toy --login alice < /dev/null > /dev/null 2>&1) &
 clone_pid=$!
 for i in $(seq 150); do [ -s "$STUB_DIR/in-clone" ] && break; sleep 0.2; done
+dog_seen=""; ! seen_sleeping 1800 || dog_seen=1
 [ ! -s "$STUB_DIR/in-clone" ] || kill -TERM "$clone_pid"
 for i in $(seq 50); do kill -0 "$clone_pid" 2>/dev/null || break; sleep 0.2; done
 # (The clone's client, and the watchdog of within that bounded it, a « sleep 1800 », stopped as the launcher left.)
 clone_gone=""; [ ! -s "$STUB_DIR/in-clone" ] || ! gone "$(cat "$STUB_DIR/in-clone")" || clone_gone=1
-dog_left=""; for p in /proc/[0-9]*; do [ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" != "sleep 1800 " ] || dog_left=1; done
+dog_left=""; none_sleeping 1800 || dog_left=1
 [ ! -s "$STUB_DIR/in-clone" ] || kill -9 "$(cat "$STUB_DIR/in-clone")" 2>/dev/null
 wait "$clone_pid"
 check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
   '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
 check "the launcher stopped while it clones: the command under within, and its watchdog, stopped as it leaves, nothing left sleeping" eval \
-  '[ -n "$clone_gone" ] && [ -z "$dog_left" ]'
+  '[ -n "$clone_gone" ] && [ -n "$dog_seen" ] && [ -z "$dog_left" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
 # does not know, nothing cloned either; an API that gives no size (a limit reached, a fork renamed, GitHub down): said in
 # one line, and the clone goes on, held by its own bounds; through gh, signed in, where git's credential is not GitHub's.
@@ -3681,11 +3827,6 @@ rm -rf "$CLONE/deep"
 # The launcher stopped (TERM, as an assistant's tool ends a command) while the command runs: its container removed
 # as it leaves, before the command itself has ended (a copy whose bound is a minute: only the stop can remove it).
 sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-long.sh"
-sleeping_for() {  # <seconds>: 0 if a « sleep <seconds> » runs here (the launcher's watchdog; the tests run on Linux, /proc)
-  local p
-  for p in /proc/[0-9]*; do [ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" = "sleep $1 " ] && return 0; done
-  return 1
-}
 DOG_SEEN=""
 stopped_in_sandbox() {
   local pid i removed=""
@@ -3694,7 +3835,7 @@ stopped_in_sandbox() {
   pid=$!
   for i in $(seq 150); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
   [ -s "$STUB_DIR/in-sandbox" ] || { kill -9 "$pid" 2>/dev/null; wait "$pid"; return 1; }
-  ! sleeping_for 63 || DOG_SEEN=1  # (the watchdog, seen while the command runs)
+  ! seen_sleeping 63 || DOG_SEEN=1  # (the watchdog, seen while the command runs)
   kill -TERM "$pid"
   for i in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
   grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls" && gone "$(cat "$STUB_DIR/in-sandbox")" && removed=1
@@ -3704,7 +3845,7 @@ stopped_in_sandbox() {
   [ -n "$removed" ]
 }
 check "the launcher stopped while the sandbox's command runs: the container removed as it leaves" stopped_in_sandbox
-check "the launcher stopped while the sandbox's command runs: its watchdog, seen while it ran, gone with it, nothing left sleeping" eval '[ -n "$DOG_SEEN" ] && ! sleeping_for 63'
+check "the launcher stopped while the sandbox's command runs: its watchdog, seen while it ran, gone with it, nothing left sleeping" eval '[ -n "$DOG_SEEN" ] && none_sleeping 63'
 # The container made by its name, then started with its client attached; the command under the launcher's deadline in
 # the container, its words given as words; nothing else run between.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
