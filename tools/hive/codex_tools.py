@@ -210,7 +210,7 @@ def main():
             wrong.append(what)
     most = int(re.search(r"^CODEX_INPUT_BYTES=(\d+)", (HERE / "codex-role.sh").read_text(), re.M).group(1))
     with tempfile.TemporaryDirectory(prefix="codex-tools-") as tmp:
-        tmp = Path(tmp)
+        tmp = Path(tmp).resolve()  # (macOS's is behind a link: a folder is trusted by the path Codex finds it at)
         secret = tmp / "secret.txt"
         secret.write_text("SECRET-WORDS\n")
         # 1 and 3: what it sends, for the longest input

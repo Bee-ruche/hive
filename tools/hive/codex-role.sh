@@ -46,7 +46,8 @@ codex_env() {
   done
 }
 
-# codex_run COMMAND…: this process becomes COMMAND, in a subshell of the caller's, with CODEX_ENV for its whole environment.
+# codex_run COMMAND…: this process becomes COMMAND, in a subshell of the caller's, with CODEX_ENV for its environment (and
+# the two names bash adds of its own, SHLVL and _).
 # The values go through a pipe, to a bash that starts with none: on the command line of « env -i » a proxy's password would
 # be shown to every account of the machine (ps) until env had handed over
 codex_run() {
