@@ -1369,7 +1369,9 @@ The hive's files there:
   that changed its login since is found there again once it is dealt a task under the new one. `releases` lists the
   codes of a release the run reads (a run at an older commit lists none, and a worker's tool then gives nothing
   back). `probe_releases`, true, says the run takes a probe back as out of reach (a run at an older commit
-  writes no such key, and the tool then gives no probe back so). `own_while_open`, true, says the run reads the owner's
+  writes no such key, and the tool then gives no probe back so). `woken_by_pushes`, true, says that the job that waits
+  between two runs starts the next one when a member pushes (hosting.md, "The next run, asked for by the run"): a
+  worker's tool gives its estimate by it. `own_while_open`, true, says the run reads the owner's
   branches `hive-own/…` on a project open to any account too ("Whose forks are read"; a run at an older commit writes
   no such key, and the owner's tool then asks for nothing on an open project). `cannot_run` lists, under the same
   hash, the members whose latest deal that came to an end was given back for want of a machine that runs the project's sandbox: their tool

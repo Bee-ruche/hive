@@ -7942,7 +7942,9 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None, no_room=No
     back as out of reach. « own_while_open », true, says the run reads its owner's branches of the project's own
     repository (OWN_PREFIX) also on a project open to any account (members.only null): a run at an older commit reads them
     only where the file lists that owner, writes no such key, and the owner's tool on an open project then stops before it
-    pushes anything (own_unread). « cannot_run » lists, under the same hash of their logins, the members whose latest deal that
+    pushes anything (own_unread). « woken_by_pushes », true, says that the job that waits between two runs starts the next one when a member
+    pushes (next.yml, which a project calls at the commit of its run): what a worker's tool makes of it is an estimate alone
+    (run_due). « cannot_run » lists, under the same hash of their logins, the members whose latest deal that
     came to an end was given back for want of a machine that runs the sandbox: their tool asks for no task by itself
     (cmd_next), whatever the member's wait; it says nothing of a task. A task's releases are not in the feed: what a
     worker reads of a task is the judge's word on its candidates, never another member's that it could not do it.
@@ -8049,7 +8051,7 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None, no_room=No
             "generated_at": iso(instant), "tip": tip, "check": config.get("check", ""),
             "min_account_age_days": config["members"]["min_account_age_days"],
             "deals_per_day": config["members"]["deals_per_day"], "deals": held, "wait": waits, "tasks": listed,
-            "members": base, "releases": list(RELEASES), "probe_releases": True, "own_while_open": True, "cannot_run": machines,
+            "members": base, "releases": list(RELEASES), "probe_releases": True, "own_while_open": True, "woken_by_pushes": True, "cannot_run": machines,
             "signals": sorted(SIGNALS), "duties": duties, "duty_wait": duty_waits,
             "models": list(config["models"]), **judges_in_feed(config, ledger, plan_), **({"settings": settings} if settings else {}),
             **({"no_room": no_room} if no_room else {})}
@@ -19289,6 +19291,8 @@ WORK_MARGIN_HOURS = 1  # a worker starts on a deal only if it has this long left
 ASK_PATIENCE_HOURS = 6  # an ask the hive has not answered for this long is the user's to look at
 # next --within (estimate): what an ask made now may bring within the bound of a worker that waits with its user.
 ESTIMATE_RUN_MINUTES = 15  # from the instant a project's next run is due until its deals are in the state a worker takes
+ESTIMATE_PUSH_MINUTES = 5  # where a push starts the next run (the feed's « woken_by_pushes »): from the push until that run starts, and again
+# until its deals are in the state (measured on 27 December 2026: two minutes and a half at most, then forty seconds)
 ESTIMATE_LOOK_MINUTES = 5  # a worker that waits looks every five minutes at least (the guide's « One task now »): an estimate rounds up to it
 WITHIN_MOST = 24 * 60  # the longest bound --within takes, in minutes
 DELAY_DAYS = 30  # the deals whose ask's wait DELAY measures (delays): those of the last 30 days
@@ -23100,14 +23104,21 @@ def caller_cadence(clone, commit, published):
         return None
 
 
+def woken(feed):
+    """Whether a member's push starts the project's next run, by the feed (« woken_by_pushes »), and no run may be judging: a
+    held deal whose candidate the feed says was seen, the worker's own included, is with a run that ends first."""
+    deals = feed["deals"] if isinstance(feed.get("deals"), dict) else {}
+    return feed.get("woken_by_pushes") is True and not any(isinstance(deal, dict) and deal.get("candidate") is True for deal in deals.values())
+
+
 def run_due(feed, cadence, judging, at):
     """(due, minutes, why) of the first run of the hive an ask made at `at` can reach (estimate's, and the NEXT-RUN
     line's): due, the instant it is due by, and minutes, the project's pace, where a project's caller asks for the next
     run after each run (cadence: run_cadence, or None where it could not be read), the feed names the instant of the run
     that wrote it, no run may be judging (`judging`: a held deal whose candidate the feed says was seen) and the next run
     is not late; else (None, None, why), the reason no time can be given, in the tool's own words. The next starts
-    `next_minutes` after the last one began at the latest (a minute or two after a member's push in a project whose
-    hive looks for one, which this tool cannot tell), and the last run wrote its feed after it began: a run due by then
+    `next_minutes` after the last one began at the latest, or once a member pushed where the feed says that a push starts
+    it (woken: ESTIMATE_PUSH_MINUTES from now, or from the feed's instant where that is later), and the last run wrote its feed after it began: a run due by then
     is due now, or under way, and its plan may have read the asks already, so an ask made after it is due reaches the
     first run due after the ask (runs shorter than ESTIMATE_RUN_MINUTES may be past by more than one)."""
     minutes = cadence.get("next_minutes") if isinstance(cadence, dict) else None
@@ -23128,6 +23139,8 @@ def run_due(feed, cadence, judging, at):
     if at >= due:
         step = dt.timedelta(minutes=minutes)
         due += step * ((at - due) // step + 1)
+    if woken(feed):
+        due = min(due, max(at, written) + dt.timedelta(minutes=ESTIMATE_PUSH_MINUTES))
     return due, minutes, None
 
 
@@ -23141,6 +23154,10 @@ def run_line(feed, cadence, mine=None):
     due, minutes, why = run_due(feed, cadence, any(deal.get("candidate") is True for deal in held), now())
     if due is None:
         return f"unknown: {why}"
+    if woken(feed):
+        return (f"{iso(due)}: the hive's next run is due by then (a push starts it, within {ESTIMATE_PUSH_MINUTES} minutes most often; with none, the "
+                f"project's runs come about every {minutes} minutes); what it deals and judges is in the state about {ESTIMATE_PUSH_MINUTES} minutes "
+                "after it starts, or later when it judges")
     return (f"{iso(due)}: the hive's next run is due by then at the latest (the project's runs come about every {minutes} minutes, or a "
             "minute or two after a push where its hive looks for one); what it deals and judges is in the state about "
             f"{ESTIMATE_RUN_MINUTES} minutes after it starts, or later when it judges")
@@ -23244,7 +23261,8 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     instants and hashes alone: feed_room, the deals' ends), the tasks the project publishes at `commit`, and how its runs
     come (cadence: run_cadence, or None where it could not be read). A time is given only where one can be worked out:
     in a project whose caller asks for the next run after each run, the next starts `next_minutes` after the last one
-    began at the latest (or as soon as that one ends, where it ran longer; run_due), and the last run wrote its feed
+    began at the latest (or as soon as that one ends, where it ran longer; or soon after a push where the feed says a push
+    starts it, its deals then in the state ESTIMATE_PUSH_MINUTES later; run_due), and the last run wrote its feed
     after it began (as it starts, and again as it ends): unless a run still judges, the next is due by the feed's
     instant and `next_minutes`, its deals in the state ESTIMATE_RUN_MINUTES later, and an ask made once it is due
     reaches the first run due after the ask (its plan may have read the asks already); and a deal a member holds ends
@@ -23295,10 +23313,12 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours):
     due, minutes, why = run_due(feed, cadence, judging, at)
     if due is None:
         return "unknown", f"{looks}, but {why}"
-    ready = due + dt.timedelta(minutes=ESTIMATE_RUN_MINUTES)
+    soon = woken(feed)
+    ready = due + dt.timedelta(minutes=ESTIMATE_PUSH_MINUTES if soon else ESTIMATE_RUN_MINUTES)
     if ready <= bound:
         steps = max(1, math.ceil((ready - at).total_seconds() / 60 / ESTIMATE_LOOK_MINUTES))
-        return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and the project's runs come about every {minutes} minutes: "
+        paced = "a push starts the project's next run" if soon else f"the project's runs come about every {minutes} minutes"
+        return f"likely within {steps * ESTIMATE_LOOK_MINUTES} minutes", (f"{looks}, and {paced}: "
                                                                        f"the first an ask made now can reach is due by {iso(due)}; other members "
                                                                        "may ask too, and the hive deals in its own order")
     # Due by then at the latest, not due then: the last run wrote its feed again as it ended, and the next one may start

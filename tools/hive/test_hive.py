@@ -8780,8 +8780,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"person starts one, which nobody can foresee|the feed names no instant of the run that wrote it: its next run cannot be foreseen|a run "
     rf"may be judging candidates: the next starts once it ends, which nobody can foresee|the project's next run was due by {INSTANT} and no "
     rf"run has written its feed since {INSTANT}: a run may be judging, or its runs have stopped)",
-    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and the project's runs come about "
-    rf"every [1-9][0-9]* minutes: the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
+    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and (a push starts the project's "
+    rf"next run|the project's runs come about every [1-9][0-9]* minutes): the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
     r"its own order",
     rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but the first run an ask made now can reach is due by {INSTANT} "
     r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, or "
@@ -8796,6 +8796,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"NEXT-RUN {INSTANT}: the hive's next run is due by then at the latest \(the project's runs come about every [1-9][0-9]* minutes, or a "
     r"minute or two after a push where its hive looks for one\); what it deals and judges is in the state about 15 minutes after it starts, or "
     r"later when it judges",
+    rf"NEXT-RUN {INSTANT}: the hive's next run is due by then \(a push starts it, within 5 minutes most often; with none, the project's runs "
+    r"come about every [1-9][0-9]* minutes\); what it deals and judges is in the state about 5 minutes after it starts, or later when it judges",
     r"LOOK after (0|[1-9][0-9]*) seconds: (the project's state moved|the project's state did not move|whether the project's state moved could not "
     r"be seen): take it afresh, then run next",
     r"NEXT-RUN unknown: (the project's workflows could not be read here: its next run cannot be foreseen|no job of the project's caller asks "
@@ -37000,6 +37002,37 @@ class TestTheEstimate(unittest.TestCase):
             with self.subTest(written=written):
                 self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
         self.assertTrue(self.said(feed, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "a worker's own tier and below")
+
+    def test_where_a_push_starts_the_next_run_the_time_is_minutes_away(self):
+        """The feed's « woken_by_pushes », true, which the run at the commit of its own next.yml writes: the run an ask made now
+        reaches starts soon after its push. Any other value, a run that may be judging, or a caller that asks for no next
+        run: as if the feed said nothing of it."""
+        feed = {**self.feed(self.entry("toy-0001")), "woken_by_pushes": True}
+        self.assertEqual(self.said(feed), ("likely within 10 minutes", "1 task(s) of tier 3 or below look free, and a push starts the project's next "
+                                           "run: the first an ask made now can reach is due by 2026-11-12T12:05:00Z; other members may ask too, "
+                                           "and the hive deals in its own order"))
+        for written, minutes in (("2026-11-12T11:59:30Z", 10), ("2026-11-12T11:41:00Z", 10), ("2026-11-12T11:42:00Z", 10)):
+            with self.subTest(written=written):
+                self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
+        self.assertEqual(self.said(feed, cadence={"next_minutes": 180, "schedule": False})[0], "likely within 10 minutes", "however slow the pace is")
+        line = hive.run_line(feed, self.CHAIN)
+        self.assertTrue(line.startswith("2026-11-12T12:05:00Z: the hive's next run is due by then (a push starts it"), line)
+        self.assertTrue(any(known.match(f"NEXT-RUN {line}") for known in WORKER_LINES), line)
+        plain = self.said(self.feed(self.entry("toy-0001")))
+        for odd in ("true", 1, None, False, {}):
+            with self.subTest(odd=odd):
+                self.assertEqual(self.said({**feed, "woken_by_pushes": odd}), plain)
+        judged = {**feed, "deals": {"x": {"task": "toy-0009", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": True}}}
+        self.assertEqual(self.said(judged)[0], "unknown")
+        self.assertTrue(hive.run_line(judged, self.CHAIN, "x").startswith("2026-11-12T12:15:00Z: the hive's next run is due by then at the latest"),
+                        "its own candidate is with a run: the next is not a push away")
+        self.assertEqual(self.said(feed, cadence={"next_minutes": None, "schedule": True})[0], "unknown")
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:00:00Z"})[0], "unknown", "its runs may have stopped")
+        with tempfile.TemporaryDirectory() as folder:
+            written = hive.build_feed({**hive.DEFAULTS, "project": "toy", "repo": "Bee-ruche/toy"}, {}, hive.Ledger(folder), "0" * 40)
+        self.assertIs(written["woken_by_pushes"], True)
+        self.assertIn("GitHub who pushed last", (REGISTRY / ".github/workflows/next.yml").read_text(encoding="utf-8"), "what the feed says is there")
+        self.assertIn("`woken_by_pushes`", (REGISTRY / "docs/protocol.md").read_text(encoding="utf-8"))
 
     def test_an_ask_made_once_the_next_run_is_due_waits_for_the_one_after(self):
         """The next run is due by the feed's instant and next_minutes: once that instant is past, the run may be under
