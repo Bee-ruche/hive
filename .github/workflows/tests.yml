@@ -484,7 +484,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # (Intel: on 27 December 2026 four jobs of six that asked for an Apple silicon machine, macos-latest, got none in 15 minutes
+          # and failed; an Intel one came within the minute. The same bash 3.2 and BSD tools, and four processors for three.)
+          - os: macos-15-intel
             shell: bash
             jobs: "4"
             part: ""
