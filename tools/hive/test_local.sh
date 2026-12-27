@@ -447,7 +447,11 @@ container_there() {  # this container listed, by its name, its labels and its id
   echo up > "$S/container.$cname"; printf '%s\n' "${labels[@]}" > "$S/labels.$cname"
   printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"; printf bridge > "$S/networks.$cname"
 }
-case "$role" in egress|probe|dns) ! slow || { container_there; echo $$ > "$S/slept.$step/pid"; exec sleep "${STUB_SLOW_FOR:-30}"; } ;; esac
+# (STUB_LATE: Docker makes that container a second after it was asked, whether its client still runs by then or not.)
+case "$role" in egress|probe|dns) ! slow || {
+  if [ -n "${STUB_LATE:-}" ]; then ( trap '' TERM INT; sleep 1; container_there ) > /dev/null 2>&1 & else container_there; fi
+  echo $$ > "$S/slept.$step/pid"; exec sleep "${STUB_SLOW_FOR:-30}"; } ;;
+esac
 # As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
 # folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read. The
 # clone's own .git, which root's pass leaves root's alone (opened), is passed by only where that user is truly kept out
@@ -477,7 +481,7 @@ printf '%s\n' "$@" > "$S/argv.$role"  # (one word a line: what was one word stay
 printf '%s\0' run ${full[@]+"${full[@]}"} > "$S/words.$role"  # (all the words after docker's own, each ended by a NUL)
 case "$role" in
   probe) [ "${STUB_SWAP_ON:-}" != probe ] || swap; echo "${STUB_OWNER:-1000:1000}"; echo $(( $(date -u +%s) + ${STUB_SKEW:-0} )) ;;
-  dns) exit "${STUB_DNS:-2}" ;;
+  dns) exit "${STUB_DNS:-42}" ;;
   egress) container_there; [ "${STUB_SWAP_ON:-}" != egress ] || swap; exit 0 ;;
   names) [ -z "${STUB_NAMES_REFUSE:-}" ] || { echo "hive: the project's tip holds two names…" >&2; exit 2; }; echo "NAMES-HELD 3" ;;
   tool)
@@ -3358,6 +3362,7 @@ listing|probe dns listens||Docker could not list the network hive-inner
 |probe dns listens|STUB_LAST=listing STUB_INNER=github.com|a container on the network hive-inner answers to github.com
 |probe listens|STUB_LAST=dns STUB_DNS=0|a name outside this machine resolves from the network hive-inner
 dns|probe listens||Docker could not run the tool's image
+|probe listens|STUB_LAST=dns STUB_DNS=2|Docker could not run the tool's image
 listens|probe||$GATE_UNSAID
 CASES
 anew
@@ -3413,8 +3418,22 @@ stopped_amid() {  # <signal> <the steps that run on> <words…>: the launcher st
   kill -"$signal" "$pid"; wait "$pid" 2>/dev/null
   CODE=$?; took=$(( $(date +%s) - started )); OUT=$(cat "$T/out"); ERR=$(cat "$T/err")
 }
+# A stop as Docker makes the gate's container and the probes': each appears a second later, whatever became of its client.
+# The launcher leaves their clients the time to end (a second here), then removes what they made.
+stopped_late() {  # <signal> <its code>
+  stopped_amid "$1" "egress probe" hive next --project Bee-ruche/toy --login alice
+  sleep 2  # (what a client stopped at once had asked for is there by now)
+  [ "$CODE" -eq "$2" ] && all_slept "egress probe" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool
+}
+export STUB_LATE=1 STUB_SLOW_FOR=2
+check "stopped (TERM) as Docker makes the gate's container and the probe's: none left once they are made" stopped_late TERM 143
+check "stopped (INT) as Docker makes the gate's container and the probe's: none left once they are made" stopped_late INT 130
+unset STUB_LATE STUB_SLOW_FOR
+# (Those below wait for commands of 30 seconds: a copy that leaves them one second, not five, before it stops them.)
+sed 's|^MAKE_SECONDS=[0-9]*|MAKE_SECONDS=1|' "$LAUNCHER" > "$T/local-quick.sh"; full_launcher="$LAUNCHER"; LAUNCHER="$T/local-quick.sh"
+check "the copy that leaves them one second" grep -q "^MAKE_SECONDS=1 " "$LAUNCHER"
 for signal in TERM:143 INT:130; do
-  for slow in "image buildx" "network-inspect egress probe" "egress probe dns" "network-connect listens probe dns" "listing listens probe dns" "listens probe" "probe"; do
+  for slow in "image buildx" "network-inspect egress probe" "egress probe dns" "network-connect listens probe dns" "listens probe" "probe"; do
     stopped_amid "${signal%:*}" "$slow" hive next --project Bee-ruche/toy --login alice
     check "stopped (${signal%:*}) while $slow run on, side by side: nothing left, nothing said" eval \
       '[ "$CODE" -eq "${signal#*:}" ] && all_slept "$slow" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool'
@@ -3435,6 +3454,10 @@ stopped_amid TERM "rm listens probe dns" hive next --project Bee-ruche/toy --log
 rm -f "$STUB_DIR/container.$c" "$STUB_DIR/labels.$c" "$STUB_DIR/id.$c"
 check "stopped (TERM) while a killed launcher's gate is removed, beside the checks: nothing left, nothing said" eval \
   '[ "$CODE" -eq 143 ] && all_slept "rm listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
+check "stopped (TERM) while Docker's containers are listed, beside the checks: nothing left, nothing said" eval \
+  '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+LAUNCHER="$full_launcher"
 anew
 # (The text in lower case, by bash alone, as tr has it: every byte but NUL, and names of any script.)
 lowered_as_tr() {

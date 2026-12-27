@@ -306,6 +306,7 @@ within_stop() {  # as the launcher leaves: each command within still runs, its w
 # other: one that no beside_end waits for would be a hole. What a job prints passes by the disk, which may be full: only an
 # answer that must hold something is read so, never one whose silence would let the command go on.
 STOP_SECONDS=5  # how long a job that is stopped is waited for, at most, before it is killed outright
+MAKE_SECONDS=5  # how long one that makes a container is left to end by itself first, at most: beside_stop
 BESIDE=""       # « <name>:<process group> » of each job whose end was not waited for yet, a space on each side
 BESIDE_SAID=""  # what the last one waited for printed
 beside() {  # <name> <command…>: the command started as a job, what it prints kept in this run's folder
@@ -334,12 +335,22 @@ beside_end() {  # <name>: that job's end waited for: its code, and what it print
   return "$code"
 }
 beside_stop() {  # as the launcher leaves: each job that still runs stopped, its group whole, and waited for
-  local group running began=$SECONDS
+  # (One that makes a container, the gate's or a probe's, is left MAKE_SECONDS to end by itself, a second's work: with
+  # its client stopped as Docker makes it, the container could appear once leave has removed those of its name.)
+  local job group running making=" " waited began=$SECONDS
   [ -n "$BESIDE" ] || return 0
   set +m
+  for job in $BESIDE; do case "$job" in gate:*|probe:*|dns:*) making="$making${job#*:} " ;; esac; done
   BESIDE="" PROBED=""
-  { running=$(jobs -rp)
-    for group in $running; do kill -TERM -- "-$group" || kill -TERM "$group"; done  # (no group's: a command within, or its watchdog)
+  { for group in $(jobs -rp); do case "$making" in *" $group "*) ;; *) kill -TERM -- "-$group" || kill -TERM "$group" ;; esac; done  # (no group's: a command within, or its watchdog)
+    while :; do
+      waited=""
+      for group in $(jobs -rp); do case "$making" in *" $group "*) waited=1 ;; esac; done
+      [ -n "$waited" ] && [ $((SECONDS - began)) -lt "$MAKE_SECONDS" ] || break
+      sleep 0.1
+    done
+    began=$SECONDS running=$(jobs -rp)
+    for group in $running; do kill -TERM -- "-$group" || kill -TERM "$group"; done
     while running=$(jobs -rp); [ -n "$running" ] && [ $((SECONDS - began)) -lt "$STOP_SECONDS" ]; do sleep 0.1; done
     for group in $running; do kill -KILL -- "-$group" || kill -KILL "$group"; done
     [ -n "$running" ] || wait; } 2>/dev/null  # (what they said, and bash's own words on a job ended by a signal)
@@ -2141,16 +2152,15 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
   [ "$internal" = true ] || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
   RESOLVER="hive-dns-$$-$RANDOM"
   beside dns exec "$DOCKER" run "${LIMITS[@]}" --name "$RESOLVER" --network "$INNER" --label hive.role=dns --label "hive.install=$INSTALL_TOKEN" -w /tmp \
-    "$IMAGE" sh -c 'getent hosts github.com || getent hosts example.com' 2>/dev/null
+    "$IMAGE" sh -c 'for name in github.com example.com; do getent hosts "$name"; code=$?; [ "$code" = 2 ] || exit "$code"; done; exit 42' 2>/dev/null
   beside_end gate || die "Docker could not start the hive's gate ($EGRESS)"
   beside listens gate_listens 2>/dev/null
   beside connect exec "$DOCKER" network connect "$INNER" "$EGRESS" 2>/dev/null
   beside_end connect || die "Docker could not start the hive's gate ($EGRESS)"
   # Every container there is, running or not, in one listing: the gate's own ports, those on the network, and what a killed
   # launcher left. The gate must be in it, on that network, and with no port, published or not (the tool's image names none).
-  beside listing exec "$DOCKER" ps -a --no-trunc --format "$LISTED_AS" 2>/dev/null
-  beside_end listing || die "Docker could not list the network $INNER"
-  listed="$BESIDE_SAID"
+  # (Never by the disk, as a job's answer is: one cut short there could leave out the very container that is looked for.)
+  listed=$(docker_said ps -a --no-trunc --format "$LISTED_AS") || die "Docker could not list the network $INNER"
   while IFS='|' read -r networks id name ports role install; do
     [[ $id =~ ^[0-9a-f]{64}$ ]] || die "Docker could not list the network $INNER"  # (a line that does not read as one: never passed over)
     case ",$networks," in *",$INNER,"*) ;; *) continue ;; esac
@@ -2161,7 +2171,7 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
       "$RESOLVER") ;;
       *) others+=("$id") names="$names${name//,/ }"$'\n' ;;
     esac
-  done <<< "$listed"
+  done <<< "$listed" || die "Docker could not list the network $INNER"
   [ -n "$gate" ] || die "the hive's gate does not answer: run the command again; if it fails again, tell the user"
   # No container on the network answers to github.com: the gate's own resolver would find it before GitHub. (This run's own
   # two were just made, with no name but theirs: only another's is asked for its other names, beside its own.)
@@ -2176,15 +2186,16 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
           github.com|*.github.com) die "a container on the network $INNER answers to $alias: nothing is run there while it does (docker rm -f $container)" ;;
         esac
       done
-    done <<< "${names//$'\r'/}"
+    done <<< "${names//$'\r'/}" || die "Docker could not list the network $INNER"  # (bash gives a loop its lines by a file, at times: not written, no name was looked at)
   fi
   # (Gone before anything of this run writes where they may have been writing.)
   if [ -z "$SWEPT" ]; then SWEPT=1; dead_removed "$listed"; fi
   # From the network, no name outside the machine resolves: a resolver that forwarded would be a way out. (getent says 2 of
-  # a name it does not find; any other answer is a probe that did not run, and says nothing of that network.)
+  # a name it does not find; both names so, the probe says 42, which no program that failed says: any other answer is a
+  # probe that did not run, and says nothing of that network.)
   beside_end dns
   case $? in
-    2) RESOLVER="" ;;  # (ended well: --rm removed it)
+    42) RESOLVER="" ;;  # (ended well: --rm removed it)
     0) die "a name outside this machine resolves from the network $INNER: Docker's resolver forwards there, and the gate would not be the only way out. Remove that network (docker network rm $INNER), then run the command again; if this line comes again, stop and tell the user: their Docker forwards names out of a network that has no route out (a newer Docker may not)" ;;
     *) die "Docker could not run the tool's image: run the command again; if it fails again, tell the user" ;;
   esac
