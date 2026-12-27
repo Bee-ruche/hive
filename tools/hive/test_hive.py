@@ -42586,7 +42586,7 @@ sys.exit(code)
         (self.tmp / "answers.json").write_text(json.dumps({name.replace("_", " ", 1).replace("_", "-"): said if isinstance(said, list) else [said]
                                                            for name, said in answers.items()}))
         ran = subprocess.run([shutil.which("bash"), str(self.hive / "controller-step.sh"), *(argv or [self.P, "--digest", self.DIGEST])],
-                             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp / "home"), "FAKE": str(self.tmp), **self.held},
+                             env={"PATH": self.path + os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.tmp / "home"), "FAKE": str(self.tmp), **self.held},
                              capture_output=True, text=True, timeout=60)
         self.err = ran.stderr
         calls = [json.loads(line) for line in (self.tmp / "calls").read_text().splitlines()]
@@ -42597,6 +42597,20 @@ sys.exit(code)
         return ran.returncode, calls, journal, "\n".join(told)
 
     held = {}  # (controller-run.sh's word that the roles wait, where a test gives it)
+    path = ""  # (a folder before the PATH's own, where a test gives one)
+
+    def test_a_sentence_ends_its_own_line_whatever_the_machines_cut_does(self):
+        """macOS's cut gives back a text without its last newline as it is, GNU's adds one: the JOURNAL line begins a line of its own."""
+        bin = self.tmp / "bin"
+        bin.mkdir()
+        self.path = str(bin) + os.pathsep
+        (self.tmp / "cut.py").write_text("import subprocess, sys\ntext = sys.stdin.buffer.read()\n"
+                                         f"cut = subprocess.run([{shutil.which('cut')!r}, *sys.argv[1:]], input=text, stdout=subprocess.PIPE).stdout\n"
+                                         "sys.stdout.buffer.write(cut if text.endswith(b'\\n') or not cut.endswith(b'\\n') else cut[:-1])\n")
+        (bin / "cut").write_text('#!/bin/sh\nexec python3 "$FAKE/cut.py" "$@"\n')
+        os.chmod(bin / "cut", 0o755)
+        code, _, journal, told = self.step(self.fixture("trouble.out") + self.fixture("released.out"))
+        self.assertEqual((code, journal, len(told.splitlines())), (0, "released:toy-0005 told; trouble:9 told", 2))
 
     def test_where_the_roles_wait_their_items_are_left_and_the_rest_is_done(self):
         self.held = {"HIVE_CONTROLLER_ROLES_HELD": "1"}
@@ -43847,6 +43861,7 @@ esac
             self.assertFalse(kept.exists(), "no strike")
             self.assertTrue(spell.read_text().startswith(f"{number} "), "the wait grows with each")
             self.assertEqual((self.tmp / "probes").read_text().split(), ["pin-reader"] * number, "the AI asked once a session whether it answers, as the last role that failed")
+            self.assertIn("are run again after a wait; the pin-reader's AI answered no question either: no strike)", self.file("journal").splitlines()[-1])
             self.held_tick()
         self.assertNotIn("FAILED: its role's AI failed three times", self.file("replies"))
         told, asked = session("")
@@ -43922,6 +43937,14 @@ esac
             self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, misses=True, more=self.more)[0], 11)
             self.assertEqual(len((self.tmp / "published").read_text().splitlines()), number, "asked again at each tick")
             self.assertFalse((self.dir / "bee-ruche__toy.unjournaled").exists())
+            self.assertRegex(self.file("journal").splitlines()[-1], r" run \(its roles not woken: ")
+        # (nothing left that waits for a role: that wait is over, and no line says that it goes on)
+        spell = self.dir / "bee-ruche__toy.signedout"
+        before = spell.read_bytes()
+        self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, misses=True, more={**self.more, "FAKE_ACCEPT": ""})[0], 0)
+        self.assertFalse(spell.exists())
+        self.assertRegex(self.file("journal").splitlines()[-1], r" session publish:40:ready none$")
+        spell.write_bytes(before)
         # (a script of the session's that fails is told, held or not, and counted)
         (self.hive / "tools/hive/controller-step.sh").write_text("exit 3\n")
         self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, misses=True, more=self.more)[0], 3)
@@ -44469,6 +44492,29 @@ esac
         self.assertFalse(state.exists(), "no wait for the others")
         self.assertFalse(kept.exists(), "the third strike spent: its count at zero")
         self.assertIn("WAIT role cutter", session([["toy-0007", 1]], "JOURNAL none"), "a first strike again")
+
+    def test_role_shs_own_probe_tells_an_outage_from_an_item_that_breaks_its_role(self):
+        """The hive's own controller-run.sh, controller-step.sh and role.sh together, the AI alone stood in for: one that fails for a
+        cutter's work and answers the probe costs its item a strike a session; one that answers nothing costs none."""
+        session = self.step_sessions(dues=["DUE stuck key=stuck:toy-0007 task=toy-0007: cut it"], model_reviewer="claude-reader", model_cutter="claude-cutter")
+        self.real_roles()
+        self.more["FAKE_ACCEPT"] = ""  # (no other role in the session: the probe alone can show the AI)
+        (self.bin / "claude").write_text('#!/bin/sh\ncase "$2" in "Answer with the one word"*) what=probe ;; *) what=work ;; esac\n'
+                                         'for given in "$@"; do [ "$last" != --model ] || model="$given"; last="$given"; done\n'
+                                         'echo "$what $model" >> "$FAKE/ai-asked"\n[ "$what" = probe ] && ! grep -q all "$FAKE/out" || exit 1\necho ready\n')
+        kept, spell, asked = self.dir / "bee-ruche__toy.role-failures", self.dir / "bee-ruche__toy.signedout", self.tmp / "ai-asked"
+        for number in (1, 2, 3):
+            self.assertEqual(session("all")[0], [])
+            self.assertFalse(kept.exists(), "an outage: no strike")
+            self.assertTrue(spell.read_text().startswith(f"{number} "))
+        for number in (1, 2):
+            self.assertEqual(session("")[0], [])
+            self.assertEqual(kept.read_text(), f"{number} cutter:toy-0007 {self.the_digest}\n")
+            self.assertRegex(self.file("journal").splitlines()[-1], r"the roles are run again after a wait\)$")
+        self.assertEqual(asked.read_text().splitlines(), ["work claude-cutter", "probe claude-cutter"] * 5, "that role's own model, once a session")
+        self.assertEqual(session("")[0], ["failed stuck:toy-0007"])
+        self.assertFalse(kept.exists() or spell.exists(), "the third strike spent, and no wait for the others")
+        self.assertIn("(the item stuck:toy-0007 is FAILED: its role's AI failed three times in a row", self.file("replies"))
 
     def test_a_session_stopped_or_with_no_shell_neither_adds_to_a_spell_nor_ends_it(self):
         digest = self.digest()

@@ -20,7 +20,8 @@
 # said it had no shell (its reply's last line CANNOT shell) or that its AI was not signed in, or gave no reply at all, or
 # with 11 when it woke none: a session still at work, the last sessions, woken for the same items, ended with no JOURNAL
 # line (docs/controller.md, "Told keys, and trying again"), or the AI failed the last time (not signed in, ended in error),
-# less than its wait ago (docs/controller.md, "The AI signed in, for the scheduler").
+# less than its wait ago (docs/controller.md, "The AI signed in, for the scheduler"). Under session=code a role's AI that
+# failed holds back the roles alone: the session is run, and the code is 11 where it found nothing else to do.
 #
 # bash reads a script as it runs it, and the tick checks out the hive's advised commit, which rewrites this very file:
 # all of it is in main, read whole before it runs. tools/hive/test_hive.py (TestTheControllerRun) runs it.
@@ -106,7 +107,7 @@ main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind out_old=0 ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0 roles_held=0 unread=0 idle=0 asked as role_raw next_="the next session is woken"
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind out_old=0 ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0 roles_held=0 unread=0 idle=0 asked as role_raw next_="the next session is woken" mute="" waited_for
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -444,8 +445,11 @@ main() {
       asked="$(printf '%s\n' "$role_said" | sed -n 's/^? //p' | tail -n 1)"
       if [ -n "$asked" ] && [ "$timed_out" = 0 ] && [ "$step_failed" = 0 ]; then
         case "$asked" in accept) as=reviewer ;; pin) as=pin-reader ;; *) as=cutter ;; esac
-        ! bounded_group "$PROBE_MOST" bash "$here/role.sh" probe --project "$project" --as "$as" < /dev/null > /dev/null 2>&1 \
-          || role_said="$(role_shown "$conf" "$asked" <<< "$role_raw")"
+        if bounded_group "$PROBE_MOST" bash "$here/role.sh" probe --project "$project" --as "$as" < /dev/null > /dev/null 2>&1; then
+          role_said="$(role_shown "$conf" "$asked" <<< "$role_raw")"
+        else
+          mute="; the $as's AI answered no question either: no strike"
+        fi
       fi
     fi
     role_marks="$(printf '%s\n' "$role_said" | sed 's/^? //' | grep -a -E "^$MARKS\$")"
@@ -544,10 +548,16 @@ main() {
   else
     queued="" dropped=""
   fi
+  # (whether an item of this run waits for a role, or may, its tick having failed or not read everything)
+  waited_for="$unread"
+  while IFS= read -r key; do
+    key_mark "$key"
+    [ -z "$MARK" ] && [[ "$key" != tick:* ]] || waited_for=1
+  done <<< "$due_keys"
   # (a session whose roles were held, that found nothing else to do and nothing to say: a line of the journal, as for a run that
   # woke none, and nothing in .replies, which one such session a tick would soon fill)
   idle=0
-  if [ "$roles_held" = 1 ] && [ "$code" = 0 ] && [ "$timed_out" = 0 ] && [ "$journal_ok" = 1 ] && [ -z "$queued$dropped" ] && [ ! -s "$base.reply-err" ] \
+  if [ "$roles_held$waited_for" = 11 ] && [ "$code" = 0 ] && [ "$timed_out" = 0 ] && [ "$journal_ok" = 1 ] && [ -z "$queued$dropped" ] && [ ! -s "$base.reply-err" ] \
     && [ ! -s "$base.role-errors" ] && [ "$(wc -l < "$base.reply" | tr -d ' ')" -le 1 ] && [[ ! "$kept; " =~ \ (published|merged|opened|cut|closed|reverted|failed)\; ]]; then
     idle=1
   fi
@@ -607,18 +617,12 @@ main() {
     [ "$signedout" = 0 ] || out_kind=""
     [ -L "$base.signedout" ] || printf '%s %s %s%s\n' "$((out_count + 1))" "$(date +%s)" "$digest" "$out_kind" > "$base.signedout"
     [ "$role_failed" = 0 ] || [ -L "$base.journal" ] \
-      || printf '%s run (a role'"'"'s AI failed: its item is held by nothing; %s after a wait)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$next_" >> "$base.journal"
+      || printf '%s run (a role'"'"'s AI failed: its item is held by nothing; %s after a wait%s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$next_" "$mute" >> "$base.journal"
   elif [ -n "$spent" ] && [ "$out_kind" = role ]; then
     rm -f "$base.signedout"
   elif [ "$by_code" = 1 ] && [[ $'\n'"$role_said" != *$'\n'"ok "* ]]; then
     # (the session in plain code ran no role that answered: nothing says that their AI runs again. The spell stands while an
-    # item of this run waits for a role, or may, its tick having failed or not read everything; with none, it holds nothing
-    # back any more, and is forgotten without a word)
-    waited_for="$unread"
-    while IFS= read -r key; do
-      key_mark "$key"
-      [ -z "$MARK" ] && [[ "$key" != tick:* ]] || waited_for=1
-    done <<< "$due_keys"
+    # item of this run waits for a role, or may; with none, it holds nothing back any more, and is forgotten without a word)
     [ "$waited_for" = 1 ] || rm -f "$base.signedout"
   else
     rm -f "$base.signedout"
@@ -659,7 +663,7 @@ main() {
     # commits and digests it names kept whole)
     [ "$signedout" = 1 ] || printf '%s\n' "$reply" | head -n 200 | scrub hex | cut -c1-500
     # (what the session wrote on its errors, apart: never its reply's last line)
-    [ "$signedout" = 1 ] || [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; head -c 20000 "$base.reply-err" | head -n 20 | scrub | cut -c1-500; }
+    [ "$signedout" = 1 ] || [ ! -s "$base.reply-err" ] || { echo "(on its errors:)"; printf '%s\n' "$(head -c 20000 "$base.reply-err" | head -n 20 | scrub | cut -c1-500)"; }
     [ "$noshell" = 0 ] || echo "(the session had no shell and ran none of the hive's scripts: docs/controller.md, \"The session's shell\")"
     [ "$signedout" = 0 ] || echo "(its AI is NOT SIGNED IN where the scheduler runs it: sign it in once, in a bash terminal of yours (Git Bash or WSL on Windows, never PowerShell), as the account the scheduler runs as (for Claude: claude auth login), so that the AI keeps its sign-in itself; never a token in an environment variable, the entry or a file: docs/controller.md, \"The schedule\". Nothing the session said is acted on; if its sign-in ran out on the way, it may already have done some of its work: look at the project on GitHub. Until a session finds it signed in, the next is woken half an hour later at the earliest, then an hour, two, four at most, and told here no more; once it is signed in, remove $base.signedout to wake it at the next tick)"
     [ "$step_failed" = 0 ] || echo "(controller-step.sh ENDED IN ERROR (exit $code): nothing it said is acted on, though it may already have done some of its work: look at the project on GitHub)"

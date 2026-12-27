@@ -33,8 +33,9 @@ SHA='^[0-9a-f]{40}$'
 TASK='^[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}$'  # (role.sh's own)
 
 stop() { echo "controller-step.sh: $1" >&2; exit 2; }
-tell() {  # tell SENTENCE: one line for the person, printable ASCII, 480 characters at most (controller-run.sh keeps 500)
-  printf '%s' "$1" | tr -c '\40-\176' '?' | cut -c1-480
+tell() {  # tell SENTENCE: one line for the person, printable ASCII, 480 characters at most (controller-run.sh keeps 500);
+  # its newline is given here: macOS's cut, unlike GNU's, adds none, and the JOURNAL line would go on the same one, unread
+  printf '%s\n' "$(printf '%s' "$1" | tr -c '\40-\176' '?' | cut -c1-480)"
 }
 word() {  # word WORD: what was done of the item, for the JOURNAL line
   SAID="$SAID${SAID:+; }$KEY $1"
