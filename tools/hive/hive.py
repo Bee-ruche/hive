@@ -282,10 +282,11 @@ UNANSWERED_HOURS = 24  # ... over this long at least from the first of them, is 
 UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row ended without an answer (not_answered): it goes to "
                     "other members, and to that account again after {hours} hours")
 # A judge with no room for the candidates of its runs: the feed's « no_room » (no_room_after, no_room_of), the two limits
-# that end a run's judging with candidates it never began, and the most hours between two runs in a row (each named by
-# its plan's instant): past what a live run may take and the wait after it, the hive stopped or was paused in between, and
-# what its last run left says nothing of the judge's room any more.
-ROOM_LIMITS = ("judgements_per_sweep", "judging_seconds")
+# that end a run's judging with candidates it never began, the word for a run that left none and answered late (SLOW_RUN:
+# DUE_SLOW_MINUTES), and the most hours between two runs in a row (each named by its plan's instant): past what a live run
+# may take and the wait after it, the hive stopped or was paused in between, and what its last run left says nothing of the
+# judge's room any more.
+ROOM_LIMITS, SLOW_RUN = ("judgements_per_sweep", "judging_seconds"), "run"
 NO_ROOM_GAP_HOURS = 16
 VOID_MEMORY_DAYS = 7  # how long a promised push the hive gave up on is still looked for in the project's history
 UNREAD_HOURS = 24  # a deal whose member's fork could not be read for this long after its time is closed, at no cost to the member
@@ -7702,7 +7703,8 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
     (rebaselines_due, worked out here from the same plan and ledger) are written with its answers for those commits
     alone (`rebaseline`: {commit: answer}; rebaseline_lines), before anything of this run is recorded.
 
-    The candidates this run left for lack of room are counted here and said in the feed (no_room_after). `late`, the
+    The candidates this run left for lack of room are counted here and said in the feed, or, when it left none, how long
+    its answers took if that is too long for a bee (no_room_after, minutes_to_answer). `late`, the
     judging step's word that its time was used up, tells them from those a judging that failed or was stopped never
     began: a step that was taken over can hide or invent that figure, and nothing hangs on it but what `due` tells."""
     plan_instant, plan_ = read_plan(plan_, config)
@@ -7844,7 +7846,8 @@ def apply(repo, remote, plan_, verdicts, config, tasks, ledger, state_folder, al
         tip_work("writing the answers", None, lambda: write_tip_answers(repo, state_folder, tip, backlog, tasks, due, tip_answers_held(tip, due, tip_answers),
                                                                          instant, config, run, identity))
     write_state(state_folder, "feed.json", build_feed(config, tasks, ledger, reached, plan_,
-                                                      no_room=no_room_after(no_room_before(state_folder, plan_instant), outcomes, late, plan_instant)))
+                                                      no_room=no_room_after(no_room_before(state_folder, plan_instant), outcomes, late, plan_instant,
+                                                                            minutes_to_answer(ledger, run, plan_instant))))
     write_state(state_folder, "stats.json", build_stats(ledger))
     if checkpoint:
         checkpoint()
@@ -7862,13 +7865,14 @@ def no_room_of(feed, instant):
     judge had room, or the run is of a hive before this key), where a value is not one the hive writes, where an instant
     is after `instant`, and where the last such run is more than NO_ROOM_GAP_HOURS before it."""
     said = feed.get("no_room") if isinstance(feed, dict) else None
-    if not isinstance(said, dict) or said.get("limit") not in ROOM_LIMITS:
+    if not isinstance(said, dict) or said.get("limit") not in (*ROOM_LIMITS, SLOW_RUN):
         return None
-    left, runs, since, last = said.get("left"), said.get("runs"), instant_text(said.get("since")), instant_text(said.get("last"))
-    if not (type(left) is int and 1 <= left <= LIMITS_MOST["queue"] and type(runs) is int and 1 <= runs <= 10 ** 9 and since and last
+    figure, least, most = ("minutes", DUE_SLOW_MINUTES, NO_ROOM_GAP_HOURS * 60) if said["limit"] == SLOW_RUN else ("left", 1, LIMITS_MOST["queue"])
+    count, runs, since, last = said.get(figure), said.get("runs"), instant_text(said.get("since")), instant_text(said.get("last"))
+    if not (type(count) is int and least <= count <= most and type(runs) is int and 1 <= runs <= 10 ** 9 and since and last
             and parse_iso(since) <= parse_iso(last) <= instant <= parse_iso(last) + dt.timedelta(hours=NO_ROOM_GAP_HOURS)):
         return None
-    return {"left": left, "limit": said["limit"], "since": since, "last": last, "runs": runs}
+    return {figure: count, "limit": said["limit"], "since": since, "last": last, "runs": runs}
 
 
 def no_room_before(state_folder, instant):
@@ -7876,21 +7880,37 @@ def no_room_before(state_folder, instant):
     return no_room_of(read_untrusted(Path(state_folder) / "feed.json", LEDGER_BYTES)[1], instant)
 
 
-def no_room_after(before, outcomes, late, instant):
+def minutes_to_answer(ledger, run, instant):
+    """How many minutes, from the instant of its plan, a run took to answer the candidates its judge was asked about (it
+    examined them, or a mark says it ran), or None when it was asked about none. The plan's instant: a job that waited for a
+    machine is a wait for the bee too. By the lines the write step dated when it wrote them, the first of them: the step
+    run again an hour later answers nothing an hour later."""
+    said = [e["at"] for e in ledger.events if e.get("run") == run and (e.get("type") in ("verdict", "ruling") and e.get("judged") is True
+                                                                       or e.get("type") == "error" and e.get("kind") in ("judge", "push", "none"))]
+    return int((parse_iso(min(said)) - instant).total_seconds() // 60) if said else None
+
+
+def no_room_after(before, outcomes, late, instant, minutes=None):
     """What the feed says of the judge's room once a run, whose plan is dated `instant`, has ended with these outcomes:
     None when it left no candidate for lack of room (it began them all); else {« left »: how many it never began, « limit »:
     the limit that stopped it (ROOM_LIMITS), « since » and « last »: the instants of the first and the latest of the runs
     in a row that left some, « runs »: how many runs}. A candidate that is left has no line in the ledger: nothing else
     says it was. `before`: what the feed said before this run (no_room_before). One run stops at one limit: past the count
-    nothing more is asked of the judge, and once its time is used up nothing more is counted. A run that left candidates
-    for another cause (its machine down, its judging stopped, nothing judged after one the repository had declined) says
-    nothing of the room: `before` stands as it was. The write step run again for the same plan counts its run once."""
+    nothing more is asked of the judge, and once its time is used up nothing more is counted. A run that left none so, and
+    took DUE_SLOW_MINUTES or more to answer (`minutes`: minutes_to_answer), is one of these runs too, with « minutes » in
+    the place of « left » and SLOW_RUN as its limit. A quicker one that left candidates for another cause (its machine
+    down, its judging stopped, nothing judged after one the repository had declined) says nothing of the room: `before`
+    stands as it was. The write step run again for the same plan counts its run once."""
     left = [o["left_by"] for o in outcomes if o.get("left_by") == "judgements_per_sweep" or (late and o.get("left_by") == "judging_seconds")]
-    if not left:
+    if left:
+        said = {"left": len(left), "limit": left[0]}
+    elif minutes is not None and minutes >= DUE_SLOW_MINUTES:
+        said = {"minutes": minutes, "limit": SLOW_RUN}
+    else:
         return before if any(o["result"] == "skipped" for o in outcomes) else None
     at = iso(instant)
     first, runs = (before["since"], before["runs"] + (before["last"] != at)) if before else (at, 1)
-    return {"left": len(left), "limit": left[0], "since": first, "last": at, "runs": runs}
+    return {**said, "since": first, "last": at, "runs": runs}
 
 
 def build_feed(config, tasks, ledger, tip, plan_=None, settings=None, no_room=None):
@@ -7923,9 +7943,9 @@ def build_feed(config, tasks, ledger, tip, plan_=None, settings=None, no_room=No
     plan's, or the one cmd_feed read): a worker's tool that finds that branch at another commit knows the feed may lag
     behind tasks published since (a cut merged while the run went), and says so rather than « nothing left » (room_line).
     A run at a commit before this key writes none, and the tool then reads the feed as before.
-    « no_room », only while the runs leave candidates they never began to judge for lack of time or of judgements: how
-    many the last one left, by which limit, since when and for how many runs in a row (no_room_after), which `due` and
-    the project's page read. A worker's tool reads none of it."""
+    « no_room », only while the runs leave candidates they never began to judge for lack of time or of judgements, or answer
+    late: how many the last one left, by which limit, or how many minutes it took, since when and for how many runs in a row
+    (no_room_after), which `due` and the project's page read. A worker's tool reads none of it."""
     instant = now()
     settings = settings if is_sha(settings) else (plan_ or {}).get("settings") if is_sha((plan_ or {}).get("settings")) else None
     done, refusals, deals, proven = ledger.done(), {}, ledger.deals(), ledger.accepted_members()
@@ -17915,6 +17935,9 @@ DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older tha
 # Never the time up to now: a stopped hive would reach it with one busy run behind it, and `stale` says that hive.
 DUE_BEHIND_RUNS = 2
 DUE_BEHIND_MINUTES = 90
+# A run that took this long from its plan to its answers is one of them even with nothing left: half of the bee's 90, since
+# one run goes at a time and a candidate pushed just after a run's plan waits the rest of that run, then a whole one.
+DUE_SLOW_MINUTES = 45
 DUE_ANSWER_BYTES = 8 << 20  # the most one of GitHub's answers may weigh
 DUE_TOLD_MOST = 64  # the most --told keys due takes
 DUE_SAME_MOST = 8  # the most DUE lines of one item due prints (lost, trouble, publications opened): a NOTE says how many more
@@ -19078,15 +19101,22 @@ def due(out, args, project, repo):
     behind = no_room_of(feed, at) if not seen.config.get("paused") else None
     if behind and behind["runs"] >= DUE_BEHIND_RUNS \
             and parse_iso(behind["last"]) - parse_iso(behind["since"]) >= dt.timedelta(minutes=DUE_BEHIND_MINUTES):
-        limit = seen.config["limits"][behind["limit"]]
-        most = LIMITS_MOST[behind["limit"]]
-        out.say("DUE", "judge-behind", [("left", behind["left"]), ("runs", behind["runs"]), ("since", behind["since"]),
-                                        ("limit", f"limits.{behind['limit']}"), ("now", limit), ("most", most)],
-                "the judge does not keep up: run after run since then left candidates it never began, the last stopped by that limit"
-                + ("" if limit < most else " (at its most already)") + f", and a bee waits {DUE_BEHIND_MINUTES} minutes at most. Tell the person, who "
-                "may, in this order: " + ("raise the limit; " if limit < most else "") + "make each judgement shorter (the judge's cases, "
-                f"judge.timeout_seconds, now {seen.config['judge'].get('timeout_seconds', 3600)}); keep fewer tasks open (cutter.open, now "
-                f"{seen.config['cutter']['open']}). Only the project's own runs on GitHub judge", key=f"judge-behind:{behind['since']}")
+        shorter = f"make each judgement shorter (the judge's cases, judge.timeout_seconds, now {seen.config['judge'].get('timeout_seconds', 3600)}); "
+        fewer = f"keep fewer tasks open (cutter.open, now {seen.config['cutter']['open']}). Only the project's own runs on GitHub judge"
+        if behind["limit"] == SLOW_RUN:  # (nothing was left: no limit to raise, and smaller runs answer sooner)
+            sweep = seen.config["limits"]["judgements_per_sweep"]
+            figures = [("minutes", behind["minutes"]), ("runs", behind["runs"]), ("since", behind["since"]), ("limit", SLOW_RUN)]
+            words = (f"left candidates or took {DUE_SLOW_MINUTES} minutes or more to answer, the last {behind['minutes']}, and a bee waits "
+                     f"{DUE_BEHIND_MINUTES} at most, the rest of one run and a whole one. Tell the person, who may, in this order: {shorter}"
+                     + (f"lower limits.judgements_per_sweep, now {sweep}: smaller runs, sooner verdicts; " if sweep > 1 else ""))
+        else:
+            limit, most = seen.config["limits"][behind["limit"]], LIMITS_MOST[behind["limit"]]
+            figures = [("left", behind["left"]), ("runs", behind["runs"]), ("since", behind["since"]), ("limit", f"limits.{behind['limit']}"),
+                       ("now", limit), ("most", most)]
+            words = ("left candidates it never began, the last stopped by that limit" + ("" if limit < most else " (at its most already)")
+                     + f", and a bee waits {DUE_BEHIND_MINUTES} minutes at most. Tell the person, who may, in this order: "
+                     + ("raise the limit; " if limit < most else "") + shorter)
+        out.say("DUE", "judge-behind", figures, f"the judge does not keep up: run after run since then {words}{fewer}", key=f"judge-behind:{behind['since']}")
 
     # The hive's main past the pin: a notice; a new pin is a change of the judge, reviewed (the person).
     pins = sorted({call[1] for call in calls})

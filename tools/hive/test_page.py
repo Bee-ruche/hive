@@ -455,7 +455,7 @@ class TestFigures(Case):
         files = self.make()
         self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600, "no_room": 3})
         self.assertIn("2 waiting now, the oldest for 5 h; the last run had no room to judge 3<", files["index.html"])
-        for odd in test_hive.NO_ROOM_ODD:
+        for odd in (*test_hive.NO_ROOM_ODD, {"limit": "run", "minutes": 100}):  # (the last: a run that left none and answered late)
             self.put("feed.json", {**said, "no_room": {**room, **odd}})
             files = self.make()
             self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600}, odd)

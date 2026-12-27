@@ -36273,14 +36273,21 @@ class TestAJudgeWithNoRoom(Base):
     def said(self):
         return self.w.feed_file().get("no_room")
 
-    def run_at(self, clock, judge=judge_by_content, day="12"):
-        """A whole run at an instant: what the feed says once it has recorded its plan, then once it has ended."""
+    def run_at(self, clock, judge=judge_by_content, day="12", ends=None):
+        """A whole run at an instant (`ends`: its write step's, later): what the feed says once it has recorded its plan,
+        then once it has ended."""
         with self.when(f"2026-11-{day}T{clock}Z"):
             self.w.plan()
             self.w.record()
             recorded = self.said()
-            self.w.apply(self.w.judge(judge)[0])
+            self.verdicts, _ = self.w.judge(judge)
+        self.write(ends or clock, day)
         return recorded, self.said()
+
+    def write(self, clock, day="12"):
+        """The write step of the last run judged, at this instant."""
+        with self.when(f"2026-11-{day}T{clock}Z"):
+            return self.w.apply(self.verdicts)[0]
 
     def test_what_a_run_leaves_for_want_of_judgements_is_in_the_feed_until_a_run_leaves_none(self):
         self.w.set_config({"limits": {"judgements_per_sweep": 1}})
@@ -36307,6 +36314,45 @@ class TestAJudgeWithNoRoom(Base):
         with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch("sys.stderr"):
             self.assertEqual(self.run_at("12:00:00", slow)[1], {"left": 2, "limit": "judging_seconds", "since": NOW, "last": NOW, "runs": 1})
         self.assertEqual(self.run_at("12:30:00")[1], None)
+
+    def test_a_run_that_leaves_none_and_answers_late_counts_as_one_of_them(self):
+        """From the plan's instant to the write step's, forty-five minutes or more: the bee that pushed just after the plan
+        waits the rest of that run, then its own. Only where the judge was asked about a candidate."""
+        self.candidates(0)
+        self.assertEqual(self.run_at("10:00:00", ends="10:44:59"), (None, None), "a second short of it")
+        self.candidates(1)
+        slow = {"minutes": 45, "limit": "run", "since": "2026-11-12T11:00:00Z", "last": "2026-11-12T11:00:00Z", "runs": 1}
+        self.assertEqual(self.run_at("11:00:00", ends="11:45:00"), (None, slow))
+        self.candidates(2)
+        slower = {**slow, "minutes": 100, "last": NOW, "runs": 2}
+        self.assertEqual(self.run_at("12:00:00", ends="13:40:59"), (slow, slower), "the recording step leaves it as it was")
+        self.candidates(3)
+        self.assertEqual(self.run_at("13:41:00", ends="13:50:00"), (slower, None), "every answer in nine minutes: gone")
+        self.assertEqual(self.run_at("14:00:00", ends="15:40:00"), (None, None), "a long run with no candidate: nobody waited for it")
+        self.w.fork("eve", 399).write("tests/t.c", "int t;\n").commit().marker("toy-0104").push()
+        self.assertEqual(self.run_at("16:00:00", ends="17:40:00"), (None, None), "one refused before the judge was asked: no judge is slow")
+        self.assertEqual([(e["result"], e["judged"]) for e in self.w.events() if e["type"] == "verdict"], [("accepted", True)] * 4 + [("refused", False)])
+
+    def test_a_late_run_that_left_candidates_says_those_and_one_the_judge_gave_no_answer_in_is_late_all_the_same(self):
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1)
+        left = {"left": 1, "limit": "judgements_per_sweep", "since": NOW, "last": NOW, "runs": 1}
+        self.assertEqual(self.run_at("12:00:00", ends="13:00:00")[1], left)
+        with mock.patch("sys.stderr"):
+            self.assertEqual(self.run_at("13:00:00", lambda *words: {"code": 2}, ends="14:00:00")[1],
+                             {"minutes": 60, "limit": "run", "since": NOW, "last": "2026-11-12T13:00:00Z", "runs": 2}, "one spell, whatever its runs' limits")
+
+    def test_the_write_step_run_again_later_counts_the_wait_of_its_first_time(self):
+        """(On candidates the judge refused: once a push of its own has moved the tip, the step run again applies nothing.)"""
+        self.candidates(0)
+        self.assertEqual(self.run_at("12:00:00", lambda *words: {"code": 1}, ends="12:10:00")[1], None)
+        self.write("13:30:00")
+        self.assertEqual(self.said(), None, "answered in ten minutes, whenever the step is run again")
+        self.candidates(1)
+        slow = {"minutes": 50, "limit": "run", "since": "2026-11-12T14:00:00Z", "last": "2026-11-12T14:00:00Z", "runs": 1}
+        self.assertEqual(self.run_at("14:00:00", lambda *words: {"code": 1}, ends="14:50:00")[1], slow)
+        self.write("16:00:00")
+        self.assertEqual(self.said(), slow, "the same run, the same wait")
 
     def test_a_run_that_leaves_candidates_for_another_cause_says_nothing_of_the_room(self):
         """Its machine down, or its judging stopped or never handed over: neither a run more, nor the end of the spell."""
@@ -36356,6 +36402,7 @@ class TestAJudgeWithNoRoom(Base):
         left = [{"result": "skipped", "left_by": "judgements_per_sweep"}, {"result": "accepted"}]
         self.assertEqual(hive.no_room_after(before, left, False, at), {**before, "left": 1, "limit": "judgements_per_sweep"})
         self.assertEqual(hive.no_room_after(before, left, False, at + hive.dt.timedelta(seconds=1))["runs"], 3)
+        self.assertIsNone(hive.no_room_after(before, [], False, at), "a run with no candidate at all leaves none: those that waited were given up")
         self.w.set_config({"limits": {"judgements_per_sweep": 1}})
         self.candidates(0, 1, 2)
         first = self.run_at("12:00:00")[1]
@@ -36371,6 +36418,8 @@ class TestAJudgeWithNoRoom(Base):
     def test_a_feed_that_says_anything_else_there_says_nothing(self):
         good, at = {"left": 7, "limit": "judging_seconds", "since": "2026-11-12T09:00:00Z", "last": "2026-11-12T11:00:00Z", "runs": 4}, hive.parse_iso(NOW)
         self.assertEqual(hive.no_room_of({"no_room": {**good, "note": "ignored"}}, at), good, "its own five values, and no other")
+        slow = {**{key: value for key, value in good.items() if key != "left"}, "limit": "run", "minutes": 100}
+        self.assertEqual(hive.no_room_of({"no_room": {**slow, "left": 7}}, at), slow, "a run that answered late: its minutes, and no count of those left")
         self.w.set_config({"limits": {"judgements_per_sweep": 1}})
         self.candidates(0)
         self.run_at("12:00:00")
@@ -36391,7 +36440,8 @@ class TestAJudgeWithNoRoom(Base):
 NO_ROOM_ODD = ({"left": "7"}, {"left": -7}, {"left": 0}, {"left": True}, {"left": 7.0}, {"left": 10 ** 30}, {"left": None}, {"runs": "4"}, {"runs": -4},
                {"runs": 10 ** 30}, {"runs": True}, {"limit": "queue"}, {"limit": ["judging_seconds"]}, {"limit": "judging_seconds: @all"}, {"since": 5},
                {"since": "yesterday"}, {"since": "2026-99-99T09:00:00Z"}, {"since": "2026-11-12T11:00:01Z"}, {"since": "0001-01-01T00:00:00Z"},
-               {"last": "2026-11-12T12:00:01Z"}, {"last": "2999-11-12T12:00:00Z"}, {"last": None})
+               {"last": "2026-11-12T12:00:01Z"}, {"last": "2999-11-12T12:00:00Z"}, {"last": None},
+               *({"limit": "run", **minutes} for minutes in ({}, *({"minutes": odd} for odd in (44, 961, "100", -100, 100.0, True, None, 10 ** 30)))))
 
 
 class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
@@ -38064,6 +38114,27 @@ class TestWhatIsDue(Base):
         self.w.publish()
         self.assertEqual(self.behind()[1], [], "a paused project judges nothing, by its architect's own word")
 
+    def test_a_judge_that_leaves_none_and_answers_late_is_due_with_its_minutes_and_no_limit_to_raise(self):
+        key = "judge-behind:2026-11-12T09:30:00Z"
+        code, (line,), _ = self.behind(limit="run", minutes=100)
+        self.assertEqual((code, self.items([line])), (10, [("DUE", "judge-behind", {
+            "key": key, "minutes": "100", "runs": "2", "since": "2026-11-12T09:30:00Z", "limit": "run"})]))
+        self.assertEqual(line.split(": ", 1)[1], (
+            "the judge does not keep up: run after run since then left candidates or took 45 minutes or more to answer, the last 100, and a bee waits 90 at "
+            "most, the rest of one run and a whole one. Tell the person, who may, in this order: make each judgement shorter (the judge's cases, "
+            "judge.timeout_seconds, now 3600); lower limits.judgements_per_sweep, now 20: smaller runs, sooner verdicts; keep fewer tasks open (cutter.open, "
+            "now 1). Only the project's own runs on GitHub judge"))
+        self.assertEqual(self.behind(key, limit="run", minutes=100)[0], 0, "told once, whichever way the judge is behind")
+        self.assertEqual(self.behind(limit="run", minutes=100, since="2026-11-12T09:30:01Z")[:2], (0, []), "runs in a row, and never without the time")
+        self.assertEqual(self.behind(limit="run", minutes=100, runs=1)[:2], (0, []))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1000}, "limits": {"judgements_per_sweep": 1000}})
+        self.w.publish()
+        _, (line,), _ = self.behind(limit="run", minutes=hive.NO_ROOM_GAP_HOURS * 60, runs=10 ** 9)
+        self.assertTrue(line.endswith("(cutter.open, now 1000). Only the project's own runs on GitHub judge"), "the longest it can be, whole")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1}, "limits": {"judgements_per_sweep": 1}})
+        self.w.publish()
+        self.assertNotIn("judgements_per_sweep", self.behind(limit="run", minutes=100)[1][0], "one at a time already: nothing to lower")
+
     def test_a_feed_with_odd_figures_of_the_judges_room_says_nothing_of_it(self):
         for odd in NO_ROOM_ODD:
             with self.subTest(odd=odd):
@@ -38081,6 +38152,18 @@ class TestWhatIsDue(Base):
                                                                    "limit": "limits.judgements_per_sweep", "now": "1", "most": "1000"})]), ("13:40:00", [])):
             with self.subTest(clock), self.when(f"2026-11-12T{clock}Z"):
                 self.w.run()
+                self.quiet_project((self.w.state / "ledger.jsonl").read_text(), self.w.feed_file())
+                self.assertEqual([(level, fields) for level, item, fields in self.items(self.due(offline=True)[1]) if item == "judge-behind"], due)
+        # (and two runs that leave none and take fifty minutes each)
+        for n, plan, ends, due in ((5, "14:00:00", "14:50:00", []), (6, "15:30:00", "16:20:00", [("DUE", {
+                "key": "judge-behind:2026-11-12T14:00:00Z", "minutes": "50", "runs": "2", "since": "2026-11-12T14:00:00Z", "limit": "run"})])):
+            self.w.fork(f"bee{n}", 300 + n).write(f"src/u{n}.c", f"int u{n};\n").commit().marker(f"toy-010{n}").push()
+            with self.when(f"2026-11-12T{plan}Z"):
+                self.w.plan()
+                self.w.record()
+                verdicts, _ = self.w.judge()
+            with self.subTest(plan), self.when(f"2026-11-12T{ends}Z"):
+                self.w.apply(verdicts)
                 self.quiet_project((self.w.state / "ledger.jsonl").read_text(), self.w.feed_file())
                 self.assertEqual([(level, fields) for level, item, fields in self.items(self.due(offline=True)[1]) if item == "judge-behind"], due)
 
@@ -51757,7 +51840,7 @@ sys.exit(4)
 # container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
 # class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAJudgeWithNoRoom": 19, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2,
+    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAJudgeWithNoRoom": 31, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2,
     "TestApply": 33, "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
     "TestGuardians": 105, "TestHostileData": 3, "TestIgnoreList": 5, "TestIntegration": 68, "TestJudgeVersions": 21, "TestMarkers": 2,
     "TestMembers": 6, "TestProbes": 24, "TestProjectSettings": 6, "TestPromise": 16, "TestPublishCut": 29, "TestReleases": 10, "TestSecondReview": 88,

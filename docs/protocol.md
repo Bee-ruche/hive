@@ -1382,9 +1382,11 @@ The hive's files there:
   went is not in that run's feed, and the worker's tool, which reads the tasks at the branch's tip, counts the tasks
   published since on its `FREE:` line, which the next run deals, rather than say no task is left (a run at an older
   commit writes no `settings`, and the tool still compares the two lists of tasks). `no_room` is there only while runs end with
-  candidates they never began to judge, for lack of time or of judgements: `left` (how many the last one left), `limit`
-  (`judging_seconds` or `judgements_per_sweep`, the one it reached), `since` and `last` (the first and the latest of
-  these runs in a row, by their plans' instants) and `runs` (how many). `hive.py due` reads it (`judge-behind`), and the project's page.
+  candidates they never began to judge, for lack of time or of judgements, or answer late: `left` (how many the last one
+  left), `limit` (`judging_seconds` or `judgements_per_sweep`, the one it reached), `since` and `last` (the first and the
+  latest of these runs in a row, by their plans' instants) and `runs` (how many). A run that left none and took 45 minutes
+  or more, from its plan's instant to its answers, says `minutes` (how many) in the place of `left`, and `run` as its
+  `limit`. `hive.py due` reads it (`judge-behind`), and the project's page.
 - `stats.json`: candidates judged and accepted by declared model, and, for each account with accepted work, how many were accepted (what was refused is added up for a model, not for a member). A probe's answer is counted apart, under `answered` (where there is one), and not under `judged`: accepted over judged stays the share of candidates meant to be accepted that were. The project's page counts the same, and the hive's `health` gives each kind of task its answers apart and an acceptance share that leaves them out.
 - `ignored.json`: fork by fork, the branch tips the hive does not read again (no marker, a marker for another
   member, an ask that was used, a submit that is not a candidate, a release once read, a commit shaped like a

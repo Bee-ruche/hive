@@ -254,7 +254,7 @@ doubles past it (`members.grace`; [protocol.md](protocol.md), "How tasks are dea
 - **What it does:** How many candidates one run judges. The others wait for the next run, oldest deal first.
 - **Default:** `20`, from 1 to 1000. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** Raise it when candidates wait for a later run while the judging time is not used up (`hive.py due` says `judge-behind` with this limit); lower it to keep each run short.
+- **When to change it:** Raise it when candidates wait for a later run while the judging time is not used up (`hive.py due` says `judge-behind` with this limit); lower it to keep each run short, as when `judge-behind` says `limit=run`: verdicts come sooner in smaller runs.
 - **What changing it risks:** Higher, longer runs (bounded by `limits.judging_seconds`); lower, candidates wait for a later run.
 - **Where it is explained:** No doc section names it; [`hive/settings.json`](../hive/settings.json) describes it.
 

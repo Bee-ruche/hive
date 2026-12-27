@@ -857,7 +857,8 @@ def read_waiting(folder, now):
     candidate is true; the age is measured from the deal's `at`), or None when there is none. A deal dated after
     the instant the page is made for is not counted, as a ledger line dated after it is not. (How the tasks stand
     is the feed's own count: the feed is the hive's latest, and says nothing of an earlier instant.) And « no_room »,
-    where the feed says it: how many the last run never began to judge, for lack of time or of judgements (hive.no_room_of)."""
+    where the feed says it: how many the last run never began to judge, for lack of time or of judgements (hive.no_room_of;
+    nothing for a run that left none and answered late)."""
     feed = read_json(folder, "feed.json")
     deals = feed.get("deals") if isinstance(feed, dict) else None
     if not isinstance(deals, dict):
@@ -872,7 +873,7 @@ def read_waiting(folder, now):
     if not ages:
         return None
     room = hive.no_room_of(feed, now)
-    return {"count": len(ages), "oldest_seconds": max(ages), **({"no_room": room["left"]} if room else {})}
+    return {"count": len(ages), "oldest_seconds": max(ages), **({"no_room": room["left"]} if room and "left" in room else {})}
 
 
 def read_base(folder):
