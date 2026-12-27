@@ -650,6 +650,16 @@ request's base branch, of the tip on a push, as `judge.py --history` holds each 
 leaves a commit only the pull request holds out of the base), and the candidate's side plain files. A
 check under `set +e` whose command is not the step's last passes whatever it finds.
 
+**The workers' own check is run there too.** What a worker runs before it pushes (`check` in `hive/project.json`) is not
+the judge: the judge can accept the tip while that check refuses it, and then every worker is told to change what is
+not its own. Run it on the tip in a job of its own, beside the judge's, in the workers' sandbox (`bee/sandbox/`), with the
+options the launcher gives it (the job `worker` of `examples/tests-project/.github/workflows/judge-check.yml` writes them
+out); a reference project's for each unit of its manifest. The case met: lieroBee's harness asked the processor what it
+knows with the instruction `cpuid`. The judge counts such an instruction against the base, which holds the same harness,
+and found nothing; the workers' check reads their build alone (`suspects.py` with no `--base`) and would have refused every
+one. (`<cpuid.h>` and GCC's `__builtin_cpu_supports` write that instruction; glibc's `<sys/platform/x86.h>`, from 2.34 on,
+answers without it.)
+
 **A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE
 `judge-check` says what the project's own lacks: no workflow that checks out `Bee-ruche/hive`, a step of more than one
 command that does not begin with `set -euo pipefail`, a failure let pass, no step that compares the commit it checks

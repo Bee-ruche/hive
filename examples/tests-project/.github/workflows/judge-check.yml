@@ -1,7 +1,8 @@
 # A tests project's own check of its judge, on each pull request and each push to its two branches
 # (docs/tests-judge.md, "The project's judge check"): the hive's tests judge at the commit the project's run names, the
 # tip asked of itself as the run asks it (the library and its mutants built, the tip's cases played: does the machine
-# work, and are the tip's cases sound?), and a known failure refused. A reference for the architect of a project whose
+# work, and are the tip's cases sound?), a known failure refused, and the check a worker runs before it pushes passed by
+# the tip in the workers' sandbox (the job worker). A reference for the architect of a project whose
 # judge.kind is "tests": copy it to the project's .github/workflows/judge-check.yml, write the project's two branches
 # under push, keep its forty zeros until the pin (the architect's guide, section 7, step 2, writes the same commit here
 # and in both uses lines of hive.yml at once), write under bee/judge/known-failure/ one new case file, at its path in
@@ -131,3 +132,50 @@ jobs:
               sys.exit(f"the known failure was not refused for its own reason, which {sys.argv[2]} says: {expected!r}")
           print("the known failure was refused for its own reason, as it must be")
           EOF
+
+  # What a worker runs before it pushes: bee/check.sh, in the workers' sandbox, with the options the hive's launcher
+  # gives it (tools/hive/local.sh: no network, a read-only root, its bounds, a /tmp of its own, a user that is not root),
+  # and fewer writable places. What this check refuses, every worker is told to change, so it must pass on the tip; and
+  # the case it writes is held to one the tip holds, byte for byte. In a job of its own, beside the judge's: nobody waits
+  # longer for it.
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: project
+          persist-credentials: false
+      - name: The workers' sandbox's image (with network; the project's own Dockerfile)
+        run: |
+          set -euo pipefail
+          docker build -q -t worker-sandbox project/bee/sandbox
+      - name: A worker's own check passes on the tip, and writes a case as the tip holds it
+        run: |
+          set -euo pipefail
+          mkdir tip input
+          git -C project archive HEAD > tip.tar
+          tar -x -C tip -f tip.tar
+          python3 -I -B - > cases.txt <<'EOF'
+          import json, pathlib
+          cases = json.loads(pathlib.Path("tip/bee/tests/project.json").read_text(encoding="utf-8"))["cases"]
+          known = sorted(pathlib.Path("tip", cases).glob("*.case"))[0].read_bytes()
+          first, rest = known.split(b"\n", 1)  # (its first line: input, and the input's number of bytes)
+          pathlib.Path("known.case").write_bytes(known)
+          pathlib.Path("input/in").write_bytes(rest[:int(first.split()[1])])
+          print(cases)
+          EOF
+          cases="$(cat cases.txt)"
+          docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 512 --cpus 2 --memory 2g --memory-swap 2g --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work \
+            --mount type=bind,source="$PWD/tip",target=/work,readonly \
+            --mount type=bind,source="$PWD/tip/$cases",target="/work/$cases" \
+            --mount type=bind,source="$PWD/input",target=/input,readonly \
+            --entrypoint /bin/sh --no-healthcheck worker-sandbox \
+            -c 'sh bee/check.sh && sh bee/check.sh case /input/in worker-check'
+          cmp known.case "tip/$cases/worker-check.case"
+          echo "the case written from the input of the tip's first case is that case, byte for byte"
