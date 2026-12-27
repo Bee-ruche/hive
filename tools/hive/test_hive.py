@@ -5284,7 +5284,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             _, reads = self.discovered(hive.empty_forks())
             self.assertEqual((sorted(name for name in names if name.startswith("alice/")), reads[101]), (["alice/toy", "alice/toy-again"], True))
             names.clear()
-            self.discovered(hive.empty_forks(), dealt_in={998})
+            self.discovered(hive.empty_forks(), dealt_in={998: 101})
             self.assertEqual(sorted(name for name in names if name.startswith("alice/")), ["alice/toy", "alice/toy-third"])
         self.assertEqual(hive.FORKS_PER_ACCOUNT, 2)
 
@@ -5308,6 +5308,23 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 expiries = self.w.plan()["expiries"]
             self.assertEqual([(e["task"], e["fault"]) for e in expiries], [("toy-0001", False)] if read else [],
                              "both forks read: it expires; one not read: nothing is decided")
+
+    def test_an_account_whose_deals_fork_github_did_not_answer_about_is_not_read_whatever_its_other_fork_holds(self):
+        """The list leaves out the fork a deal was dealt in and holds another of the account's, read whole: while GitHub
+        does not answer about the first, the account is not read, its deal whose time is up does not expire at its cost,
+        and a day on it ends at none. Once GitHub answers, the candidate it holds is taken, or, gone, the deal expires."""
+        self.w.deal(self.alice, "toy-0001", at="2026-11-12T06:00:00Z")  # (its time and its grace are up at NOW)
+        candidate, bob, real_url = self.alice.submit("toy-0001"), self.w.fork("bob", 102), hive.fork_url
+        other = {"full_name": "alice/toy-again", "repo_id": 4999, "login": "alice", "id": 101, "type": "User"}
+        silent, standing = hive.HiveError("gh api: TimeoutExpired"), self.w.api.repository(1101)
+        cases = (("no answer", silent, NOW, [], []), ("an answer it cannot read", {"full_name": 7}, NOW, [], []),
+                 ("no answer, a day on", silent, "2026-11-13T10:00:01Z", [], [True]), ("it stands", standing, NOW, [candidate], []), ("it is gone", None, NOW, [], [False]))
+        for case, answer, at, queue, faults in cases:
+            with mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [other])), \
+                    mock.patch.object(self.w.api, "repository", side_effect=[answer]), mock.patch.dict(os.environ, {"HIVE_NOW": at}), \
+                    mock.patch.object(hive, "fork_url", side_effect=lambda api, name, local: str(bob.bare) if name == "alice/toy-again" else real_url(api, name, local)):
+                made = self.w.plan()
+            self.assertEqual(([c["sha"] for c in made["queue"]], [e["fault"] for e in made["expiries"]]), (queue, faults), case)
 
     def test_the_active_accounts_are_read_early_and_an_old_acceptance_is_no_longer_enough(self):
         bob = self.w.fork("bob", 102)
@@ -6062,7 +6079,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("gh api: TimeoutExpired", given)), \
                 mock.patch.multiple(hive, API_CALLS_MOST=7, ACCOUNT_LOOKUPS_MOST=2):
             hive.discover(self.w.harvest, self.w.load()[0], self.w.api, set(), hive.now(), allow_local=True, accounts={}, forks_state=state,
-                          dealt_in={1101})
+                          dealt_in={1101: 101})
         self.assertEqual((asked, len(users)), ([1101, 9000], 2), "two pages (the forks, then the one that failed), the project's own "
                                                                     "repository, the deal's fork, one ask (two questions left), two accounts")
         # A complete list that leaves out the fork of a live deal: asked by number, read; the plan asks no more.
@@ -6077,7 +6094,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         of them, KNOWN_SECONDS), those it asks about are drawn at each run, never the lowest numbers each time: alice's,
         the highest of six, is asked about in one of them, and her candidate read."""
         candidate, clock, real = self.alice.submit("toy-0001"), [5000.0], self.w.api.repository
-        dealt, asked = {11, 12, 13, 14, 15, 1101}, []
+        dealt, asked = {11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 1101: 101}, []
 
         def repository(repo_id):
             asked.append(repo_id)
@@ -6093,7 +6110,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                     found += self.discovered(hive.empty_forks(), first={101: 0}, dealt_in=dealt)[0]
                     runs.append(tuple(asked))
             self.assertEqual({len(run) for run in runs}, {2 if "KNOWN_FORKS_MOST" in bound else 3}, "never all of them in one run")
-            self.assertEqual({number for run in runs for number in run}, dealt, "each in one of them")
+            self.assertEqual({number for run in runs for number in run}, set(dealt), "each in one of them")
             self.assertIn(candidate, found)
 
     def test_the_deal_holders_found_slow_are_read_in_turn_and_take_their_part_of_tier_0(self):

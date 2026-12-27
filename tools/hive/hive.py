@@ -3909,7 +3909,7 @@ def read_forks(folder):
 
 
 def discover(repo, config, api, skip, instant, allow_local=False, known=None, accounts=None, parts=(), duty_reads=None, listed=None,
-             forks_state=None, first=None, dealt_in=(), deadline=None, asked=None, own_skip=None, owner=None):
+             forks_state=None, first=None, dealt_in=None, deadline=None, asked=None, own_skip=None, owner=None):
     """Lists the project's forks and returns (entries, ignored, reads): one entry per marked commit at the tip of a
     branch of an eligible member's fork, for commits the hive has not answered yet; what need not be read again
     (`known`, the list so far, brought up to date for each fork that was listed: see read_ignored); and, for each
@@ -3971,8 +3971,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     after which no fork is begun, from the plan's own deadline), or the room allowed for what the fetches leave
     (FETCHED_BYTES), what is left waits for the next run, at no cost to anybody. So does the fork of an account the run
     may no longer ask GitHub about, and every fork GitHub's list left out when it was cut short (ListCut).
-    `dealt_in`: the forks (numbers) live deals and duties were dealt in, read first among an account's forks, and asked
-    about by number in an order drawn at each run.
+    `dealt_in`: the forks live deals and duties were dealt in (fork's number -> its account's), read first among an
+    account's forks, and asked about by number in an order drawn at each run. An account whose fork of these GitHub's
+    list left out, and GitHub did not answer about in this run, is not read, whatever its other fork holds.
     The forks the hive knows by their number (`dealt_in` at every run; after a list cut short, the state's standing asks
     and the forks it remembers read of guardians, trusted accounts and the accounts `first` names) are asked of GitHub
     one by one when its list leaves them out (known_fork, KNOWN_FORKS_MOST, KNOWN_SECONDS, within API_CALLS_MOST),
@@ -4031,7 +4032,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         state.setdefault(part, empty)
     day = instant.strftime("%Y-%m-%d")
     state["unread"] = {account: on for account, on in state["unread"].items() if on == day}
-    first, dealt_in = first or {}, set(dealt_in)
+    first, dealt_in, asked = first or {}, dealt_in or {}, {} if asked is None else asked
     lookups = {"left": ACCOUNT_LOOKUPS_MOST, "unread": state["unread"], "day": day}
     # GitHub's list of forks. One cut short (a page that failed, a list longer than a run reads: ListCut, or any failure
     # of GitHub's) is read as far as it came: the forks it left out wait, at no cost to anybody, as those of a list
@@ -4073,8 +4074,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         if own is not None and (invited is None or own["id"] in invited) and own["repo_id"] not in numbers:
             numbers.add(own["repo_id"])
             listing.append(own)
-            if asked is not None:
-                asked[own["repo_id"]] = answer
+            asked[own["repo_id"]] = answer
     order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
 
     def drawn(number):
@@ -4103,8 +4103,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             continue
         finally:
             api.until = None
-        if asked is not None:
-            asked[number] = answer
+        asked[number] = answer
         if answer is None:  # (GitHub holds no such repository: let go)
             state["asking"].pop(str(number), None)
             state["read"].pop(str(number), None)
@@ -4115,6 +4114,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         if fork is not None:
             numbers.add(number)
             listing.append(fork)
+    # The accounts whose deal's or duty's fork the list left out, and GitHub did not say gone (fork_gone: it was not asked
+    # about in this run, or did not answer): they are not read, whatever another fork of theirs holds.
+    unheard = {dealt_in[number] for number in dealt if number not in numbers and not fork_gone(api, number, dealt_in[number], config["repo"], asked)}
     lookups["left"] = max(0, min(ACCOUNT_LOOKUPS_MOST, budget))
     if listed is not None:
         listed.update(fork["id"] for fork in listing)
@@ -4588,10 +4590,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 "while another's fetch ended well, count as read, holding nothing")
         for fork, member, holds in stalled:
             read_as(fork, member, holds, True)
-    for account in reads:  # (an account is read when each of its forks this run reads was read)
-        reads[account] = all(whole for number, whole in member_forks.items() if owner_of[number] == account)
+    for account in reads:  # (an account is read when each of its forks this run reads was read, and none is « unheard »)
+        reads[account] = account not in unheard and all(whole for number, whole in member_forks.items() if owner_of[number] == account)
     for account in {owner_of[number] for number in duty_forks}:
-        duty_reads[account] = all(whole for number, whole in duty_forks.items() if owner_of[number] == account)
+        duty_reads[account] = account not in unheard and all(whole for number, whole in duty_forks.items() if owner_of[number] == account)
     # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
     # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
     # doing (healthy) and finds the fork failing: this one, or a later one. Then it counts toward being read last, one
@@ -5133,7 +5135,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
     # candidates' file and the plan written are counted (FORK_MOST, WEIGH_ONE, WRITE_SECONDS).
     entries, ignored, reads = discover(repo, config, api, ledger.seen() | ledger.ruled() | upstream_tips(repo), instant, allow_local,
                                        read_ignored(state_folder), accounts, project_parts(tasks), duty_reads=duty_reads, listed=listed,
-                                       forks_state=forks_state, first=first, dealt_in={held["repo_id"] for held in held_now}, asked=asked,
+                                       forks_state=forks_state, first=first, dealt_in={held["repo_id"]: held["member_id"] for held in held_now}, asked=asked,
                                        deadline=deadline - FORK_MOST - WEIGH_ONE - WRITE_SECONDS,
                                        own_skip=ledger.seen() | ledger.ruled() | upstream_tips(repo, owners=False), owner=owner_read)
     owner = owner_read["id"]

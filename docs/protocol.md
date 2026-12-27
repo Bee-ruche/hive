@@ -273,7 +273,8 @@ list left out is kept: a list may be cut short. A run reads the list a page of 1
 pages at most within two minutes: a page that fails, or a list longer than that, leaves the forks of the pages read
 read as usual, and the others waiting, at no cost to anybody. The fork a live deal or duty was dealt in is read whatever the
 list holds: GitHub is asked about it by its number when the list leaves it out, in an order drawn at each run, so that
-where one run cannot ask about them all (the bounds below), the next ones do. When the list was cut short, so are
+where one run cannot ask about them all (the bounds below), the next ones do; while GitHub has not answered about it,
+its account is not read, at no cost, whatever another fork of the account holds. When the list was cut short, so are
 the forks whose ask stands and those the hive remembers read of guardians, trusted and active accounts, the most
 recent first (300 at most, within a minute); one GitHub says it holds no more is let go. A run asks GitHub 500
 questions at most while it reads the forks (the list's pages, these, the accounts asked about), and keeps 100 of them
