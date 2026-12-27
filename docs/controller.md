@@ -753,6 +753,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `doctor` | any | Tell the check and its word (the doctor says what to mend; the settings are the person's). |
 | `measure` | `measure=ask` | Tell: the tip has moved far enough to measure again (`hive.py measure`, on a Linux machine with Docker). `measure=no`: the word `told` alone. |
 | `plan-complete`, `stale`, `trouble`, `run-failed`, `lost`, `bot-push`, `force-push`, `grace` | any | Tell, with the item's fields. |
+| `judge-behind` | any | Tell, with the item's fields and the steps its hint gives, in its order: the limits, the judge and the tasks open are the person's, and you change none. |
 | `report` | `report=daily` | Last: one short report in plain words, of this shape: « Today on <project>: <n> ticks, <m> of them woke me (the journal's lines of the day). I did: <what the journal's session lines of the day say: published, merged, cut, closed, or nothing>. Waiting for you: <the `HELD` items, one line each, or nothing>. » `report=off`: the word `told` alone. |
 
 **The revert** (`accept`, `result=fail`, `revert=yes`, `pending=1`): `bash ~/.hive/controller/hive/tools/hive/revert.sh

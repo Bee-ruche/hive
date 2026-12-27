@@ -632,7 +632,7 @@ architect read so:
   `.github/`, `hive/project.json` or `hive/controller.json` (`state=person`) waits for the person, as above, and the session tells them. A commit
   that fails the check is reverted on `<branch>` by pull request, its subject written as a new task ("9. What stays the
   architect's work"), and nothing after it is published until the revert lands. The session tells the person, in its
-  tick's reply, only what needs their answer (a PERSON or stuck pull request, a task released by all, a pin, a lost commit,
+  tick's reply, only what needs their answer (a PERSON or stuck pull request, a task released by all, a judge that does not keep up, a pin, a lost commit,
   a trouble that is not the project's own, three failed ticks); where the project's caller has the signal's job, GitHub tells them too, by the
   issue « Hive: action due » (`docs/hosting.md`, "The signal: one issue, kept by the run"). The account that pushes,
   opens and merges these pull requests is the architect's own, with write or maintain access to `<PROJECT>`; its

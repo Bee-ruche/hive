@@ -431,7 +431,12 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
   acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `grace` (the tightening of the grace holds: the tally's `grace_tightened`, with `since` and `until`,
-  keyed on the instant it began, so once however long it holds; told to the person), `trouble` (a refusal of
+  keyed on the instant it began, so once however long it holds; told to the person), `judge-behind` (the judge does not
+  keep up: two runs in a row or more, over 90 minutes at least from the first to the latest, left candidates they never
+  began to judge, because `limits.judging_seconds` was used up or `limits.judgements_per_sweep` reached: the feed's
+  `no_room`. `left=` is how many the last run left, `since=` the first of these runs, `limit=` the limit that stopped the
+  last one, with its value now and its most. Once for one spell, keyed on its first run; gone with a run that leaves
+  none so, and sixteen hours after the last run that did; never on a paused project; told to the person), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (what `github-actions[bot]` does that the run never does, as GitHub's activity shows it: on
@@ -1469,7 +1474,7 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
 
 **What it cannot say.**
 - **Items the controller settles with `--told` alone:** a released task, a stuck task, a pin the hive advises against, a
-  publication waiting on a person. They stay due for the watchdog until they go, so it says them after `alarm_hours`.
+  judge that does not keep up, a publication waiting on a person. They stay due for the watchdog until they go, so it says them after `alarm_hours`.
   That is a reminder to the person, whose they are.
 - **Troubles:** due's `trouble` is an event, not a state. Offline and with no `--since`, due prints none, and the
   watchdog never says one. The controller reads them.

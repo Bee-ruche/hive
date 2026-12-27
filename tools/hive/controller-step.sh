@@ -29,7 +29,7 @@ ROLE_START=600     # no role is begun once the session has run so long, in secon
                    # controller-run.sh stops the session at 2700, a role's AI may take 1800, and what role.sh makes ready
                    # before it (the clone, the notes, cutter.sh read) has bounds of its own; a role stopped so is begun again
 # The table's items, in its order of precedence
-KINDS="cut tick accept publish sync backlog stuck released pin doctor measure plan-complete stale trouble run-failed lost bot-push force-push grace"
+KINDS="cut tick accept publish sync backlog stuck released pin doctor measure plan-complete stale trouble run-failed lost bot-push force-push grace judge-behind"
 SHA='^[0-9a-f]{40}$'
 TASK='^[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}$'  # (role.sh's own)
 
@@ -105,6 +105,17 @@ stepped() {  # stepped OPENED-WORD MERGED-WORD: what a step of publish.sh or cut
 }
 hint() { [ -z "$HINT" ] || printf ' The hive says: %s' "$HINT"; }
 told() { tell "$1$(hint)"; word told; }  # told SENTENCE: an item that waits on the person, with the DUE line's own words
+told_whole() {  # told_whole SENTENCE: the same, the hive's own words to their end, a line or more (tell cuts a line)
+  local rest="$HINT" piece
+  tell "$1 The hive says:"
+  for _ in 1 2 3 4; do
+    piece="${rest:0:480}"
+    [ "${#rest}" -le 480 ] || piece="${piece% *}"
+    [ -z "$piece" ] || tell "$piece"
+    rest="${rest#"$piece"}" rest="${rest# }"
+  done
+  word told
+}
 
 checked() {  # checked COMMIT: CHECK, this tick's word of the private check on it (pass, fail, cannot, or none), and WHY, its NOTE line's reason and words
   local line
@@ -235,23 +246,13 @@ cutter_item() {  # backlog, stuck, released
 }
 
 pin_item() {
-  local from to why pin rest piece
+  local from to why pin
   pin="$(order pin)"
   field pin "$SHA"; from="$FIELD"
   field to "$SHA"; to="$FIELD"
   field why '^(advised|judge|old|hole|offmain)$'; why="$FIELD"
-  # (no commit to read up to, a judge version of the project's to retire: the hive's own words, to their end, a line or more)
-  if [ -z "$to" ] && field judge '^[0-9a-f]{12}$'; then
-    tell "$WHAT needs your look, a judge version to retire. The hive says:"
-    rest="$HINT"
-    for _ in 1 2 3 4; do
-      piece="${rest:0:480}"
-      [ "${#rest}" -le 480 ] || piece="${piece% *}"
-      [ -z "$piece" ] || tell "$piece"
-      rest="${rest#"$piece"}" rest="${rest# }"
-    done
-    word told; return
-  fi
+  # (no commit to read up to, a judge version of the project's to retire: its entry is in the hive's own words)
+  if [ -z "$to" ] && field judge '^[0-9a-f]{12}$'; then told_whole "$WHAT needs your look, a judge version to retire."; return; fi
   if [ -z "$from" ] || [ -z "$to" ] || [ -z "$why" ]; then told "$WHAT needs your look: the pin reader was not run, its line naming no two commits to read."; return; fi
   if role pin-reader --project "$PROJECT" --from "$from" --to "$to" --why "$why" --pin "$pin" \
     && [[ "$ROLE" =~ ^from=$from\ to=$to\ verdict=(safe|concern)\ reasons=([a-z,-]{1,200})\ pr=null$ ]]; then
@@ -317,6 +318,7 @@ item() {  # item LINE: one DUE line, KIND and KEY its own, taken through its row
     measure) if [ "$(order measure)" = no ]; then word told
       else tell "The project's tip has moved far enough to measure it again: hive.py measure, on a Linux machine with Docker (${HEAD#DUE measure key=* })."; word told; fi ;;
     report) report_item ;;
+    judge-behind) told_whole "${HEAD#DUE } needs your look." ;;  # (its words are what the person may do, in order: none cut)
     # (doctor, plan-complete, stale, trouble, run-failed, lost, bot-push, force-push, grace, and any item this version does not know)
     *) told "${HEAD#DUE } needs your look." ;;
   esac

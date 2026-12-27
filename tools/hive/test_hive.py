@@ -566,7 +566,8 @@ class World:
         hive.read_bundle(self.writer, hive.read_plan(made, config)[1], self.bundle)  # as the command does: the plan first
         return hive.apply(self.writer, "origin", made, verdicts, config, tasks, ledger, self.state, allow_local=True,
                           checkpoint=checkpoint, started=self.started if started is None else started, backlog=backlog, tip_answers=tip_answers,
-                          identity=identity, hive=hive_commit, rebaseline=self.notes.get("rebaseline"), repository=self.repository)
+                          identity=identity, hive=hive_commit, rebaseline=self.notes.get("rebaseline"), repository=self.repository,
+                          late=self.notes.get("late") is True)
 
     def run(self, judge=judge_by_content, hive_commit=None):
         """One whole run; returns what the write step decided."""
@@ -3352,10 +3353,14 @@ class TestFirstReview(Base):
             self.assertEqual(self.w.feed_file()["deals"][hive.member_mark("bob")]["task"], self.w.dealt_by_runs()[0][0],
                              "the deal is published before anything is judged")
             sh("git", "checkout", "--quiet", "--detach", written["settings"], cwd=self.w.bench)  # (as the judging job's clone is)
-            hive.main(["judge", *common, "--repo", str(self.w.bench), *files, "--plan-sha256", digest, "--workdir", str(self.w.work), "--out", str(verdicts)])
+            judged = ["judge", *common, "--repo", str(self.w.bench), *files, "--plan-sha256", digest, "--workdir", str(self.w.work), "--out", str(verdicts)]
+            with mock.patch.object(hive, "judge_plan", side_effect=lambda *a, notes, **k: (notes.update(late=True), ({}, [], []))[1]):
+                hive.main(judged)
+            self.assertIs(json.loads(verdicts.read_text())["late"], True, "a judging whose time was used up says so to the write step")
+            hive.main(judged)
             handed = json.loads(verdicts.read_text())
-            self.assertEqual((sorted(handed), [v["code"] for v in handed["answers"].values()], handed["started"]),
-                             (["answers", "down", "rebaseline", "started", "tip"], [0], list(handed["answers"])))
+            self.assertEqual((sorted(handed), [v["code"] for v in handed["answers"].values()], handed["started"], handed["late"]),
+                             (["answers", "down", "late", "rebaseline", "started", "tip"], [0], list(handed["answers"]), False))
             self.assertEqual(handed["tip"], {"commit": written["tip"], "answers": {}}, "a judge of the common kind is asked nothing about the tip")
             self.assertEqual((self.w.tip(), self.w.events()), (self.start, []))
             apply = ["apply", *common, "--repo", str(self.w.writer), *files, "--verdicts", str(verdicts)]
@@ -3367,9 +3372,10 @@ class TestFirstReview(Base):
             self.assertEqual((self.w.tip(), self.w.events()), (self.start, []), "a plan that is not the published one is not applied")
             # A judging step that says its machine was down: everything the run could decide is written, and the run
             # still ends as a failure, in one line, so that a person sees it.
-            verdicts.write_text(json.dumps({**json.loads(verdicts.read_text()), "down": True}))
-            with self.assertRaises(SystemExit) as ended, mock.patch("sys.stderr") as said:
+            verdicts.write_text(json.dumps({**json.loads(verdicts.read_text()), "down": True, "late": True}))
+            with self.assertRaises(SystemExit) as ended, mock.patch("sys.stderr") as said, mock.patch.object(hive, "apply", wraps=hive.apply) as applied:
                 hive.main([*apply, "--plan-sha256", digest])
+            self.assertIs(applied.call_args.kwargs["late"], True, "and the write step is told of it")
             self.assertEqual((ended.exception.code, "".join(c.args[0] for c in said.write.call_args_list)), (2, f"hive: {hive.JUDGE_DOWN}\n"))
             hive.main([*sign, str(made)])  # the recording step run again after the write step: the feed keeps the tip the run reached
         self.assertEqual(self.w.tip(), next(iter(json.loads(verdicts.read_text())["answers"])))
@@ -22225,6 +22231,7 @@ class TestTheTipAsACandidate(Base):
         with mock.patch.object(hive, "JUDGING_OVERHEAD", 300 - hive.JUDGEMENT_SECONDS_MOST):
             self.v.set_config({**LEAF_JUDGE, "limits": {"judging_seconds": 300}})
             self.assertEqual((self.run_leaves(), judge_of_leaves.asked), ({}, []))
+        self.assertIs(self.notes["late"], False, "no candidate was left: a question about the tip is nobody's")
 
     def test_after_an_unknown_nothing_more_is_asked_in_the_run(self):
         """The judge could not say: its machine may be failing, and what is left waits for the next run."""
@@ -36250,6 +36257,143 @@ time.sleep(60)
 """
 
 
+class TestAJudgeWithNoRoom(Base):
+    """The feed's « no_room » (docs/protocol.md, `feed.json`): the candidates a run never began to judge for lack of
+    judgements or of time leave no line in the ledger, and the write step says in the feed how many they are, by which
+    limit, since when and for how many runs in a row; the recording step carries it over; a run that leaves none ends it."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.tasks_file.write_text("".join(json.dumps({"id": f"toy-010{n}", "title": f"Unit {n}", "files": [f"src/u{n}.c"]}) + "\n" for n in range(6)))
+
+    def candidates(self, *numbers):
+        for n in numbers:
+            self.w.fork(f"bee{n}", 300 + n).write(f"src/u{n}.c", f"int u{n};\n").commit().marker(f"toy-010{n}").push()
+
+    def said(self):
+        return self.w.feed_file().get("no_room")
+
+    def run_at(self, clock, judge=judge_by_content, day="12"):
+        """A whole run at an instant: what the feed says once it has recorded its plan, then once it has ended."""
+        with self.when(f"2026-11-{day}T{clock}Z"):
+            self.w.plan()
+            self.w.record()
+            recorded = self.said()
+            self.w.apply(self.w.judge(judge)[0])
+        return recorded, self.said()
+
+    def test_what_a_run_leaves_for_want_of_judgements_is_in_the_feed_until_a_run_leaves_none(self):
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1, 2)
+        first = {"left": 2, "limit": "judgements_per_sweep", "since": NOW, "last": NOW, "runs": 1}
+        self.assertEqual(self.run_at("12:00:00"), (None, first))
+        self.assertEqual([e["type"] for e in self.w.events()], ["verdict"], "the ledger holds no line of those left")
+        second = {**first, "left": 1, "last": "2026-11-12T12:50:00Z", "runs": 2}
+        self.assertEqual(self.run_at("12:50:00"), (first, second), "the recording step, which judges nothing yet, leaves it as it was")
+        self.assertEqual(self.run_at("13:40:00"), (second, None), "a run with room for all: gone")
+        self.assertNotIn("no_room", self.w.feed_file())
+        self.candidates(3, 4)
+        self.assertEqual(self.run_at("14:00:00")[1], {"left": 1, "limit": "judgements_per_sweep", "since": "2026-11-12T14:00:00Z",
+                                                     "last": "2026-11-12T14:00:00Z", "runs": 1}, "a later one begins at its own first run")
+
+    def test_what_a_run_leaves_for_want_of_time_is_said_by_the_time_s_limit(self):
+        self.w.set_config({"limits": {"judging_seconds": 7200}, "judge": {**JUDGE, "timeout_seconds": 3600}})
+        self.candidates(0, 1, 2)
+        clock = [0.0]
+
+        def slow(base, candidate, task, tip, commit):
+            clock[0] += 3700
+            return {"code": 0, "report": {}}
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch("sys.stderr"):
+            self.assertEqual(self.run_at("12:00:00", slow)[1], {"left": 2, "limit": "judging_seconds", "since": NOW, "last": NOW, "runs": 1})
+        self.assertEqual(self.run_at("12:30:00")[1], None)
+
+    def test_a_run_that_leaves_candidates_for_another_cause_says_nothing_of_the_room(self):
+        """Its machine down, or its judging stopped or never handed over: neither a run more, nor the end of the spell."""
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1, 2)
+        with mock.patch("sys.stderr"):
+            self.assertEqual(self.run_at("11:50:00", lambda *words: {"code": 2})[1], None, "nothing said before, nothing said")
+            first = self.run_at("12:00:00")[1]
+            self.assertEqual((first["left"], first["runs"]), (2, 1))
+            self.assertEqual(self.run_at("12:10:00", lambda *words: {"code": 2})[1], first, "the judge fails on the tip: the spell stands as it was")
+        with self.when("2026-11-12T12:20:00Z"):
+            self.w.plan()
+            self.w.record()
+            self.w.notes = {}
+            self.w.apply({}, started=[])
+        self.assertEqual(self.said(), first, "no answer at all, and no word that the time was used up")
+        self.assertEqual(self.run_at("12:30:00")[1], {**first, "left": 1, "last": "2026-11-12T12:30:00Z", "runs": 2})
+
+    def test_a_run_that_stops_before_its_limits_leaves_the_spell_as_it_was(self):
+        """The hive's own machine down, or a candidate accepted that the repository had declined: nothing more is tried, and
+        the count of judgements is not what left the others, though it was reached too."""
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1, 2, 3)
+        first = self.run_at("12:00:00")[1]
+        self.assertEqual(first["left"], 3)
+        with mock.patch.object(hive, "derive", side_effect=hive.HiveError("x")), mock.patch.object(hive, "derives", return_value=False), \
+                mock.patch("sys.stderr"):
+            self.assertEqual(self.run_at("12:10:00")[1], first)
+        process = hive.process
+        with mock.patch.object(hive, "process", side_effect=lambda repo, tip, queue, *a, **k:
+                               process(repo, tip, [{**c, "declined": True} for c in queue], *a, **k)):
+            self.assertEqual(self.run_at("12:20:00")[1], first)
+        self.assertEqual([e["result"] for e in self.w.events() if e["type"] == "verdict"], ["accepted"] * 2)
+        self.assertEqual(self.run_at("12:30:00")[1], {**first, "left": 1, "last": "2026-11-12T12:30:00Z", "runs": 2})
+
+    def test_a_hive_that_stopped_in_between_begins_another_spell(self):
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1, 2, 3)
+        self.run_at("12:00:00")
+        kept = self.run_at("04:00:00", day="13")[1]
+        self.assertEqual((kept["since"], kept["runs"]), (NOW, 2), "sixteen hours: a long run, and the wait after it")
+        recorded, later = self.run_at("20:00:01", day="13")
+        self.assertEqual((recorded, later["since"], later["runs"]), (None, "2026-11-13T20:00:01Z", 1), "a second more: the hive stopped")
+
+    def test_a_write_step_run_again_counts_its_run_once_and_one_that_applies_nothing_leaves_it(self):
+        before, at = {"left": 3, "limit": "judging_seconds", "since": "2026-11-12T10:00:00Z", "last": NOW, "runs": 2}, hive.parse_iso(NOW)
+        left = [{"result": "skipped", "left_by": "judgements_per_sweep"}, {"result": "accepted"}]
+        self.assertEqual(hive.no_room_after(before, left, False, at), {**before, "left": 1, "limit": "judgements_per_sweep"})
+        self.assertEqual(hive.no_room_after(before, left, False, at + hive.dt.timedelta(seconds=1))["runs"], 3)
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0, 1, 2)
+        first = self.run_at("12:00:00")[1]
+        with self.when("2026-11-12T12:30:00Z"):
+            self.w.plan()
+            self.w.record()
+            verdicts, _ = self.w.judge()
+            self.w.upstream_commit("README.md", "the project moves\n")
+            with self.assertRaises(hive.TipMoved):
+                self.w.apply(verdicts)
+        self.assertEqual(self.said(), first)
+
+    def test_a_feed_that_says_anything_else_there_says_nothing(self):
+        good, at = {"left": 7, "limit": "judging_seconds", "since": "2026-11-12T09:00:00Z", "last": "2026-11-12T11:00:00Z", "runs": 4}, hive.parse_iso(NOW)
+        self.assertEqual(hive.no_room_of({"no_room": {**good, "note": "ignored"}}, at), good, "its own five values, and no other")
+        self.w.set_config({"limits": {"judgements_per_sweep": 1}})
+        self.candidates(0)
+        self.run_at("12:00:00")
+        feed = self.w.feed_file()
+        for wrong in (None, [], "7", 7, {}, *({**good, **odd} for odd in NO_ROOM_ODD)):
+            with self.subTest(wrong=wrong):
+                self.assertIsNone(hive.no_room_of({"no_room": wrong}, at))
+        for feed_ in (None, [], "x", {}):
+            self.assertIsNone(hive.no_room_of(feed_, at))
+        for wrong in ("7", {**good, "left": "seven"}, {**good, "last": "2026-11-13T11:00:00Z"}):
+            (self.w.state / "feed.json").write_text(json.dumps({**feed, "no_room": wrong}))
+            self.assertEqual(self.run_at("12:30:00"), (None, None), "and a run writes it nowhere")
+        (self.w.state / "feed.json").write_text("{")
+        self.assertEqual(self.run_at("12:40:00"), (None, None))
+
+
+# What the feed's « no_room » may be made to hold that the hive never writes there: each says nothing, and stops nothing.
+NO_ROOM_ODD = ({"left": "7"}, {"left": -7}, {"left": 0}, {"left": True}, {"left": 7.0}, {"left": 10 ** 30}, {"left": None}, {"runs": "4"}, {"runs": -4},
+               {"runs": 10 ** 30}, {"runs": True}, {"limit": "queue"}, {"limit": ["judging_seconds"]}, {"limit": "judging_seconds: @all"}, {"since": 5},
+               {"since": "yesterday"}, {"since": "2026-99-99T09:00:00Z"}, {"since": "2026-11-12T11:00:01Z"}, {"since": "0001-01-01T00:00:00Z"},
+               {"last": "2026-11-12T12:00:01Z"}, {"last": "2999-11-12T12:00:00Z"}, {"last": None})
+
+
 class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
     """judging: no judgement is started that could end after the judging's time, by the time its own judge may take (an
     older version's judge.timeout_seconds, not the current one's); a version whose judgement the run's whole judging time
@@ -37870,6 +38014,75 @@ class TestWhatIsDue(Base):
         self.synced()
         self.quiet_project(ledger=two + gave(203, "10:00:00") + gave(203, "11:00:00"))
         self.assertEqual([e for e in self.items(self.due()[1]) if e[1] == "grace"], [], "turned off: nothing")
+
+    def behind(self, *told, offline=False, feed=None, **changes):
+        """(exit code, due's lines of the judge that does not keep up, its last line) on a feed that says the runs left
+        candidates for lack of room, as given."""
+        no_room = {"left": 7, "limit": "judgements_per_sweep", "since": "2026-11-12T09:30:00Z", "last": "2026-11-12T11:00:00Z", "runs": 2, **changes}
+        self.quiet_project(feed=feed if feed is not None else {"generated_at": NOW, "no_room": no_room})
+        code, lines = self.due(*(word for key in told for word in ("--told", key)), offline=offline)
+        return code, [line for line in lines if "judge-behind" in line and not line.startswith("NEXT")], lines[-1]
+
+    def test_a_judge_that_does_not_keep_up_is_due_once_for_each_spell(self):
+        """judge-behind: the feed's no_room, once two runs in a row left candidates over ninety minutes at least; told once,
+        keyed on the first of these runs; never by one run, a short time, or a hive that stopped."""
+        key = "judge-behind:2026-11-12T09:30:00Z"
+        code, (line,), last = self.behind()
+        self.assertEqual((code, self.items([line])), (10, [("DUE", "judge-behind", {
+            "key": key, "left": "7", "runs": "2", "since": "2026-11-12T09:30:00Z", "limit": "limits.judgements_per_sweep", "now": "20", "most": "1000"})]))
+        rehearsed = (REGISTRY / "tools/hive/controller-fixtures/judge-behind.out").read_text().splitlines()[1]
+        self.assertEqual(line.split(": ", 1)[1], rehearsed.split(": ", 1)[1].replace("cutter.open, now 10", "cutter.open, now 1"), "the fixture's own words")
+        self.assertEqual(self.behind(offline=True)[:2], (10, [line]), "the watchdog and the signal, which ask nothing, read it too")
+        # (the next runs: other figures, the same key, told once)
+        code, held, last = self.behind(key, left=9, last="2026-11-12T11:50:00Z", runs=5)
+        self.assertEqual((code, [(e[0], e[2]["key"], e[2]["left"]) for e in self.items(held)]), (0, [("HELD", key, "9")]))
+        self.assertIn(f"--told {key}", last, "kept while it lasts")
+        self.assertEqual(self.behind(key, feed={"generated_at": NOW})[1:], ([], "NEXT --since 0"), "a run with room again: gone, its key let go")
+        code, later, _ = self.behind(key, since="2026-11-12T10:00:00Z", last="2026-11-12T11:30:00Z")
+        self.assertEqual((code, [(e[0], e[2]["key"]) for e in self.items(later)]), (10, [("DUE", "judge-behind:2026-11-12T10:00:00Z")]), "a later one is another")
+        for case, changes in (("one run", {"runs": 1, "since": "2026-11-12T11:00:00Z"}), ("one run, whatever its instants", {"runs": 1}),
+                              ("many runs, a second short of the time", {"runs": 80, "since": "2026-11-12T09:30:01Z"}),
+                              ("a hive that stopped after a short one", {"runs": 3, "since": "2026-11-12T06:00:00Z", "last": "2026-11-12T06:20:00Z"}),
+                              ("a hive that stopped since", {"runs": 9, "since": "2026-11-11T10:00:00Z", "last": "2026-11-11T19:59:59Z"})):
+            with self.subTest(case):
+                self.assertEqual(self.behind(**changes)[:2], (0, []))
+
+    def test_the_words_for_a_judge_behind_name_the_limit_it_reached_and_what_the_person_may_do(self):
+        _, (line,), _ = self.behind(limit="judging_seconds")
+        self.assertIn(" limit=limits.judging_seconds now=14400 most=14400: ", line)
+        self.assertIn("stopped by that limit (at its most already), and", line)
+        self.assertIn("in this order: make each judgement shorter", line, "nothing left to raise: never proposed")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1000}, "judge": {**JUDGE, "timeout_seconds": 1800},
+                           "limits": {"judging_seconds": 7200}})
+        self.w.publish()
+        _, (line,), _ = self.behind(limit="judging_seconds")
+        self.assertIn(" now=7200 most=14400: ", line)
+        self.assertIn("in this order: raise the limit; make each judgement shorter (the judge's cases, judge.timeout_seconds, now 1800); keep fewer tasks open", line)
+        _, (line,), _ = self.behind(left=hive.LIMITS_MOST["queue"], runs=10 ** 9)
+        self.assertTrue(line.endswith("(cutter.open, now 1000). Only the project's own runs on GitHub judge"), "the longest it can be, whole")
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1}, "paused": True})
+        self.w.publish()
+        self.assertEqual(self.behind()[1], [], "a paused project judges nothing, by its architect's own word")
+
+    def test_a_feed_with_odd_figures_of_the_judges_room_says_nothing_of_it(self):
+        for odd in NO_ROOM_ODD:
+            with self.subTest(odd=odd):
+                self.assertEqual(self.behind(**odd)[:2], (0, []))
+        for feed in ({"generated_at": NOW, "no_room": "7"}, {"generated_at": NOW, "no_room": None}, {"no_room": []}, []):
+            with self.subTest(feed=feed):
+                self.assertEqual(self.behind(feed=feed)[:2], (0, []))
+
+    def test_what_the_runs_themselves_wrote_of_the_judges_room_is_what_due_reads(self):
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 1}, "limits": {"judgements_per_sweep": 1}})
+        self.w.tasks_file.write_text("".join(json.dumps({"id": f"toy-010{n}", "title": f"Unit {n}", "files": [f"src/u{n}.c"]}) + "\n" for n in range(9)))
+        for n in range(3):
+            self.w.fork(f"bee{n}", 300 + n).write(f"src/u{n}.c", f"int u{n};\n").commit().marker(f"toy-010{n}").push()
+        for clock, due in (("12:00:00", []), ("13:30:00", [("DUE", {"key": f"judge-behind:{NOW}", "left": "1", "runs": "2", "since": NOW,
+                                                                   "limit": "limits.judgements_per_sweep", "now": "1", "most": "1000"})]), ("13:40:00", [])):
+            with self.subTest(clock), self.when(f"2026-11-12T{clock}Z"):
+                self.w.run()
+                self.quiet_project((self.w.state / "ledger.jsonl").read_text(), self.w.feed_file())
+                self.assertEqual([(level, fields) for level, item, fields in self.items(self.due(offline=True)[1]) if item == "judge-behind"], due)
 
     def test_a_plan_said_complete_makes_the_backlog_a_note(self):
         """cutter.plan_complete: the architect's word that the backlog holds every line still planned. A backlog below
@@ -44785,6 +44998,7 @@ sys.exit(code)
             "doctor.out": ({}, [], "doctor:judge-check:wrong told", "check=judge-check word=WRONG needs your look"),
             "measure.out": ({}, [], "measure:10 told", "accepted=12"),
             "grace.out": ({}, [], "grace:2026-11-12T10:30:00Z told", "until=2026-11-19T10:30:00Z"),
+            "judge-behind.out": ({}, [], "judge-behind:2026-12-12T03:10:00Z told", "keep fewer tasks open (cutter.open, now 10). Only the project's own runs on GitHub judge"),
             "lost.out": ({}, [], "lost:3f2a9c1d0b7e told", "an accepted commit neither branch holds"),
             "plan-complete.out": ({}, [], "plan-complete:1ac80fab0717 told", "take it out, or have the person re-pin"),
             "run-failed.out": ({}, [], "run:48904126017 told", "run=48904126017 conclusion=failure"),
@@ -48984,6 +49198,26 @@ class TestTheWatchdogOnDuesOwnLines(TestWhatIsDue):
         self.assertIn(key, writes[0][2]["body"])
 
     @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+    def test_a_judge_behind_is_kept_from_run_to_run_then_said_after_alarm_hours(self):
+        """The spell's one key: the figures of its later runs are other words of the same item, whose first hour stands."""
+        def hour(runs, last):
+            self.quiet_project(feed={"generated_at": NOW, "no_room": {"left": runs, "limit": "judging_seconds", "since": "2026-11-12T03:00:00Z", "last": last, "runs": runs}})
+            code, lines = self.due(offline=True)
+            return "\n".join(lines) + "\n", str(code), [line for line in lines if line.startswith("DUE")]
+        watch = TestTheWatchdog("test_it_says_no_secret_even_traced")
+        watch.addCleanup = self.addCleanup  # (its folders taken away with this test's)
+        key = "judge-behind:2026-11-12T03:00:00Z"
+        due, code, said = hour(3, "2026-11-12T08:00:00Z")
+        _, _, writes, _ = watch.watch({TestTheWatchdog.ISSUES: []}, due, code=code)
+        self.assertEqual(watch.marker(writes[0][2]["body"]), [f"<!-- hive-due since keys={key}/{TestTheWatchdog.T} -->"])
+        self.assertEqual([line for line in watch.block(writes[0][2]["body"]) if line.startswith("DUE")], said, "as due printed it")
+        due, code, said = hour(5, "2026-11-12T11:30:00Z")
+        facts = f"hours=6 from=default\nfeed={TestTheWatchdog.T + 6 * 3600 - 600}\nsignal=no\n"
+        _, _, writes, _ = watch.watch(watch.issue(f"{key}/{TestTheWatchdog.T}"), due, code=code, facts=facts, now=TestTheWatchdog.T + 6 * 3600)
+        self.assertEqual([m for m, _, _ in writes], ["POST", "PATCH"], "the comment, then the text")
+        self.assertIn(said[0], writes[0][2]["body"], "what the person is told")
+
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
     def test_a_ledger_due_cannot_read_is_its_one_item(self):
         """due's own lines when the ledger does not read, with no --since: CANNOT ledger, then a bare NEXT; the watchdog
         keeps cannot:ledger alone (the bare NEXT is no line of another shape), and never closes as nothing due."""
@@ -51523,8 +51757,8 @@ sys.exit(4)
 # container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
 # class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 33,
-    "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
+    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAJudgeWithNoRoom": 19, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2,
+    "TestApply": 33, "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
     "TestGuardians": 105, "TestHostileData": 3, "TestIgnoreList": 5, "TestIntegration": 68, "TestJudgeVersions": 21, "TestMarkers": 2,
     "TestMembers": 6, "TestProbes": 24, "TestProjectSettings": 6, "TestPromise": 16, "TestPublishCut": 29, "TestReleases": 10, "TestSecondReview": 88,
     "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 4, "TestSignalsInTheRun": 5, "TestStructure": 64, "TestTheAgreementCore": 2,

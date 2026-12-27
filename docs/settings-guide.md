@@ -254,7 +254,7 @@ doubles past it (`members.grace`; [protocol.md](protocol.md), "How tasks are dea
 - **What it does:** How many candidates one run judges. The others wait for the next run, oldest deal first.
 - **Default:** `20`, from 1 to 1000. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** Raise it when candidates wait for a later run while the judging time is not used up; lower it to keep each run short.
+- **When to change it:** Raise it when candidates wait for a later run while the judging time is not used up (`hive.py due` says `judge-behind` with this limit); lower it to keep each run short.
 - **What changing it risks:** Higher, longer runs (bounded by `limits.judging_seconds`); lower, candidates wait for a later run.
 - **Where it is explained:** No doc section names it; [`hive/settings.json`](../hive/settings.json) describes it.
 
@@ -270,7 +270,7 @@ doubles past it (`members.grace`; [protocol.md](protocol.md), "How tasks are dea
 - **What it does:** How long a run spends judging. No judgement is started that could end after it.
 - **Default:** `14400`, from 240 to 14400, and `judge.timeout_seconds` (3600 when the file gives none) plus 60 at least: a time that cannot hold one judgement and what comes before it would judge nothing, so such a file does not load (the doctor's `settings` says so). No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** Lower it to keep runs short on a quick judge; the most is the default.
+- **When to change it:** Lower it to keep runs short on a quick judge; the most is the default. Raise it again when `hive.py due` says `judge-behind` with this limit; at its most, make each judgement shorter instead (the judge's cases, `judge.timeout_seconds`).
 - **What changing it risks:** Lower, judgements not started wait for the next run, which costs no member anything but time.
 - **Where it is explained:** No doc section names it; [`hive/settings.json`](../hive/settings.json) describes it.
 
