@@ -491,18 +491,19 @@ jobs:
             classes: >-
               TestTheControllerRun TestTheLaunch TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable
               TestTheBound TestTheRolesUnderCodex TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
-          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes)
+          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes,
+          # by the seconds each run prints: 5,500 and 4,500 at 31df0c3, four at a time)
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 1"
-            classes: TestTheControllerRun TestTheLaunch TestTheRoles
+            classes: TestTheControllerRun TestTheLaunch
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 2"
             classes: >-
-              TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
+              TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
               TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120

@@ -235,8 +235,8 @@ trusted not to do that, as the person's own tools are.
 ## The pace
 
 `pace_minutes` is 5 for most projects. Each step of a publication waits for the next tick (its pull request opened, then
-merged once its check is green, then the hive's branch brought up to date), and a bee's push starts a run within a
-minute or two, so that at a pace of 20 a publication waited most of an hour for ticks alone. The tick asks
+merged once its check is green, then the hive's branch brought up to date), and a bee's push starts a run two or
+three minutes later, so that at a pace of 20 a publication waited most of an hour for ticks alone. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), ten questions a tick for a quiet project (the account's
 name, then `hive.py due`'s nine), one for a tick its orders pause, and a few more while a run goes and for each
 publication open, so some 130 an hour at that pace: GitHub does not bound it. The session is woken only on

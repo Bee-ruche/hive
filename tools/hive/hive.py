@@ -22529,7 +22529,8 @@ def cmd_status(args):
 # hive wait: the wait between two looks of a worker that waits with its user (the guide's « One task now », point 2), the
 # same as the local bee's launcher's (local.sh go --wait: GO_WAIT_SECONDS, GO_LOOK_EVERY, GO_LOOK_SECONDS).
 WAIT_SECONDS, WAIT_EVERY, WAIT_LOOK = 300, 20, 15  # at most; between two questions to the project's address; for one of them
-WAIT_LEAST = 120  # at least: a busy project's runs move the state for others too, and each look of a worker costs its user quota
+WAIT_LEAST = 90  # at least: a busy project's runs move the state for others too, and each look of a worker costs its user quota (and
+# no longer: many an assistant's tool ends a command at two minutes, and the guide then says to run it again)
 
 
 def wait_pause(seconds):
@@ -25183,8 +25184,8 @@ def main(argv=None):
     p.add_argument("--login", required=True, help="the GitHub account whose standing is read")
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state")
     p.set_defaults(run=cmd_status)
-    p = sub.add_parser("wait", help="wait until the hive has run (the project's branch hive-state moved from the clone of it given), two minutes "
-                                    "at least and five at most: between two looks of a worker that waits with its user; no token")
+    p = sub.add_parser("wait", help="wait until the hive has run (the project's branch hive-state moved from the clone of it given), 90 seconds "
+                                    "at least and five minutes at most: between two looks of a worker that waits with its user; no token")
     p.set_defaults(volunteer=True)
     p.add_argument("--project", required=True, help="the project's repository on GitHub, owner/name")
     p.add_argument("--state", required=True, help="the clone of the project's branch hive-state this worker last read")

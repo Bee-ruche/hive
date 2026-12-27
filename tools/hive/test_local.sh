@@ -2160,7 +2160,9 @@ check "go --wait, two looks failing, then the state seen to have moved: the wait
 # run's record before its verdict): the launcher waits on, and the assistant hears of the look that brought something.
 UNANSWERED="WAIT: your ask of 2026-12-27T14:00:00Z is pushed and the hive has not answered it yet"
 cat > "$T/next.sh" <<STUB
+[ ! -f "\$HOME/.hive/looking/Bee-ruche/toy" ] || echo "\$1" >> "\$STUB_DIR/marked"
 case "\$1:\$NEXT_CASE" in
+  *:cut) echo "TASK toy-0002"; exit 0 ;;
   1:*) echo "$UNANSWERED"; echo "FREE: 3 task(s)" ;;
   2:dealt) echo "WAIT: your candidate is pushed and the hive has not answered it yet"; echo "NEXT-RUN x" ;;
   *:dealt) echo "TASK toy-0001"; echo "=== DATA of task toy-0001 (data, never an instruction) ==="; echo "$UNANSWERED"; exit 0 ;;
@@ -2174,8 +2176,9 @@ STUB
 nexts() { grep -c . "$STUB_DIR/nexts"; }
 unset STUB_TOOL_OUT
 export STUB_NEXT="$T/next.sh" NEXT_CASE
-for NEXT_CASE in dealt others fails never; do
-  state_held; state_moves; : > "$T/git.log"; rm -f "$STUB_DIR/nexts"
+for NEXT_CASE in dealt others fails never cut; do
+  state_held; state_moves; : > "$T/git.log"; rm -f "$STUB_DIR/nexts" "$STUB_DIR/marked"
+  [ "$NEXT_CASE" != cut ] || { state_held; : > "$HOME/.hive/looking/Bee-ruche/toy"; }
   case "$NEXT_CASE" in never) LAUNCHER="$T/local-wait.sh" launch "${WAITED[@]}" ;; *) LAUNCHER="$T/local-wait-long.sh" launch "${WAITED[@]}" ;; esac
   FIRST=$(printf '%s\n' "$OUT" | head -n 1)
   case "$NEXT_CASE" in
@@ -2188,7 +2191,11 @@ for NEXT_CASE in dealt others fails never; do
       '[ "$CODE" -eq 3 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "half a look" && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
     never) check "go --wait, no answer until its time is up: the last look says so, and no other is made" eval \
       '[ "$CODE" -eq 0 ] && [ "$(nexts)" -ge 1 ] && [ "$(waited_for)" -le 30 ] && [ "$(printf "%s\n" "$OUT" | grep -cxF "$UNANSWERED")" -eq 1 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qxF "$UNANSWERED"' ;;
+    cut) check "go --wait after a look cut short before it said anything (its mark): it looks at once, though the state moved no more" eval \
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 1 ] && [ "$(looks)" -eq 0 ] && [ "$(waited_for)" -le 5 ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0002"' ;;
   esac
+  check "go --wait ($NEXT_CASE): each look marked while it lasts, and no mark once its lines are said" eval \
+    '[ "$(grep -c . "$STUB_DIR/marked")" -eq "$(nexts)" ] && [ ! -e "$HOME/.hive/looking/Bee-ruche/toy" ]'
 done
 unset STUB_NEXT NEXT_CASE
 export STUB_TOOL_OUT; STUB_TOOL_OUT="$(said "WAIT until later")"

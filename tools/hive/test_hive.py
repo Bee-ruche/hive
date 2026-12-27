@@ -10886,17 +10886,17 @@ class TestVolunteerSide(Volunteer):
     def test_wait_ends_as_soon_as_the_projects_state_moved_from_the_copy_taken(self):
         """hive wait, between two looks of a worker that waits with its user: over at the first question where the
         project's branch hive-state is at another commit than the copy the worker took, a run that ended between that
-        copy and the wait included, and two minutes at least, for a busy project moves its state for others too; five minutes at most where it did not move, whatever each question
+        copy and the wait included, and 90 seconds at least, for a busy project moves its state for others too; five minutes at most where it did not move, whatever each question
         takes, the last pause and the last question cut to what is left."""
         self.state_moves()
         self.state_taken()
         moved, still = ("LOOK after {} seconds: the project's state " + end + ": take it afresh, then run next\n" for end in ("moved", "did not move"))
         said, pauses, asked = self.waits()
         self.assertEqual((said, pauses, asked), (still.format(300), [20] * 15, [15] * 15))
-        self.assertEqual(self.waits(moves=(4,))[:2], (moved.format(120), [20] * 3 + [60]))
+        self.assertEqual(self.waits(moves=(4,))[:2], (moved.format(90), [20] * 3 + [30]))
         self.state_taken()
         self.assertEqual(self.waits(moves=(9,))[:2], (moved.format(160), [20] * 8 + [0]))
-        self.assertEqual(self.waits(), (moved.format(120), [120], [15]), "the state moved since it was taken, before the wait began")
+        self.assertEqual(self.waits(), (moved.format(90), [90], [15]), "the state moved since it was taken, before the wait began")
         self.state_taken()
         said, pauses, asked = self.waits(takes=9)
         self.assertEqual((said, sum(pauses) + 9 * len(asked)), (still.format(300), 300))
@@ -10921,7 +10921,7 @@ class TestVolunteerSide(Volunteer):
         def once(*words, **named):
             tries.append(words)
             return fails() if len(tries) == 1 else real(*words, **named)
-        self.assertEqual(self.waits(looks=once)[:2], ("LOOK after 120 seconds: the project's state moved: take it afresh, then run next\n", [20, 100]))
+        self.assertEqual(self.waits(looks=once)[:2], ("LOOK after 90 seconds: the project's state moved: take it afresh, then run next\n", [20, 70]))
         sh("git", "update-ref", "-d", "refs/heads/hive-state", cwd=self.w.upstream)
         self.assertEqual(self.waits()[0], unseen, "no such branch any more")
         self.one_line(self.run_cli("wait", "--project", "not a project", "--state", str(self.held)), "--project", begins=True)
