@@ -4625,10 +4625,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 "while another's fetch ended well, count as read, holding nothing")
         for fork, member, holds in stalled:
             read_as(fork, member, holds, True)
-    for account in reads:  # (an account is read when each of its forks this run reads was read, and none is « unheard »)
-        reads[account] = account not in unheard and all(whole for number, whole in member_forks.items() if owner_of[number] == account)
+    # An account is read when each of its forks this run reads was read, and none is « unheard ».
+    not_whole = unheard | {owner_of[number] for number, whole in member_forks.items() if not whole}
+    for account in reads:
+        reads[account] = account not in not_whole
+    not_whole = unheard | {owner_of[number] for number, whole in duty_forks.items() if not whole}
     for account in {owner_of[number] for number in duty_forks}:
-        duty_reads[account] = account not in unheard and all(whole for number, whole in duty_forks.items() if owner_of[number] == account)
+        duty_reads[account] = account not in not_whole
     # What may be GitHub's doing (a fetch that failed, on branches that stood still or moved, one that ran out of the
     # whole of FETCH_SECONDS) waits in the state (« pending », a day at most) for a run that tells it from GitHub's
     # doing (healthy) and finds the fork failing: this one, or a later one. Then it counts toward being read last, one
