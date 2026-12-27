@@ -549,9 +549,9 @@ path (`JUDGE_MODULES`: `tests/tests`), and keeps whole numbers of its report alo
 at the commit the project's run names, the tip asked of itself as the run asks it, and a known failure refused: one
 new case file under `bee/judge/known-failure/`, at its path in the folder of the cases, whose expected answer is not the
 library's, and in `bee/judge/known-failure.reason` the words of the refusal (« its expected answer is not the
-library's »). The toy holds one (`tools/judge/tests/tests_toy/bee/judge/`). Its second job, `worker`, runs what a worker
-runs before it pushes, `bee/check.sh`, on the tip in the workers' sandbox, and holds the case it writes to one the tip
-holds (`docs/common-judge.md`, "The project's judge check", says why).
+library's »). The toy holds one (`tools/judge/tests/tests_toy/bee/judge/`). One of its steps runs what a worker runs
+before it pushes (`check` in `hive/project.json`) on the tip in the workers' sandbox, then holds the case `bee/check.sh`
+writes from the input of the tip's first case to that case (`docs/common-judge.md`, "The project's judge check", says why).
 
 ## Tests
 

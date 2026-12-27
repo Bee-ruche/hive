@@ -451,12 +451,11 @@ Your AI prints this line for you and never runs it (a yes relayed by an AI is no
 rehearses it: the same line with `--rehearse`, which it runs itself, as it asks no yes, writes nothing on GitHub and
 pushes nothing. The rehearsal reads what the launch would meet after your yes: the branches, `hive/project.json`, every
 workflow as GitHub parses it and the judge check the launch waits for (its job's name, its events, its pin, its
-permissions), the doctor, the sandbox's image, the programs your tasks need in it and your project's own check passed by
-your project as it stands, and the judge on the very
-branches the launch pushes, with fake candidates it must refuse, so that a judge that fails is mended before your yes
-rather than by a pull request after it. Your AI gives you the launch line once it ends `REHEARSAL green`; what your
-machine cannot run (the judge needs root, or `sudo` that asks no password), it says in a sentence, and the launch's
-wait for the judge check is then the judge's first run. What stays your own hands':
+permissions), the doctor, the sandbox's image, the programs your tasks need in it, the bees' own check on your project
+as it stands, and the judge on the very branches the launch pushes, with fake candidates it must refuse, so that a check
+or a judge that fails is mended before your yes rather than by a pull request after it. Your AI gives you the launch line
+once it ends `REHEARSAL green`; what your machine cannot run (the judge needs root, or `sudo` that asks no password), it
+says in a sentence, and the launch's wait for the judge check is then the judge's first run. What stays your own hands':
 your logins (GitHub's and your AI's), the bee's line you paste in a session of its own (below), and, at step 4, the
 controller's scheduler line. Or, step by step, as before:
 

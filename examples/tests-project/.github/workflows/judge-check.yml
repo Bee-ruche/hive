@@ -2,14 +2,13 @@
 # (docs/tests-judge.md, "The project's judge check"): the hive's tests judge at the commit the project's run names, the
 # tip asked of itself as the run asks it (the library and its mutants built, the tip's cases played: does the machine
 # work, and are the tip's cases sound?), a known failure refused, and the check a worker runs before it pushes passed by
-# the tip in the workers' sandbox (the job worker). A reference for the architect of a project whose
-# judge.kind is "tests": copy it to the project's .github/workflows/judge-check.yml, write the project's two branches
-# under push, keep its forty zeros until the pin (the architect's guide, section 7, step 2, writes the same commit here
-# and in both uses lines of hive.yml at once), write under bee/judge/known-failure/ one new case file, at its path in
-# the folder of the cases (bee/judge/known-failure/cases/<name>.case, laid over the tip), in the one form the judge
-# reads and whose expected answer is not the library's, and in bee/judge/known-failure.reason words the judge's reason
-# for refusing it holds ("its expected answer is not the library's"), and add the project's own checks as more steps
-# written the same way.
+# the tip in the workers' sandbox. A reference for the architect of a project whose judge.kind is "tests": copy it to
+# the project's .github/workflows/judge-check.yml, write the project's two branches under push, keep its forty zeros
+# until the pin (the architect's guide, section 7, step 2, writes the same commit here and in both uses lines of
+# hive.yml at once), write under bee/judge/known-failure/ one new case file, at its path in the folder of the cases
+# (bee/judge/known-failure/cases/<name>.case, laid over the tip), in the one form the judge reads and whose expected
+# answer is not the library's, and in bee/judge/known-failure.reason words the judge's reason for refusing it holds
+# ("its expected answer is not the library's"), and add the project's own checks as more steps written the same way.
 # The judge is given what the hive's run gives it: judge.timeout_seconds less the 120 seconds the hive keeps for its
 # own copies and checks (REFERENCE_MARGIN). Every check fails the job, as in examples/project/.github/workflows/judge-check.yml:
 # - every step runs under bash, and its first line is set -euo pipefail;
@@ -93,10 +92,56 @@ jobs:
           print("known", held[0])
           EOF
           cat given.txt
-      - name: The judge's image (with network; the hive's own Dockerfile, nothing of the project)
+      - name: The judge's image, and beside it the workers' sandbox's (with network; the hive's Dockerfile, the project's)
         run: |
           set -euo pipefail
+          docker build -q -t worker-sandbox tip/bee/sandbox &
           python3 -B protocol/tools/judge/tests/tests.py --tip "$GITHUB_WORKSPACE/tip" --image-only
+          wait "$!"  # (its end is the sandbox's build's: one that failed fails the step)
+      # What a worker runs before it pushes (hive/project.json's check), in the workers' sandbox, with the options the hive's
+      # launcher gives it (tools/hive/local.sh: no network, a read-only root, its bounds, a /tmp of its own, a user that is
+      # not root, bee/ and hive/ read-only). What this check refuses, every worker is told to change, so it must pass on
+      # the tip; and the case bee/check.sh writes from the input of the tip's first case is held to that case.
+      - name: The workers' own check passes on the tip, and writes a case as the tip holds it
+        run: |
+          set -euo pipefail
+          mkdir input
+          cp -R tip worker
+          python3 -I -B - > worker.txt <<'EOF'
+          import json, pathlib, sys
+          tip = pathlib.Path("tip")
+          check = json.loads((tip / "hive/project.json").read_text(encoding="utf-8")).get("check", "")
+          cases = json.loads((tip / "bee/tests/project.json").read_text(encoding="utf-8"))["cases"]
+          for value in (check, cases):  # (worker.txt holds one value a line)
+              if not value or not value.isprintable():
+                  sys.exit(f"{value!r} (hive/project.json's check, or the manifest's cases): not one line of printable characters")
+          for known in sorted(path for path in (tip / cases).glob("*.case") if not path.name.startswith("."))[:1]:
+              first, rest = known.read_bytes().split(b"\n", 1)  # (its first line: input, and the input's number of bytes)
+              pathlib.Path("known.case").write_bytes(known.read_bytes())
+              pathlib.Path("input/in").write_bytes(rest[:int(first.split()[1])])
+          print(check)
+          print(cases)
+          EOF
+          check="$(sed -n 1p worker.txt)"
+          cases="$(sed -n 2p worker.txt)"
+          sandbox() {
+            docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 512 --cpus 2 --memory 2g --memory-swap 2g --user "$(id -u):$(id -g)" \
+              -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work \
+              --mount type=bind,source="$PWD/worker",target=/work \
+              --mount type=bind,source="$PWD/worker/bee",target=/work/bee,readonly \
+              --mount type=bind,source="$PWD/worker/hive",target=/work/hive,readonly \
+              --mount type=bind,source="$PWD/input",target=/input,readonly \
+              --entrypoint /bin/sh --no-healthcheck worker-sandbox -c "$1"
+          }
+          sandbox "$check"
+          if [ -f known.case ]; then
+            sandbox "sh bee/check.sh case /input/in worker-check"
+            cmp known.case "worker/$cases/worker-check.case"
+            echo "the case written from the input of the tip's first case is that case, byte for byte"
+          else
+            echo "the tip holds no case yet: the writing of one is not tried"
+          fi
       - name: The machine works for the tip, as the run asks it (the project's code runs only in the judge's containers)
         run: |
           set -euo pipefail
@@ -132,50 +177,3 @@ jobs:
               sys.exit(f"the known failure was not refused for its own reason, which {sys.argv[2]} says: {expected!r}")
           print("the known failure was refused for its own reason, as it must be")
           EOF
-
-  # What a worker runs before it pushes: bee/check.sh, in the workers' sandbox, with the options the hive's launcher
-  # gives it (tools/hive/local.sh: no network, a read-only root, its bounds, a /tmp of its own, a user that is not root),
-  # and fewer writable places. What this check refuses, every worker is told to change, so it must pass on the tip; and
-  # the case it writes is held to one the tip holds, byte for byte. In a job of its own, beside the judge's: nobody waits
-  # longer for it.
-  worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          path: project
-          persist-credentials: false
-      - name: The workers' sandbox's image (with network; the project's own Dockerfile)
-        run: |
-          set -euo pipefail
-          docker build -q -t worker-sandbox project/bee/sandbox
-      - name: A worker's own check passes on the tip, and writes a case as the tip holds it
-        run: |
-          set -euo pipefail
-          mkdir tip input
-          git -C project archive HEAD > tip.tar
-          tar -x -C tip -f tip.tar
-          python3 -I -B - > cases.txt <<'EOF'
-          import json, pathlib
-          cases = json.loads(pathlib.Path("tip/bee/tests/project.json").read_text(encoding="utf-8"))["cases"]
-          known = sorted(pathlib.Path("tip", cases).glob("*.case"))[0].read_bytes()
-          first, rest = known.split(b"\n", 1)  # (its first line: input, and the input's number of bytes)
-          pathlib.Path("known.case").write_bytes(known)
-          pathlib.Path("input/in").write_bytes(rest[:int(first.split()[1])])
-          print(cases)
-          EOF
-          cases="$(cat cases.txt)"
-          docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-            --pids-limit 512 --cpus 2 --memory 2g --memory-swap 2g --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work \
-            --mount type=bind,source="$PWD/tip",target=/work,readonly \
-            --mount type=bind,source="$PWD/tip/$cases",target="/work/$cases" \
-            --mount type=bind,source="$PWD/input",target=/input,readonly \
-            --entrypoint /bin/sh --no-healthcheck worker-sandbox \
-            -c 'sh bee/check.sh && sh bee/check.sh case /input/in worker-check'
-          cmp known.case "tip/$cases/worker-check.case"
-          echo "the case written from the input of the tip's first case is that case, byte for byte"

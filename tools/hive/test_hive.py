@@ -13996,8 +13996,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
     check fails the job, it reads only and holds no secret, its judge is the one the caller runs, it asks tests.py what
     the run asks (the tip against itself, the time of a judgement less REFERENCE_MARGIN), and its known failure (one case
     file under bee/judge/known-failure/) is refused for its own reason; the toy holds such a known failure, and so does
-    the example, whose files agree. Its job worker runs the workers' own check on the tip, in their sandbox as the
-    launcher starts it, and fails on whatever that check finds."""
+    the example, whose files agree. It runs the workers' own check on the tip too, in their sandbox as the launcher starts
+    it, and fails on whatever that check finds."""
 
     ROOT = TestTheRunWorkflow.ROOT
 
@@ -14005,17 +14005,14 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
     def setUpClass(cls):
         cls.text = (cls.ROOT / "examples/tests-project/.github/workflows/judge-check.yml").read_text(encoding="utf-8")
         cls.flow = read_workflow(cls.text)
-        cls.job, cls.worker = (cls.flow["jobs"].pop(name) for name in ("judge", "worker"))
-        assert not cls.flow["jobs"], cls.flow["jobs"]
+        (cls.job,) = cls.flow["jobs"].values()
         cls.runs = [step["run"] for step in cls.job["steps"] if "run" in step]
         cls.code = [line for line in cls.text.splitlines() if not line.lstrip().startswith("#")]
 
     def test_every_check_fails_the_job_and_asks_what_the_run_asks(self):
-        for job in (self.job, self.worker):
-            self.assertEqual(job["defaults"], {"run": {"shell": "bash"}})
-            self.assertFalse(set(job) - {"runs-on", "timeout-minutes", "defaults", "steps"})  # (no if, no needs, no right of its own)
+        self.assertEqual(self.job["defaults"], {"run": {"shell": "bash"}})
         self.assertEqual(self.flow["permissions"], {"contents": "read"})
-        for step in self.job["steps"] + self.worker["steps"]:
+        for step in self.job["steps"]:
             with self.subTest(step=step.get("name", step.get("uses"))):
                 self.assertFalse(set(step) - {"name", "run", "uses", "with"})
                 self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
@@ -14083,50 +14080,82 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         guarded = re.search(r"^guarded=\((.*)\)$", (example / "bee/sandbox/sans-docker.sh").read_text(encoding="utf-8"), re.M).group(1).split()
         self.assertEqual({pattern.split("/")[0] for pattern in config["protected"]} - set(guarded), set(), "the sandbox guards what the project protects")
 
-    def test_the_workers_check_is_started_as_the_launcher_starts_it_and_whatever_it_finds_fails_the_job(self):
-        # The last step of the job worker, run on a clone of the example, with a stand-in for docker that keeps its
-        # words and does what the check would: writes the case (the very one, or another), writes none, or fails.
-        build, script = (step["run"] for step in self.worker["steps"] if "run" in step)
-        self.assertEqual(build, "set -euo pipefail\ndocker build -q -t worker-sandbox project/bee/sandbox\n")
+    def test_the_workers_check_is_started_as_the_launcher_starts_it(self):
+        script = next(run for run in self.runs if "sandbox() {\n" in run)
         launcher = (self.ROOT / "tools/hive/local.sh").read_text(encoding="utf-8")
         (limits,) = re.findall(r"^LIMITS=\(--rm (.*) --cpus \"\$CPUS\" --memory \"\$MEMORY\" --memory-swap \"\$MEMORY\" --pull never\)$", launcher, re.M)
         (cpus,), (memory,) = re.findall(r"^CPUS=(\S+)$", launcher, re.M), re.findall(r"^MEMORY=(\S+)$", launcher, re.M)
-        flat = " ".join(script.replace("\\\n", " ").split())
-        given = [*re.findall(r"--\S+(?: (?!--)\S+)?", limits), f"--cpus {cpus}", f"--memory {memory}", f"--memory-swap {memory}",
-                 "--network none", "--entrypoint /bin/sh", "--no-healthcheck", "-e HOME=/tmp/home", "-e LANG=C.UTF-8", "-w /work"]
-        self.assertGreater(len(given), 12)
-        for words in given:
+        (started,) = re.findall(r"^    RUN=\(create (.*?\\\n.*?\\\n.*?)\"\$\{MOUNTS\[@\]\}\"", launcher, re.M)
+        flat, started = (" ".join(text.replace("\\\n", " ").split()) for text in (script, started))
+        for words in ("--network none", "--entrypoint /bin/sh --no-healthcheck", "-e HOME=/tmp/home -e LANG=C.UTF-8", "--tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work"):
+            self.assertIn(words, started)
             self.assertIn(f" {words} ", flat)
-        for words in ("--network none", "--entrypoint /bin/sh --no-healthcheck -e HOME=/tmp/home -e LANG=C.UTF-8", "--tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work"):
-            self.assertIn(words, launcher)
-        self.assertIn(" --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work ", flat)
-        self.assertEqual(re.findall(r"--mount (\S+)", flat), ['type=bind,source="$PWD/tip",target=/work,readonly',
-                                                             'type=bind,source="$PWD/tip/$cases",target="/work/$cases"',
-                                                             'type=bind,source="$PWD/input",target=/input,readonly'])
-        self.assertIn("-c 'sh bee/check.sh && sh bee/check.sh case /input/in worker-check'\n", script)
+        for words in (*re.findall(r"--\S+(?: (?!--)\S+)?", limits), f"--cpus {cpus} --memory {memory} --memory-swap {memory}", '--user "$(id -u):$(id -g)"'):
+            self.assertIn(f" {words} ", flat)
+        self.assertEqual(re.findall(r"--mount (\S+)", flat),
+                         ['type=bind,source="$PWD/worker",target=/work', 'type=bind,source="$PWD/worker/bee",target=/work/bee,readonly',
+                          'type=bind,source="$PWD/worker/hive",target=/work/hive,readonly', 'type=bind,source="$PWD/input",target=/input,readonly'])
+        self.assertIn(' worker-sandbox -c "$1" }', flat)
+
+    def with_stand_ins(self, place, script, **programs):
+        """A step's script run by bash in the folder place, with a stand-in (sh lines) for each program named."""
+        (place / "bin").mkdir(exist_ok=True)
+        for name, text in programs.items():
+            (place / "bin" / name).write_text("#!/bin/sh\n" + text, encoding="utf-8")
+            (place / "bin" / name).chmod(0o755)
+        return subprocess.run(["bash", "-c", script], cwd=place, capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "GITHUB_WORKSPACE": str(place), "PATH": f"{place / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+
+    def test_whatever_the_workers_check_finds_fails_the_job(self):
+        # The step run on the example, with a stand-in for docker that keeps the commands it is given and does what they
+        # would: the check passes or not, then the case is written (the very one, or another), or none is, or that fails.
+        script = next(run for run in self.runs if "sandbox() {\n" in run)
         example = self.ROOT / "examples/tests-project"
+        module = hive.judge_module(REGISTRY, "tests/tests")
+        manifest = module.check_manifest(json.loads((example / "bee/tests/project.json").read_text()))
         first = sorted(path.name for path in (example / "cases").iterdir())[0]
-        written = "cp tip/cases/" + first + " tip/cases/worker-check.case"
-        for does, cases, passes in ((written, True, True), (written + "; echo >> tip/cases/worker-check.case", True, False), (":", True, False),
-                                    (written + "; exit 1", True, False), (written, False, False)):
-            with self.subTest(does=does, cases=cases), tempfile.TemporaryDirectory() as place:
+        given = module.parse_case((example / "cases" / first).read_bytes(), manifest, ValueError, "x")[0]
+        writes = f"cp worker/cases/{first} worker/cases/worker-check.case"
+        case = "sh bee/check.sh case /input/in worker-check"
+        for name, check, written, mutate, passes, asked in (
+                ("well", ":", writes, None, True, ["sh bee/check.sh", case]),
+                ("the check refuses the tip", "exit 1", writes, None, False, ["sh bee/check.sh"]),
+                ("another case written", ":", writes + "; echo >> worker/cases/worker-check.case", None, False, ["sh bee/check.sh", case]),
+                ("no case written", ":", ":", None, False, ["sh bee/check.sh", case]),
+                ("the writing fails", ":", writes + "; exit 1", None, False, ["sh bee/check.sh", case]),
+                ("a tip with no case", ":", "exit 1", lambda tip: shutil.rmtree(tip / "cases"), True, ["sh bee/check.sh"]),
+                ("a hidden file first", ":", writes, lambda tip: (tip / "cases/.a.case").write_text("x"), True, ["sh bee/check.sh", case]),
+                ("the project's own command", ":", writes, lambda tip: self.set_check(tip, "sh bee/check.sh && sh bee/more.sh"), True,
+                 ["sh bee/check.sh && sh bee/more.sh", case]),
+                ("no command", ":", writes, lambda tip: self.set_check(tip, ""), False, []),
+                ("a command of two lines", ":", writes, lambda tip: self.set_check(tip, "true\nsh bee/check.sh"), False, [])):
+            with self.subTest(name), tempfile.TemporaryDirectory() as place:
                 place = Path(place)
-                shutil.copytree(example, place / "project")
-                if not cases:
-                    shutil.rmtree(place / "project/cases")
-                for words in (("init", "-q"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "t")):
-                    subprocess.run(["git", "-C", str(place / "project"), *words], check=True, capture_output=True, timeout=60)
-                (place / "bin").mkdir()
-                (place / "bin/docker").write_text(f"#!/bin/sh\n[ \"$1\" = run ] || exit 9\ncp input/in given\n{does}\n", encoding="utf-8")
-                (place / "bin/docker").chmod(0o755)
-                done = subprocess.run(["bash", "-c", script], cwd=place, capture_output=True, text=True, timeout=120,
-                                      env={**os.environ, "PATH": f"{place / 'bin'}{os.pathsep}{os.environ['PATH']}"})
+                shutil.copytree(example, place / "tip")
+                if mutate:
+                    mutate(place / "tip")
+                docker = (f"[ \"$1\" = run ] || exit 9\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> asked\n"
+                          f"case \"$last\" in *\" case \"*) cp input/in given; {written} ;; *) {check} ;; esac\n")
+                done = self.with_stand_ins(place, script, docker=docker)
                 self.assertEqual(done.returncode == 0, passes, done.stdout + done.stderr)
-                if passes:
+                self.assertEqual((place / "asked").read_text().splitlines() if (place / "asked").exists() else [], asked)
+                if passes and case in asked:
                     self.assertIn("byte for byte", done.stdout)
-                    module = hive.judge_module(REGISTRY, "tests/tests")
-                    manifest = module.check_manifest(json.loads((example / "bee/tests/project.json").read_text()))
-                    self.assertEqual((place / "given").read_bytes(), module.parse_case((example / "cases" / first).read_bytes(), manifest, ValueError, "x")[0])
+                    self.assertEqual((place / "given").read_bytes(), given)
+                self.assertFalse((place / "tip/cases/worker-check.case").exists(), "the tip the judge is given is left as it was")
+
+    @staticmethod
+    def set_check(tip, check):
+        config = json.loads((tip / "hive/project.json").read_text(encoding="utf-8"))
+        (tip / "hive/project.json").write_text(json.dumps({**config, "check": check}), encoding="utf-8")
+
+    def test_an_image_that_does_not_build_fails_the_step_that_builds_two_side_by_side(self):
+        script = next(run for run in self.runs if "--image-only" in run)
+        self.assertIn("docker build -q -t worker-sandbox tip/bee/sandbox &\n", script)
+        for sandbox, judge in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            with self.subTest(sandbox=sandbox, judge=judge), tempfile.TemporaryDirectory() as place:
+                done = self.with_stand_ins(Path(place), script, docker=f"exit {sandbox}\n", python3=f"exit {judge}\n")
+                self.assertEqual(done.returncode == 0, sandbox == judge == 0, done.stdout + done.stderr)
 
     def test_what_the_hive_gives_the_judge_is_one_value_a_line(self):
         # The step that writes given.txt, run on a tip of its own: a folder of the cases that holds a line break (which
