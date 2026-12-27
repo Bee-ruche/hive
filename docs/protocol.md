@@ -302,9 +302,11 @@ tier at most. Once every fork had its turn, those that their tier's share left w
 left, if any: such a share is there for the others, and holds nobody back once they had their turn. Within a tier the
 order is drawn from the system's secret source, as the draws of the deals are, and from each fork's number: nobody can
 compute it before the run, and adding forks to the list moves no other fork. While the runs leave forks waiting for
-want of time, the accounts of the fourth tier (every other fork) come in turn before that draw: first those none of
-whose forks took reading time there lately, then the one that took some least lately (`forks.json` keeps when, for a
-week and 5000 accounts at most, and lets go of it all once a run had time for every fork it listed). When
+want of time, the accounts of a tier come in turn before that draw: first those none of whose forks took reading time
+lately, then the one that took some least lately (`forks.json` keeps when, for a week and 5000 accounts at most, and
+lets go of it all once a run had time for every fork it listed). An account that holds a live deal or duty has one turn
+more in its last hour, and one more once its time is up, before the others of its tier: a candidate pushed in time does
+not wait for all of theirs. When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other
 accounts' at least), those left wait for the next run, at no cost to their members. An account the hive has not asked
@@ -1394,10 +1396,12 @@ The hive's files there:
   (a digest of the branches, why, how many runs in a row, when the fork is tried again, and when it was found costly
   within the day), the accounts whose forks were found costly within the day (when, and why the last time), the forks
   whose ask was left standing and their accounts' first asks, the accounts GitHub's answer about could not be read
-  that day, the findings that wait for a run that tells them from GitHub's doing, and the forks read whole with
-  GitHub's instant of their last push ("Whose forks are read"). Written
+  that day, the findings that wait for a run that tells them from GitHub's doing, the forks read whole with
+  GitHub's instant of their last push, when each account last took reading time while forks waited for it, and the
+  place a list longer than a run reads is read on from ("Whose forks are read"). Written
   by `record` from the plan; a file of fewer parts the runs wrote before (the first three at least) is read with the
-  others empty, and a file that is not as the hive writes it is read as empty.
+  others empty, one of more parts than the run knows without those, and a file that is not as the hive writes it is
+  read as empty.
 - `tip.json`, in a project whose judge answers about the tip (the reference and proof kinds): for each planned task « correct »
   of the backlog, the judge's latest answer when the tip itself was judged as a candidate for it (`failing`,
   `passing` or `unknown`), the commit it judged, the SHA-256 of the task's line, the instant, how many runs in a row
@@ -1441,9 +1445,8 @@ hours and a worker starts on one only if an hour of it is left.
 
 Each fork is read with one listing and one fetch, both limited in time. When the time allowed to read all the
 forks runs out, what is left waits for the next run; the forks are read in tiers (a live deal first), and within a
-tier (among those of accounts that hold nothing, after whose turn it is) in an order drawn at each run from the
-system's secret source and the fork's own number, which nobody can compute before the run and adding forks to the list
-does not shift ("Whose forks are read").
+tier, after whose turn it is, in an order drawn at each run from the system's secret source and the fork's own number,
+which nobody can compute before the run and adding forks to the list does not shift ("Whose forks are read").
 
 ## What a worker's machine needs
 

@@ -6433,8 +6433,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     def test_while_the_time_runs_out_the_accounts_that_hold_nothing_are_read_in_turn(self):
         """Seven accounts, forty seconds a fork, a hundred seconds a run: three are begun at each. The first are always
         those none of whose forks was begun lately, then those begun least lately, a fork deleted and made again included,
-        whatever is drawn; so each is begun within three runs, and an account that comes later at its first. The accounts
-        of the other tiers take no turn. A run that reaches every fork lets go of the turns: none is owed one."""
+        whatever is drawn; so each is begun within three runs, and an account that comes later at its first. A run that reaches every fork lets go of the turns: none is owed one."""
         forks = {"alice": self.alice, **{f"u{n}": self.w.fork(f"u{n}", 200 + n) for n in range(6)}}
         numbers = {login: str(fork.id) for login, fork in forks.items()}
         clock, order, state, made, real_list, real_forks = [5000.0], [], hive.empty_forks(), [0], hive.listed_heads, self.w.api.forks
@@ -6467,19 +6466,64 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 run(20 * n)
             numbers["late"] = str(self.w.fork("late", 300).id)
             self.assertIn("late", run(200), "the first turn of an account that comes later is at once")
-            # A deal holder is read first, and takes no turn.
-            order.clear()
-            before = dict(state["begun"])
-            self.discovered(state, first={300: 0})
-            self.assertEqual((order[0], state["begun"]["300"]), ("late", before["300"]))
             # One last found failing, with no part of the time left for it: its turn is owed to it, and the others' stay said.
             self.w.set_config({"limits": {"discovery_seconds": 900}})
+            before = dict(state["begun"])
             state["costly"]["1201"] = {"heads": "a" * 64, "why": "failed", "times": 1, "next": NOW, "strikes": []}
             with mock.patch.object(hive, "TROUBLED_SHARE", 0.0):
                 self.discovered(state)
             self.assertEqual((len(state["begun"]), state["begun"]["201"]), (8, before["201"]))
             self.discovered(state)
             self.assertEqual(state["begun"], {}, "every fork reached: the next draw is even")
+
+    def test_the_accounts_of_each_tier_are_read_in_turn_and_a_holder_first_once_as_its_time_ends_and_once_it_is_up(self):
+        """Seven accounts of one tier, three begun at each run: those begun least lately, in tiers 0, 1 and 2 as in the
+        fourth. The holder begun last of all comes first all the same once its deal's last hour has begun, and once its
+        time is up, unless its turn came since: what it pushed after its turn is read in time. Of two that it holds (a
+        deal, a duty), each end counts. Before that hour, turns alone."""
+        logins = {str(self.w.fork(f"u{n}", 200 + n).id): f"u{n}" for n in range(6)} | {"101": "alice"}
+        clock, order, state, real = [5000.0], [], hive.empty_forks(), hive.listed_heads
+        self.w.set_config({"limits": {"discovery_seconds": 100}})
+
+        def listing(repo, url, *args, **options):
+            order.append(Path(url).stem)
+            clock[0] += 40
+            return real(repo, url, *args, **options)
+
+        def at(minutes):
+            return hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(minutes=minutes))
+
+        def run(minutes, tier, **options):
+            order.clear()
+            before = {login: state["begun"].get(number, "") for number, login in logins.items()}
+            state["asking"] = {str(int(number) + 1000): NOW for number in logins} if tier == 2 else {}
+            with mock.patch.dict(os.environ, {"HIVE_NOW": at(minutes)}):
+                self.discovered(state, first={int(number): tier for number in logins} if tier < 2 else {}, **options)
+            self.assertEqual(len(order), 3)
+            return list(order), max(before[login] for login in order) <= min(before[login] for login in before if login not in order)
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "listed_heads", side_effect=listing):
+            for tier in (1, 2, 0):
+                state["begun"] = {}
+                for n in range(7):
+                    self.assertTrue(run(20 * n, tier)[1], (tier, n, order))
+            number = next(number for number, login in logins.items() if login == order[-1])
+            # (The holder was begun at 120, the six others at 100: by turns alone, three of these are read at 140, and three at 160.)
+            for ends, first in (([195], (True, False)), ([200], (True, False)), ([201], (False, True)), ([175], (False, False)), ([135], (True, False)), ([120], (False, False)),
+                                ([500, 135], (True, False)), ([500, 100], (False, False)), ([], (False, False))):
+                state["begun"] = {other: at(100) for other in logins} | {number: at(120)}
+                read = [run(minutes, 0, ends={int(number): [at(end) for end in ends]})[0] for minutes in (140, 160)]
+                self.assertEqual([order_[0] == logins[number] for order_ in read], list(first), (ends, read))
+                self.assertEqual([logins[number] in order_ for order_ in read], list(first), (ends, read))
+
+    def test_a_plan_tells_the_reading_when_each_live_deal_ends(self):
+        bob, told, real = self.w.fork("bob", 102), [], hive.discover
+        self.w.deal(self.alice, "toy-0001")
+        self.w.deal(self.alice, "toy-0002", hours=2)
+        self.w.deal(bob, "toy-0003")
+        with mock.patch.object(hive, "discover", side_effect=lambda *args, **options: told.append(options["ends"]) or real(*args, **options)):
+            self.w.plan()
+        self.assertEqual(told, [{101: ["2026-11-12T14:00:01Z", "2026-11-12T13:00:02Z"], 102: ["2026-11-12T14:00:03Z"]}])
 
     def test_the_turns_the_state_keeps_are_bounded_and_read_from_an_older_file_and_from_a_later_one(self):
         empty, at = hive.empty_forks(), "2026-11-0{}T12:00:00Z".format
