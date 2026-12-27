@@ -459,7 +459,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     elif [ "$by_release" = 1 ] && [ -f "$base.check-failed/$c" ]; then said=fail
     elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [[ ! "$said" =~ ^(pass\ ok|cannot\ [a-z-]{1,40})$ ]]; }; then said=held  # (a « cannot » is no hold: the pass above is of a diff that holds this commit whole)
     else continue; fi
-    line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it (controller.sh release)" 10
+    line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it: bash ~/.hive/controller/hive/tools/hive/controller.sh release $project $c" 10
   done
 }
 

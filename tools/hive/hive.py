@@ -4037,8 +4037,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     fork cannot place itself before another of its tier. While the runs leave forks waiting for want of time, the accounts
     of a tier come in turn before that draw: those none of whose forks was begun lately, then the one begun least lately
     first (« begun »); and in tier 0, first of all, once in the last ENDING_HOURS of its deal or duty and once more when
-    its time is up (`ends`: account -> when those it holds end), the holder whose last turn was before: a candidate pushed
-    in time does not wait for the turns of all the others. Each of the first three tiers takes at most its share of the
+    its time is up (`ends`: account -> when those it holds end), the holder whose last turn was before, the last hour before
+    the time that is up: a candidate pushed in time does not wait for the turns of all the others. Each of the first three tiers takes at most its share of the
     time (TIER_SHARES), counted as its forks really took it, and the three end by TIERS_ABOVE_MOST of it: each of their
     forks is read within the bound its tier gives it (tier_bound), and what one takes beyond that bound is its tier's,
     never the other accounts', who always have the rest. The forks of one account take ACCOUNT_FIRST_SECONDS of tier 0
@@ -4279,8 +4279,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         if struggled(costly.get(str(fork["repo_id"]))):
             return True, state["tried"].get(str(fork["repo_id"]), "")
         # (A deal is dealt just after its ask was read: by turns alone its holder would begin it as the last of them.)
-        marks = [iso(parse_iso(end) - dt.timedelta(hours=before)) for end in (ends or {}).get(fork["id"], ()) for before in (ENDING_HOURS, 0)]
-        return False, "" if any(turn < mark <= iso(instant) for mark in marks) else turn
+        # (The last hour goes before the time that is up: where more are owed a turn than a run reads, those whose time is up, who pile
+        # up, would leave no place for it. "" and "0" sort before any instant.)
+        return False, min(("" if turn < iso(parse_iso(end) - dt.timedelta(hours=ENDING_HOURS)) <= iso(instant) < end else
+                           "0" if turn < end <= iso(instant) else turn for end in (ends or {}).get(fork["id"], ())), default=turn)
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), drawn(fork["repo_id"])))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).

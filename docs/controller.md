@@ -804,7 +804,8 @@ and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/con
 stops it as `publish` no does). It publishes with it every older commit not published yet, of which no check and no reviewer
 says anything then, but those this machine still holds, which stop it one by one; a commit the check failed is among them
 even where the config or the check changed since, which forgets the words in `.checked/`: its fail is kept by its commit,
-in `.check-failed/`, until a pass of that very commit. A
+in `.check-failed/`, until a pass of that very commit. (Where the check passed the released commit itself, which its
+reviewer held, that pass is of all it holds, as in any publication: a fail of before the change stops nothing there.) A
 reviewer's `cannot` is no hold: the commit is read again.
 Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
 alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is

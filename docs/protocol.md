@@ -305,8 +305,8 @@ compute it before the run, and adding forks to the list moves no other fork. Whi
 want of time, the accounts of a tier come in turn before that draw: first those none of whose forks took reading time
 lately, then the one that took some least lately (`forks.json` keeps when, for a week and 5000 accounts at most, and
 lets go of it all once a run had time for every fork it listed). An account that holds a live deal or duty has one turn
-more in its last hour, and one more once its time is up, before the others of its tier (but where its fork was last found
-slow, failing or too long to read): a candidate pushed in time does not wait for all of theirs. When
+more in its last hour, then one more once its time is up, before the others of its tier (but where its fork was last found
+slow, failing or too long to read), the last hour first: a candidate pushed in time does not wait for all of theirs. When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other
 accounts' at least), those left wait for the next run, at no cost to their members. An account the hive has not asked

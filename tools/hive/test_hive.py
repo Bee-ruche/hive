@@ -6515,6 +6515,10 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 read = [run(minutes, 0, ends={int(number): [at(end) for end in ends]})[0] for minutes in (140, 160)]
                 self.assertEqual([order_[0] == logins[number] for order_ in read], list(first), (ends, read))
                 self.assertEqual([logins[number] in order_ for order_ in read], list(first), (ends, read))
+            # Where more are owed a turn than a run reads, the last hour goes before the time that is up (each draw, seven times).
+            for _ in range(7):
+                state["begun"] = {other: at(100) for other in logins}
+                self.assertEqual(run(160, 0, ends={int(other): [at(180 if other == number else 130)] for other in logins})[0][0], logins[number])
 
     def test_a_plan_tells_the_reading_when_each_live_deal_ends(self):
         bob, told, real = self.w.fork("bob", 102), [], hive.discover
@@ -46177,20 +46181,22 @@ esac
                     self.run_tick(self.P, "--digest", digest, more={**dues, "FAKE_KEEP_TOLD": "1"})
                     self.assertEqual(sorted(re.findall(r"--told (\S+)", self.file("args"))), ["backlog:4:1", "pin:advised:f36693a84605"])
         # (a release of before this run, one of an earlier version, which holds no time, one ahead of this clock, and a link: none came meanwhile)
+        # (the link's own file takes the session's time, through it, once the session is at work: the link alone is why it says nothing)
         now = int(time.time())
-        (self.tmp / "elsewhere").write_text(f"{now + 60}\n")
         for name, text in (("before", f"{now - 1000}\n"), ("no time", ""), ("ahead", f"{now + 100000}\n"), ("not a time", "yes\n"), ("a link", None)):
             with self.subTest(released=name):
                 queue.unlink(missing_ok=True)
                 shutil.rmtree(released, ignore_errors=True)
                 released.mkdir()
+                more, first = {**dues, "FAKE_AI_SAY": "JOURNAL accept:cccccccccccc told"}, ""
                 if text is None:
-                    (self.tmp / "elsewhere").write_text(f"{int(time.time())}\n")
+                    (self.tmp / "elsewhere").write_text("")
                     (released / ("c" * 40)).symlink_to(self.tmp / "elsewhere")
+                    more, first = {**more, "FAKE_RELEASE": "session"}, "retry accept:cccccccccccc\n"
                 else:
                     (released / ("c" * 40)).write_text(text)
-                self.assertEqual(self.go(self.P, "--digest", digest, "--ai", "fake-ai", more={**dues, "FAKE_AI_SAY": "JOURNAL accept:cccccccccccc told"})[0], 0)
-                self.assertEqual(queue.read_text(), "told accept:cccccccccccc\n")
+                self.assertEqual(self.go(self.P, "--digest", digest, "--ai", "fake-ai", more=more)[0], 0)
+                self.assertEqual(queue.read_text(), first + "told accept:cccccccccccc\n")
 
     def test_a_key_told_is_one_this_run_was_woken_for_and_the_commit_the_one_it_ran_at(self):
         # (a session steered by a project's text could hold, told, an item to come; and a failed key kept with a later hive's
@@ -46923,6 +46929,12 @@ EOF
         missed.write_text("3 1 x\n")
         self.assertEqual(self.tool("release", self.P, commit, answer="no\n")[0], 2)
         self.assertEqual((queue.read_text(), missed.exists()), (f"told {queued}\n", True), "no yes: nothing asked")
+        aside = self.dir / "bee-ruche__toy.released-new"
+        aside.mkdir()  # (its time cannot be written)
+        code, out, err = self.tool("release", self.P, commit)
+        self.assertEqual((code, (self.dir / "bee-ruche__toy.released" / commit).exists(), queue.read_text()), (2, False, f"told {queued}\n"), (out, err))
+        self.assertIn("it could not be written: nothing is released", out + err)
+        aside.rmdir()
         code, out, err = self.tool("release", self.P, commit)
         self.assertEqual((code, missed.exists()), (0, False), (out, err))
         lines = queue.read_text().splitlines()

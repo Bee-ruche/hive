@@ -609,7 +609,9 @@ case "$command" in
     echo "the commit $1: ${held:-nothing held by this machine}"
     confirm "This releases the commit $1, as if its check and its reviewer had passed it. publish.sh then publishes it with every older commit not published yet, checked or not, or publishes a later one that holds it. An older commit this machine still holds (its check failed it, or its reviewer held it) stops it, until you release that one too."
     # (its time, in seconds: controller-run.sh reads there that it came while a session was at work)
-    mkdir -p "$base.released" && date +%s > "$base.released/$1" || stop "it could not be written"
+    # (Written aside, then moved in its place: an empty file there would be a release, as publish.sh reads it, that wakes nothing)
+    mkdir -p "$base.released" && rm -f "$base.released-new" && date +%s > "$base.released-new" && mv -f "$base.released-new" "$base.released/$1" \
+      || { rm -f "$base.released-new"; stop "it could not be written: nothing is released"; }
     # (what the person was told of the acceptances and the publications wakes the session again: the commit's own keys, and
     # those told of a later acceptance or of an open publication, which this commit may be what held (publish.sh's held=). Read
     # where they wait for the tick, then where it keeps them, the way they go: one a tick moves meanwhile is seen at its next place)
