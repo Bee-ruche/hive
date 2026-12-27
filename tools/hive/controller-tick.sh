@@ -482,6 +482,14 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   else
     private_check "$sha" "$2" "$key"
   fi
+  # (a fail outlives the digest, whose change forgets the words in .checked: kept by its commit in .check-failed until a pass
+  # of that very commit takes it out. publish.sh reads it where a release, and no pass, stands for the commits it brings)
+  if [ ! -L "$base.check-failed" ]; then
+    case "$CHECKED" in
+      fail\ *) mkdir -p "$base.check-failed" && printf '%s\n' "$CHECKED" | put "$base.check-failed/$sha" ;;
+      pass\ *) rm -f "$base.check-failed/$sha" ;;
+    esac
+  fi
   # (not proven: the check was not run, and what the person types to prove it, written whole, for the session to give them
   # as it is: install's own self-test, or a check copied from a skeleton older than the self-test copied again first)
   local hint="the private check of that commit, run by the tick"

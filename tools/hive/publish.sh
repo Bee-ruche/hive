@@ -418,7 +418,7 @@ released() {  # released COMMIT: the person read it and released it (controller.
 }
 
 controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
-  local base said commits c total
+  local base said commits c total by_release=0
   base="${HOME:-}/.hive/controller/${lower/\//__}"
   if [ -z "${HOME:-}" ] || [ ! -f "$base.conf" ]; then
     # (no controller here: the architect's own publication, unless the project has a controller, whose orders are on its
@@ -433,6 +433,9 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   orders_live publish "$1"  # (the orders first: read live, at this call)
   [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
+  # (released with no such pass: no check says anything then of the older commits it brings, and one the check failed under
+  # an earlier config or an earlier check, .check-failed, whose word in .checked is forgotten since, still stops it below)
+  ! released "$1" || [[ "$said" =~ ^pass\  ]] || by_release=1
   ! released "$1" || said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
     || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
@@ -453,6 +456,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
     ! released "$c" || continue
     if grep -q -s -E '^fail ' "$base.checked/$c"-*; then said=fail
+    elif [ "$by_release" = 1 ] && [ -f "$base.check-failed/$c" ]; then said=fail
     elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [[ ! "$said" =~ ^(pass\ ok|cannot\ [a-z-]{1,40})$ ]]; }; then said=held  # (a « cannot » is no hold: the pass above is of a diff that holds this commit whole)
     else continue; fi
     line PERSON publish "commit=$1 state=$said held=$c" "a commit of this publication was held (its check failed, or the reviewer held it): the person reads it, then releases it (controller.sh release)" 10

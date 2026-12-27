@@ -674,8 +674,8 @@ Your Bash tool tells you a command's exit code.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
    `cannot` or does not read as its schema, and its row says nothing else of that: tell the person in one sentence (the
    command or role, its first word and its state= field, nothing else of it), give the item the word failed in your last
-   line (step 7), and go on to the next item. It then wakes no one until the hive's commit changes (one more try with each new hive) or the person
-   asks for it again (controller.sh retry).
+   line (step 7), and go on to the next item. It then wakes no one until the hive's commit changes (one more try with
+   each new hive) or the person asks for it again (controller.sh retry).
 4. Once an item waits on the person, give it the word told in your last line (step 7): it then wakes no one until it
    changes. Never for an acceptance you published or a pull request you merged, nor for a step that only waits.
 5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
@@ -688,8 +688,8 @@ Your Bash tool tells you a command's exit code.
    the items parted by "; "; or JOURNAL none. For example: JOURNAL accept:b5e06b132096 published; pin:advised:f36693a8460 told
    The controller writes the journal and the keys told from it, with the time: you write no file (in the ai-scheduler
    mode nothing reads that line yet: that mode is not tried).
-Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .reviewed, .released, .replies,
-the hive's clone, the schedule's entry or hive/controller.json); run the private check;
+Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .check-failed, .reviewed,
+.released, .replies, the hive's clone, the schedule's entry or hive/controller.json); run the private check;
 merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh; push to
 the published branch or .github/; give a token to a container.
 ```
@@ -802,7 +802,9 @@ and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/con
 (their yes typed there; a yes an AI relays is not one). The next tick then wakes the session for it, with no key to type:
 `publish.sh --sha` takes the commit at once, neither checked nor reviewed again, and every other gate here holds (`paused` yes
 stops it as `publish` no does). It publishes with it every older commit not published yet, of which no check and no reviewer
-says anything then, but those this machine still holds, which stop it one by one. A
+says anything then, but those this machine still holds, which stop it one by one; a commit the check failed is among them
+even where the config or the check changed since, which forgets the words in `.checked/`: its fail is kept by its commit,
+in `.check-failed/`, until a pass of that very commit. A
 reviewer's `cannot` is no hold: the commit is read again.
 Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
 alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is

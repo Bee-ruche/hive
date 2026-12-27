@@ -38139,6 +38139,31 @@ sys.exit(done.returncode)
         self.assertEqual(self.publish(world, "--project", self.P, "--sha", S, controller={**passed, f"bee-ruche__toy.released/{S}": ""})[1].split(":")[0],
                          f"OPENED publish pr=40 commit={S}", "released by the person: their own reading")
 
+    def test_a_release_brings_no_older_commit_the_check_failed_under_an_earlier_config(self):
+        """A change of the config or of the check forgets every word in .checked, a fail's too. Where a pass of the commit
+        published stands, it holds the older ones; where a release alone does, nothing does: an older one the check failed,
+        kept in .check-failed, stops it until the person releases that one too."""
+        S, PT, other = self.S, self.PT, "4" * 40
+        world = {**self.world(**{f"GET repos/{self.P}/compare/{PT}...{S}?per_page=100": {**self.own_run(), "status": "ahead", "total_commits": 2,
+                                                                                "commits": [{"sha": other}, {"sha": S}]}}),
+                 **self.live({"publish": "yes", "paused": "no"})}
+        files = {"bee-ruche__toy.conf": "project=Bee-ruche/toy\n", **self.PROVEN, f"bee-ruche__toy.check-failed/{other}": "fail unit-differs\n",
+                 f"bee-ruche__toy.check-failed/{S}": "fail unit-differs\n"}
+        released, passed = {f"bee-ruche__toy.released/{S}": ""}, {f"bee-ruche__toy.checked/{S}-{PT[:12]}": "pass ok\n"}
+        reviewed = {f"bee-ruche__toy.reviewed/{S}": "pass ok\n"}
+        opened = f"OPENED publish pr=40 commit={S}"
+        for case, more, expected in (("released", released, f"PERSON publish commit={S} state=fail held={other}"),
+                                     ("both released", {**released, f"bee-ruche__toy.released/{other}": ""}, opened),
+                                     ("released, a word of another tip", {**released, f"bee-ruche__toy.checked/{S}-{'9' * 12}": "pass ok\n"},
+                                      f"PERSON publish commit={S} state=fail held={other}"),
+                                     ("released, though it fails", {**released, f"bee-ruche__toy.checked/{S}-{PT[:12]}": "fail unit-differs\n"},
+                                      f"PERSON publish commit={S} state=fail held={other}"),
+                                     ("passed, held by the reviewer, released", {**released, **passed, f"bee-ruche__toy.reviewed/{S}": "fail diff-doubt\n"}, opened),
+                                     ("passed and reviewed", {**passed, **reviewed}, opened)):
+            with self.subTest(case=case):
+                got, said, asked = self.publish(world, "--project", self.P, "--sha", S, controller={**files, **more})
+                self.assertEqual(said.split(":")[0], expected, said)
+
     def test_a_release_is_a_plain_file_of_the_commits_name_as_the_tick_and_the_session_read_it(self):
         """A folder of the commit's name, or a link, is no release: at each of the four places the gate reads one."""
         S, PT, other = self.S, self.PT, "4" * 40
@@ -41087,6 +41112,29 @@ print("{}")
         self.tick(more={"FAKE_ACCEPT": "d" * 40, "FAKE_FORGE_LINE": said.replace(commit, "d" * 40)})
         self.assertEqual([one.split(":")[0] for one in self.file("out").splitlines() if "NOTE check" in one],
                          [f"NOTE check commit={'d' * 40} result=fail reason=unit-differs"], "a commit nobody released: its check, and no line of another's")
+
+    def test_a_fail_is_kept_by_its_commit_when_the_digest_changes_until_that_commit_passes(self):
+        commit = "c" * 40
+        says, failed = self.tmp / "check-says", self.dir / "bee-ruche__toy.check-failed"
+        self.check.write_text(f"#!/bin/sh\nword=\"$(cat {says})\"\necho \"$word\" > \"$3\"\n"
+                              "case \"$word\" in PASS*) exit 0 ;; FAIL*) exit 1 ;; *) exit 2 ;; esac\n")
+        def ticked(word, **conf):
+            says.write_text(word + "\n")
+            self.conf(**conf)  # (another config, another digest: every word in .checked is forgotten)
+            code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
+            self.assertEqual(code, 10, (out, err))
+            return {path.name: path.read_text() for path in failed.iterdir()} if failed.exists() else None
+        self.assertIsNone(ticked("PASS ok"))
+        self.assertIsNone(ticked("CANNOT docker-unsteady", pace_minutes="21"))
+        self.assertEqual(ticked("FAIL unit-differs", pace_minutes="22"), {commit: "fail unit-differs\n"})
+        (failed / commit).unlink()
+        self.assertEqual(ticked("PASS ok", pace_minutes="22"), {commit: "fail unit-differs\n"}, "the word of .checked read again, no check run")
+        self.assertEqual(ticked("CANNOT docker-unsteady", pace_minutes="23"), {commit: "fail unit-differs\n"}, "the digest changed, and the check says nothing")
+        self.assertEqual(ticked("PASS ok", pace_minutes="24"), {}, "that very commit passes")
+        failed.rmdir()
+        (self.tmp / "elsewhere").mkdir()
+        failed.symlink_to(self.tmp / "elsewhere", target_is_directory=True)
+        self.assertEqual(ticked("FAIL unit-differs", pace_minutes="25"), {}, "nothing written through a link")
 
     def test_an_acceptance_and_a_publication_of_one_commit_both_wake_when_their_word_is_no_longer_cannot(self):
         """An acceptance due and a publication of the same commit told (HELD, state=no-pr) share one word kept: once the
@@ -46444,6 +46492,19 @@ EOF
         self.assertIn("(its check failed it, or its reviewer held it) stops it, until you release that one too.", on_tty.terminal)
         self.assertIn("and the orders say publish yes and paused no: ", out)
         self.assertTrue(began <= int((self.dir / "bee-ruche__toy.released" / commit).read_text()) <= int(time.time()), "its time, which controller-run.sh reads")
+        # (what it is held for, said before the yes: the reviewer's word, today's check's, or a fail of before the config changed)
+        base = self.dir / "bee-ruche__toy"
+        self.assertIn(f"the commit {commit}: nothing held by this machine\n", out)
+        for name, text, said in ((f"check-failed/{commit}", "fail old-unit\n", "fail old-unit (its check, before the config or the check changed)"),
+                                 (f"checked/{commit}-{'9' * 12}", "fail unit-differs\n", "fail unit-differs"),
+                                 (f"reviewed/{commit}", "fail diff-doubt\n", "fail diff-doubt")):
+            with self.subTest(held=said):
+                path = Path(f"{base}.{name}")
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+                code, out, err = self.tool("release", self.P, commit)
+                self.assertEqual(code, 0, (out, err))
+                self.assertIn(f"the commit {commit}: {said}\n", out)
 
     # The scripts a session in plain code runs, as they answer of a commit held, then released: revert.sh of one released,
     # role.sh reviewer of one it held; publish.sh, held to nothing here (TestThePublishStep holds its gate).
