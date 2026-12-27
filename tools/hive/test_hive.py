@@ -34144,7 +34144,12 @@ class TestTheHandOver(HandingOver):
         lines = text.splitlines()
         marker = self.head()
         self.assertEqual((code, lines[0], len(lines)), (0, f"HANDED-OVER {marker} hive/submit/toy-0001", 2), self.err)
-        self.assertTrue(lines[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive."), "the line the launcher holds back")
+        # (The line the launcher holds back until its push has landed: a session does one task, and the launcher refuses
+        # another ask. The verdict is what to wait for.)
+        then = ("THEN: 1 file(s) and 1 changed line(s) are with the hive. Ask for no other task: wait for the verdict. Look with local.sh go "
+                "--project Bee-ruche/toy --login alice --wait (and the --needs-accepted you gave it before, if any), as docs/local.md says "
+                "(section 4).")
+        self.assertEqual(lines[1], then)
         self.assertEqual(self.fork_branches(), ["refs/heads/main"], "nothing pushed")
         self.assertEqual(self.said(), {"action": "submit", "branch": "hive/submit/toy-0001", "commit": marker, "base": base,
                                        "project-branch": "main", "task": "toy-0001"})
@@ -34154,6 +34159,22 @@ class TestTheHandOver(HandingOver):
         self.assertEqual(self.fork_branch("hive/submit/toy-0001"), marker)
         self.assertEqual(sh("git", "rev-parse", f"{marker}~2", cwd=self.alice.bare).stdout.strip(), base)
         self.assertEqual(self.one(self.w.run())["result"], "accepted")
+
+    def test_a_submit_handed_over_from_a_clone_that_takes_nothing_says_so_and_names_the_fork_to_look_with(self):
+        dealt = self.w.deal(self.alice, "toy-0001")
+        self.assertEqual(self.begin("toy-0001", dealt)[0], 0, self.err)
+        self.alice.write("lib.c", LIB + "/* FAST */\n")
+        real = hive.poured
+
+        def no_way_back(source, target, wanted, **options):  # (into the clone alone: every other copy is made)
+            return Path(target.root).resolve() != self.alice.work.resolve() and real(source, target, wanted, **options)
+        with mock.patch.object(hive, "poured", side_effect=no_way_back):
+            code, text = self.submit("toy-0001", dealt, "--hand-over", str(self.slot), "--fork", "toy")
+        lines = text.splitlines()
+        self.assertEqual((code, len(lines), lines[0].split(" ")[0]), (0, 2, "HANDED-OVER"), self.err)
+        self.assertEqual(lines[1], "THEN: 1 file(s) and 1 changed line(s) are with the hive. Ask for no other task: wait for the verdict. Look with "
+                                   "local.sh go --project Bee-ruche/toy --login alice --fork toy --wait (and the --needs-accepted you gave it "
+                                   f"before, if any), as docs/local.md says (section 4).{hive.NOT_KEPT}")
 
     def test_release_hands_the_release_over(self):
         dealt = self.w.deal(self.alice, "toy-0001")

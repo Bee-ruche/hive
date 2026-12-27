@@ -185,10 +185,11 @@ whose git pushes): ready, submit, release and duty take --hand-over <folder>, an
 commit is made and checked as for a push, and the push is handed over to the launcher: the folder receives a bundle of
 the one branch (handover.bundle) and a file that says what it is (handover.txt), and the command prints, in place of
 ASKED, PUSHED, RELEASED or WITHDRAWN, « HANDED-OVER <commit> <branch> » (« HANDED-OVER delete <branch> » to take an
-ask back), then its THEN line. submit --hand-over refuses besides, in one line, a file whose lines end in CR LF where
-the project's commit has none. hand-over-check holds such a folder to the checks the command ran, in a store of its
-own and with no clone, and prints « CHECKED <commit> <SHA-256 of handover.txt> <SHA-256 of handover.bundle> » (« CHECKED
-delete <branch> <SHA-256 of handover.txt> »), or REFUSED as submit does: the launcher pushes only the bytes so hashed.
+ask back), then its THEN line (submit's: wait for the verdict, a session doing one task). submit --hand-over refuses
+besides, in one line, a file whose lines end in CR LF where the project's commit has none. hand-over-check holds such a
+folder to the checks the command ran, in a store of its own and with no clone, and prints « CHECKED <commit> <SHA-256
+of handover.txt> <SHA-256 of handover.bundle> » (« CHECKED delete <branch> <SHA-256 of handover.txt> »), or REFUSED as
+submit does: the launcher pushes only the bytes so hashed.
 names, at the launcher's check, prints « NAMES-HELD <how many> » when a disk of the machine's system can hold the
 project's tip, or one line that says it cannot. needs-fetch, in a container of the launcher's that holds no clone and
 reaches the needs' hosts directly, fetches the project's files and documents into the needs' folder once the user
@@ -24112,13 +24113,25 @@ def cmd_submit(args):
             print(f"NOT-PUSHED {marker}: the candidate is committed and nothing was pushed; run the same command again without "
                   "--no-push to make the candidate anew and push it")
             return
-    not_kept = "" if kept else NOT_KEPT
-    hours = max(1, config["deal_hours"] - WORK_MARGIN_HOURS)
-    print(f"THEN: {figures['files']} file(s) and {figures['lines']} changed line(s) are with the hive. If this worker runs at least "
-          f"every {hours} hours (hourly is best), ask for its next task now (hive.py ready --project {config['repo']} "
-          f"{said_again(args)}): the hive deals it as soon as this candidate is accepted or, for a probe, answered; if it is refused "
-          f"otherwise, the ask stays and is served once the wait is over. If it does not run that often, do not ask: a task dealt and "
-          f"left costs a wait.{not_kept}")
+    print(f"THEN: {submitted_then(args, config, figures, kept)}")
+
+
+def submitted_then(args, config, figures, kept):
+    """What submit's THEN line says, once the candidate is with the hive (kept: whether the clone took it, NOT_KEPT
+    otherwise). A worker that runs again asks for its next task. Through the local bee's launcher (--hand-over, which
+    only it gives), a session does one task and the launcher refuses another ask (local.sh ended_refused): the line says
+    to wait for the verdict, and how to look, with --wait (without it, go is a new task line's first step)."""
+    said = f"{figures['files']} file(s) and {figures['lines']} changed line(s) are with the hive."
+    if args.hand_over is not None:
+        said += (f" Ask for no other task: wait for the verdict. Look with local.sh go --project {config['repo']} {said_again(args)} --wait "
+                 "(and the --needs-accepted you gave it before, if any), as docs/local.md says (section 4).")
+    else:
+        hours = max(1, config["deal_hours"] - WORK_MARGIN_HOURS)
+        said += (f" If this worker runs at least every {hours} hours (hourly is best), ask for its next task now (hive.py ready --project "
+                 f"{config['repo']} {said_again(args)}): the hive deals it as soon as this candidate is accepted or, for a probe, answered; if "
+                 "it is refused otherwise, the ask stays and is served once the wait is over. If it does not run that often, do not ask: a "
+                 "task dealt and left costs a wait.")
+    return said + ("" if kept else NOT_KEPT)
 
 
 # What submit's last line adds when the candidate is pushed and the clone could not take it.
