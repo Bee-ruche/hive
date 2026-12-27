@@ -654,7 +654,7 @@ check under `set +e` whose command is not the step's last passes whatever it fin
 the judge: the judge can accept the tip while that check refuses it, and then every worker is told to change what is
 not its own. Run it on the tip in a job of its own, beside the judge's, in the workers' sandbox (`bee/sandbox/`), with the
 options the launcher gives it (the job `worker` of `examples/tests-project/.github/workflows/judge-check.yml` writes them
-out); a reference project's for each unit of its manifest. The case met: lieroBee's harness asked the processor what it
+out); a reference project's for each unit its tip already answers. The case met: lieroBee's harness asked the processor what it
 knows with the instruction `cpuid`. The judge counts such an instruction against the base, which holds the same harness,
 and found nothing; the workers' check reads their build alone (`suspects.py` with no `--base`) and would have refused every
 one. (`<cpuid.h>` and GCC's `__builtin_cpu_supports` write that instruction; glibc's `<sys/platform/x86.h>`, from 2.34 on,

@@ -248,7 +248,8 @@ refusal expected by its code and its reason). Its reference to copy is
 `examples/reference-project/.github/workflows/judge-check.yml` (`TestTheReferenceJudgeCheckExample` holds it): the
 judge at the commit the caller runs, each unit of the manifest asked of the tip with `--tip-itself` as the run asks it
 (the reference built, the control, the draw: does the machine work?), and a known failure refused. Add to it the workers'
-own check, `sh bee/check.sh <unit>`, passed by the tip in the workers' sandbox (the same section there). The judge is given
+own check, `sh bee/check.sh <unit>`, in the workers' sandbox, for each unit the tip already answers as the reference does
+(the same section there; a unit still to be written passes none). The judge is given
 what the run gives it: `judge.timeout_seconds` less the 120 seconds the hive keeps for its own copies and checks.
 
 The known failure is the files of one unit, exactly those the manifest lists for it, under `bee/judge/known-failure/`

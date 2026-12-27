@@ -12,14 +12,17 @@
 #   - the doctor, on a throwaway clone of the clone, as the guide reads it before the launch;
 #   - the sandbox's image: bee/sandbox/Dockerfile, read as the local bee's launcher reads it, built (with network, no
 #     sign-in of the machine's: an empty Docker configuration), and asked with no network, as a user of no rights,
-#     whether it holds the programs the tasks need;
+#     whether it holds the programs the tasks need; then the project's check (hive/project.json), which every bee runs on
+#     its work before it submits, run in it on the tip as a bee's launcher runs it: a check that refuses the tip refuses
+#     every bee;
 #   - the judge on the tip and fake candidates refused: hive.py measure --times 1 --fakes, on the throwaway clone, where
 #     this machine can run the judge (Linux, Docker, root or sudo with no password; for a common judge,
 #     --plugin-runs-here, the architect's to give: its plug-in runs in the judge's own process).
 # It ends with « REHEARSAL green » (exit 0) when no line is WRONG, else « REHEARSAL not green: N to mend » (exit 1). A
 # CANNOT is no fault: each says what is not read on this machine, and the launch reads it in its place.
 # The project's code runs only in containers: the judge's (measure), and the sandbox's image (its build has the network,
-# as the local bee's has; the program check has none). tools/hive/test_hive.py (TestTheRehearsal) holds it.
+# as the local bee's has; the program check and the project's have none). tools/hive/test_hive.py (TestTheRehearsal)
+# holds it.
 
 finish() {
   # (a rehearsal is green only with the project's files read: without them, it said too little to stand for the launch)
@@ -114,7 +117,7 @@ for candidate in python3 python; do
 done
 linux=""
 [ "$(uname -s 2>/dev/null)" = Linux ] && linux=1
-kind="" dockerfile="" programs="" files_unread="" files_untold=""
+kind="" dockerfile="" programs="" worker_check="" files_unread="" files_untold=""
 if [ -z "$python" ]; then
   say CANNOT "files: no Python 3 on this machine: hive/project.json, the workflows, the judge check and the sandbox's recipe are not read here (they are in WSL, or in a Linux container with the clone)"
   files_unread="no Python 3 on this machine"
@@ -134,6 +137,7 @@ else
           "dockerfile "*) dockerfile="${rest#dockerfile }" ;;
           "program "*) programs="$programs ${rest#program }" ;;
           "guess "*) programs="$programs +${rest#guess }" ;;
+          "check "*) worker_check="${rest#check }" ;;
         esac ;;
       CANNOT)
         said_lines=$((said_lines + 1)); say "$word" "$rest"
@@ -248,6 +252,42 @@ leave() {
   running="" built="" builder=""
 }
 trap 'leave; rm -rf "$scratch"' EXIT
+# (local.sh's GUARDED, what the sandbox shows a command read-only: TestTheRehearsal holds the two equal)
+GUARDED="bee .claude .mcp.json .cursor .cursorrules .github AGENTS.md CLAUDE.md CLAUDE.local.md GEMINI.md .gemini .codex .windsurf \
+.windsurfrules .clinerules .roo .continue .aider.conf.yml .aiderignore .vscode .idea .devcontainer .envrc hive .gitignore .gitattributes .gitmodules"
+# check_the_tip: the project's check run on the hive's branch's tip, in the sandbox's image just built, as local.sh runs a
+# bee's command (its user, bounds, /tmp, and the guarded names read-only, a link among them left out), in a copy of the
+# tip of this run's own.
+check_the_tip() {
+  local tree="$scratch/tip" plain=("$git" -c core.hooksPath=/dev/null) user mounts name code=0
+  # (--no-hardlinks: a file of the clone's own .git is never this copy's, whose rights are opened below)
+  if ! { "${plain[@]}" clone --quiet --no-checkout --no-hardlinks "$clone" "$tree" && gitc archive --format=tar "$local_B" | tar -x -C "$tree" \
+         && "${plain[@]}" -C "$tree" update-ref --no-deref HEAD "$local_B" && "${plain[@]}" -C "$tree" read-tree "$local_B" \
+         && chmod -R a+rwX "$tree"; } > "$scratch/tip.err" 2>&1; then
+    say CANNOT "worker-check: no copy of $branch's tip could be made ($(last_lines "$scratch/tip.err")): the project's check is not run here"
+    return
+  fi
+  user="$(id -u):$(id -g)"
+  [ "${user%%:*}" != 0 ] || user=65534:65534  # (the sandbox is never root)
+  mounts=(--mount "type=bind,source=$(host_path "$tree"),target=/work" --mount "type=bind,source=$(host_path "$tree/.git"),target=/work/.git,readonly")
+  for name in $GUARDED; do
+    [ -L "$tree/$name" ] || [ ! -e "$tree/$name" ] || mounts+=(--mount "type=bind,source=$(host_path "$tree/$name"),target=/work/$name,readonly")
+  done
+  echo "  (running the project's check on $branch's tip, in that image, with no network, as each bee runs it: 30 minutes at most)"
+  running="hive-rehearse-check-$unique"
+  bounded_run 1800 "${dkcmd[@]}" run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
+    --cpus 2 --memory 2g --memory-swap 2g --pull never --network none --user "$user" --name "$running" --entrypoint /bin/sh --no-healthcheck \
+    -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${mounts[@]}" "$tag" -c "$worker_check" \
+    > "$scratch/check" 2>&1 < /dev/null || code=$?
+  dk rm -f "$running" > /dev/null 2>&1
+  running=""
+  case "$code" in
+    0) say OK "worker-check: « $(shown "$worker_check") », which every bee runs before it submits, passes on $branch's tip in the sandbox's image" ;;
+    125) say CANNOT "worker-check: docker could not run the project's check here ($(last_lines "$scratch/check")): it is not asked of the tip" ;;
+    124) say WRONG "worker-check: « $(shown "$worker_check") » did not end within 30 minutes on $branch's tip, with 2 processors and 2 GB as a bee has: give the bees a quicker check" ;;
+    *) say WRONG "worker-check: « $(shown "$worker_check") », which every bee runs before it submits, refuses $branch's tip in the sandbox's image (it ended with $code: $(last_lines "$scratch/check")): every bee would be told to change what is not its own; mend the check, or what it finds (it asks what any sound work holds, never a task's own gain)" ;;
+  esac
+}
 if [ "$dockerfile" = ok ]; then
   if [ -z "$docker_up" ]; then
     say CANNOT "sandbox: $docker_why: the sandbox's image is not built here (the local bee builds it on the person's machine)"
@@ -279,7 +319,7 @@ if [ "$dockerfile" = ok ]; then
         fi
       else
         # (each group: one of its programs at least; sh runs the asking, every project's check being a sh script)
-        running="hive-rehearse-$unique" code=0
+        running="hive-rehearse-$unique" code=0 image_ok=""
         # shellcheck disable=SC2086  # (one word each)
         said="$(bounded_run 120 "${dkcmd[@]}" run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
           --cpus 2 --memory 2g --pull never --network none --user 65534:65534 --name "$running" --entrypoint "" "$tag" sh -c \
@@ -303,12 +343,14 @@ if [ "$dockerfile" = ok ]; then
               words="$(printf '%s' "$group" | sed 's/^+//; s/|/ or /g')"
               case "$group" in "+"*) guessed="$guessed${guessed:+, }$words" ;; *) firm="$firm${firm:+, }$words" ;; esac
             done
+            [ -n "$firm" ] || image_ok=1
             [ -z "$firm" ] || say WRONG "sandbox: the image of bee/sandbox/Dockerfile holds no $firm, which the project's check, its needs or its tasks' files ask: install it in the Dockerfile (a bee runs every command of the project's in that image, with no network)"
             [ -z "$guessed" ] || say NOTE "sandbox: the image holds no $guessed, which the check's script only probes for, or the tasks' files suggest by their suffix: where the bees need it, install it in the Dockerfile"
             [ -n "$firm$guessed" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and the tasks ask:$(printf ' %s' $programs | sed 's/ +/ /g')"
             [ -z "$guessed" ] || [ -n "$firm" ] || say OK "sandbox: bee/sandbox/Dockerfile builds, and its image holds what the check and its needs ask" ;;
           *) say WRONG "sandbox: the image of bee/sandbox/Dockerfile runs no sh as a user of no rights ($(shown "$(printf '%s' "$said" | tail -n 2 | tr '\n' ' ')")): every project's check is a sh script; give it a shell" ;;
         esac
+        [ -z "$image_ok" ] || [ -z "$worker_check" ] || check_the_tip
       fi
     fi
     leave

@@ -1046,6 +1046,21 @@ def read_sandbox(args, config):
     print("FACT dockerfile ok")
     for group in programs_of(repo, args.hive_commit, tip_config, read_tasks(repo, args.hive_commit, tip_config)):
         print(f"FACT guess {group[1:]}" if group.startswith("+") else f"FACT program {group}")
+    # The project's check, which every bee runs on its work before it submits, asked of the tip itself (rehearse.sh runs it).
+    # Not a proof's: an open statement has no proof yet; nor a unit's: a unit still to be written answers nothing.
+    check, needs = tip_config.get("check"), tip_config.get("needs")
+    if kind == "proof" or not isinstance(check, str) or not check.strip():
+        return
+    if "{unit}" in check:
+        say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: the units still to be written would not pass it. Run it in the sandbox's "
+            "image for each unit the tip already answers")
+    elif any(isinstance(need, dict) and need.get("kind") in ("file", "document") for need in (needs if isinstance(needs, list) else [])):
+        say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: it may read the files of the project's needs, which the launcher fetches "
+            "on a bee's machine")
+    elif not re.fullmatch(r"[ -~]{1,1000}", check):
+        say("WRONG", "worker-check", f"hive/project.json's check is no line of printable ASCII of 1,000 characters at most: {shown(check, 80)}")
+    else:
+        print(f"FACT check {check}")
 
 
 WHOLE_SECONDS = 120  # the longest the whole reading may take (bound): it bounds itself, on every system

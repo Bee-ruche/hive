@@ -51203,7 +51203,7 @@ class TestTheRehearsal(unittest.TestCase):
     """tools/hive/launch.sh --rehearse (tools/hive/rehearse.sh and rehearse.py): what the launch would meet after its yes,
     read before it, with no yes and nothing written on GitHub: the branches, GitHub's (read alone), hive/project.json,
     every workflow read as YAML GitHub reads and the judge check the launch waits for, the doctor on a throwaway clone,
-    the sandbox's image and the programs the tasks need, the judge on the tip with fake candidates. GitHub and git are
+    the sandbox's image, the programs the tasks need and the project's check, the judge on the tip with fake candidates. GitHub and git are
     TestTheLaunch's stand-ins; docker, sudo and the hive's hive.py are stand-ins too (the doctor and measure have tests of
     their own: TestTheDoctor, TestTheMeasure), the tools copied beside that hive.py; rehearse.py runs as it is."""
 
@@ -51233,7 +51233,8 @@ config = os.environ.get("DOCKER_CONFIG")
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps({"args": args, "config": config, "config_files": sorted(os.listdir(config)) if config else None,
                           "settings": json.load(open(os.path.join(config, "config.json"))) if config else None,
-                          "context": sorted(os.listdir(args[-1])) if args[:2] == ["buildx", "build"] else None}) + "\n")
+                          "context": sorted(os.listdir(args[-1])) if args[:2] == ["buildx", "build"] else None,
+                          "tree": sorted(os.listdir(args[args.index("--mount") + 1].split("source=")[1].split(",")[0])) if "--mount" in args else None}) + "\n")
 if args[0] == "context":
     print(state.get("endpoint", "unix:///var/run/docker.sock"))
     sys.exit(0)
@@ -51256,6 +51257,9 @@ if args[0] == "run":
     if state.get("no_sh"):
         print('exec: "sh": executable file not found in $PATH')
         sys.exit(127)
+    if "/bin/sh" in args:  # (the project's check, on the tip)
+        print(state.get("check_said", "checked"))
+        sys.exit(state.get("check", 0))
     groups = args[args.index("-c") + 3:]
     print("missing:" + "".join(" " + group for group in groups if group in state.get("missing", [])))
     sys.exit(0)
@@ -51348,6 +51352,61 @@ sys.exit(0)
             (root / path).write_text(text.replace(before, after))
         return mutate
 
+    def rights(self):
+        """The rights of each file of the clone (its .git's objects among them)."""
+        return {str(path.relative_to(self.clone)): path.lstat().st_mode for path in self.clone.rglob("*")}
+
+    def checks_run(self):
+        """The docker commands that ran the project's check."""
+        return [entry for entry in self.logged("docker") if entry["args"][0] == "run" and "/bin/sh" in entry["args"]]
+
+    def test_the_projects_check_is_run_on_the_tip_as_the_launcher_runs_a_bees(self):
+        launcher = (REGISTRY / "tools/hive/local.sh").read_text(encoding="utf-8")
+        rehearsal = (REGISTRY / "tools/hive/rehearse.sh").read_text(encoding="utf-8")
+        guarded = [re.findall(r'^GUARDED="([^"]*)"$', text, re.M) for text in (launcher, rehearsal)]
+        self.assertEqual((len(guarded[0]), guarded[0]), (1, guarded[1]), "the names the sandbox shows read-only: the launcher's own")
+        before = self.rights()
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), (out, err))
+        self.assertIn("OK worker-check: « sh bee/check.sh », which every bee runs before it submits, passes on hive's tip in the sandbox's image", out)
+        self.assertEqual(self.rights(), before, "the clone's own files keep their rights")
+        (ran,) = self.checks_run()
+        args, words = ran["args"], " ".join(ran["args"])
+        build = next(entry for entry in self.logged("docker") if entry["args"][:2] == ["buildx", "build"])["args"]
+        self.assertEqual(args[-3:], [build[build.index("-t") + 1], "-c", "sh bee/check.sh"])
+        (limits,) = re.findall(r"^LIMITS=\(--rm (.*) --cpus \"\$CPUS\" --memory \"\$MEMORY\" --memory-swap \"\$MEMORY\" --pull never\)$", launcher, re.M)
+        (cpus,), (memory,) = re.findall(r"^CPUS=(\S+)$", launcher, re.M), re.findall(r"^MEMORY=(\S+)$", launcher, re.M)
+        self.assertIn(f"run --rm {limits} --cpus {cpus} --memory {memory} --memory-swap {memory} --pull never --network none --user ", words)
+        self.assertIn(" --entrypoint /bin/sh --no-healthcheck -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work --mount ", words)
+        self.assertNotRegex(words, r"--user 0\b", "never root")
+        self.assertEqual(ran["tree"], [".git", ".github", "bee", "hive", "src"], "the tip's files, in a copy of the rehearsal's own")
+        mounts = [args[at + 1] for at, word in enumerate(args) if word == "--mount"]
+        self.assertEqual([(mount.split("target=")[1], str(self.clone) in mount) for mount in mounts],
+                         [("/work", False), ("/work/.git,readonly", False), ("/work/bee,readonly", False), ("/work/.github,readonly", False),
+                          ("/work/hive,readonly", False)])
+        self.assertIn(["rm", "-f", args[args.index("--name") + 1]], [entry["args"] for entry in self.logged("docker")], "its container removed")
+        # Docker's own failure is no fault of the check's.
+        self.state("docker", {"check": 125, "check_said": "docker: Error response from daemon: no space"})
+        code, out, err = self.rehearse("--plugin-runs-here")
+        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
+        self.assertIn("CANNOT worker-check: docker could not run the project's check here (docker: Error response from daemon: no space ): it is not asked of the tip", out)
+        # What it cannot ask of the tip it says, and runs nothing: a unit's check, files the launcher fetches, no check at all.
+        self.state("docker", {})
+        for name, before, after, said in (
+                ("a unit's", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh {unit}"', "NOTE worker-check: « sh bee/check.sh {unit} » is not run here: the units still to be"),
+                ("needs", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh", "needs": [{"kind": "file", "name": "x"}]',
+                 "NOTE worker-check: « sh bee/check.sh » is not run here: it may read the files of the project's needs"),
+                ("none", '"check": "sh bee/check.sh"', '"check": ""', None),
+                ("a proof's", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh", "judge": {"kind": "proof"}', None)):
+            with self.subTest(name):
+                self.make_clone(mutate=self.edit("hive/project.json", before, after))
+                (self.tmp / "docker.log").unlink()
+                code, out, err = self.rehearse("--plugin-runs-here")
+                self.assertEqual(self.checks_run(), [], out)
+                self.assertTrue([entry for entry in self.logged("docker") if entry["args"][0] == "run"], "the image was built and asked")
+                self.assertEqual("worker-check" in out, said is not None, out)
+                self.assertIn(said or "", out)
+
     def test_a_green_rehearsal_reads_everything_and_writes_nothing(self):
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual(code, 0, (out, err))
@@ -51401,6 +51460,7 @@ sys.exit(0)
                      "--pids-limit 512 --cpus 2 --memory 2g", f"--name hive-rehearse-{builder[len('hive-rehearse-'):]}"):
             self.assertIn(word, " ".join(run))
         self.assertEqual(run[run.index("-c") + 3:], ["sh", "make", "cc|gcc|clang|tcc"], "the check's shell, its script's toolchain, the tasks' compiler")
+        self.assertEqual(len(self.checks_run()), 1, "the project's check, once")
         self.assertTrue(any(entry["args"][:2] == ["image", "rm"] for entry in docker), "its image removed")
         # The launch itself says to rehearse first, in its list.
         code, out, err = self.rehearse(first=False)
@@ -51511,6 +51571,11 @@ sys.exit(0)
              "WRONG sandbox: hive holds no bee/sandbox/Dockerfile"),
             ("no compiler", None, {"missing": ["cc|gcc|clang|tcc"]}, {},
              "WRONG sandbox: the image of bee/sandbox/Dockerfile holds no cc or gcc or clang or tcc, which the project's check, its needs or its tasks' files ask"),
+            ("a check that refuses the tip", None, {"check": 1, "check_said": "check: src/toy.c is not as it was"}, {},
+             "WRONG worker-check: « sh bee/check.sh », which every bee runs before it submits, refuses hive's tip in the sandbox's image (it ended with 1: check: src/toy.c is not as it was"),
+            ("a check with no end", None, {"check": 124}, {}, "WRONG worker-check: « sh bee/check.sh » did not end within 30 minutes on hive's tip"),
+            ("a check of two lines", self.edit("hive/project.json", '"sh bee/check.sh"', '"sh bee/check.sh\\nid"'), {}, {},
+             "WRONG worker-check: hive/project.json's check is no line of printable ASCII"),
             ("no build", None, {"build": 1}, {}, "WRONG sandbox: bee/sandbox/Dockerfile on hive did not build"),
             ("no shell", None, {"no_sh": True}, {}, "WRONG sandbox: the image of bee/sandbox/Dockerfile runs no sh"),
             ("doctor", None, {}, {"doctor": {"lines": ["OK published: main", "WRONG tasks: toy-0001: no goal", "MISSING charter: write it", "DECIDE"], "code": 1}},
@@ -51562,7 +51627,7 @@ sys.exit(0)
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
         self.assertIn("NOTE sandbox: the image holds no clang, which the check's script only probes for", out)
-        run = [entry["args"] for entry in self.logged("docker") if entry["args"][0] == "run"][-1]
+        run = [entry["args"] for entry in self.logged("docker") if entry["args"][0] == "run" and "/bin/sh" not in entry["args"]][-1]
         self.assertEqual(run[run.index("-c") + 3:], ["sh", "+clang", "make", "cc|gcc|clang|tcc"])
         self.state("docker", {})
         # GitHub's, read alone: a pin off the hive's main, a repository that is private.
