@@ -49,7 +49,8 @@ toy-0007 (closed): three members failed on it; toy-0043 is its smaller cut
 - `plan`: each line you add to the backlog, in the same form. Not the lines the backlog holds.
 - `why`: one line for each task added, closed or planned, those of the deterministic cut too (`cut.json` names them):
   `<id> (new|closed|backlog): <why>`, in your own words, plain ASCII, 300 characters at most: it goes in the pull request,
-  on a public page. No text copied from anything you read. What is not of that form is left out.
+  on a public page. No text copied from anything you read. A line not of that form is left out, and so are the last ones past
+  7900 bytes in all; a character that is not plain ASCII comes out as `?`, and a line is cut at 300.
 - A part with nothing in it keeps its `===` line. Nothing stands between the parts but their lines.
 
 The last line counts what you wrote: `add`, `close` and `plan` are the numbers of lines of those parts. An answer whose

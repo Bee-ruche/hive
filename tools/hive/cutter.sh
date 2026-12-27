@@ -101,10 +101,6 @@ HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s'
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
-# (a call made as the controller's cutter role, counted for role.sh, which tells the person whether the role ran its commands
-# at all: the command's word alone, one a line, added to role.sh's own file, a plain file it made before the role began)
-[ -z "${HIVE_ROLE_PROJECT:-}" ] || [ -z "${HIVE_ROLE_CALLS:-}" ] || [ -L "$HIVE_ROLE_CALLS" ] || [ ! -f "$HIVE_ROLE_CALLS" ] \
-  || printf '%s\n' "$COMMAND" >> "$HIVE_ROLE_CALLS" 2> /dev/null
 project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
@@ -562,6 +558,9 @@ if [ "$COMMAND" = publish ]; then
   [ "$(sed -n 2p "$work/message.txt")" = "" ] || refused "--message: its second line is empty (the title is one line)"
   ! grep -q -i -E '^[[:space:]]*hive-' "$work/message.txt" || refused "--message: a line beginning with « Hive- » is the hive's own marker"
   ! grep -q -E '@|#[0-9]' "$work/message.txt" || refused "--message: no « @ » and no « #<number> » (GitHub would notify an account or link an issue)"
+  # (GitHub starts no check on a commit that says so in its message, and the pull request would wait for them for ever)
+  ! grep -q -i -E '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^[[:space:]]*skip-checks:' "$work/message.txt" \
+    || refused "--message: no « [skip ci] » nor another of its words (GitHub would run no check on the cut)"
   gate "$work/check.out"
   held_to "$checked"
   expected="Tasks: $passed_new new, $passed_closed closed"

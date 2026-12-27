@@ -824,11 +824,13 @@ cut_gate() {  # cut_gate: the cut held to the gate (cutter.sh check). 0: passed,
   esac
 }
 cut_publish() {  # cut_publish: cutter.sh publish, its message made here: the title of the gate's counts, then the answer's « why » lines of
-  # their form, plain ASCII, with nothing GitHub reads as an account, an issue, an address or a tag, nor an entity that spells one (&#64;); sets outcome and pr. 1: refused by the gate
+  # their form, plain ASCII, with nothing GitHub reads as an account, an issue, an address or a tag, nor an entity that spells one (&#64;),
+  # and no square bracket: it is the cut's commit message too, and « [skip ci] » there would start no check. Each line an item of a list
+  # (a line that began with « hive-<number> », in a project of that name, would read as the hive's own marker). Sets outcome and pr. 1: refused by the gate
   { printf '%s\n\n' "$title_"
-    LC_ALL=C tr -c '\n\40-\176' '?' < "$work/cut/why" | tr -s '?' | sed -E 's/ *& */ and /g; s/@/(at)/g; s/#([0-9])/no. \1/g; s/([Gg][Hh])-([0-9])/\1 \2/g; s|://|: |g; s/([Ww][Ww][Ww])\./\1 /g; s/</< /g; s/]\(/] (/g' \
+    LC_ALL=C tr -c '\n\40-\176' '?' < "$work/cut/why" | tr -s '?' | sed -E 's/ *& */ and /g; s/@/(at)/g; s/#([0-9])/no. \1/g; s/([Gg][Hh])-([0-9])/\1 \2/g; s|://|: |g; s/([Ww][Ww][Ww])\./\1 /g; s/</< /g; s/\[/(/g; s/\]/)/g' \
       | grep -E '^[a-z0-9][a-z0-9-]*-[0-9]{4} \((new|closed|backlog)\): ' | cut -c1-300 \
-      | awk '{ all += length($0) + 1 } all <= 7900'
+      | awk '{ $0 = "- " $0; all += length($0) + 1 } all <= 7900'
   } > "$work/cut/message.txt"
   cutter_sh "$((deadline - $(date +%s)))" publish "${given_[@]}" --message "$work/cut/message.txt"
   case "$ran:$told_" in

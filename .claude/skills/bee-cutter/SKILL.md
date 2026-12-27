@@ -449,8 +449,8 @@ lines to the backlog, the counts `PASSED` gives (`cutter.sh publish` refuses oth
 `cjson-0006 (backlog): the leaf parse_number, which the judge has just learned to check`. Ids, names of the
 outline, numbers of the tally and figures of the charter only: no text copied from anything you read.
 `cutter.sh publish` takes the message in printable ASCII alone (no « », no accent, no tab), its lines ended by LF
-alone, 8192 bytes at most, with no `@`, no `#` before a digit, and no line that begins with `Hive-`, in any case of
-its letters, spaces before it or not.
+alone, 8192 bytes at most, with no `@`, no `#` before a digit, no `[skip ci]` nor another of the words that keep GitHub
+from running a check, and no line that begins with `Hive-`, in any case of its letters, spaces before it or not.
 
 ## On any machine with Docker: `cutter.sh`
 
@@ -460,8 +460,8 @@ container runs). It needs bash, git, Docker, and, to publish, `gh` signed in as 
 Bash (Git for Windows): open « Git Bash » from the Start menu; PowerShell's `bash` may be WSL's, which `cutter.sh`
 refuses, as it refuses Cygwin's. An architect who works inside WSL on purpose (a Linux of WSL2, with its own HOME, `gh`
 signed in there, git, and Docker Desktop's WSL integration) is refused too, and says so to run it:
-`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …` (never as the controller's role, whose environment holds it
-already: "Run as the controller's role", below). On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
+`HIVE_IN_WSL=yes bash ~/.hive/protocol/tools/hive/cutter.sh …` (never as the controller's role, which runs
+no command: "Run as the controller's role", below). On macOS, Terminal. git pushes the cut with `gh`'s own credential helper, so the
 account `gh` is signed in as is the one that pushes, opens and merges: give it the right to push to the project. The hive's tool runs in its image, as the
 architect's tick runs it: the container takes the hive, the project and its state from GitHub, with no account, and
 holds no credential; nothing of this machine is shown to it but the files you propose, on its standard input.
@@ -517,29 +517,13 @@ container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Yo
 
 ### Run as the controller's role
 
-When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), `cutter.sh read`
-has already run: read its files where your input says, and never run it yourself. You run `cutter.sh check` and
-`cutter.sh publish` alone, word for word as your input writes them (`bash ~/.hive/controller/hive/tools/hive/cutter.sh
-check …`), each alone: nothing before or after it (no `cd`, `;`, `&&`, `|`, redirection, `VAR=` or `echo $?`), and
-never `HIVE_IN_WSL=yes` before it: where the controller works in WSL, your environment holds it already. Your shell runs
-no other command (no `ls`, `cat`, `cd` or `python`): read the files your input names with your file reader, by their
-whole paths; another command refused is no refusal of these two. Write your proposal (and the backlog you propose) in
-the work folder your input names, and nowhere else: the deterministic cut's proposal is there already
-(`proposal.jsonl`), to complete. You run no git: what "The run" and "Writing tasks" read with git is among `cutter.sh read`'s files, as the published
-branch holds it: `charter.md`, `backlog.jsonl` and `project.json` (a file absent there is absent on the published
-branch: no charter, no backlog, or no project file), and `probes.txt`. What this guide takes from the architect's
-prompt, your input gives as facts: the architect's account, that you merge nothing (the controller's session merges
-your cuts), and `probes=yes` or `probes=no` (publish probes only with `yes`). A new value of `unit` comes from the
-charter alone, word for word, as "Writing tasks" says: your input gives none. The hive's news ("The run") is not read
-in this run. Your last line is one object of JSON,
-on one line, with nothing after it:
-
-```json
-{"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}
-```
-
-`pr`: the pull request's number when `opened`, null otherwise; `codes`: at most eight, from your cut's report alone
-(`docs/controller.md`, "The roles", lists them).
+When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), your input
+names a sheet, `docs/roles/cutter.md`, and the sheet wins over this guide. You have your file reader alone: you run no
+command of this guide, `cutter.sh` and git among them, and you write no file. `cutter.sh read` ran before you, and your
+input names its files, by their whole paths; what "The run" and "Writing tasks" read with git is among them, as the
+published branch holds it: `charter.md`, `backlog.jsonl`, `project.json` (a file absent there is absent on that branch)
+and `probes.txt`. Your cut is your answer, in the form the sheet gives, its last line that form's too: `role.sh` writes
+it to files, checks it and publishes it. What this guide says of a good cut, and of how a task is written, holds whole.
 
 ## For a trusted account: the cut duty
 

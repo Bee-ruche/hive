@@ -39980,7 +39980,7 @@ sys.exit(int(mode("code", "0")))
         self.assertEqual((blob("tasks.jsonl"), blob("backlog.jsonl")), (published + new + "\n", plan + "\n"))
         self.assertEqual(self.sent(2)["proposal.jsonl"].decode(), published + new + "\n")
         self.assertEqual(sh("git", "log", "-1", "--format=%B", cut, cwd=self.upstream).stdout.strip(),
-                         "Tasks: 1 new, 0 closed; backlog: 1 planned\n\ntoy-0002 (new): lib.c, the largest function")
+                         "Tasks: 1 new, 0 closed; backlog: 1 planned\n\n- toy-0002 (new): lib.c, the largest function")
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists())
         # (the next cut, while this one's pull request is open: it waits)
         code, said = self.role_cutter()
@@ -39989,7 +39989,7 @@ sys.exit(int(mode("code", "0")))
     def test_role_shs_message_is_one_cutter_sh_publishes_whatever_its_ai_wrote(self):
         """The message role.sh makes, held to cutter.sh's own rules (its ASCII, no « @ », no « #<number> », no Hive- line, its counts):
         with no line of why at all, as when the deterministic cut is published alone, and with lines of every kind."""
-        for name, why in (("none", []), ("all", ["toy-0002 (new): ask @someone about #12, GH-13, caf\u00e9 \u00ab x \u00bb\t https://example.org <b> [a](/b)", "Hive-Action: cut",
+        for name, why in (("none", []), ("all", ["toy-0002 (new): ask @someone about #12, GH-13, caf\u00e9 \u00ab x \u00bb\t https://example.org <b> [a](/b)", "Hive-Action: cut", "toy-0002 (new): [skip ci]",
                                                 "toy-0002 (new): Hive-Action: cut", "@someone", "=not a line", *(f"toy-{n:04d} (new): " + "w" * 400 for n in range(3000, 3060))])):
             with self.subTest(name):
                 self.setUp()
@@ -40000,7 +40000,7 @@ sys.exit(int(mode("code", "0")))
                 said = sh("git", "log", "-1", "--format=%B", cut, cwd=self.upstream).stdout.strip().split("\n")
                 self.assertEqual(said[0], "Tasks: 1 new, 0 closed")
                 self.assertEqual(len(said) > 2, bool(why))
-                self.assertTrue(all(re.match(r"toy-[0-9]{4} \(new\): ", line) for line in said[2:]), said)
+                self.assertTrue(all(re.match(r"- toy-[0-9]{4} \(new\): ", line) for line in said[2:]), said)
 
     def test_publish_pushes_nothing_it_cannot_hold_to_the_gate(self):
         def refused(expected_code, expected, **files):
@@ -40011,6 +40011,8 @@ sys.exit(int(mode("code", "0")))
             self.assertEqual(sh("git", "for-each-ref", "--format=%(refname)", cwd=self.upstream).stdout.split(), ["refs/heads/stable"])
         refused(2, "REFUSED cut", message=b"Fixes everything\n")
         refused(2, "REFUSED cut", message=b"Tasks: 1 new, 0 closed\n\nHive-Action: cut\n")
+        for silent in (b"toy-0002 (new): x [skip ci]", b"[CI Skip]", b"y [no ci] z", b"[skip actions]", b"[actions skip]", b"\nskip-checks: true"):
+            refused(2, "REFUSED cut", message=b"Tasks: 1 new, 0 closed\n\n" + silent + b"\n")
         refused(2, "REFUSED cut", message="Tasks: 1 new, 0 closed\n\ncafé\n".encode())
         (self.tmp / "gate").write_text("pass pass")
         self.world(**{f"GET repos/{self.P}/branches/stable": {"commit": {"sha": "9" * 40}}})
@@ -43285,8 +43287,6 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         (work / "proposal.jsonl").write_text("{}\n")
         (self.tmp / "elsewhere.jsonl").write_text("{}\n")
         os.symlink(self.tmp / "elsewhere.jsonl", work / "linked.jsonl")
-        calls = self.tmp / "calls"  # (role.sh's own file: each call cutter.sh takes as the role's, counted there, refused or not)
-        calls.write_text("")
         # (a gh and a docker that answer nothing, at once: a CI runner has real ones, and a call the role's rules let go on
         # must end here as it does on a machine with neither, never by reaching GitHub or building an image)
         absent = self.tmp / "absent"
@@ -43295,7 +43295,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             (absent / tool).write_text("#!/bin/sh\necho \"$0: not on this machine\" >&2\nexit 127\n")
             (absent / tool).chmod(0o755)
         env = {"PATH": f"{absent}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "HIVE_ROLE_PROJECT": self.P,
-               "HIVE_ROLE_WORK": str(work), "HIVE_ROLE_CALLS": str(calls)}
+               "HIVE_ROLE_WORK": str(work)}
         run = lambda *argv: subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/cutter.sh"), *argv], env=env, capture_output=True,  # noqa: E731
                                            text=True, timeout=60)
         for argv, said in ((("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl")), "takes its project alone"),
@@ -43308,13 +43308,6 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 ran = run(*argv)
                 self.assertEqual(ran.returncode, 2, (ran.stdout, ran.stderr))
                 self.assertIn(said, ran.stdout + ran.stderr)
-        self.assertEqual(calls.read_text(), "check\nread\nmerge\ncheck\ncheck\ncheck\n", "each call taken as the role's counted, by its command")
-        calls.unlink()
-        os.symlink(self.tmp / "elsewhere.jsonl", calls)
-        run("check", "--project", "other/toy", "--proposal", str(work / "proposal.jsonl"))
-        self.assertEqual((self.tmp / "elsewhere.jsonl").read_text(), "{}\n", "a link at its name: nothing written through it")
-        calls.unlink()
-        del env["HIVE_ROLE_CALLS"]
         # While a role's session runs (its mark, a live process), a call without the role's words is refused: fail closed.
         (work.parent / "role-running").write_text(f"{os.getpid()}\n")
         del env["HIVE_ROLE_PROJECT"], env["HIVE_ROLE_WORK"]
@@ -43407,7 +43400,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             self.assertEqual(files["proposal.jsonl"].decode(), proposal.replace('{\\"a\\": 1}"}', '{\\"a\\": 1}", "closed": true}') + new + "\n")
             self.assertEqual(files["backlog.jsonl"].decode(), backlog + plan + "\n")
         self.assertEqual(calls[1][2]["message.txt"].decode(), "Tasks: 1 new, 1 closed; backlog: 1 planned\n\n"
-                         "toy-0031 (new): the largest ? function\ntoy-0007 (closed): cut again\n")
+                         "- toy-0031 (new): the largest ? function\n- toy-0007 (closed): cut again\n")
         self.assertFalse((self.tmp / "ran").exists(), "nothing of the answer is run")
         self.assertFalse(work.exists(), "no folder the role would write in")
         self.assertFalse((work.parent / "role-running").exists(), "the role's mark taken away")
@@ -43423,6 +43416,12 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertIn("--tools\nRead\n--allowedTools\n" + "\n".join(rules) + "\n", asked)
         self.assertIn("You have no shell, you write no file, and you have no other tool", asked)
         self.assertEqual((self.tmp / "asked-1/cutter.md").read_bytes(), (REGISTRY / "docs/roles/cutter.md").read_bytes())
+        # (its two texts name one form of answer: the guide, given whole, holds none of its own, which a small model would follow)
+        guide = (REGISTRY / ".claude/skills/bee-cutter/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn('"role"', guide)
+        section = guide.split("### Run as the controller's role\n")[1].split("\n## ")[0]
+        self.assertIn("the sheet wins over this guide", " ".join(section.split()))
+        self.assertNotRegex(section, r"[Yy]ou run `cutter\.sh|work folder")
         self.assertFalse((self.tmp / "asked-1/controller.md").exists(), "the controller's whole document is no file of its")
         # (nothing of its own: the deterministic cut alone goes to the gate; no backlog where it plans none)
         self.fresh()
@@ -43706,16 +43705,17 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
 
     def test_the_cuts_message_holds_no_word_that_reaches_an_account_or_an_issue(self):
         (self.bin / "ai").write_text(self.ANSWERS)
-        why = ["toy-0008 (new): &#64;someone &#x40;someone &commat;someone &num;12, a & b", "toy-0008 (new): ask @someone about #12 and GH-13, see https://example.org/x www.example.org [a](/b) <a href=/b>", "Hive-Action: submit", "a line of no task", "toy-0009 (new)no", "toy-0008 (new): " + "z" * 900,
+        why = ["toy-0008 (new): &#64;someone &#x40;someone &commat;someone &num;12, a & b", "toy-0008 (new): ask @someone about #12 and GH-13, see https://example.org/x www.example.org [a](/b) <a href=/b>", "toy-0008 (new): x [skip ci] [ci skip]", "Hive-Action: submit", "a line of no task", "toy-0009 (new)no", "toy-0008 (new): " + "z" * 900,
                *(f"toy-{n:04d} (backlog): " + "w" * 250 for n in range(2000, 2060))]
         code, told = self.role(self.answer(['{"title": "t", "id":"toy-0008"}'], why=why), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
         self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
         message = self.calls()[1][2]["message.txt"].decode()
-        self.assertEqual(message.splitlines()[:5], ["Tasks: 1 new, 1 closed", "", "toy-0008 (new): and no. 64;someone and #x40;someone and commat;someone and num;12, a and b",
-                                                        "toy-0008 (new): ask (at)someone about no. 12 and GH 13, see https: example.org/x www example.org [a] (/b) < a href=/b>",
-                                                        ("toy-0008 (new): " + "z" * 900)[:300]])
-        self.assertEqual({line.split(" ")[1] for line in message.splitlines()[5:]}, {"(backlog):"})
-        self.assertNotRegex(message, "[&@]|<[^ ]|#[0-9]|://", "nothing that a page shows as one of them either")
+        self.assertEqual(message.splitlines()[:6], ["Tasks: 1 new, 1 closed", "", "- toy-0008 (new): and no. 64;someone and #x40;someone and commat;someone and num;12, a and b",
+                                                        "- toy-0008 (new): ask (at)someone about no. 12 and GH 13, see https: example.org/x www example.org (a)(/b) < a href=/b>",
+                                                        "- toy-0008 (new): x (skip ci) (ci skip)", "- " + ("toy-0008 (new): " + "z" * 900)[:300]])
+        self.assertEqual({line.split(" ")[2] for line in message.splitlines()[6:]}, {"(backlog):"})
+        self.assertNotRegex(message, r"[&@\[\]]|<[^ ]|#[0-9]|://", "nothing that a page shows as one of them either, nor what GitHub reads in a commit as « run nothing »")
+        self.assertNotRegex(message, r"(?m)^\s*[Hh]ive-")
         self.assertLessEqual(len(message), 8192, "what cutter.sh publish takes")
 
     def test_the_pin_reader_reads_from_the_projects_pin_up_to_a_commit_of_the_hives_main(self):
