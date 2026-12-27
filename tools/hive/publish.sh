@@ -412,6 +412,11 @@ proven_check() {  # proven_check COMMIT: returns when the self-test's record nam
     || line REFUSED publish "commit=$1 state=not-proven" "$why_: nothing is published alone until the person proves it (controller.sh install <owner/name> --self-test <a commit the check passes> <the published tip>)" 2
 }
 
+released() {  # released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link, as the
+  # tick and the session read it); base, controller_gate's
+  [ -d "$base.released" ] && [ ! -L "$base.released" ] && [ -f "$base.released/$1" ] && [ ! -L "$base.released/$1" ]
+}
+
 controller_gate() {  # controller_gate COMMIT: returns where no controller runs here, or the publication may go on; else ends
   local base said commits c total
   base="${HOME:-}/.hive/controller/${lower/\//__}"
@@ -428,15 +433,15 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   orders_live publish "$1"  # (the orders first: read live, at this call)
   [ -z "$ORDERS_NONE" ] || return 0  # (no orders on the published branch, and none read here before: the architect's own call)
   said=""; [ ! -f "$base.checked/$1-${published_tip:0:12}" ] || IFS= read -r said < "$base.checked/$1-${published_tip:0:12}"
-  [ -e "$base.released/$1" ] && said="pass released"  # (the person read it and released it: as if both had passed it)
+  ! released "$1" || said="pass released"  # (the person read it and released it: as if both had passed it)
   [[ "$said" =~ ^pass\ [a-z0-9-]{1,40}$ ]] \
     || line REFUSED publish "commit=$1 state=unchecked" "the controller's tick holds no pass of the private check for this commit against the published tip: the next tick checks it" 2
   # (and the pass is of a proven check: the self-test's record, .check-proven, names the very bytes the tick ran, its copy
   # .seen/check; a pass kept from before the proof, or of a check changed since, stands for nothing. A released commit is
   # the person's own reading. A guard against error, as the tick's own gate: both are files of this machine)
-  [ -e "$base.released/$1" ] || proven_check "$1"
+  released "$1" || proven_check "$1"
   said=""; [ ! -f "$base.reviewed/$1" ] || IFS= read -r said < "$base.reviewed/$1"
-  [ ! -e "$base.released/$1" ] || said="pass ok"
+  ! released "$1" || said="pass ok"
   [ "$said" = "pass ok" ] || line REFUSED publish "commit=$1 state=unreviewed" "the reviewer has not passed this commit (role.sh reviewer)" 2
   ask commits compare "repos/$project/compare/$published_tip...$1?per_page=100" '"\(.total_commits) " + ([.commits[].sha] | join(" "))'
   total="${commits%% *}" commits="${commits#* }"
@@ -446,7 +451,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
     || line PERSON publish "commit=$1 state=too-many total=$total" "the range holds more commits than one reading of GitHub gives: a person publishes it" 10
   for c in $commits; do
     [[ "$c" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=compare" "an answer of a shape this script does not read" 2
-    [ ! -e "$base.released/$c" ] || continue
+    ! released "$c" || continue
     if grep -q -s -E '^fail ' "$base.checked/$c"-*; then said=fail
     elif [ -f "$base.reviewed/$c" ] && { IFS= read -r said < "$base.reviewed/$c"; [[ ! "$said" =~ ^(pass\ ok|cannot\ [a-z-]{1,40})$ ]]; }; then said=held  # (a « cannot » is no hold: the pass above is of a diff that holds this commit whole)
     else continue; fi

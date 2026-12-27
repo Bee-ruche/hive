@@ -104,11 +104,23 @@ role_shown() {  # role_shown CONF MARK < role.sh's lines: each failure that noth
     }'
 }
 
+released_since() {  # released_since BASE TIME: the person released a commit at TIME or later (controller.sh release writes its time, in
+  # seconds, in .released/<commit>; a time ahead of this machine's clock says nothing)
+  local file at
+  [ -d "$1.released" ] && [ ! -L "$1.released" ] || return 1
+  for file in "$1.released"/*; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    at=""; IFS= read -r at < "$file"
+    [[ "$at" =~ ^[1-9][0-9]{8,10}$ ]] && [ "$at" -ge "$2" ] && [ "$at" -le "$(date +%s)" ] && return 0
+  done
+  return 1
+}
+
 main() {
   set -u
   export LC_ALL=C
   umask 077  # (the session's reply, its errors and what the tick writes are the person's alone)
-  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind out_old=0 ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0 roles_held=0 unread=0 idle=0 asked as role_raw next_="the next session is woken" mute="" waited_for
+  local project digest="" ai=claude ai_given=0 said_ai rule here tick guide lower dir base pid prompt code reply settings model conf started group lock gitbash noshell last conf_gh conf_dir gh_folder profile home_said journal queued items part parts hive_at due_keys due_sum miss_count miss_at miss_sum waits n key word kept dropped item journal_ok later taken whole timed_out signedout out_count out_at out_digest out_wait out_kind out_old=0 ai_failed role_failed role_marks tell tell_role ended stuck spent role_said counts why_ MARK now_ gone told_roles by_code=0 step_failed=0 roles_held=0 unread=0 idle=0 asked as role_raw next_="the next session is woken" mute="" waited_for began again
   stop() { echo "controller-run.sh: $1" >&2; exit 2; }
   [ $# -ge 1 ] || stop "controller-run.sh <owner/name> --digest <digest> [--ai <command>] [--path <folder>]..."
   project="$1"; shift
@@ -153,6 +165,7 @@ main() {
   lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
   dir="$HOME/.hive/controller" base="$HOME/.hive/controller/${lower/\//__}"
 
+  began="$(date +%s)"  # (before the tick: what the session reads is the tick's)
   bash "$tick" "$project" --digest "$digest" < /dev/null > /dev/null 2>&1
   code=$?
   [ "$code" -eq 10 ] || return "$code"
@@ -590,6 +603,13 @@ main() {
     fi
   fi
   [ -z "$queued" ] || [ -L "$base.told-new" ] || printf '%s' "$queued" >> "$base.told-new"
+  # (a commit the person released since this run began: the acceptances and the publications the session told, from lines
+  # written before it, would be held after what the release asked. They are asked for again, last: looked for once the keys
+  # are queued, as the release writes its commit before it asks, so that whichever comes second, a retry is the last word)
+  if [ -n "$queued" ] && released_since "$base" "$began"; then
+    again="$(printf '%s' "$queued" | sed -n -E 's/^.* ((accept|publish):[0-9a-f]{12}|publish:[0-9]{1,10}:ready)$/retry \1/p')"
+    [ -z "$again" ] || [ -L "$base.told-new" ] || printf '%s\n' "$again" >> "$base.told-new"
+  fi
   # (.unjournaled: a session that ran and queued no key counted, one that queued one forgets them; a count the person's
   # controller.sh retry forgot while the session worked stays forgotten; one stopped past its time counts here whatever its
   # roles did, as it counts in no spell below)
