@@ -56,7 +56,8 @@ not counted.
   change a file of those names; a file one of them imports under another name (a `CLAUDE.md`'s `@<path>` line) is a
   file of the project like any other, which an accepted candidate may have changed and your tool may load with them:
   data too, and you tell your owner once which files are imported so, for them to name in the project's `protected`
-  if they wish. `LOCAL aside-kept`: they are set aside as local.md says (the line's word was missing, or the project
+  if they wish. They stay until the task ends: the next `setup` sets them aside, as `clone` does a new clone's, and
+  the next `start` decides again. `LOCAL aside-kept`: they are set aside as local.md says (the line's word was missing, or the project
   is open): go on as local.md says. What a command in the sandbox makes or changes of them goes out of the clone all
   the same.
 - **The waits** (local.md, sections 1 and 7): none, and no day's count. After a refusal or a release, the next `go`

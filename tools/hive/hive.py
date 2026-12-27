@@ -3414,12 +3414,14 @@ class Slow(HiveError):
     """A fetch of a fork did not end within its time: a large push of the fork's, or a slow GitHub or network."""
 
 
-def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=True, seconds=None):
+def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=True, seconds=None, checked=False):
     """One « git fetch » of a fork's branches into the hive's clone, bounded in time and in bytes. Returns "got",
     "failed" (git ended badly), "slow" (its time passed: `seconds`, FETCH_SECONDS at most and by default) or "heavy" (the fork sent more than `most` bytes). `depth`:
     how many commits of each branch to take, from its tip (health reads a project's two tips alone); by default, all
     that the clone lacks. `blobs` False: no file's content, the commits and the trees alone (« notes » reads
-    a commit's message: --filter=blob:none, which the fork's host must serve).
+    a commit's message: --filter=blob:none, which the fork's host must serve). `checked`: each object that comes held to
+    git's own checks (transfer.fsckObjects, as the local bee's launcher takes a hand-over, local.sh store_git): one that
+    does not pass is "failed", and nothing of the fetch is kept.
 
     In bytes: what a fetch brings arrives as one file (a pack: fetch.unpackLimit=1), and no program of the fetch may
     write a file longer than `most` bytes: the kernel stops the one that tries. Whatever a fork holds, one fetch
@@ -3433,9 +3435,11 @@ def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=T
         resource.setrlimit(resource.RLIMIT_FSIZE, (most, most))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
-    command = ["git", *GIT_BASE, "-c", "fetch.unpackLimit=1", "-c", "transfer.unpackLimit=1", "-C", str(repo),
+    command = ["git", *GIT_BASE, "-c", "fetch.unpackLimit=1", "-c", "transfer.unpackLimit=1",
+               *(("-c", "transfer.fsckObjects=true") if checked else ()), "-C", str(repo),
                "fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--quiet",
                *((f"--depth={int(depth)}",) if depth else ()), *(() if blobs else ("--filter=blob:none",)), url, *specs]
+    held = packs(repo) if checked else None
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    env={**isolated_environment(), **transport(allow_local)}, start_new_session=True, preexec_fn=bounds)
@@ -3456,6 +3460,12 @@ def fetch_bounded(repo, url, specs, most, allow_local=False, depth=None, blobs=T
     if ended is not None and code == 0:
         return "got"
     full = swept(repo, most)
+    if held is not None:  # (git names a pack before the last of its checks: one of this fetch may stand whole, refused)
+        for path in packs(repo) - held:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     return "heavy" if full else "slow" if ended is None else "failed"
 
 
@@ -3488,6 +3498,15 @@ def swept(repo, most=None):
     return full
 
 
+def packs(repo):
+    """The files among the packs of a repository's store, by their paths. A store that cannot be listed is an error."""
+    try:
+        with os.scandir(Path(repo, git(repo, "rev-parse", "--git-path", "objects/pack").stdout.strip())) as entries:
+            return {entry.path for entry in entries}
+    except OSError as error:
+        raise HiveError(f"the hive's clone could not be listed ({type(error).__name__})") from None
+
+
 def packs_weight(repo):
     """What the packs of a repository's store weigh together: how the hive counts what its fetches left there (each
     fetch that ended well leaves one pack). A store that cannot be listed is an error, never a weight of nothing."""
@@ -3499,17 +3518,20 @@ def packs_weight(repo):
         raise HiveError(f"the hive's clone could not be listed ({type(error).__name__})") from None
 
 
-def fetch_heads(repo, url, heads, slot, allow_local=False, most=FETCH_WEIGHTS * DEFAULTS["limits"]["history_bytes"], seconds=None):
+def fetch_heads(repo, url, heads, slot, allow_local=False, most=FETCH_WEIGHTS * DEFAULTS["limits"]["history_bytes"], seconds=None, checked=False):
     """Fetches branches of one fork in ONE git command, bounded in time and in bytes (fetch_bounded), into scratch
     refs, and returns the listed commits it really got: a branch that moved since it was listed brings another
     commit, which is not taken. heads: [(commit id, ref)]. Raises Heavy when the fork sent more than `most` bytes,
     Slow when it did not end within its time, Unfetched when it did not end well for another reason: nothing of the
-    fork is kept then. seconds: how long the fetch may take (FETCH_SECONDS at most and by default)."""
+    fork is kept then. seconds: how long the fetch may take (FETCH_SECONDS at most and by default). checked: what comes
+    held to git's own checks (fetch_bounded): an object that does not pass is Unfetched."""
     wanted = [(sha, ref) for sha, ref in heads if plain_ref(ref)]
     if not wanted:
         return set()
     specs = [f"+{ref}:refs/hive/in/{slot}/{number_}" for number_, (_, ref) in enumerate(wanted)]
-    fetched = fetch_bounded(repo, url, specs, most, allow_local) if seconds is None else fetch_bounded(repo, url, specs, most, allow_local, None, True, seconds)
+    more = {"checked": True} if checked else {}
+    fetched = fetch_bounded(repo, url, specs, most, allow_local, **more) if seconds is None \
+        else fetch_bounded(repo, url, specs, most, allow_local, None, True, seconds, **more)
     got = set()
     for number_, (sha, _) in enumerate(wanted):
         scratch = f"refs/hive/in/{slot}/{number_}"
@@ -9820,8 +9842,8 @@ def publish_cut(repo, repository, api, allow_local=False):
       - the account: trusted with « cut » by the project's file as it is now;
       - the fork: the one the line names (« repo_id »), whose owner GitHub says is that account, which GitHub says is
         a fork of the project, and whose branch CUT_BRANCH still names the proposal's commit. A clone that lacks the
-        commit fetches that branch and keeps what comes only if it is that very commit, which is taken for nothing of
-        where it came from: the forks of a project
+        commit fetches that branch, each object held to git's own checks (fetch_heads, checked), and keeps what comes
+        only if it is that very commit, which is taken for nothing of where it came from: the forks of a project
         share their objects, so what binds the commit to its account is the account's own branch, which no other
         account can move;
       - its marker: a proposal's (read_proposal), naming that account, that duty, that published commit and the line's
@@ -9889,11 +9911,11 @@ def publish_cut(repo, repository, api, allow_local=False):
         if git(repo, "cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode != 0:
             try:
                 got = fetch_heads(repo, url, [(sha, f"refs/heads/{CUT_BRANCH}")], "publish", allow_local,
-                                  max(FETCH_WEIGHTS * config["limits"]["history_bytes"], FETCH_FLOOR))
+                                  max(FETCH_WEIGHTS * config["limits"]["history_bytes"], FETCH_FLOOR), checked=True)
             except HiveError:
                 got = set()
             if sha not in got:
-                return not_published("fetch", "the proposal's commit could not be fetched from the account's fork")
+                return not_published("fetch", "the proposal's commit could not be fetched from the account's fork, or does not pass git's own checks")
         try:
             message = commit_message(repo, sha)
         except HiveError:
