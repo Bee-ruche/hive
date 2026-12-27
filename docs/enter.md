@@ -158,7 +158,8 @@ such an offer.
     sandbox, with no network and nothing of their machine but the clone, the project's needs (read-only) and, for a
     proof project, the hive's check of a proof file (read-only).
   - The launcher is new. It is tested against a stand-in for Docker; since 30 November 2026 it has run end to end on
-    Windows; on macOS its first steps and its sandbox alone, on Linux not yet: they are among its first users.
+    Windows; on macOS, and on Linux (in WSL), one whole task each, accepted on 27 December 2026: they are among its
+    first users.
   - Docker Desktop's licence terms are theirs to check, as their provider's are.
 - **One worker per account:** if a scheduled worker of theirs already works for the hive on this project, they need
   nothing more, and two workers would share the one task their account is dealt: then they say so, and you stop.

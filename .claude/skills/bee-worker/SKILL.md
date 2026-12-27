@@ -64,7 +64,7 @@ tell the user.
    drives their computer, stop and tell them. A tool that acts in their own Chrome, Edge or other browser, connected or
    not, is kept like the others: you never call it, not even to see whether it is connected. A computer-use tool stops
    you whenever your session holds it, even where the app's setting for it was turned off after the session started:
-   the tool stays in the session. Do not call it to see whether it still works; tell them the remedy, a fresh session
+   the tool may stay in the session. Do not call it to see whether it still works; tell them the remedy, a fresh session
    opened once the setting is off. A browser built into your app, apart from theirs and holding none of their
    sign-ins, is allowed, and you use it for nothing of the hive's work.
 4. **You run no git command yourself in the fork's clone**: no stash, no checkout, no commit, no push, no status.

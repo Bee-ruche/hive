@@ -206,7 +206,7 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
 The hive cannot tell its commits from a cloud session's.
 
 **Where it stands.** The launcher (`tools/hive/local.sh`) is tested against a stand-in for Docker. Since 30 November 2026 it has run end to end on Windows, for
-the trial workers of the pilots; on macOS one whole task, accepted, on 27 December 2026 (Apple M1); not yet on Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
+the trial workers of the pilots; on macOS (Apple M1) and on Linux (in WSL, with Codex CLI) one whole task each, accepted, on 27 December 2026. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
 nothing installed on your machine:
 - **programs:** the project's own Docker image brings them. A project with no `bee/sandbox/Dockerfile` cannot be
   worked this way.
@@ -293,8 +293,8 @@ One limit today:
    can, and write in those places. The launcher's `read`, `files` and `find` bound only what they do themselves: a
    command Codex would run on its own is held back by the card's rule 4 alone, not by the sandbox. The line does not
    fix the network or the `.git` either: your own Codex settings can widen its sandbox, so keep them from doing so.
-   This was tried on Linux (WSL) with Codex CLI 0.179.0 alone, headless: its sandbox, the launcher's reads and
-   `apply_patch` in the clone; not yet a whole task, nor Codex's own window, macOS or Windows.
+   This was tried on Linux (WSL) with Codex CLI 0.179.0 alone: its sandbox, the launcher's reads and `apply_patch` in
+   the clone, headless; then one whole task in Codex's own window, accepted on 27 December 2026. Not yet on macOS.
 
    Two things its commands can do, seen in that trial, are worth a precaution each:
    - They read every file of the user Codex runs as, your other sign-ins included. Safest is a Linux user, or a small

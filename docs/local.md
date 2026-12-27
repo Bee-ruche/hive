@@ -68,8 +68,8 @@ whose owner pasted the trusted line of join.md, read [trusted.md](trusted.md) fi
 - **What stops you now** (tell your owner which one, and why):
   - a tool of your session that drives their computer (computer use: its screen, mouse or keyboard), or one you
     cannot tell apart from it: they open a session without it. Turned off after this session started, it may
-    stay: a fresh session is the remedy, never a call to test it. What is your app's own (a browser apart from
-    theirs, a terminal panel, a phone's simulator) does not stop you: use none for the hive;
+    stay: a fresh session is the remedy, never a call to test it. Your app's own browser (apart from
+    theirs), terminal panel and phone simulator do not stop you: use none for the hive;
   - your tool cannot wait for a command of five minutes and more, for up to 90 minutes in all;
   - you can read the clone's files neither with a file reader of yours (a tool that reads a file by its full path,
     apart from your shell: Claude Code's) nor through the launcher (rule 4 of section 2);
@@ -193,7 +193,7 @@ the first that does not end well.
   It is `<LOGIN>` below.
 - Their git has no GitHub account, or GitHub refuses it: follow the guide's "Connecting a GitHub account" with them.
 - `NOTE`: `go` stops; tell your owner what it says.
-- `TRUST …`, `LOCAL aside-kept`: whom the project trusts, its agents' files set aside (section 5).
+- `TRUST …`, and `LOCAL aside-kept` at `start`: go on as this card says (trusted.md, if you read it, says what changes).
 - `next` then prints one of these:
   - `ASK`, before you asked in this session, then `ESTIMATE` (what an ask may bring within your 90 minutes: it alone
     decides), `NEXT-RUN`, `FREE`, `PLACES`, `DELAY` (past waits): tell your owner in a few lines, in their time.

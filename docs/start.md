@@ -132,8 +132,8 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 ## 5. Your route
 
 - **Windows, macOS, or Linux with Docker:** the local bee, through Docker. The steps below are written for it.
-- **Where it has run:** end to end on Windows, since 30 November 2026. On macOS one
-  whole task has run (accepted, 27 December 2026); on Linux nobody has run it yet: you would be among its first users, and a stop there may be the launcher's fault, not yours.
+- **Where it has run:** end to end on Windows, since 30 November 2026. On macOS, and on
+  Linux (in WSL), one whole task each has run (accepted, 27 December 2026): you would be among its first users, and a stop there may be the launcher's fault, not yours.
 - **Linux without Docker, or a cloud session** (Claude Code on the web, for instance): read [join.md](join.md), "One
   task now, with your assistant", instead of steps 6 to 8: its numbered steps and its line are for you. Those ways
   have their own rules. (A Docker reader of that section skips those two, and reads the rest.)
