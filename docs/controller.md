@@ -426,7 +426,7 @@ the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode 
 nothing binds it so.)
 
 The roles run with narrower rights still, each a settings file `role.sh` writes for it, and its prompt says them in
-words: the reviewer and the pin reader read the files `role.sh` made for them and nothing else; the cutter reads
+words: the reviewer and the pin reader are given the files `role.sh` made for them and nothing else; the cutter is given
 the files `cutter.sh read` wrote for it, and `role.sh` writes, checks and publishes its cut ("The roles", below).
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
@@ -879,7 +879,7 @@ never reads a role's words), given its fixed guide (the reviewer's `docs/roles/r
 the role's last line, one object of JSON with exactly the keys below, and takes it only when it reads whole: its
 `commit`, `from` and `to` the item's own, each field of its kind (a code of the list, at most eight codes, a number of 1
 to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=value…>`, which is all the session reads;
-any other answer is `CANNOT role`: the person is told that the role's answer could not be read (for the cutter, that it could not be asked, or its answer not read). A machine with no
+any other answer is `CANNOT role`: the person is told that the role's answer could not be read (for the cutter, that its turn failed, and to look at the project's pull requests if it had begun to publish). A machine with no
 headless AI runs no role: what a role decides waits for the person. No text crosses from the reviewer, who reads
 strangers' work, to anything that briefs the cutter.
 Whether the reviewer's notes were read is `role.sh`'s to say, never the AI's: read when the container ended well and
@@ -898,7 +898,7 @@ failures: "The AI signed in, for the scheduler"). A container of the notes past 
 what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
 at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)
 
-**A role's tools, and its failure said.** Every role has one tool, its file reader, for the files its input names, and its
+**A role's tools, and its failure said.** Every role has one tool, its file reader, for the files its input names (under Codex, none: "The roles under Codex"), and its
 prompt says so in words: no shell, and no file of its own to write. Its AI runs with `--output-format json`: Claude Code's result, one object of JSON, which `role.sh` reads with awk
 alone (the person's machine may have neither jq nor Python) for the answer's text, whether the AI ended in error, and the
 calls its rules refused (`permission_denials`). `role.sh` then adds to `.role-errors`, in its own fixed words, never the

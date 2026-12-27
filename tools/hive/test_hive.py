@@ -44984,7 +44984,7 @@ sys.exit(code)
                 self.assertEqual((code, ran, said), (0, calls, journal), self.err)
         # (a role that could not be: told so, whether its AI was asked or not, never as an answer of its AI's)
         *_, told = self.step(self.fixture("backlog.out"), {}, role_cutter=("CANNOT role cutter: what it is to read is 400001 bytes", 2))
-        self.assertIn("no cut was made: the cutter could not be asked, or its answer could not be read (role.sh CANNOT; controller.sh show says which).", told)
+        self.assertIn("the cutter's turn failed (role.sh CANNOT; controller.sh show says why). If it had begun to publish, look at the project's pull requests.", told)
         released = self.fixture("released.out")
         self.assertEqual(self.step(released, {"recut_released": "yes"}, role_cutter=self.cutter())[1:3], ([[*backlog[:5], "toy-0005", *backlog[6:]]], "released:toy-0005 cut"))
 
