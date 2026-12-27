@@ -1578,6 +1578,10 @@ killed_in_sandbox() {  # <env words…>: the sandbox run with them, killed with 
   kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
 }
 gone() { local i; for i in $(seq 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+written_over() {  # <file> <text>: 0 once the file holds that text (the stand-in of a command that runs on empties it, then writes it, over
+  # and over: one read alone may fall between the two)
+  local i; for i in $(seq 30); do [ "$(cat "$1" 2>/dev/null)" != "$2" ] || return 0; sleep 0.05; done; return 1
+}
 sleeping_for() {  # <seconds>: 0 if a « sleep <seconds> » of this run's own is there (a watchdog of the launcher's): its environment names
   # this run's STUB_DIR, which another copy of these tests on the machine has not (the tests run on Linux, /proc)
   local p
@@ -1593,7 +1597,7 @@ LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null) CONTAINER=$(mark_container)
 CONTAINER_ID=$(cat "$STUB_DIR/id.$CONTAINER" 2>/dev/null)
 sleep 0.3
 check "killed while its command runs on: the container left running and writing in the clone, the mark naming it" eval \
-  '[ -n "$LOOPER" ] && kill -0 "$LOOPER" && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" && [ "$(cat "$CLONE/src/CLAUDE.md")" = loop ] \
+  '[ -n "$LOOPER" ] && kill -0 "$LOOPER" && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" && written_over "$CLONE/src/CLAUDE.md" loop \
    && [ -f "$STUB_DIR/container.$CONTAINER" ]'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 sleep 0.5

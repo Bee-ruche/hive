@@ -1045,15 +1045,19 @@ def read_sandbox(args, config):
         print("FACT dockerfile refused")
         return
     print("FACT dockerfile ok")
-    for group in programs_of(repo, args.hive_commit, tip_config, read_tasks(repo, args.hive_commit, tip_config)):
+    tasks = read_tasks(repo, args.hive_commit, tip_config)
+    for group in programs_of(repo, args.hive_commit, tip_config, tasks):
         print(f"FACT guess {group[1:]}" if group.startswith("+") else f"FACT program {group}")
     # The project's check, which every bee runs on its work before it submits, asked of the tip itself (rehearse.sh runs it).
     check, needs = tip_config.get("check"), tip_config.get("needs")
     if not isinstance(check, str) or not check.strip():
         return
-    if not PLAIN_COMMAND.match(check):
-        say("WRONG", "worker-check", f"hive/project.json's check is not one line of printable ASCII, 200 characters at most, so no bee would be given a "
-            f"task: {shown(check, 80)}")
+    # (as the hive reads it: a task's unit in its place, the longest of the open tasks')
+    units = [task["options"].get("unit") for task in tasks.values() if isinstance(task.get("options"), dict) and not task.get("closed")]
+    unit = max((name for name in units if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", name)), key=len, default="")
+    if not PLAIN_COMMAND.match(check.replace("{unit}", unit)):
+        say("WRONG", "worker-check", f"hive/project.json's check{' with the unit of a task in it' if '{unit}' in check else ''} is not one line of "
+            f"printable ASCII, 200 characters at most, so no bee would be given a task: {shown(check, 80)}")
     elif kind == "proof":
         say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: the open statements have no proof yet, so it refuses them. Run it in the "
             "sandbox's image for a file whose statements are all proved")
