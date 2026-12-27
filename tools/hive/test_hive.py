@@ -42974,7 +42974,7 @@ printf '%s\n' "${FAKE_PROBES:-no}" > "$HOME/.hive/cutter/$p/read/probes.txt"
 [ -z "${FAKE_CUT:-}" ] || printf '%s' "$FAKE_CUT" > "$HOME/.hive/cutter/$p/read/cut.json"
 [ -z "${FAKE_TALLY:-}" ] || printf '%s' "$FAKE_TALLY" > "$HOME/.hive/cutter/$p/read/tally.json"
 [ -z "${FAKE_BACKLOG:-}" ] || printf '%s' "$FAKE_BACKLOG" > "$HOME/.hive/cutter/$p/read/backlog.jsonl"
-[ -z "${FAKE_LINK:-}" ] || { mv "$HOME/.hive/cutter/$p/read/$FAKE_LINK" "$FAKE/linked" && ln -s "$FAKE/linked" "$HOME/.hive/cutter/$p/read/$FAKE_LINK"; }
+[ -z "${FAKE_LINK:-}" ] || { mv "$HOME/.hive/cutter/$p/read/$FAKE_LINK" "$FAKE/linked" && MSYS=winsymlinks:nativestrict ln -s "$FAKE/linked" "$HOME/.hive/cutter/$p/read/$FAKE_LINK"; }
 echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
 """
     ANSWERS = r"""#!/usr/bin/env python3
