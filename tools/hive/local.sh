@@ -1249,6 +1249,9 @@ leave() {
   # goes (start_gone), the mark stays, and one line says so: the next hive or sandbox command lists the clone first and,
   # where a link that misses is still there, names it and stops (pending_aside), whether this line was read or not.
   local unremoved="" listed passed gone=() files=()
+  # (A second stop, from here on, ends what it reaches of these programs, never this list: what is left would stay until
+  # the next run. « : », not an empty word, which every program started below would inherit, deaf to a stop.)
+  trap : INT TERM HUP
   beside_stop  # (first: what a stop interrupted, its own jobs, then what runs under within, stopped while their numbers are this run's children's)
   within_stop
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog

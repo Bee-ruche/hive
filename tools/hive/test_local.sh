@@ -447,9 +447,9 @@ container_there() {  # this container listed, by its name, its labels and its id
   echo up > "$S/container.$cname"; printf '%s\n' "${labels[@]}" > "$S/labels.$cname"
   printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"; printf bridge > "$S/networks.$cname"
 }
-# (STUB_LATE: Docker makes that container a second after it was asked, whether its client still runs by then or not.)
+# (STUB_LATE: Docker makes that container two seconds after it was asked, whether its client still runs by then or not.)
 case "$role" in egress|probe|dns) ! slow || {
-  if [ -n "${STUB_LATE:-}" ]; then ( trap '' TERM INT; sleep 1; container_there ) > /dev/null 2>&1 & else container_there; fi
+  if [ -n "${STUB_LATE:-}" ]; then ( trap '' TERM INT; sleep 2; container_there ) > /dev/null 2>&1 & else container_there; fi
   echo $$ > "$S/slept.$step/pid"; exec sleep "${STUB_SLOW_FOR:-30}"; } ;;
 esac
 # As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
@@ -3418,16 +3418,43 @@ stopped_amid() {  # <signal> <the steps that run on> <words…>: the launcher st
   kill -"$signal" "$pid"; wait "$pid" 2>/dev/null
   CODE=$?; took=$(( $(date +%s) - started )); OUT=$(cat "$T/out"); ERR=$(cat "$T/err")
 }
-# A stop as Docker makes the gate's container and the probes': each appears a second later, whatever became of its client.
-# The launcher leaves their clients the time to end (a second here), then removes what they made.
+# The names' probe itself, as the launcher gives it to its container, a getent of the case's in the place of the image's:
+# 42 for two names that are not found, 0 as soon as one resolves, getent's own code for anything else.
+anew
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+mkdir -p "$T/getent-bin"
+printf '%s\n' '#!/bin/sh' '[ "$1" = hosts ] || exit 9' 'case "$2" in github.com) exit "$SAYS_GITHUB" ;; example.com) exit "$SAYS_EXAMPLE" ;; esac' 'exit 9' > "$T/getent-bin/getent"
+chmod +x "$T/getent-bin/getent"
+names_probe() {  # <getent's code of github.com> <of example.com>: what the probe says
+  SAYS_GITHUB="$1" SAYS_EXAMPLE="$2" PATH="$T/getent-bin:$PATH" sh -c "$(sed -n 3p "$STUB_DIR/argv.dns")"; echo $?
+}
+check "the names' probe, run: 42 for two names not found and for nothing else, 0 for one that resolves" eval \
+  '[ "$(head -n 2 "$STUB_DIR/argv.dns" | tr "\n" " ")" = "sh -c " ] && [ "$(wc -l < "$STUB_DIR/argv.dns")" -eq 3 ] \
+   && [ "$(names_probe 2 2) $(names_probe 0 2) $(names_probe 2 0) $(names_probe 1 2) $(names_probe 2 3) $(names_probe 127 2)" = "42 0 0 1 3 127" ]'
+# A stop as Docker makes the gate's container and the probes': each appears two seconds later, whatever became of its client.
+# The launcher leaves their clients the time to end (three seconds here), then removes what they made.
 stopped_late() {  # <signal> <its code>
   stopped_amid "$1" "egress probe" hive next --project Bee-ruche/toy --login alice
-  sleep 2  # (what a client stopped at once had asked for is there by now)
+  sleep 3  # (what a client stopped at once had asked for is there by now)
   [ "$CODE" -eq "$2" ] && all_slept "egress probe" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool
 }
-export STUB_LATE=1 STUB_SLOW_FOR=2
+export STUB_LATE=1 STUB_SLOW_FOR=3
 check "stopped (TERM) as Docker makes the gate's container and the probe's: none left once they are made" stopped_late TERM 143
 check "stopped (INT) as Docker makes the gate's container and the probe's: none left once they are made" stopped_late INT 130
+# (And a person who stops it again meanwhile, seeing nothing: the launcher still removes all it made.)
+stopped_twice() {  # <signal> <its code>
+  local pid i
+  anew; : > "$STUB_DIR/calls"
+  (cd "$T/desk" && exec env --default-signal=INT PATH="$BASE_PATH" STUB_SLOW="egress probe" bash "$LAUNCHER" hive next --project Bee-ruche/toy --login alice < /dev/null > "$T/out" 2> "$T/err") &
+  pid=$!
+  for i in $(seq 150); do ! all_slept "egress probe" || break; sleep 0.1; done
+  kill -"$1" "$pid"; sleep 0.7; kill -"$1" "$pid"; sleep 0.7; kill -"$1" "$pid"
+  wait "$pid" 2>/dev/null; CODE=$?
+  sleep 3
+  [ "$CODE" -eq "$2" ] && all_slept "egress probe" && quiet_after && [ ! -s "$T/out" ] && [ ! -s "$T/err" ]
+}
+check "stopped (TERM) three times as Docker makes them: all removed the same, its lock and its folder too" stopped_twice TERM 143
+check "stopped (INT) three times as Docker makes them: all removed the same, its lock and its folder too" stopped_twice INT 130
 unset STUB_LATE STUB_SLOW_FOR
 # (Those below wait for commands of 30 seconds: a copy that leaves them one second, not five, before it stops them.)
 sed 's|^MAKE_SECONDS=[0-9]*|MAKE_SECONDS=1|' "$LAUNCHER" > "$T/local-quick.sh"; full_launcher="$LAUNCHER"; LAUNCHER="$T/local-quick.sh"
