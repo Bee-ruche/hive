@@ -234,7 +234,7 @@ trusted not to do that, as the person's own tools are.
 
 ## The pace
 
-`pace_minutes` is at least the project's `next_minutes` (a tick between two runs finds nothing new); the bootstrap
+`pace_minutes` is at least the project's `next_minutes` (while nobody pushes, a tick between two runs finds nothing new); the bootstrap
 checks it, the tick does not. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), ten questions a tick for a quiet project (the account's
 name, then `hive.py due`'s nine), one for a tick its orders pause, and a few more while a run goes and for each
@@ -320,7 +320,7 @@ GitHub notifies.
   running there: in WSL it often is not (`sudo service cron start`, or `systemd=true` under `[boot]` in
   `/etc/wsl.conf`), and `controller.sh set` and `install` say whether it is, on Linux.
   **Its minutes, away from the runs.** A run holds the merge window from its start until its writing is over (a few
-  minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start: with a pace equal
+  minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start, or as soon as a bee pushes: with a pace equal
   to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
   December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). So
   `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest runs of

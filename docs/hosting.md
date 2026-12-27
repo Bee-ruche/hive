@@ -1175,7 +1175,8 @@ one run at a time still holds, and a run that finds nothing new costs the projec
 with the page's caller, one more deployment of the page). While a run judges for hours, GitHub keeps one request of
 the group waiting and drops the older ones: nothing is lost, since each run reads everything afresh, and a run starts
 soon after a long one ends. A count the protocol keeps in runs then comes sooner: three failures of a candidate's own
-doing while the judge's machine works, which refuse it, may now come within an hour; six runs or more without an
+doing while the judge's machine works, which refuse it, may come within an hour, or within minutes when bees push one
+after the other ("The next run, asked for by the run", below); six runs or more without an
 answer close a deal, at no cost to its member, only over at least a day ("What holds over time" in
 `docs/protocol.md`). When GitHub
 drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
@@ -1212,8 +1213,9 @@ Its parts:
   outcome, never when a person cancelled it, on the published branch alone.
 - `permissions: actions: write`, given to that job alone. The run's job keeps what it had (`contents: write`,
   `actions: read`): no job of the run gains anything.
-- `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs. 0,
-  the input's default, asks for nothing, and so does a value outside those bounds (with a warning in the run's log).
+- `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs while
+  nobody pushes; a push starts the next one sooner (step 2, below). 0, the input's default, asks for nothing, and so
+  does a value outside those bounds (with a warning in the run's log).
 
 **When GitHub loses the machine that waits.** The wait is long, and GitHub may lose the hosted runner meanwhile
 (« The hosted runner lost communication with the server », or « GitHub Actions has encountered an internal error »):
@@ -1253,8 +1255,25 @@ The second:
    whose name holds ASCII letters, digits, `.`, `_`, `/` and `-` alone; and it reads this run's id. A branch named
    otherwise gets no next run, and a warning says so.
 2. It asks GitHub when this run's first job began (the run's jobs, `started_at`), and waits until `next_minutes` have
-   passed since then: runs start about every `next_minutes`, never sooner, and a run longer than that asks at once.
-   When the start cannot be read, it waits `next_minutes` from now; it never waits longer.
+   passed since then; a run longer than that asks at once. When the start cannot be read, it waits `next_minutes` from
+   now; it never waits longer. **A push ends the wait**, so that a bee's ask or its candidate waits a minute or two,
+   not a run's whole time (measured on 27 December 2026 on one bee's task, from the ask to the verdict: 41 minutes, of
+   which the hive worked one and a half in each of its two runs):
+   - every 30 seconds it asks GitHub which of the project's forks was pushed to last, and when (one GraphQL question,
+     `forks` ordered by `PUSHED_AT`, one of them; it is not counted with the runs' other questions). A push after this
+     run began ends the wait. The run may have read it already: that costs one run too many, never one too few. A fork
+     just made carries its parent's own last push, which costs one run at most;
+   - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
+     reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
+     alone: the hive pushes to `hive-state` at every run, which is no news;
+   - **two runs start 120 seconds apart at least**, whoever pushes and however often: any account may push to its own
+     fork each second, and gets one run every two minutes at most;
+   - **half of the hour's questions stay free.** GitHub answers a repository's runs so many questions an hour (1,000),
+     and a run asks some thirty. With less than half of them left (`rate_limit`, a question that is free), or when
+     GitHub does not say, a push waits for
+     `next_minutes`, as before, and the log says so;
+   - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
+     answered. A run whose start could not be read looks at nothing.
 3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
    schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
    counts for nothing), and asks for nothing if a run other than its own, on the same
@@ -1278,7 +1297,7 @@ The second:
 4. It asks for a run of the caller's workflow on the branch this run ran on (`POST
    repos/<owner>/<name>/actions/workflows/<file>/dispatches`).
 
-Each of those questions to GitHub is asked once more, 30 seconds later, if it fails; a failure that remains is
+Each of those questions to GitHub, but for the wait's, is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
 chain again). The step ends with 0 whatever happened, and each job has `continue-on-error`, so that a timeout, or the
 first step stopping the job, cannot turn the run red either: this job never fails a run.
@@ -1298,7 +1317,7 @@ What it can and cannot do:
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
   is at most `next_minutes`, which is why those stop at 180 (the job's own time is 210 minutes, under GitHub's six
   hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
-  that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new), and it counts against the
+  that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new, while nobody pushes), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
   hand and then cancels the waiting run: its four jobs are over, and cancelling ends the wait and frees the group
   for the run started by hand (not tried).
@@ -1308,7 +1327,7 @@ What it can and cannot do:
   next, and do no work.
 
 **Is the chain alive?** In the Actions tab, on the workflow's page ("Hive"), a run should start about every
-`next_minutes` (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
+`next_minutes`, or sooner after a push (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
 `workflow_dispatch` for the chain's). When they stop coming:
 
 1. Open the latest run, its job `next / next` (or `next / again`, where it ran), and its step: its last line that
@@ -1659,6 +1678,10 @@ on GitHub yet.
 
 - **The next run, asked for by the run, on GitHub** (written 2 December 2026; its step ran in the tests only, with
   bash and stand-ins for `gh` and `sleep`):
+  - that the job's token, which holds `actions: write` alone, may ask the wait's questions (the GraphQL one, the
+    repository's `activity`, `rate_limit`; written 27 December 2026; the first two were asked with a person's token, and
+    `activity` with none, on public projects): if GitHub refuses one, a push waits for `next_minutes`, and a warning in
+    each run's log says so;
   - that a `workflow_dispatch` made with the run's own token starts a run, as GitHub's documentation says, also from a
     called workflow's job, and with `actions: write` alone (no `contents: read`);
   - that the job's first step (added 2 December 2026), GitHub's compare API on the public `Bee-ruche/hive` with that

@@ -223,7 +223,8 @@ either.
 **What a fork's owner can bring about is never « could not be read »**. A fork counts as read once the hive has
 listed its branches and its fetch ended well (a branch that moved since the listing is read at the next run), or was
 stopped by the bound above, or failed while the fork's branches changed under it, or failed on branches that stood
-still, or ran out of its time three runs in a row (below), in a run where another fork's fetch ended well: the forks
+still, or ran out of its time three runs in a row, over half an hour at least (below), in a run where another fork's
+fetch ended well: the forks
 of one project live together on GitHub's side, and the hive's machine and network served that other fork, so what
 failed is the one fork. Such a fork holds nothing for the hive at that run. It counts as not read, at no cost to its
 member, when the hive could not list it, or when its fetch failed on branches that stood still in a run where no
@@ -231,7 +232,8 @@ other fetch ended well (all failed, or none was needed), however many runs found
 network or the hive's machine may be the cause. **A fetch that does not end within its time** is a verdict of its
 own: a large push, or a slow GitHub, which the hive cannot tell apart. It is not held against the fork's member at
 once (not read, at no cost), and the fork is fetched again at the next run with twice the time, up to 90 seconds
-for the fetch alone, whatever it pushed meanwhile. A fork found so three runs in a row, whatever it pushed
+for the fetch alone, whatever it pushed meanwhile. A fork found so three runs in a row, the last half an hour after
+the first at least (a push starts a run at once, and three within minutes would prove nothing), whatever it pushed
 meanwhile, the last with the whole of those 90 seconds, counts as read in a run where another fork's fetch ended
 well, and holds nothing for the hive at that run: the hive fetched it again at each run, the last time with the
 whole of those 90 seconds, while it served the other forks, so what is slow is what the fork holds, and a deal
@@ -1623,8 +1625,8 @@ cannot measure on the judge's data.
 
 ## What this version does not do yet
 
-- Deal more often than it judges (a light run of `plan` and `record` between two full runs), so that a worker
-  waits minutes, not up to an hour, for its first task.
+- Deal while it judges (a light run of `plan` and `record` beside a full one), so that a worker who asks during a long
+  judgement does not wait for its end: a push starts the next run within a minute or two, but one run at a time.
 - Judge in parallel (several candidates at once, then one confirming judgement), needed above a few thousand
   contributions a week.
 - Read only the forks that changed since the last run: it lists every fork it reads, and fetches again only those

@@ -229,8 +229,8 @@ and tells you when to come back. You never have to tell it when to look: when yo
 
 - **the launch**: four waits of 30 minutes at most (the judge check, the pause's pull request, the check once it is
   merged, the first run): most often under an hour, two at worst;
-- **a run of your project**: GitHub starts one about every 20 minutes (`next_minutes` in your `hive.yml`), and a run
-  judges each candidate within your judge's time;
+- **a run of your project**: one starts within a minute or two of a bee's push, and every 20 minutes while nobody
+  pushes (`next_minutes` in your `hive.yml`), and a run judges each candidate within your judge's time;
 - **your first bee's task**: half an hour to an hour and a half, its session waiting up to 90 minutes each time and
   looking every five minutes by itself;
 - **the controller**: a tick every 20 minutes or so (its pace), at the minutes of the line you installed; a publication

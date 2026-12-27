@@ -5,7 +5,9 @@
 # no file, of the project, of a candidate or of the hive, and run nothing but GitHub's API, with the project's own
 # token. The first step stops the job unless this workflow is at a full commit of its own repository's main branch, as the run's
 # and the page's jobs do (GitHub's answer is asked three times at most, and one that never comes is an error the job
-# says in its log and its summary). It waits until next_minutes have passed since this run began, then asks for a run of the caller's workflow, on the
+# says in its log and its summary). It waits until next_minutes have passed since this run began, or until somebody
+# pushed to a fork (or the owner's own bee to its branches) after it began, two minutes at the soonest: each half minute
+# it asks GitHub who pushed last. Then it asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
 # run of that workflow on that branch, made in the last six hours, already waits or runs (a run is made when GitHub
 # makes it, or last re-runs it: the later of created_at and run_started_at). A ghost is said, in the log and the
@@ -61,7 +63,7 @@ jobs:
             end 1
           fi
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on $REPOSITORY's main ($state): nothing runs" >&2; end 1; }
-      - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
+      - name: Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
         id: ask
         env:
           MINUTES: ${{ inputs.next_minutes }}
@@ -73,6 +75,7 @@ jobs:
           end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  # a deliberate end, said to the job "again"
           set +e  # every failure below is said in the log, and none fails the run
           export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
+          apart=120  # seconds between the starts of two runs, whoever pushes and however often
           say() { echo "next run: $*"; }
           warn() { echo "::warning::next run: $*"; }
           api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -98,9 +101,43 @@ jobs:
             pause=$(( MINUTES * 60 ))
           fi
           (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+          asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
+          time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+          pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say
+            local said newest own
+            said="$(timeout 20 gh api graphql -f "query=$asked" -f "owner=${REPOSITORY%/*}" -f "name=${REPOSITORY#*/}" --jq '.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount)"' 2> /dev/null)" || return 2
+            [[ "$said" =~ ^(-|$time)\ ([0-9]+)$ ]] || return 2
+            newest="${BASH_REMATCH[1]}" own="${BASH_REMATCH[2]}"
+            [[ ! "$newest" > "$started" ]] || return 0
+            [[ "$own" != 0 ]] || return 1
+            own="$(timeout 20 gh api "repos/$REPOSITORY/activity?per_page=100" --jq '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"' 2> /dev/null)" || return 2
+            [[ "$own" =~ ^(-|$time)$ ]] || return 2
+            [[ "$own" > "$started" ]]
+          }
+          room() {  # 0: half at least of the questions GitHub answers this repository's runs in an hour are left (this one is free)
+            local left
+            left="$(timeout 20 gh api rate_limit --jq '.resources.core | "\(.remaining) \(.limit)"' 2> /dev/null)" || return 1
+            [[ "$left" =~ ^([0-9]{1,9})\ ([1-9][0-9]{0,8})$ ]] && (( BASH_REMATCH[1] * 2 >= BASH_REMATCH[2] ))
+          }
           if (( pause > 0 )); then
-            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
-            sleep "$pause"
+            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (runs $apart seconds apart at least)"
+            over=$(( $(date -u +%s) + pause )) looks=0 unread=0
+            [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
+            while now="$(date -u +%s)"; (( over > now )); do
+              if (( looks >= 0 && now >= since + apart )); then
+                looks=$(( looks + 1 ))
+                pushed
+                case $? in
+                  0) if room; then say "somebody pushed after this run began: the next run does not wait"; break; fi
+                     say "somebody pushed after this run began, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
+                     looks=-1 ;;
+                  2) unread=$(( unread + 1 )) ;;
+                esac
+              fi
+              rest=$(( over - now ))
+              sleep $(( rest > 30 ? 30 : rest ))
+            done
+            (( unread == 0 )) || warn "GitHub did not say who pushed $unread time(s) of ${looks/-1/some}: a push then waits for the next look, or for the next run's time"
           fi
           listed=""  # the project's own runs alone: asked by the events its own runs have (a fork's pull request has none of them), and of its own repository
           for event in schedule workflow_dispatch push; do
@@ -163,7 +200,7 @@ jobs:
             end 1
           fi
           [[ "$state" == identical || "$state" == behind ]] || { echo "this workflow's commit $COMMIT is not on $REPOSITORY's main ($state): nothing runs" >&2; end 1; }
-      - name: Ask for the project's next run, next_minutes after this run began, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
+      - name: Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already waits or runs (GitHub's API alone; nothing fails the run)
         id: ask
         env:
           MINUTES: ${{ inputs.next_minutes }}
@@ -175,6 +212,7 @@ jobs:
           end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  # a deliberate end, said to the job "again"
           set +e  # every failure below is said in the log, and none fails the run
           export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
+          apart=120  # seconds between the starts of two runs, whoever pushes and however often
           say() { echo "next run: $*"; }
           warn() { echo "::warning::next run: $*"; }
           api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -200,9 +238,43 @@ jobs:
             pause=$(( MINUTES * 60 ))
           fi
           (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+          asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
+          time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+          pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say
+            local said newest own
+            said="$(timeout 20 gh api graphql -f "query=$asked" -f "owner=${REPOSITORY%/*}" -f "name=${REPOSITORY#*/}" --jq '.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount)"' 2> /dev/null)" || return 2
+            [[ "$said" =~ ^(-|$time)\ ([0-9]+)$ ]] || return 2
+            newest="${BASH_REMATCH[1]}" own="${BASH_REMATCH[2]}"
+            [[ ! "$newest" > "$started" ]] || return 0
+            [[ "$own" != 0 ]] || return 1
+            own="$(timeout 20 gh api "repos/$REPOSITORY/activity?per_page=100" --jq '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"' 2> /dev/null)" || return 2
+            [[ "$own" =~ ^(-|$time)$ ]] || return 2
+            [[ "$own" > "$started" ]]
+          }
+          room() {  # 0: half at least of the questions GitHub answers this repository's runs in an hour are left (this one is free)
+            local left
+            left="$(timeout 20 gh api rate_limit --jq '.resources.core | "\(.remaining) \(.limit)"' 2> /dev/null)" || return 1
+            [[ "$left" =~ ^([0-9]{1,9})\ ([1-9][0-9]{0,8})$ ]] && (( BASH_REMATCH[1] * 2 >= BASH_REMATCH[2] ))
+          }
           if (( pause > 0 )); then
-            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts at most every $MINUTES minutes"
-            sleep "$pause"
+            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (runs $apart seconds apart at least)"
+            over=$(( $(date -u +%s) + pause )) looks=0 unread=0
+            [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
+            while now="$(date -u +%s)"; (( over > now )); do
+              if (( looks >= 0 && now >= since + apart )); then
+                looks=$(( looks + 1 ))
+                pushed
+                case $? in
+                  0) if room; then say "somebody pushed after this run began: the next run does not wait"; break; fi
+                     say "somebody pushed after this run began, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
+                     looks=-1 ;;
+                  2) unread=$(( unread + 1 )) ;;
+                esac
+              fi
+              rest=$(( over - now ))
+              sleep $(( rest > 30 ? 30 : rest ))
+            done
+            (( unread == 0 )) || warn "GitHub did not say who pushed $unread time(s) of ${looks/-1/some}: a push then waits for the next look, or for the next run's time"
           fi
           listed=""  # the project's own runs alone: asked by the events its own runs have (a fork's pull request has none of them), and of its own repository
           for event in schedule workflow_dispatch push; do

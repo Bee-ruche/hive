@@ -3710,8 +3710,11 @@ DEMOTE_SPAN_HOURS = 1  # ... the strikes that demote span this many hours at lea
 # (discover). Three fetches begun anew, each with its whole time for a fork that holds a live deal or duty, while GitHub
 # and the network served other forks: past a large push GitHub had not packed yet, or a slow spell of one repository's;
 # the count the hive takes for « too often » elsewhere (DEMOTE_STRIKES); and at a run every 20 minutes (the example
-# caller's next_minutes) an hour, nine at its slowest (180), well within UNREAD_HOURS.
+# caller's next_minutes) an hour, nine at its slowest (180), well within UNREAD_HOURS. A push starts the next run at once
+# (next.yml), so three runs may come within minutes, which prove nothing of the kind: the last comes SLOW_MINUTES
+# after the first at least (slow_since).
 SLOW_RUNS = 3
+SLOW_MINUTES = 30
 STALE_DAYS = 7  # what the state remembers of a fork nothing was found of for this many days is let go (forks_pruned)
 COSTLY_KEPT_MOST = 5000  # the most forks the state remembers as costly
 ASKING_DAYS = 2  # for how long an ask left standing reads its fork early (fork_tier): then it is read as any other
@@ -3781,7 +3784,8 @@ def costly_entry(old, digest, why, instant, strike=True):
     « slow », one that did not end within its time; « cut », a fork whose new tips could not be read within the whole
     of FORK_READ_SECONDS; « ok », a fork read whole that was found costly lately. « times »: how many runs in a row
     found it so (on the same branches, but for « slow », which counts its runs whatever its branches: fetch_seconds); «
-    next »: when it is tried again, 2, 4, 8... hours on, RECHECK_MOST_HOURS at most; « strikes »: the instants it was
+    next »: when it is tried again, 2, 4, 8... hours on, RECHECK_MOST_HOURS at most (a « slow » one is tried at every run:
+    there it is two hours after the first of the runs in a row that found it so, slow_since); « strikes »: the instants it was
     found costly within STRIKES_HOURS, whatever its branches (`strike`: this run adds one), which read it last once
     they are DEMOTE_STRIKES (fork_tier, costly_skipped). A push changes the digest, never the strikes. What may be
     GitHub's doing (a doubt, a fetch that failed or ran out of time) is struck only once a run tells it from GitHub's
@@ -3792,8 +3796,15 @@ def costly_entry(old, digest, why, instant, strike=True):
     else:
         times = old["times"] + 1 if old and old["heads"] == digest and old["why"] == why else 1
     times = min(times, COSTLY_TIMES_MOST)
-    return {"heads": digest, "why": why, "times": times, "next": iso(instant + dt.timedelta(hours=min(2 ** times, RECHECK_MOST_HOURS))),
-            "strikes": strikes[-STRIKES_KEPT:]}
+    again = old["next"] if why == "slow" and times > 1 else iso(instant + dt.timedelta(hours=min(2 ** times, RECHECK_MOST_HOURS)))
+    return {"heads": digest, "why": why, "times": times, "next": again, "strikes": strikes[-STRIKES_KEPT:]}
+
+
+def slow_since(entry):
+    """When the first of the runs in a row that found a fork slow was, from what the state keeps of it (costly_entry): two
+    hours before its « next », which the later runs keep. (An entry a hive older than this one wrote says a later
+    instant, by a day at most: the fork is then not read for longer, at no cost.)"""
+    return parse_iso(entry["next"]) - dt.timedelta(hours=2)
 
 
 def read_whole_entry(old, digest, instant):
@@ -3998,7 +4009,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     its member, when the hive could not list it, or when its fetch failed on branches that stood still in a run where
     no other fetch ended well, however many runs found it so before (then GitHub or the network may be the cause), or
     when its fetch did not end within its time (« slow »: a large push, or a slow GitHub, which the hive cannot tell
-    apart; fetched again at the next run with twice the time, fetch_seconds). A fork found slow SLOW_RUNS runs in a row,
+    apart; fetched again at the next run with twice the time, fetch_seconds). A fork found slow SLOW_RUNS runs in a row, over SLOW_MINUTES at least,
     whatever it pushed meanwhile, the last with the whole of FETCH_SECONDS, counts as read in a run where another
     fork's fetch ended well, holding nothing at that run: the hive fetched it again at each run, the last time with
     the whole of FETCH_SECONDS, while it served the others, so what is slow is what the fork holds.
@@ -4303,7 +4314,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             duty_forks[fork["repo_id"]] = whole
     most, held = max(FETCH_WEIGHTS * limits["history_bytes"], FETCH_FLOOR), packs_weight(repo)
     stood, fetched = [], 0  # the forks whose fetch failed on branches that stood still; how many fetches ended well
-    stalled = []  # the forks found slow SLOW_RUNS runs in a row, the last of them with the whole of FETCH_SECONDS
+    stalled = []  # the forks found slow SLOW_RUNS runs in a row, over SLOW_MINUTES at least, the last with the whole of FETCH_SECONDS
     pending = []  # (fork, account, why): what is struck only in a run that tells it from GitHub's doing (healthy, below)
     listed_well, fetched_well, fetched_badly, read_whole = set(), set(), set(), set()  # (the forks whose listing, or fetch, ended well or
     # not; those read whole)
@@ -4537,14 +4548,14 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 # at no cost), and the fork is fetched again at the next run with twice the time (fetch_seconds). It
                 # counts toward being read last only once the fetch had the whole of FETCH_SECONDS to itself, and once a
                 # run tells it from GitHub's doing (healthy, below). Found so SLOW_RUNS runs in a row (its « times »,
-                # whatever it pushed meanwhile), the last with the whole of FETCH_SECONDS, it counts as read in a run
-                # where another fork's fetch ended well (below).
+                # whatever it pushed meanwhile), SLOW_MINUTES apart at least from the first to the last, and the last with
+                # the whole of FETCH_SECONDS, it counts as read in a run where another fork's fetch ended well (below).
                 log("discovery: one fork's fetch did not end within its time; it is fetched again at the next run, with more")
                 fetched_badly.add(key)
                 costly[key] = costly_entry(entry, digest, "slow", instant, strike=False)
                 if seconds >= FETCH_SECONDS:
                     pending.append((key, account, "slow"))
-                    if costly[key]["times"] >= SLOW_RUNS:
+                    if costly[key]["times"] >= SLOW_RUNS and instant - slow_since(costly[key]) >= dt.timedelta(minutes=SLOW_MINUTES):
                         stalled.append((fork, member, holds))
                 continue
             except Unfetched:
@@ -4712,7 +4723,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # failed is that fork, its owner's doing, and it counts as read, holding nothing for the hive at this run. In a
     # run where no fetch ended well, the hive cannot tell the fork from GitHub or the network: it is not read, at no
     # cost to its member, however many runs found it so before (a « doubt » is never turned into « read »). The same
-    # holds of a fork found slow SLOW_RUNS runs in a row, the last with the whole of FETCH_SECONDS: in a run where
+    # holds of a fork found slow SLOW_RUNS runs in a row, over SLOW_MINUTES at least, the last with the whole of FETCH_SECONDS: in a run where
     # another fork's fetch ended well, what is slow is what it holds, and it counts as read (it stays « slow », and is
     # fetched again at the next run).
     if fetched:
@@ -4722,7 +4733,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             costly[str(fork["repo_id"])]["why"] = "failed"
             read_as(fork, member, holds, True)
         if stalled:
-            log(f"discovery: {len(stalled)} fork(s) found slow {SLOW_RUNS} runs in a row, the last with the whole of {FETCH_SECONDS} s "
+            log(f"discovery: {len(stalled)} fork(s) found slow {SLOW_RUNS} runs in a row, over {SLOW_MINUTES} minutes at least, the last with the whole of {FETCH_SECONDS} s "
                 "while another's fetch ended well, count as read, holding nothing")
         for fork, member, holds in stalled:
             read_as(fork, member, holds, True)
