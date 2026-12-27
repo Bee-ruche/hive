@@ -310,7 +310,7 @@ Then:
   yourself before you answer.
 
 **How long each wait lasts: the code's own cadences.** Say the figure of the wait at hand, read in this project's files
-where they hold it, and that nothing is asked of the person meanwhile (« les 40 à 60 prochaines minutes ne vous
+where they hold it, and that nothing is asked of the person meanwhile (« les 10 à 15 prochaines minutes ne vous
 demandent rien »):
 
 - **The launch** (`launch.sh`): four waits of 30 minutes at most (the judge check on `<published>`, the pause's pull
@@ -326,13 +326,13 @@ demandent rien »):
   after its push; half an hour to an hour and a half in all, and each of the bee's two waits 90 minutes at most in its
   own session, which looks every five minutes by itself.
 - **The controller** (section 11): one tick every `pace_minutes` (its config), at the minutes of the scheduler's
-  entry the person installed (`crontab -l` shows them, `controller.sh show` the last ticks): with a pace of 20, three
-  ticks an hour, at minutes `controller.sh set` chose between the project's runs (where it could not read them, from
-  minute 0: :00, :20 and :40 of this machine's clock). Each tick does one step of each item and waits for nothing: an
+  entry the person installed (`crontab -l` shows them, `controller.sh show` the last ticks): with a pace of 5, twelve
+  ticks an hour from minute 0; with a longer one, at minutes `controller.sh set` chose between the project's runs (where
+  it could not read them, from minute 0 of this machine's clock). Each tick does one step of each item and waits for nothing: an
   acceptance is checked, reviewed and its publication's pull request opened at the first tick that sees it, merged at
   a later one once its check is green and no run writes, then `<published>` is brought into `<branch>` at the next
-  ones: two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20), one or two more
-  for that last step. A cut is opened at one tick and merged at a later one; a change of the orders
+  ones: two or three ticks from the acceptance to its publication (10 to 15 minutes at a pace of 5, 40 to 60 at a pace of 20,
+  and the pull request's check, where it lasts longer than a tick), one or two more for that last step. A cut is opened at one tick and merged at a later one; a change of the orders
   the person merged is read at the next tick. A session the tick wakes lasts 45 minutes at most. **A tick may be spent
   on the controller itself**: when the hive advises a new commit whose `controller-tick.sh` is not the one that ran,
   that tick takes the new commit into its clone and acts on nothing (`WAIT tick`), and the next tick acts; so the next
@@ -2018,10 +2018,10 @@ install it.
    When that commit holds no `controller-tick.sh`, stop here: the hive does not advise its controller yet, and every
    tick would say `CANNOT advised`; tell the architect, and do the rest once it does. **`install` writes the config
    itself** where none is yet (the founder's decision of 20 December 2026: one command): the project, gh by its whole
-   path, Docker's bounds 2, 2g and 3, a pace of 20 minutes, the `os-scheduler` mode, a tick's time of 900 seconds (the
+   path, Docker's bounds 2, 2g and 3, a pace of 5 minutes, the `os-scheduler` mode, a tick's time of 900 seconds (the
    image's first build takes minutes) and a machine id it draws; the account that publishes is the person's to name,
    `account=<their login>` in the command, and any other value of step 1 they chose differently goes there too as
-   `<key>=<value>` (`pace_minutes` the project's `next_minutes`, or the nearest above it that divides 60 for cron; the
+   `<key>=<value>` (`pace_minutes`, 5 unless they want fewer ticks, a number that divides 60 for cron; the
    Docker bounds they gave). Say each value with its reason in one line before they run it; never write the file
    yourself. **`install`: one command, one yes.** Under cron (Linux, WSL, macOS), the config written, its rules checked,
    minutes chosen away from the project's runs, the schedule's entry written with the digest, the AI's sign-in checked as

@@ -23267,8 +23267,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("A session the tick wakes lasts 45 minutes at most", guide)
         self.assertIn("half-way between the project's runs", self.flat("tools/hive/controller.sh"))
         for said in ("**How long each wait lasts: the code's own cadences.**", "at minutes `controller.sh set` chose between the project's runs",
-                     "two or three ticks from the acceptance to its publication (40 to 60 minutes at a pace of 20)",
-                     "« les 40 à 60 prochaines minutes ne vous demandent rien »"):
+                     "two or three ticks from the acceptance to its publication (10 to 15 minutes at a pace of 5, 40 to 60 at a pace of 20, ",
+                     "« les 10 à 15 prochaines minutes ne vous demandent rien »"):
             self.assertIn(said, guide)
         self.assertIn("### How long each wait lasts", self.read("docs/architect.md"))
         # Working folders, offered; the session still starts outside the clone.
@@ -41405,10 +41405,25 @@ print("{}")
         self.assertEqual([name for name in os.listdir(self.dir) if name.startswith(".tick.")], [], "no folder of a tick left, whatever it ended on")
         self.assertFalse((self.dir / "bee-ruche__toy.busy").exists())
 
+    def fails_begun(self, minutes):
+        """The first of the failed ticks counted, set back that long (0: left as it is)."""
+        if minutes:
+            place = self.dir / "bee-ruche__toy.fails"
+            count, first, *told = place.read_text().split(" ")
+            place.write_text(" ".join((count, str(int(first) - 60 * minutes), *told)))
+
+    def test_failed_ticks_wake_the_session_after_half_an_hour_of_them_and_not_before(self):
+        for minutes, expected in ((0, 2), (0, 2), (0, 2), (25, 2), (6, 2), (0, 10)):
+            code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"}, keep_fails=True)
+            self.assertEqual(code, expected, (minutes, out, err, self.file("fails")))
+            self.fails_begun(minutes)
+
     def test_three_failed_ticks_in_a_row_wake_the_session_once(self):
-        for expected in (2, 2, 10, 10):
+        # (three at least, and half an hour at least since the first: at a pace of five minutes, not after ten)
+        for expected, minutes in ((2, 0), (2, 40), (10, 0), (10, 0)):
             code, out, err = self.tick(more={"FAKE_DOCKER_DOWN": "1"}, keep_fails=True)
             self.assertEqual(code, expected, (out, err, self.file("out")))
+            self.fails_begun(minutes)
         lines = self.file("out").splitlines()
         self.assertRegex(lines[0], r"\ADUE tick key=tick:[0-9]{9,11} failed=4: ")
         self.assertTrue(lines[1].startswith("CANNOT docker"), lines)
@@ -41429,9 +41444,10 @@ print("{}")
             with self.subTest(queue=queue, lines=lines):
                 for suffix in ("fails", "told-new", "told-new.reading"):
                     (self.dir / f"bee-ruche__toy.{suffix}").unlink(missing_ok=True)
-                for woken in (2, 2, 10):
+                for woken, minutes in ((2, 40), (2, 0), (10, 0)):
                     code, out, err = self.tick(more=down, keep_fails=True)
                     self.assertEqual(code, woken, (out, err, self.file("out")))
+                    self.fails_begun(minutes)
                 key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
                 (self.dir / f"bee-ruche__toy.{queue}").write_text(lines.format(key=key))
                 for _ in range(2):
@@ -42198,6 +42214,7 @@ print("{}")
     def test_three_ticks_in_a_row_with_no_room_on_docker_wake_the_session(self):
         for n in (1, 2):
             self.assertEqual(self.tick(more={"FAKE_RUNNING": "3"}, keep_fails=True)[0], 11, n)
+        self.fails_begun(40)
         code, out, err = self.tick(more={"FAKE_RUNNING": "3"}, keep_fails=True)
         self.assertEqual(code, 10, (out, err))
         self.assertTrue(self.file("out").startswith("DUE tick key=tick:"), self.file("out"))
@@ -47981,7 +47998,7 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn(f"private_check={check}\n", self.file("conf"))
         self.assertEqual((self.dir / "bee-ruche__toy.check-confirmed").read_text().strip(), hashlib.sha256(check.read_bytes()).hexdigest())
         before = out.split("== install")[0]
-        for shown in ("1. the config", "   - pace_minutes=20", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
+        for shown in ("1. the config", "   - pace_minutes=5", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
                       "the whole of " + str(check), "3. your crontab:", "   - */20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00",
                       f"   + */30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest <digest> --path {self.bin}",
                       "4. then the check's self-test: on the accepted commit cccccccccccc"):
@@ -48079,7 +48096,7 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn("   (none yet: a first one, written whole)", out)
         conf = self.file("conf")
         for line in ("project=Bee-ruche/toy", "account=architect", f"gh={self.bin / 'gh'}", "docker_cpus=2", "docker_memory=2g",
-                     "docker_max_containers=3", "pace_minutes=20", "mode=os-scheduler", "tick_timeout=900", f"private_check={check}"):
+                     "docker_max_containers=3", "pace_minutes=5", "mode=os-scheduler", "tick_timeout=900", f"private_check={check}"):
             self.assertIn(line + "\n", conf)
         self.assertRegex(conf, r"(?m)^machine_id=[0-9a-f]{32}$")
         self.assertFalse((self.dir / "bee-ruche__toy.conf.previous").exists(), "no config before it: none kept")

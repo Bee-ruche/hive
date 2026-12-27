@@ -187,7 +187,7 @@ BUSY_MINUTES=150  # above the longest tick (twice tick_timeout, two hours at mos
 BUSY_STILL_MINUTES=5  # a tick touches its busy mark each minute: one untouched this long, its owner gone, is a dead tick's
 WAKE=0 TOLD_LINE="" RETRIED=""  # (three failed ticks in a row wake the session once: beat; RETRIED: the keys a retry took out at this tick's fold)
 PAUSED=no PUBLISH=yes ORDERS_REFUSED="" CHECKED="" UNTOLD=""  # (the orders as the container read them; the private check's word)
-FAILS_TO_WAKE=3
+FAILS_TO_WAKE=3 FAILS_WAKE_SECONDS=1800  # (and half an hour at least since the first: at a pace of 5 minutes, three are ten minutes of a busy Docker)
 
 cleanup() {
   [ -z "$TICK_CONTAINER" ] || { docker kill "$TICK_CONTAINER" > /dev/null 2>&1; docker rm -f "$TICK_CONTAINER" > /dev/null 2>&1; }
@@ -968,7 +968,7 @@ refuse() {  # refuse WHAT HINT: the tick's own CANNOT line, in the .out the sess
 }
 
 beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal (one line added; a megabyte, then the one before kept as .1);
-  # and the failed ticks counted: the third in a row puts DUE tick first in the .out and wakes the session (WAKE), once, until
+  # and the failed ticks counted: the third in a row, or the first past half an hour of them (FAILS_WAKE_SECONDS), puts DUE tick first in the .out and wakes the session (WAKE), once, until
   # the session tells its key (--told tick:<the first failure's time> in .args, or its line still in the queue, .told-new)
   # or a tick ends well
   local at due_lines cannot_lines count=0 first told="" queue
@@ -994,7 +994,7 @@ beat() {  # beat CODE [KIND]: the heartbeat (one line, replaced) and the journal
         esac
       done
       printf '%s %s %s\n' "$count" "$first" "$told" | put "$notes.fails"
-      if [ "$count" -ge "$FAILS_TO_WAKE" ] && [ "$told" != told ]; then
+      if [ "$count" -ge "$FAILS_TO_WAKE" ] && [ $(($(date +%s) - first)) -ge "$FAILS_WAKE_SECONDS" ] && [ "$told" != told ]; then
         { printf 'DUE tick key=tick:%s failed=%s: the last %s ticks failed or waited on Docker (the CANNOT and WAIT lines say why): tell the person\n' "$first" "$count" "$count"
           cat "$notes.out" 2>/dev/null; } > "$notes.out.wake" && put "$notes.out" < "$notes.out.wake"; rm -f "$notes.out.wake"
         WAKE=1

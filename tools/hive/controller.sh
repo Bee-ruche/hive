@@ -177,7 +177,7 @@ quiet_minute() {
 # cron_entry CONF DIGEST: the schedule's cron entry for this machine (docs/controller.md, "The schedule"), made once for
 # set, digest and install from the config CONF. In the os-scheduler mode, under cron (Linux, WSL, macOS): its time fields
 # from the config's pace, its minutes half-way between the project's runs where their latest starts can be read
-# (run_minutes: a tick while a run goes only waits for it, and a pace equal to next_minutes keeps it there), else from
+# (run_minutes: a tick while a run goes only waits for it, and a pace the project's runs keep too stays there), else from
 # minute 0; --path for the folders of docker and of the AI that cron's short PATH lacks, HIVE_IN_WSL=yes in WSL (the
 # cutter's script refuses WSL's bash otherwise). Sets CRON_LINE (none where CRON_NONE says why: mode, system or pace),
 # CRON_ODD (the folders a cron line reads otherwise: the line then written by hand), CRON_MINUTES (its minutes said, where
@@ -319,7 +319,7 @@ put_config() {
 }
 
 # first_config FILE: a first config, where install finds none, of the values the architect's guide advises (section 11,
-# step 1): the project, gh by its whole path here, Docker's bounds 2, 2g and 3, the pace of the example's runs (20), the
+# step 1): the project, gh by its whole path here, Docker's bounds 2, 2g and 3, a pace of 5 minutes, the
 # os-scheduler mode, a tick's time of 900 seconds (the image's first build), and a machine id drawn now; the account that
 # publishes is the person's to name (account=<login>, among install's changes: never guessed), and each change given
 # after it replaces its value. What the tick's rules refuse, they say, after the yes, and nothing is kept.
@@ -332,7 +332,7 @@ first_config() {
   id="$(od -An -N16 -tx1 /dev/urandom 2> /dev/null | tr -d ' \n')"
   [[ "$id" =~ ^[0-9a-f]{32}$ ]] || stop "a machine id could not be drawn (/dev/urandom)"
   printf '%s\n' "project=$project" "account=" "gh=$found_gh" "docker_cpus=2" "docker_memory=2g" "docker_max_containers=3" \
-    "pace_minutes=20" "mode=os-scheduler" "tick_timeout=900" "machine_id=$id" > "$1" || stop "the new config could not be written"
+    "pace_minutes=5" "mode=os-scheduler" "tick_timeout=900" "machine_id=$id" > "$1" || stop "the new config could not be written"
 }
 
 # ai_signed_in LINE: whether the AI the config names (or claude) is signed in as cron runs the entry LINE: with cron's

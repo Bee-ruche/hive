@@ -233,8 +233,8 @@ and tells you when to come back. You never have to tell it when to look: when yo
   pushes (`next_minutes` in your `hive.yml`), and a run judges each candidate within your judge's time;
 - **your first bee's task**: half an hour to an hour and a half, its session waiting up to 90 minutes each time and
   looking every five minutes by itself;
-- **the controller**: a tick every 20 minutes or so (its pace), at the minutes of the line you installed; a publication
-  takes two or three ticks after the judge's acceptance (40 to 60 minutes), then one or two more to copy it onto the
+- **the controller**: a tick every 5 minutes or so (its pace), at the minutes of the line you installed; a publication
+  takes two or three ticks after the judge's acceptance (10 to 15 minutes, or its check's time where that is longer), then one or two more to copy it onto the
   hive's branch, all with nothing from you; a tick may be spent updating the controller itself, when the hive has just
   advised a new one, and then what comes next comes one tick later;
 - **the opening**: it counts from the next run, about 20 minutes after your merge.
@@ -637,7 +637,7 @@ itself and tells you the rest.
 Once your first run has worked, your AI installs your project's controller with you ([controller.md](controller.md);
 its guide, section 11): from then on the project moves on without your prompting it. What it is, in short:
 
-- **A tick, on your machine**, every `pace_minutes` (20 to 30 minutes for most projects), run by your scheduler. It
+- **A tick, on your machine**, every `pace_minutes` (5 minutes for most projects), run by your scheduler. It
   reads what is due on your project and wakes your AI only when there is something to do; a quiet tick costs no model
   call where your machine has a headless AI. That AI is Claude Code, whatever assistant you talk to: the session and
   its roles run `claude -p` ("Which assistants fit", above). Each tick does one step of each thing due and waits for

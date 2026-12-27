@@ -65,7 +65,7 @@ bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --pri
 It shows first, and writes nothing and runs no program before the yes (the AI's `--help`, asked to see that it runs as the
 controller calls it, is run after it, before anything is written): the config as it will be (the file there, or, where
 none is yet, a first one it writes itself of the advised values: the project, gh by its whole path, Docker's bounds 2,
-2g and 3, a pace of 20, the `os-scheduler` mode, a tick's time of 900 seconds and a machine id it draws, with the
+2g and 3, a pace of 5 minutes, the `os-scheduler` mode, a tick's time of 900 seconds and a machine id it draws, with the
 account that publishes named in the command, `account=<login>`, never guessed; then any `<key>=<value>`
 given after the project, as `set` takes them, and the check `--private-check` names), the project's part of the private
 check, which runs on their machine, the cron entry it puts in place of the project's earlier one (the person's other lines
@@ -137,8 +137,8 @@ tick ran for that long: `rm -r ~/.hive/controller/<owner>__<name>.busy`. Each ti
 
 1. The config and the private check, read once, their digest held to `--digest`, and the config held to its keys.
 2. This machine: `gh` (the config's, with its config folder) answers as the config's account; Docker answers within 30
-   seconds and runs fewer containers than the config allows (else `WAIT docker`, which counts toward the three ticks in
-   a row that wake the person, as a failure does). No variable of the caller's that would send `gh` to another host,
+   seconds and runs fewer containers than the config allows (else `WAIT docker`, which counts, as a failure does,
+   toward the ticks in a row that wake the person: three at least, over half an hour at least). No variable of the caller's that would send `gh` to another host,
    give it another account or trace it is kept (`GH_HOST`, `GH_REPO`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_DEBUG`, CA bundles,
    key logs): the account is the one the config's `gh_config_dir` holds. Nor any of git's; Docker is this machine's own
    (`DOCKER_HOST` local, no `DOCKER_CONTEXT` or `DOCKER_CONFIG`, and the current context's endpoint a local socket or pipe).
@@ -234,11 +234,12 @@ trusted not to do that, as the person's own tools are.
 
 ## The pace
 
-`pace_minutes` is at least the project's `next_minutes` (while nobody pushes, a tick between two runs finds nothing new); the bootstrap
-checks it, the tick does not. The tick asks
+`pace_minutes` is 5 for most projects. Each step of a publication waits for the next tick (its pull request opened, then
+merged once its check is green, then the hive's branch brought up to date), and a bee's push starts a run within a
+minute or two, so that at a pace of 20 a publication waited most of an hour for ticks alone. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), ten questions a tick for a quiet project (the account's
 name, then `hive.py due`'s nine), one for a tick its orders pause, and a few more while a run goes and for each
-publication open, so the pace is bounded by the runs, not by GitHub. The session is woken only on
+publication open, so some 130 an hour at that pace: GitHub does not bound it. The session is woken only on
 10, so a quiet tick costs no model call in the `os-scheduler` mode.
 
 ## The schedule
@@ -322,7 +323,8 @@ GitHub notifies.
   **Its minutes, away from the runs.** A run holds the merge window from its start until its writing is over (a few
   minutes for a run that finds nothing new), and asks for the next run `next_minutes` after its start, or as soon as a bee pushes: with a pace equal
   to `next_minutes`, a tick that falls in a run falls in the next one too, and only waits (a simulated trial of 18
-  December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). So
+  December 2026: minutes 0, 20 and 40 against runs that began at 0 and 20 held a publication back about an hour). At a pace
+  of 5 the next tick is out of it, and the minutes stay from 0. At a longer one,
   `controller.sh` asks GitHub once, with the config's `gh` (20 seconds at most), when the project's latest runs of
   `hive.yml` began (one page of GitHub's list, a hundred at most), takes those minutes on this machine's clock, and
   writes the entry's minutes half-way across the widest stretch between them (6 minutes at least), saying so in one
