@@ -41459,8 +41459,9 @@ print("{}")
         queue = self.dir / "bee-ruche__toy.told-new"
         for suffix in ("fails", "told-new", "told-new.reading"):
             (self.dir / f"bee-ruche__toy.{suffix}").unlink(missing_ok=True)
-        for woken in (2, 2, 10):
+        for woken, minutes in ((2, 40), (2, 0), (10, 0)):
             self.assertEqual(self.tick(more=down, keep_fails=True)[0], woken)
+            self.fails_begun(minutes)
         key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
         for lines, expected, why in ((f"told {key}\n", 2, "told"), (f"retry {key}\n", 10, "the person's retry after a tick read it told"),
                                      (("no line of its shape " * 3 + "\n") * 1200 + f"told {key}\n", 2, "told again, past 64 KiB of other lines")):
@@ -41476,9 +41477,10 @@ print("{}")
         # (a tick that folds the queue and fails after it, due ending in error here: the key told is in .args; the person's
         # retry, folded by such a tick, takes it out, and the session is woken again though an earlier tick read it told)
         crash = {"FAKE_DUE_CODE": "1"}
-        for woken in (2, 2, 10):
+        for woken, minutes in ((2, 40), (2, 0), (10, 0)):
             code, out, err = self.tick(more=crash, keep_fails=True)
             self.assertEqual(code, woken, (out, err, self.file("out")))
+            self.fails_begun(minutes)
         key = re.search(r"key=(tick:[0-9]+)", self.file("out").splitlines()[0]).group(1)
         (self.dir / "bee-ruche__toy.told-new").write_text(f"told {key}\n")
         self.assertEqual(self.tick(more=crash, keep_fails=True)[0], 2, "told, and folded into .args")
@@ -47998,7 +48000,7 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn(f"private_check={check}\n", self.file("conf"))
         self.assertEqual((self.dir / "bee-ruche__toy.check-confirmed").read_text().strip(), hashlib.sha256(check.read_bytes()).hexdigest())
         before = out.split("== install")[0]
-        for shown in ("1. the config", "   - pace_minutes=5", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
+        for shown in ("1. the config", "   - pace_minutes=20", "   + pace_minutes=30", f"   + private_check={check}", "2. its private check:",
                       "the whole of " + str(check), "3. your crontab:", "   - */20 * * * * bash ~/old/controller-run.sh bee-ruche/TOY --digest 00",
                       f"   + */30 * * * * bash {os.path.realpath(self.tmp)}/controller-run.sh {self.P} --digest <digest> --path {self.bin}",
                       "4. then the check's self-test: on the accepted commit cccccccccccc"):
