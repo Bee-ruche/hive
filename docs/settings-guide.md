@@ -337,7 +337,7 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **Default:** `[]`. No preset sets it.
 - **How the bootstrap chooses it:** no rule; the architect's guide writes the figures the project keeps.
 - **When to change it:** When the plug-in gives a new figure the project wants to keep: bring the plug-in to the hive's branch first.
-- **What changing it risks:** Settings that name a figure the plug-in at the hive's tip does not make yet have deals refused for a figure the judge never gives.
+- **What changing it risks:** Settings that name a figure the plug-in at the hive's tip does not make yet have deals refused for a figure the judge never gives. Of a relay project the hive also keeps, listed or not, the four figures its next judgements are given back ([relay-judge.md](relay-judge.md), "The tip's recorded total").
 - **Where it is explained:** [common-judge.md](common-judge.md), "Exact figures" and "Changing the judge while deals run"; [reference-judge.md](reference-judge.md), "For the base".
 
 ### `judge.confirm`

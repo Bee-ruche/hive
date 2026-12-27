@@ -7521,6 +7521,114 @@ class TestDealing(Base):
                     self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "c" * 40, "c" * 40, question=True), expected)
                 self.assertEqual(logged.getvalue(), said)
 
+    def test_the_relay_kinds_call_gives_its_judge_what_earlier_judgements_counted(self):
+        """The relay kind's call hands its judge the totals it is given (--recorded KEY:BYTES), for a candidate and for the
+        tip judged as one, never for the tip against itself; given none, its command is as before. Where the judge held
+        the tip to less than it weighed in this judgement, the call says both in the run's log."""
+        judge = hive.judge_of("/registry", {"kind": "relay", "timeout_seconds": 900}, None)
+        figures = {"total_bytes": 90, "tip_total_bytes": 100, "tip_measured_bytes": 100, "weighed_from": 18, "tip_weighed_from": 17}
+        line = ("judge: the tip weighs 100 bytes in this judgement and was counted at 80 before, from the same build and data: "
+                + "c" * 40 + " for toy-0001 is compared with 80 (docs/relay-judge.md, \"The tip's recorded total\")\n")
+        given = ["--recorded", "17:80", "--recorded", "19:7"]
+        for commit, named, recorded, held, passed in (("c" * 40, {}, {17: 80, 19: 7}, 80, given), ("c" * 40, {}, {17: 100}, 100, ["--recorded", "17:100"]),
+                                                      ("t" * 40, {"question": True}, {17: 80, 19: 7}, 100, given), ("t" * 40, {}, {17: 80}, 100, []),
+                                                      ("c" * 40, {}, {}, 100, []), ("c" * 40, {}, None, 100, [])):
+            with self.subTest(commit=commit, recorded=recorded, **named), tempfile.TemporaryDirectory() as folder:
+                base, commands, report = Path(folder) / "base", [], {**figures, "tip_total_bytes": held}
+                base.mkdir()
+
+                def ran(command, timeout):
+                    commands.append(command)
+                    (base.parent / "relay.json").write_text(json.dumps({"code": 0, **report}))
+                    return subprocess.CompletedProcess(command, 0, "", "")
+
+                logged = io.StringIO()
+                with mock.patch.object(hive, "judge_process", side_effect=ran), contextlib.redirect_stderr(logged):
+                    self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "t" * 40, commit, recorded=recorded, **named),
+                                     {"code": 0, "report": report})
+                (command,) = commands
+                self.assertEqual(command[command.index("--recorded"):] if passed else [w for w in command if w.startswith("--recorded")], passed)
+                self.assertEqual("--tip-itself" in command, commit == "t" * 40 and not named)
+                self.assertEqual(logged.getvalue(), line if held < 100 else "")
+        self.assertEqual([kind for kind in hive.JUDGES if getattr(hive.judge_of("/registry", {"kind": kind, "timeout_seconds": 900}, None), "takes_recorded", False)],
+                         ["relay"], "what the judging step reads before it gives any (judging)")
+
+    def test_what_earlier_judgements_counted_is_read_of_the_judges_figures_alone_and_bounded(self):
+        """recorded_totals: the least total of each key, the tip's in every line that keeps figures, a candidate's where it
+        was accepted (or measured again); nothing of a line that has no key, or whose figures are not whole numbers above
+        zero; the latest said RECORDED_MOST, no more."""
+        tip = lambda key, total: {"tip_weighed_from": key, "tip_measured_bytes": total}  # noqa: E731
+        own = lambda key, total: {"weighed_from": key, "total_bytes": total}  # noqa: E731
+        lines = [{"type": "verdict", "result": "accepted", "report": {**tip(1, 100), **own(2, 90)}},
+                 {"type": "verdict", "result": "refused", "reason": "goal_not_met", "report": {**tip(2, 95), **own(3, 94)}},
+                 {"type": "rebaseline", "answer": "passing", "report": {**tip(1, 99), **own(4, 88)}},
+                 {"type": "verdict", "result": "refused", "reason": "judge_refused"},
+                 {"type": "verdict", "result": "accepted", "report": {"total_bytes": 80, "tip_total_bytes": 90}},
+                 {"type": "error", "report": tip(5, 1)}, {"type": "verdict", "result": "accepted", "report": [1]},
+                 *({"type": "verdict", "result": "accepted", "report": tip(*wrong)} for wrong in ((6, 0), (0, 6), (6, -1), (6, 1.5), (6.0, 5), (True, 5), (6, "5"), (6, None)))]
+        self.assertEqual(hive.recorded_totals(lines), {2: 90, 1: 99, 4: 88})
+        self.assertEqual(hive.recorded_totals([]), {})
+        self.assertEqual(hive.recorded_totals(lines, [{"code": 0, "report": {**tip(4, 88), **own(7, 85)}}, {"code": 1, "report": {}}, {"code": 2}]),
+                         {2: 90, 1: 99, 4: 88, 7: 85}, "and of this run's own answers")
+        many = [{"type": "verdict", "result": "accepted", "report": {**tip(1000, 50), **own(n, n)}} for n in range(1, 3 * hive.RECORDED_MOST)]
+        kept = hive.recorded_totals(many)
+        self.assertEqual((len(kept), kept[1000], min(kept)), (hive.RECORDED_MOST, 50, 2 * hive.RECORDED_MOST + 1), "the latest, the tip's own among them")
+        # old acceptances measured again after the tip's: they stand where they were accepted, before the tip's total
+        many = [{"type": "verdict", "result": "accepted", "commit": f"{n:040x}", "report": {**tip(n, 60), **own(n + 1, 50)}} for n in range(1, 101)]
+        again = [{"type": "rebaseline", "answer": "passing", "commit": f"{n:040x}", "report": {**tip(n + 1000, 60), **own(n + 1001, 49)}} for n in range(1, 81)]
+        kept = hive.recorded_totals(many + again)
+        self.assertEqual((len(kept), kept[101]), (hive.RECORDED_MOST, 50), "the present tip's own, last accepted")
+        again += [{"type": "rebaseline", "answer": "passing", "commit": f"{100:040x}", "report": {**tip(1100, 60), **own(1101, 48)}}]
+        self.assertEqual(hive.recorded_totals(many + again + again[:80])[1101], 48, "and under the judge that measured it again")
+
+    def test_a_tip_that_weighs_more_than_when_it_was_counted_gives_the_next_candidate_nothing(self):
+        """The whole way of a recorded total: the judge says what each side weighed and what it was counted from; the ledger
+        keeps it, though the project lists none of it; the next run's judging gives it back, with this run's own answers,
+        to a judge that takes it. A tip that measures more by then is no gain for whoever is only below that."""
+        proved = {"kind": "metric", "name": "gain_total_bytes", "min": 0.0001, "and": [{"name": "sure_total_bytes", "min": 1}]}
+        self.w.set_config({"judge": {"kind": "relay", "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
+        self.w.tasks_file.write_text("".join(json.dumps({"id": f"toy-000{n}", "title": "Fewer bytes", "files": ["src/"], "goal": proved}) + "\n" for n in (1, 2, 3)))
+        weighs, given = {}, []  # (what the tip weighs in this run; what each judgement was given)
+        relay = hive.judge_of(str(self.w.registry), {"kind": "relay", "timeout_seconds": 900}, None)
+
+        def judged(command, timeout):
+            """The relay judge's program, as its call starts it: what each side weighs is in this run (the tip) or in the file
+            the candidate brings; what it is counted from, in its files; and rule 5, on what the call gives."""
+            base, candidate = ({path.name: path.read_bytes() for path in (Path(command[command.index(word) + 1]) / "src").iterdir()} for word in ("--tip", "--candidate"))
+            recorded = {int(key): int(total) for key, total in (command[n + 1].split(":") for n, word in enumerate(command) if word == "--recorded")}
+            given.append(recorded)
+            own, theirs = (int(hashlib.sha256(repr(sorted(files.items())).encode()).hexdigest()[:12], 16) for files in (base, candidate))
+            (total,) = (int(text[5:-2]) for name, text in candidate.items() if base.get(name) != text)
+            held = min(weighs["tip"], recorded.get(own, weighs["tip"]))
+            Path(command[command.index("--json") + 1]).write_text(json.dumps(
+                {"code": 0, "total_bytes": total, "tip_total_bytes": held, "gain_total_bytes": 1 - total / held, "sure_total_bytes": int(total < held),
+                 "tip_measured_bytes": weighs["tip"], "weighed_from": theirs, "tip_weighed_from": own}))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        def run(day, tip, *candidates, judge=relay):
+            weighs["tip"] = tip
+            with self.at("12:00:00", day), mock.patch.object(hive, "judge_process", side_effect=judged):
+                for minute, (fork, task, total) in enumerate(candidates):
+                    dealt = self.w.deal(fork, task, at=f"2026-11-{day}T11:{minute:02d}:00Z")
+                    fork.fresh(f"hive/submit/{task}-{day}").submit(task, path=f"src/{task[-1]}.c", content=f"int n{total};\n", deal=dealt)
+                return [(o["login"], o["result"], o.get("reason")) for o in self.w.run(judge)]
+
+        # in one run: the tip weighs 1000, then what alice's 900 made of it weighs 1000 too. bob's 950 takes nothing off 900
+        self.assertEqual(run("12", 1000, (self.alice, "toy-0001", 900), (self.bob, "toy-0002", 950)),
+                         [("alice", "accepted", None), ("bob", "refused", "goal_not_met")])
+        # the next day, from the ledger: it weighs 990, and 950 still takes nothing off 900
+        self.assertEqual(run("13", 990, (self.bob, "toy-0003", 950)), [("bob", "refused", "goal_not_met")])
+        self.assertEqual(run("14", 990, (self.alice, "toy-0002", 899)), [("alice", "accepted", None)], "below what it was counted at: progress")
+        reports = [line["report"] for line in self.lines("verdict")]
+        first, second = reports[0]["tip_weighed_from"], reports[0]["weighed_from"]
+        self.assertEqual([(r["total_bytes"], r["tip_measured_bytes"], r["tip_weighed_from"], r["sure_total_bytes"]) for r in reports],
+                         [(900, 1000, first, 1), (950, 1000, second, 0), (950, 990, second, 0), (899, 990, second, 1)], "kept, though the project lists no total")
+        self.assertEqual(given[:2], [{}, {first: 1000, second: 900}], "a ledger that holds none gives none; then this run's own answers")
+        self.assertEqual([totals[second] for totals in given[2:]], [900, 900])
+        # a judge that takes none (an older pin's) is given none
+        plain = lambda base, candidate, task, tip, commit: {"code": 1, "report": {}}  # noqa: E731
+        self.assertEqual(run("15", 990, (self.bob, "toy-0003", 1), judge=plain), [("bob", "refused", "judge_refused")])
+
     def test_over_many_draws_a_kept_preference_gives_a_task_its_member_could_be_dealt_anyway_and_moves_nobodys_turn(self):
         """The invariant of the dealing, held over many keys on tasks that share files, differ in tier, are closed or
         held: whatever the asks prefer, each member dealt is dealt a task of `mine` (the tasks it could be dealt
@@ -21293,6 +21401,8 @@ class TestTheTipAsACandidate(Base):
                                       ("SUSPECT_KINDS", ("source",), {"common"}), ("PROOF", "proven_", {"common"}),
                                       ("the_common_judge", hive.the_relay_judge, {"common"}), ("RELAY_FIGURES", ("total_bytes",), {"relay"}),
                                       ("TIP_RETRIED_MOST", 9, {"relay"}), ("the_relay_judge", hive.the_proof_judge, {"relay"}),
+                                      ("kept_figures", hive.exact_values, {"relay"}), ("RELAY_KEPT", ("total_bytes",), {"relay"}),
+                                      ("recorded_totals", hive.exact_values, {"relay"}), ("RECORDED_MOST", 9, {"relay"}),
                                       ("the_reference_judge", hive.the_proof_judge, {"reference"}),
                                       ("the_proof_judge", hive.the_reference_judge, {"proof"}),
                                       ("number", hive.exact_values, set(digests)), ("TIP_FAULT", "base", set(digests)),

@@ -6454,6 +6454,13 @@ def clean_report(report, metrics):
     return {name: report[name] for name in metrics if number(report.get(name))}
 
 
+def kept_figures(judge):
+    """The names of the figures the hive keeps of a judgement under these judge settings: judge.metrics, and, of the relay
+    kind, those the next judgements are given back (RELAY_KEPT)."""
+    more = RELAY_KEPT if judge.get("kind") == "relay" else ()
+    return [*judge["metrics"], *(name for name in more if name not in judge["metrics"])]
+
+
 def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, started=(), versions=None):
     """Goes through the plan's candidates (one per task at most: its holder's), oldest deal first, on a tip that
     moves with each acceptance, and returns (outcomes, tip). verdict_of(entry, task, tip, tree, commit) gives the
@@ -6736,10 +6743,10 @@ class Judges:
 
     def metrics(self):
         """Every figure a version of this run keeps (the write step reads the judging step's answers with them)."""
-        names = list(self.config["judge"]["metrics"])
+        names = kept_figures(self.config["judge"])
         for version in older_judges(self.ledger, self.plan, self.config, self.tasks) if self.current and self.ledger is not None else ():
             read = self.settings_of(version)
-            names += [name for name in (read[0]["judge"]["metrics"] if read else ()) if name not in names]
+            names += [name for name in (kept_figures(read[0]["judge"]) if read else ()) if name not in names]
         return names
 
 
@@ -6793,6 +6800,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             except (HiveError, OSError) as error:
                 log(f"{label}: judge version {version['id']}: its files cannot be put in the trees ({error})")
                 return dict(stale)
+        if getattr(function, "takes_recorded", False):  # (the relay kind's call; an older pin's, which knows none, is given none)
+            named = {**named, "recorded": recorded_totals(judges.ledger.events if judges.ledger is not None else (), verdicts.values())}
         folder = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir))
         try:
             answer = judge_trees(repo, function, folder, tip, tree, task, commit, settings.get("history", history), base=base, read=read, **named)  # (the trees written, judged, the folder removed)
@@ -6803,7 +6812,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             answer = {"code": 2}
         code = answer.get("code") if isinstance(answer, dict) else 2
         code = code if code in (0, 1) and type(code) is int else 2
-        said = {"code": code, "report": clean_report(answer.get("report") if isinstance(answer, dict) else None, settings["metrics"])}
+        said = {"code": code, "report": clean_report(answer.get("report") if isinstance(answer, dict) else None, kept_figures(settings))}
         if code == 2 and isinstance(answer, dict) and answer.get("fault") == TIP_FAULT:
             said["fault"] = TIP_FAULT  # (on a failure to judge alone, and in that one spelling: never kept with an answer)
         return said
@@ -6961,7 +6970,7 @@ def rebaseline_lines(due, answers, judge_settings, current, run, instant):
         answer = answers.get(item["commit"]) if isinstance(answers, dict) else None
         if not (isinstance(answer, dict) and answer.get("code") in (0, 1, 2) and type(answer.get("code")) is int):
             continue
-        report = clean_report(answer.get("report"), judge_settings["metrics"])
+        report = clean_report(answer.get("report"), kept_figures(judge_settings))
         word = {0: "passing", 1: "failing"}.get(answer["code"], "unknown")
         short = sorted({c["name"] for c in judge_settings["require"] if not requirement_met(c, report)}) if word == "passing" else []
         lines.append({"type": "rebaseline", "at": iso(instant), "run": run, "commit": item["commit"], "parent": item["parent"],
@@ -8451,8 +8460,36 @@ def the_reference_judge(registry_root, settings, workdir):
 
 
 RELAY_FIGURES = ("total_bytes", "tip_total_bytes", "gain_total_bytes", "sure_total_bytes", "message_bytes", "program_bytes",
-                 "encode_seconds", "decode_seconds", "encode_memory_kb", "decode_memory_kb", "builds", "runs", "tip_retried")
+                 "encode_seconds", "decode_seconds", "encode_memory_kb", "decode_memory_kb", "builds", "runs", "tip_retried",
+                 "tip_measured_bytes", "weighed_from", "tip_weighed_from")
+# Those the hive keeps of every relay judgement, whatever the project lists (kept_figures): what each side weighed and what
+# it was counted from, as the judge says them. The next judgements are given them back (recorded_totals).
+RELAY_KEPT = ("total_bytes", "weighed_from", "tip_measured_bytes", "tip_weighed_from")
+RECORDED_MOST = 64  # the most recorded totals a judgement is given, those of the latest judgements
 TIP_RETRIED_MOST = 4  # the most steps of the tip's one relay judgement runs once more: its build, its two encodings and its decoding
+
+
+def recorded_totals(lines, answers=()):
+    """What earlier relay judgements counted, for the next ones: {what a total was counted from (the judge's key: weighed_from,
+    tip_weighed_from): the least total counted from it}, RECORDED_MOST at most, those of the latest judgements. `lines`: the
+    ledger's, of which are read the verdicts and the acceptances measured again (which stand where the acceptance does:
+    measuring old ones again puts none before the present tip's): the tip's own total in each (tip_measured_bytes), and the
+    candidate's (total_bytes) where it was accepted; `answers`: this run's, of the judge, a candidate's where it is correct.
+    They are the judge's own figures, nothing a candidate, a task or a fork says; a line written before the judge said what
+    it counted from gives none. Only the judge can tell which one is the present tip's: it compares the key it works out
+    now, so a total of another build, other data, another judge or another toolchain is given and not used."""
+    least, latest, landed = {}, {}, {}
+    for n, line in enumerate([e for e in lines if e.get("type") in ("verdict", "rebaseline")] + [a for a in answers if isinstance(a, dict)]):
+        report, commit = line.get("report") if isinstance(line.get("report"), dict) else {}, str(line.get("commit"))
+        if line.get("result") == "accepted":
+            landed[commit] = n
+        place = landed.get(commit, 0) if line.get("type") == "rebaseline" else n
+        accepted = line.get("result") == "accepted" or line.get("answer") == "passing" or line.get("code") == 0
+        for own, key, total in ((0, "tip_weighed_from", "tip_measured_bytes"), *([(1, "weighed_from", "total_bytes")] if accepted else [])):
+            key, total = report.get(key), report.get(total)
+            if type(key) is int and type(total) is int and 0 < key < 10 ** 15 and 0 < total < 10 ** 12:
+                least[key], latest[key] = min(total, least.get(key, total)), max((place, own), latest.get(key, (0, 0)))
+    return {key: least[key] for key in sorted(least, key=latest.get)[-RECORDED_MOST:]}
 
 
 def relay_judge(registry_root, workdir=None, timeout=3600):
@@ -8464,19 +8501,26 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
     tip's and the same at each of its runs). The tip against itself is asked with --tip-itself; the tip judged as a
     candidate (`question`) is a candidate's whole judgement, as for the second kind.
 
+    `recorded` (recorded_totals), which the run's judging step gives and no other caller does: what earlier judgements
+    counted. The judge holds the tip to the least counted from the same build and data (--recorded); where that is less
+    than what the tip weighs in this judgement, the run's log says both.
+
     A step of the tip's that the judge ran once more (tip_retried, in the report it wrote, whatever its answer) is
     said in the run's log by this call, in its own words: the judge's own line about it stays in the output this
     call does not show. The judge's output is not read for it: it can hold what the programs judged wrote."""
     judge_py = Path(registry_root) / "tools/judge/relay.py"
 
-    def run(base, candidate, task, tip, commit, question=False):
+    def run(base, candidate, task, tip, commit, question=False, recorded=None):
         out = Path(base).parent / "relay.json"
         command = [sys.executable, str(judge_py), "--tip", str(base), "--budget", str(max(1, timeout - REFERENCE_MARGIN)), "--json", str(out)]
         for path in task.get("files") or ():
             command += ["--task-file", str(path)]
         if workdir:
             command += ["--workdir", str(workdir)]
-        command += ["--tip-itself"] if commit == tip and not question else ["--candidate", str(candidate)]
+        if commit == tip and not question:
+            command += ["--tip-itself"]
+        else:
+            command += ["--candidate", str(candidate)] + [word for key, total in (recorded or {}).items() for word in ("--recorded", f"{key}:{total}")]
         try:
             out.unlink()  # never an earlier judgement's report
         except OSError:
@@ -8491,6 +8535,10 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
         # the judge's own word and its exit status must agree: anything else is a failure to judge
         code = ran.returncode if isinstance(report, dict) and ran.returncode in (0, 1) and report.get("code") == ran.returncode else 2
         said = {"code": code, "report": {name: report[name] for name in RELAY_FIGURES if code == 0 and number(report.get(name))}}
+        weighs, held = said["report"].get("tip_measured_bytes"), said["report"].get("tip_total_bytes")
+        if weighs is not None and held is not None and held < weighs:
+            log(f"judge: the tip weighs {weighs} bytes in this judgement and was counted at {held} before, from the same build and data: "
+                f"{commit} for {task['id']} is compared with {held} (docs/relay-judge.md, \"The tip's recorded total\")")
         # The judge's own word that its failure is the tip's doing: in the report it wrote, which agrees with its exit status.
         if code == 2 and ran.returncode == 2 and isinstance(report, dict) and report.get("code") == 2 and report.get("fault") == TIP_FAULT:
             said["fault"] = TIP_FAULT
@@ -8500,6 +8548,7 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
                 f"{commit} for {task['id']} (docs/relay-judge.md, \"When the tip is at fault\")")
         return said
 
+    run.takes_recorded = True  # (what the judging step reads of a judge's function before it gives it any: judging)
     return run
 
 
@@ -10738,7 +10787,7 @@ def judge_identity(registry_root, config):
 JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN", "JUDGE_STOP_SECONDS", "clean_report")
 KIND_READERS = {"common": ("the_common_judge", "judge_figures", "exact_values", "figure_key", "SUSPECT_KINDS", "EXACT_PREFIXES", "PROOF"),
                 "reference": ("the_reference_judge",),
-                "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST"),
+                "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST", "kept_figures", "RELAY_KEPT", "recorded_totals", "RECORDED_MOST"),
                 "proof": ("the_proof_judge",),
                 "tests": ("the_tests_judge", "TESTS_FIGURES")}
 # What the kinds' calls, judge_process, the readers above and the judging step's own reading of an answer (judging: ask)
@@ -16876,7 +16925,8 @@ NOISE_TIMES = 2  # a floor proposed for a measured gain: this many times the lar
 NOISE_STEP = 1e-4  # ... rounded up to a ten-thousandth
 VALUES_SHOWN = 5  # how many of the judgements' values a line quotes
 COUNTED_GAINS = ("gain_instructions_",)  # the common judge's gains on an instruction count (judge_figures: its report's « instructions »)
-EXACT_FIGURES = {"relay": ("total_bytes", "message_bytes", "program_bytes", "tip_total_bytes", "gain_total_bytes")}  # counted, never timed
+EXACT_FIGURES = {"relay": ("total_bytes", "message_bytes", "program_bytes", "tip_total_bytes", "tip_measured_bytes", "gain_total_bytes",
+                           "weighed_from", "tip_weighed_from")}  # counted, never timed
 # The words a variable of the environment's name holds when it is a credential: none reaches the judge's processes.
 PLUGIN_HERE = ("the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine, with what that "
                "process can reach (your home folder included), as it does on the run's machine; the units and builds run in its containers. "
