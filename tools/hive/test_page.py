@@ -447,6 +447,20 @@ class TestFigures(Case):
         self.assertIsNone(self.summary(files)["measures"]["time_to_answer_seconds"])
         self.assertIn("2 waiting now, the oldest for 5 h", files["index.html"])
         self.assertRegex(files["index.html"], r"Time to an answer</div><div class=\"value\">n/a<")
+        self.assertNotIn("no room to judge", files["index.html"], "a feed that says nothing of the judge's room")
+        # The candidates the last run never began, for lack of time or of judgements (the feed's no_room): one clause more.
+        said = feed({"toy-0005": "dealt", "toy-0006": "dealt", "toy-0007": "dealt"}, deals=deals)
+        room = {"left": 3, "limit": "judging_seconds", "since": "2026-11-12T09:00:00Z", "last": "2026-11-12T11:00:00Z", "runs": 2}
+        self.put("feed.json", {**said, "no_room": room})
+        files = self.make()
+        self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600, "no_room": 3})
+        self.assertIn("2 waiting now, the oldest for 5 h; the last run had no room to judge 3<", files["index.html"])
+        for odd in (*test_hive.NO_ROOM_ODD, {"limit": "run", "minutes": 100}):  # (the last: a run that left none and answered late)
+            self.put("feed.json", {**said, "no_room": {**room, **odd}})
+            files = self.make()
+            self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600}, odd)
+        self.put("feed.json", {**said, "deals": {}, "no_room": room})
+        self.assertIsNone(self.summary(self.make())["measures"]["waiting"], "none waits any more")
 
     def test_stats_json_is_compared_never_believed(self):
         self.assertEqual(self.summary(self.make())["stats_json"], "absent")

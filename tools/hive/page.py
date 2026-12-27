@@ -856,7 +856,9 @@ def read_waiting(folder, now):
     """{count, oldest_seconds} for the dealt candidates the judge has not answered yet (the feed's deals whose
     candidate is true; the age is measured from the deal's `at`), or None when there is none. A deal dated after
     the instant the page is made for is not counted, as a ledger line dated after it is not. (How the tasks stand
-    is the feed's own count: the feed is the hive's latest, and says nothing of an earlier instant.)"""
+    is the feed's own count: the feed is the hive's latest, and says nothing of an earlier instant.) And « no_room »,
+    where the feed says it: how many the last run never began to judge, for lack of time or of judgements (hive.no_room_of;
+    nothing for a run that left none and answered late)."""
     feed = read_json(folder, "feed.json")
     deals = feed.get("deals") if isinstance(feed, dict) else None
     if not isinstance(deals, dict):
@@ -868,7 +870,10 @@ def read_waiting(folder, now):
         since = instant_of(deal.get("at"))
         if since is not None and since <= now and matching(deal.get("task"), TASK_ID, TASK_ID_MAX) and instant_of(deal.get("until")) is not None:
             ages.append(int((now - since).total_seconds()))
-    return {"count": len(ages), "oldest_seconds": max(ages)} if ages else None
+    if not ages:
+        return None
+    room = hive.no_room_of(feed, now)
+    return {"count": len(ages), "oldest_seconds": max(ages), **({"no_room": room["left"]} if room and "left" in room else {})}
 
 
 def read_base(folder):
@@ -1926,7 +1931,8 @@ def render_html(data, title, repo_url, join):
     folds.append(fold("measures", "Three measures", f"yield {percent(measures['yield'])}", el("div", [
         tile("Yield", percent(measures["yield"]), f"{totals['accepted']} accepted of {totals['judged']} judged"),
         tile("Time to an answer", "n/a", "the ledger records when a candidate was answered, not when it was pushed"
-             + (f"; {waiting['count']} waiting now, the oldest for {duration(waiting['oldest_seconds'])}" if waiting else "")),
+             + (f"; {waiting['count']} waiting now, the oldest for {duration(waiting['oldest_seconds'])}" if waiting else "")
+             + (f"; the last run had no room to judge {waiting['no_room']:,}" if waiting and "no_room" in waiting else "")),
         tile("Judge runs per integration", "n/a" if runs is None else f"{runs:.1f}",
              f"runs of the judge: {totals['judge_runs']}; {totals['judge_answers']} ended in a candidate's answer, "
              f"{totals['judge_runs'] - totals['judge_answers']} did not; integrations: {integrations}"),
