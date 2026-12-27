@@ -63,9 +63,9 @@ jobs:
           else echo "no such run: everything runs"; fi
 
   # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
-  # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at
-  # 6fb536e): each class of tools/hive/test_hive.py in exactly
-  # one shard, by its measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
+  # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at 6fb536e;
+  # on GitHub's runners 11 and 19, uneven, at 27997fb): each class of tools/hive/test_hive.py in exactly one shard, by its
+  # measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
     needs: already
@@ -486,27 +486,39 @@ jobs:
         include:
           # (Intel: on 27 December 2026 four jobs of six that asked for an Apple silicon machine, macos-latest, got none in 15 minutes
           # and failed; an Intel one came within the minute. The same bash 3.2 and BSD tools, and four processors for three.)
+          # (Each system's classes are shared between its jobs by the seconds each run prints at its end, four at a time, at 27997fb:
+          # macOS, 5,975 in one job of 26 minutes; test_hive.py's TestTheShards holds that each job of a system leaves none out.)
           - os: macos-15-intel
             shell: bash
             jobs: "4"
-            part: ""
+            part: ", part 1"
+            classes: TestTheControllerRun TestTheLaunch TestTheCutterSteps TestTheControllerTable
+          - os: macos-15-intel
+            shell: bash
+            jobs: "4"
+            part: ", part 2"
             classes: >-
-              TestTheControllerRun TestTheLaunch TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable
-              TestTheBound TestTheRolesUnderCodex TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
-          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes,
-          # by the seconds each run prints: 5,500 and 4,500 at 31df0c3, four at a time)
+              TestTheControllerTick TestThePublishStep TestTheRoles TestTheRolesUnderCodex TestTheControllerTool TestTheSettings TestTheTickAsksWithGh
+              TestTheControllerStep TestTheRevert TestTheBound TestThePreflight
+          # (Windows starts programs much more slowly: 10,000 seconds or so, in two jobs of 24 and 31 minutes; three share them now. One
+          # machine of GitHub's may be twice as fast as the next: the same class took 2,077 seconds in one run and 3,628 in another.)
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 1"
-            classes: TestTheControllerRun TestTheLaunch
+            classes: TestTheControllerRun TestTheControllerTool
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 2"
+            classes: TestTheLaunch TestTheControllerTick TestTheTickAsksWithGh
+          - os: windows-latest
+            shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+            jobs: "4"
+            part: ", part 3"
             classes: >-
-              TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
-              TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
+              TestThePublishStep TestTheRoles TestTheCutterSteps TestTheRolesUnderCodex TestTheSettings TestTheControllerStep TestTheRevert
+              TestThePreflight TestTheBound TestTheControllerTable
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:

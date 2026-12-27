@@ -52328,29 +52328,34 @@ sys.exit(4)
 
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
-# of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
-# container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
+# of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds as GitHub's runners
+# took them at 27997fb, two shards of four processes each, as the end of each job prints them: copy both when they drift; a
 # class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
 # the same tests run in n processes side by side (side_by_side), for each test keeps to folders and processes of its own.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestAForkThatCopiedTheProjectsBranches": 2, "TestAJudgeWithNoRoom": 31, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2,
-    "TestApply": 33, "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
-    "TestGuardians": 105, "TestHostileData": 3, "TestIgnoreList": 5, "TestIntegration": 68, "TestJudgeVersions": 21, "TestMarkers": 2,
-    "TestMembers": 6, "TestProbes": 24, "TestProjectSettings": 6, "TestPromise": 16, "TestPublishCut": 29, "TestReleases": 10, "TestSecondReview": 88,
-    "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 4, "TestSignalsInTheRun": 5, "TestStructure": 64, "TestTheAgreementCore": 2,
-    "TestTheBaseCoversAMemberThatGaveItsDealBack": 1, "TestTheBaseCoversItsMembers": 35, "TestTheBootstrap": 1, "TestTheBound": 13,
-    "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 185, "TestTheControllerStep": 4, "TestTheControllerTick": 236, "TestTheControllerTool": 25, "TestTheCutCommand": 2,
-    "TestTheCutterSteps": 52, "TestTheCuttersGuideProposal": 2, "TestTheCuttersState": 2, "TestTheDiskThatKeepsNamesTogether": 1,
-    "TestTheDoctor": 228, "TestTheDoctorAndTheMembers": 73, "TestTheDoctorAndTheNeeds": 3, "TestTheDutyCommand": 2, "TestTheDutyHandOver": 1,
-    "TestTheHandOver": 6, "TestTheHandOverCheck": 9, "TestTheHealthCommand": 9, "TestTheHiveThatJudged": 4, "TestTheHivesBranchIsNotTheDefaultOne": 3,
-    "TestTheLaunch": 70, "TestTheMachineCheck": 1, "TestTheMeasure": 32, "TestTheNamesADiskHolds": 4, "TestTheNeedsCommand": 1,
-    "TestTheNeedsFetch": 1, "TestTheNeedsInTheLocalBee": 3, "TestTheNeedsInTheWorkerCommands": 4, "TestTheNextDealAfterAProbesAnswer": 22,
-    "TestTheNextRunWorkflow": 21, "TestTheNextRunWorkflowWithJq": 21, "TestTheOutline": 1, "TestTheOwnerAsItsOwnBee": 5, "TestThePrivateCheck": 58,
-    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 65, "TestTheRolesUnderCodex": 20, "TestTheProofOfCodexTools": 60, "TestTheSettings": 14,
-    "TestTheSignal": 65, "TestTheStepsAsTheWorkflowRunsThem": 2, "TestTheTallyCommand": 1, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 6,
-    "TestTheTickAsksWithGh": 80, "TestTheTipAsACandidate": 21, "TestTheTrustedWorker": 1, "TestTheWatchdog": 11, "TestTheWatchdogOnDuesOwnLines": 1,
-    "TestTheWorkersClone": 11, "TestThreeLevelsOfTrust": 21, "TestTwoProjectsInOneHive": 17, "TestVolunteerSide": 87, "TestWhatIsDue": 59,
-    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 63, "TestWhatTheRunsRememberOfTheForks": 21,
+    "TestACopyOfTheHive": 6, "TestAForkThatCopiedTheProjectsBranches": 4, "TestAJudgeWithNoRoom": 104, "TestAProbesAnswerIsNoRuling": 5,
+    "TestASlowGitHub": 7, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 6, "TestApply": 86, "TestByInvitation": 3, "TestCuts": 71, "TestDealing": 313,
+    "TestDuties": 30, "TestFirstReview": 54, "TestGivingADealBack": 10, "TestGuardians": 146, "TestHostileData": 9, "TestIgnoreList": 11,
+    "TestIntegration": 176, "TestJudgeVersions": 58, "TestMarkers": 3, "TestMembers": 10, "TestProbes": 54, "TestProjectSettings": 16, "TestPromise": 27,
+    "TestPublishCut": 58, "TestReleases": 19, "TestSecondReview": 272, "TestSignallingCommands": 8, "TestSignalsHeldByTheSteps": 13,
+    "TestSignalsInTheRun": 15, "TestStructure": 201, "TestTheAgreementCore": 5, "TestTheArchitectsGuide": 1,
+    "TestTheBaseCoversAMemberThatGaveItsDealBack": 2, "TestTheBaseCoversItsMembers": 76, "TestTheBootstrap": 3, "TestTheBound": 13,
+    "TestTheCommonJudgesProcess": 7, "TestTheControllerRun": 594, "TestTheControllerStep": 14, "TestTheControllerTick": 367, "TestTheControllerTool": 96,
+    "TestTheCutCheckCommand": 1, "TestTheCutCommand": 8, "TestTheCutterSteps": 96, "TestTheCuttersGuide": 1, "TestTheCuttersGuideProposal": 4,
+    "TestTheCuttersState": 5, "TestTheDiskThatKeepsNamesTogether": 3, "TestTheDoctor": 782, "TestTheDoctorAndTheMembers": 282, "TestTheDoctorAndTheNeeds": 9,
+    "TestTheDutyCommand": 6, "TestTheDutyHandOver": 2, "TestTheEstimateLine": 4, "TestTheHandOver": 20, "TestTheHandOverCheck": 24,
+    "TestTheHandOverWrittenSafely": 1, "TestTheHealthCommand": 25, "TestTheHiveThatJudged": 12, "TestTheHivesBranchIsNotTheDefaultOne": 6,
+    "TestTheJudgeCheckExample": 2, "TestTheLaunch": 327, "TestTheMachineCheck": 1, "TestTheMeasure": 64, "TestTheMergeScript": 8,
+    "TestTheNamesADiskHolds": 9, "TestTheNeedsCommand": 1, "TestTheNeedsFetch": 7, "TestTheNeedsInTheLocalBee": 7, "TestTheNeedsInTheWorkerCommands": 11,
+    "TestTheNextDealAfterAProbesAnswer": 59, "TestTheNextRunWorkflow": 49, "TestTheNextRunWorkflowWithJq": 58, "TestTheOutline": 2,
+    "TestTheOwnerAsItsOwnBee": 19, "TestTheOwnerOfAProjectOpenToAnyAccount": 15, "TestTheOwnersCommandsOnAnOpenProject": 7, "TestThePreflight": 2,
+    "TestThePrivateCheck": 148, "TestTheProjectHoldsItsSettingsAndItsState": 14, "TestTheProofOfCodexTools": 48, "TestThePublishStep": 175,
+    "TestTheRehearsal": 154, "TestTheRevert": 12, "TestTheRoles": 161, "TestTheRolesUnderCodex": 92, "TestTheRoutineMerge": 53, "TestTheSettings": 47,
+    "TestTheSettingsList": 1, "TestTheShards": 1, "TestTheSignal": 14, "TestTheStepsAsTheWorkflowRunsThem": 5, "TestTheTallyCommand": 2,
+    "TestTheTallyGivesTheTipsFigures": 8, "TestTheTestsJudgeCheckExample": 1, "TestTheTick": 10, "TestTheTickAsksWithGh": 84, "TestTheTipAsACandidate": 45,
+    "TestTheToolsNames": 1, "TestTheTrustedWorker": 2, "TestTheWaitForetold": 2, "TestTheWatchdog": 29, "TestTheWatchdogOnDuesOwnLines": 5,
+    "TestTheWorkersClone": 36, "TestThreeLevelsOfTrust": 63, "TestTwoProjectsInOneHive": 45, "TestVolunteerSide": 271, "TestWhatIsDue": 362,
+    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 143, "TestWhatTheRunsRememberOfTheForks": 81,
 }
 SHARD_UNKNOWN = 5.0
 
@@ -52959,6 +52964,20 @@ class TestTheShards(unittest.TestCase):
         workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
         self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
+
+    def test_the_jobs_of_the_persons_machines_leave_no_class_out(self):
+        """tests.yml's job « machines »: the jobs of one system hold its classes once each, and the two systems the same ones."""
+        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        held = {}
+        for system, folded, line in re.findall(r"^          - os: (\S+)\n(?:            .*\n)*?            classes: (?:>-\n((?:              .*\n)+)|(.+)\n)", workflow, re.M):
+            held.setdefault(system, []).append((folded or line).split())
+        self.assertEqual({system: len(jobs) for system, jobs in held.items()}, {"macos-15-intel": 2, "windows-latest": 3})
+        self.assertEqual(workflow.count("          - os: "), 5, "every job read")
+        classes = [sorted(name for job in jobs for name in job) for jobs in held.values()]
+        self.assertEqual(classes[0], classes[1], "the same classes on the two systems")
+        self.assertEqual(classes[0], sorted(set(classes[0])), "each once")
+        self.assertEqual(len(classes[0]), 15, "a class more or less is written here too")
+        self.assertLessEqual(set(classes[0]), set(test_classes()))
 
     def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):
         """tests.yml's job « already »: on main alone, and every job either saves the judges' images there, and never waits on
