@@ -139,7 +139,8 @@ such an offer.
     The rest of their PATH is taken as theirs and trusted, except a folder in your session's folder or below
     `~/.hive`, which the launcher refuses.
   - Docker starts the hive's containers there: the hive's tool, its network gate, and the project's sandbox.
-  - The first time, it builds two images, which takes several minutes, about a gigabyte of disk, and the network.
+  - The first time, it builds two images, which takes several minutes, about three gigabytes of disk with what Docker keeps of
+    a build, and the network.
   - The project's image is built on their machine from the project's own `bee/sandbox/Dockerfile`, with network
     access, before the sandbox: its build steps are the project's code too, and they reach the internet and their local network (their
     router, the other machines there, Docker's other containers), and may reach services listening on their own
@@ -157,7 +158,7 @@ such an offer.
     sandbox, with no network and nothing of their machine but the clone, the project's needs (read-only) and, for a
     proof project, the hive's check of a proof file (read-only).
   - The launcher is new. It is tested against a stand-in for Docker; since 30 November 2026 it has run end to end on
-    Windows, not yet on macOS or Linux: they are among its first users.
+    Windows; on macOS its first steps and its sandbox alone, on Linux not yet: they are among its first users.
   - Docker Desktop's licence terms are theirs to check, as their provider's are.
 - **One worker per account:** if a scheduled worker of theirs already works for the hive on this project, they need
   nothing more, and two workers would share the one task their account is dealt: then they say so, and you stop.
@@ -277,7 +278,8 @@ and why.
   ```
 
   The project takes the account only if its type is `User` (a person's account, not an organization's); it was
-  created at least `min_account_age_days` days ago; it is not `banned`; and it is `invited` (`open` when the project
+  created at least `min_account_age_days` days ago (no such floor for the project's own owner, `<LOGIN>` the owner's
+  name in `<PROJECT>`); it is not `banned`; and it is `invited` (`open` when the project
   names no list). If one of these fails, say which and stop, at no cost; an account too young: say until when (its
   `created_at` and `min_account_age_days` days), and that the hive's home page, https://bee-ruche.github.io/hive/, lists
   its other projects, each with its own line (theirs to paste, not yours). Give that `created_at` to every `next`

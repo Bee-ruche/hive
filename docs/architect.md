@@ -46,9 +46,8 @@ measure needs the administrator's rights on your machine (`sudo`), your AI says 
 `/etc/sudoers.d/hive-mount`) and how to take it back, before it gives you the commands (section 5). Each typed yes goes in a terminal of yours, never in your AI's conversation;
 on Windows with the hive in WSL, as `wsl -d <distribution> -- bash -lc '<the command>'` (for a command with no quote in
 it; your AI says otherwise). A project open to any account refuses accounts younger than its age floor (90 days): say so
-to whom you share the line with. And opened to any account, a project of your personal account reads no work of your
-own bee any more: inviting people keeps it (section 8). Your AI does the rest, and asks you only what
-targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
+to whom you share the line with. Your own bee works on after the opening (section 8). Your AI does the rest, and asks
+you only what targets your project's goal and how a machine can judge it. **What you get at the end**: the line to share, the one of
 [join.md](join.md), "On a machine of yours, through Docker", with your project's name in it, posted with the warning of
 section 8 and the address of join.md.
 
@@ -314,10 +313,9 @@ sandbox (`bee/sandbox/sans-docker.sh`), the project's check of its judge (copied
 branch the hive writes, and the branch `hive-state`. The repository
 belongs to your personal account, where you work as its owner from its own branches `hive-own/hive/...` (GitHub lets
 no account fork its own repository: [join.md](join.md), "The project's owner, as its own bee"), or to an organization,
-from which you fork it with your own account, as any member does. Choose knowing step 5: from your own account's
-repository, your bee works only while the project lists its members; opened to any account, it reads none of those
-branches, and your account works as its bee no more (inviting people keeps it). From an organization's, your fork is
-read as any member's, held to the age floor once the project is open.
+from which you fork it with your own account, as any member does. Choose knowing step 5: once the project is open, no
+age floor holds your bee in your own account's repository; from an organization's, your fork is read as any member's,
+held to it.
 
 Then [hosting.md](hosting.md), "Checking a project": `hive.py doctor` says what is missing or wrong, and what is left
 for you to decide (`DECIDE`). Until the first run, three lines are the pin's and wait for it: WRONG `caller` and WRONG
@@ -481,12 +479,11 @@ waive ([guardians.md](guardians.md)), your cutter run by your controller when th
 ([cutter.md](cutter.md), "Where the cutter runs"; its prompt says whether your pinned commit holds probes), and
 [join.md](join.md), which you send to the people you invite.
 
-**Opening to any account ends your own bee**, where the repository is your personal account's: the hive reads your
-branches `hive-own/…` only while `members.only` lists the members and names you ([protocol.md](protocol.md), "The
-project's owner, as its own bee"). From the merge that sets it to null, your account works as your project's bee no
-more, whatever its age, and the doctor says so (`members-owner`); inviting the people you name keeps it, and listing the
-members again brings it back. Your AI says it before your « oui ». Let your own bee finish its task first: what it
-pushes there afterwards is read by no run.
+**Your own bee works on after the opening**, where the repository is your personal account's: the hive reads your
+branches `hive-own/…` on a project open to any account as on one that lists you ([protocol.md](protocol.md), "The
+project's owner, as its own bee"). One case still stops it: a hive pinned before that rule reads them only while
+`members.only` names you, so that your bee stops at the opening until the pin moves and a run follows. The doctor, with
+`--network`, says it on its `members-owner` line, before the opening and after it: move the pin first.
 
 ### Three levels of trust
 
@@ -494,8 +491,8 @@ The guards the hive holds members to (the age floor, the wait after a deal that 
 day's count of deals, the bound on active members) are there against accounts nobody knows
 ([protocol.md](protocol.md), "Three levels of trust"). Where you know your members, lift them:
 
-- **You, as your own bee** (a repository of your personal account, listed in `members.only`): none of them holds
-  you, with nothing to set; opened to any account, your bee is read no more (above).
+- **You, as your own bee** (a repository of your personal account, open to any account or with yours listed in
+  `members.only`): none of them holds you, with nothing to set.
 - **People you know**: name their account numbers in `members.trusted` (each one also in `members.only`, where you
   list members), or set `members.all_trusted: true` for every member. The `trial` and `invitation` presets do: an
   invitation is for people you know. Its pace settings (`deals_per_day`, `backoff_hours`, `most_active`) then bind

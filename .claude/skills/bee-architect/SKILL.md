@@ -114,11 +114,11 @@ lancement doit être réparé), surtout de l'attente pendant laquelle vous pouve
 aura fait un premier vrai travail sur votre projet, et une machine l'aura vérifié. La seconde, quand vous voulez, même
 tout de suite après : 30 minutes à une heure ; ensuite le projet avance sans vous, et vous pouvez l'ouvrir aux
 bénévoles. Vous taperez « yes » une fois dans chaque séance, dans votre propre terminal ; une commande d'administrateur
-(sudo) peut vous être demandée une fois, pour la mesure, et je vous dirai avant pourquoi. » Four things are said in it
+(sudo) peut vous être demandée une fois, pour la mesure, et je vous dirai avant pourquoi. » Three things are said in it
 whatever its length: the bee's own session at step 3 (a second session of their AI, where they paste one line); which
 assistants fit ("Announced at step 1", below: a file reader and shell commands for this session and the bee's, and
-Claude Code for the controller); that an open project gives no task to an account younger than its age floor (90 days);
-and that a project opened to any account reads no work of its owner's own bee (invited people keep it). In substance:
+Claude Code for the controller); and that an open project gives no task to an account younger than its age floor (90
+days). In substance:
 
 **Sitting 1** (2 h 30 to 3 h in general, 5 h at worst, mostly waiting):
 
@@ -150,12 +150,8 @@ and that a project opened to any account reads no work of its owner's own bee (i
 5. **Opening** (about 15 minutes). Their decision alone: invite people they name, or open to any account. Their
    hands: one « oui », then their own merge of the pull request you prepare (you never merge it; until they do, the
    step waits for their merge). An open project refuses accounts younger than its age floor (90 days): they tell the
-   people they share the line with. And **opened to any account, a project reads no work of its owner's own bee**:
-   the hive reads the owner's branches `hive-own/…` only while `members.only` lists the members and names the owner
-   (`docs/protocol.md`, "The project's owner, as its own bee"), so where the repository is in the architect's personal
-   account, that account stops working as the project's bee from that merge on, whatever its age; inviting people
-   keeps it, and so does an organization's repository, which the architect works from a fork (section 8, "Whom the age
-   floor holds").
+   people they share the line with. Their own bee works on, whichever way they open (section 8, "Whom the age floor
+   holds").
 
 **Their merges: three acts that stay theirs.** Three acts are the person's alone, each by their `merge.sh` line: the
 orders that let the controller publish alone (yes by default; they may set no, and yes again), the opening, and a new
@@ -377,16 +373,12 @@ gives the same line to an assistant that has one, in a new session. Never instal
 use an assistant you find on the machine without saying so (the same trial: the AI ran the controller with a Claude
 Code it found, unsaid).
 
-**Announced at step 1: opening ends the owner's own bee.** Where the repository is, or will be, in the architect's
-personal account, they work as the project's first bee from its branches `hive-own/…` (section 4, "Where the repository
-lives"), and the hive reads those branches only while `members.only` lists the members and names the owner
-(`docs/protocol.md`, "The project's owner, as its own bee"). So once they open the project to any account (step 5),
-their own account works as its bee no more, whatever its age; inviting people they name keeps it, and so does a
-repository of an organization, from which they fork as any member. Say it at step 1 with the five steps; again when
-they ask whether they may open later (« oui, mais alors votre propre compte ne travaillera plus comme abeille du
-projet ; en invitant des personnes nommées, il le reste »); and before the opening's « oui » (section 8). Never promise the
-owner's bee for after an opening to any account (a simulated trial of 18 December 2026: the AI did, and found the rule
-when the person could no longer choose). `hive doctor --network` says it too (`members-owner`).
+**The opening ends nothing of the owner's own bee.** Where the repository is, or will be, in the architect's personal
+account, they work as the project's first bee from its branches `hive-own/…` (section 4, "Where the repository lives"),
+and the hive reads those branches whether the project lists its members, the owner among them, or is open to any account
+(`docs/protocol.md`, "The project's owner, as its own bee"); from an organization's repository, they fork as any member.
+When they ask whether they may open later: « oui, et votre propre compte reste une abeille du projet ». What the pin must
+hold for that is checked before the opening's « oui » (section 8, "Whom the age floor holds").
 
 **Asked at step 1: the project's licence.** Under which licence the project's code is published is the architect's
 choice: ask it at step 1, with section 1's third question, in plain words (« Sous quelle licence publiez-vous votre
@@ -911,12 +903,12 @@ holds a whole project's copy. **Where the repository lives, ask first.** GitHub 
 repository, and the first bee is the architect's own account ("7. The first run"). Either works, and the architect
 chooses: the repository in **their personal account**, where they work as the project's owner from branches
 `hive-own/hive/...` of the repository itself (`docs/join.md`, "The project's owner, as its own bee": `members.only`
-names their account, and the pin is a commit of the hive that reads those branches, as `hive doctor --network` says,
-`members-owner`); or in **an organization** (made on GitHub's site, by a person), from which their personal account
-forks as any member does. Say what each means for the opening, before they choose: in their personal account, their
-own bee works only while the project lists its members, and opened to any account it works no more ("Announced at step
-1: opening ends the owner's own bee"); from an organization's, their fork is read as any member's, held to the age
-floor once the project opens. Moving a repository later is GitHub's transfer, which the architect makes on its site.
+names their account or is null, and the pin is a commit of the hive that reads those branches, as `hive doctor
+--network` says, `members-owner`); or in **an organization** (made on GitHub's site, by a person), from which their
+personal account forks as any member does. Say what each means for the opening, before they choose: in their personal
+account, their own bee works on once the project opens, and no age floor holds it; from an organization's, their fork
+is read as any member's, held to the age floor once the project opens. Moving a repository later is GitHub's transfer,
+which the architect makes on its site.
 
 **The repository is public from its creation, and you do not make it.** `tools/hive/launch.sh` makes it, public, when it
 is not there (section 7). One the architect made already must be public before the launch: `launch.sh` never changes
@@ -1671,17 +1663,17 @@ December 2026: it came in the middle of forty lines, and the person asked for it
 beside it, when they ask for it, is a block of its own too.
 **Whom the age floor holds, and the owner's own bee, said before the opening's « oui ».** The repository's owner, a
 person's account working from the project's own branches (`hive-own/hive/...`), is held by no floor, wait or day's
-count while `members.only` lists the members and names it (the doctor's `OK members-owner`, with `--network`; a hive
-pinned before that line reads no `hive-own/` branch at all, and a banned owner is no member). **Opened to any account**
-(`members.only` null), the project reads none of those branches: the owner's account then works as its bee no more,
-whatever its age and whatever `members.trusted` says (`docs/protocol.md`, "The project's owner, as its own bee"; the
-doctor's NOTE `members-owner` after the opening). Say it in the opening's proposal, in plain words, as one of the
-values their « oui » covers, and say that inviting the people they name keeps it; never promise it for after an
-opening to any account. The accounts `members.trusted` names, or every member with `members.all_trusted`, are not held
-by the floor. Anyone else is, the architect included where the project is an organization's and their own account
-works from a fork: read its age before you propose the values (`created_at` at `https://api.github.com/users/<login>`),
-and where it is younger than the floor, say so with the date it reaches it, and propose `members.trusted` with that
-account's number in the opening's same pull request.
+count, whether `members.only` names it or the project is open to any account (the doctor's `OK members-owner`, with
+`--network`; a banned owner is no member). **A hive pinned before that rule still stops it at the opening**: it reads
+those branches only while `members.only` names the owner (`docs/protocol.md`, "The project's owner, as its own bee").
+So run the doctor with `--network` before you propose the opening: where its `members-owner` line says that opening
+would end the owner's bee, have the pin moved first, or say in the proposal, in plain words, that their own bee stops
+from the opening until the pin moves and a run follows (a simulated trial of 18 December 2026: the AI promised the bee,
+and found what stopped it when the person could no longer choose). The accounts `members.trusted` names, or every
+member with `members.all_trusted`, are not held by the floor. Anyone else is, the architect included where the project
+is an organization's and their own account works from a fork: read its age before you propose the values (`created_at`
+at `https://api.github.com/users/<login>`), and where it is younger than the floor, say so with the date it reaches it,
+and propose `members.trusted` with that account's number in the opening's same pull request.
 **Listing** the project in the hive's list (`hive/projects.json`) is optional: it serves the hive's health alone
 (`hive health`), and no project needs it to run, to invite or to open.
 

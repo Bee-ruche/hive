@@ -566,18 +566,19 @@ case "$role" in
     script="${4//b\"\/work\/\"/b\"$work/\"}"
     exec python3 -I -c "${script//\"\/hive\/protocol\/tools\/hive\"/\"$protocol\"}" "${@:5}" ;;
   git-held)
-    # The tool's image reads the clone's own .git and says its digest: the launcher's own script (local.sh GIT_HELD_PY,
-    # the command's fourth word), run here by this machine's python3 on the place mounted at /work, read-only, with no
+    # The tool's image reads the clone's own .git and says its digest, then that of the root's guarded files its other
+    # words name: the launcher's own script (local.sh GIT_HELD_PY, the command's fourth word), run here by this machine's python3 on the place mounted at /work, read-only, with no
     # network. STUB_GIT_HELD_FAIL: a reading that does not end well, « before » the sandbox's container of this run is
     # made, or « after ».
-    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -eq 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
+    [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -ge 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
     case " ${full[*]} " in *" --network none "*) ;; *) echo "stub docker: the reading of .git has a network" >&2; exit 125 ;; esac
     grep -qx "type=bind,source=.*,target=/work,readonly" "$S/mounts" && [ "$(wc -l < "$S/mounts")" -eq 1 ] \
       || { echo "stub docker: the reading of .git is shown more than the clone, read-only" >&2; exit 125; }
     when=before; ! grep -q "^create .*hive.role=sandbox" "$S/calls" || when=after
     [ "${STUB_GIT_HELD_FAIL:-}" != "$when" ] || exit 1
     work=$(source_of /work)
-    exec python3 -I -c "${4//b\"\/work\/.git\"/b\"$work/.git\"}" ;;
+    script="${4//b\"\/work\/.git\"/b\"$work/.git\"}"
+    exec python3 -I -c "${script//b\"\/work\/\"/b\"$work/\"}" "${@:5}" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -731,6 +732,14 @@ mkdir -p "$T/nodocker"
 ln -s "$(command -v git)" "$T/nodocker/git" && ln -s "$T/bin/curl" "$T/nodocker/curl"
 CASE_PATH="$T/nodocker:/usr/bin:/bin" launch hive next --project Bee-ruche/toy --login alice
 check "refused: no docker" eval '{ refused 2 "docker is not on this machine" || [ -x /usr/bin/docker ]; }'
+ln -s "$T/bin/uname" "$T/nodocker/uname"
+mkdir -p "$HOME/.docker/bin" && ln -s "$T/bin/docker" "$HOME/.docker/bin/docker"
+CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_UNAME=Darwin STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
+check "docker on macOS in the person's own folder, off this shell's PATH: taken from there (and asked: it does not answer)" eval \
+  '{ refused 2 "Docker does not answer" || [ -x /usr/bin/docker ]; }'
+CASE_PATH="$T/nodocker:/usr/bin:/bin" STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
+check "that folder elsewhere than on macOS: not looked at" eval '{ refused 2 "docker is not on this machine" || [ -x /usr/bin/docker ]; }'
+rm -rf "$HOME/.docker"
 STUB_DOWN=1 launch hive next --project Bee-ruche/toy --login alice
 check "refused: Docker does not answer" eval 'refused 2 "Docker does not answer" && nothing_ran'
 STUB_OSTYPE=windows launch hive next --project Bee-ruche/toy --login alice
@@ -1152,10 +1161,10 @@ check "setup: the tip's files put back for it (it looks at the root's), then set
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start again: put back first, then set aside again, nothing left twice" eval \
   '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL put-back 7" && [ "$(aside_count)" = 7 ] && [ "$(aside_entries)" -eq 7 ] && one_stamp'
-# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner (open or
-# closed), or TRUST trusted closed with --trusted <owner/name> (the trusted line's word, naming the project), the tip's
-# files named as an agent's instructions stay in the clone, for every later command on it until the next start; TRUST
-# trusted alone, TRUST trusted open whatever is given, or no TRUST line, sets them aside as before.
+# The owner, and a user who trusts the project (docs/trusted.md): after a start whose tool says TRUST owner closed,
+# or TRUST trusted closed with --trusted <owner/name> (the trusted line's word, naming the project), the tip's files
+# named as an agent's instructions stay in the clone, for every later command on it until the next start; TRUST trusted
+# alone, TRUST … open whoever the account is and whatever is given, or no TRUST line, sets them aside as before.
 # The account's number goes to the tool (--account, from GitHub's answer); --trusted and an unnamed --fork do not.
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, the owner: put back, then left in the clone (LOCAL aside-off), and the record says so" eval \
@@ -1164,21 +1173,21 @@ check "start, the owner: put back, then left in the clone (LOCAL aside-off), and
    && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy" && [ ! -e "$PUT_BACK_MARK" ]'
 check "the tool is given the account's number, and no --fork the command line did not name" eval \
   '[ "$(grep -A1 -x -- --account "$STUB_DIR/argv.tool" | tail -n 1)" = 1001 ] && ! grep -qx -- --fork "$STUB_DIR/argv.tool" && ! grep -qx -- --trusted "$STUB_DIR/argv.tool"'
-STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
-check "start, the owner of a project open to every account: left in the clone as before, with no word of the user's" eval \
-  '[ "$CODE" -eq 0 ] && [ -z "$(aside_count)" ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off owner: " && [ -f "$CLONE/src/CLAUDE.md" ] \
-   && grep -qx "ASIDE off owner" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_SEES="$SEEN" STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --message m --model x
 check "submit after such a start: the files stay in the clone, nothing set aside" eval \
   '[ "$CODE" -eq 1 ] && [ -z "$(aside_count)" ] && [ -f "$CLONE/src/CLAUDE.md" ] && ! grep -q -- --account "$STUB_DIR/argv.tool"'
+STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST owner open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
+check "start, the owner of a project open to accounts it does not trust: set aside as for anyone, and the line says why" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: this account owns the project, which is open to accounts it does not trust (their code may have landed): its files named as an agent'"'"'s instructions are set aside" \
+   && ! printf "%s\n" "$OUT" | grep -q "^LOCAL aside-off" && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, trusted by the project alone: set aside as before (LOCAL aside-kept)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL aside-kept: " && [ ! -e "$CLONE/src/CLAUDE.md" ] \
    && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted open")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d --trusted Bee-ruche/toy
 check "start, trusted with the line's word, the project open to every account: set aside all the same, and the line says why without naming the word" eval \
-  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and is open to every account (accounts nobody named may have landed code): its files named as an agent'"'"'s instructions are set aside" \
+  '[ "$CODE" -eq 0 ] && [ "$(aside_count)" = 7 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL aside-kept: the project trusts this account, and is open to accounts it does not trust (their code may have landed): its files named as an agent'"'"'s instructions are set aside" \
    && [ ! -e "$CLONE/src/CLAUDE.md" ] && ! grep -q "^ASIDE off" "$HOME/.hive/started/Bee-ruche/toy" && ! printf "%s\n" "$OUT" | grep -q -- "--trusted"'
 STUB_TOOL_OUT="$(said "STARTED hive/work/toy-0001 at $DEEP_TIP" "TRUST trusted closed")" launch hive start --project Bee-ruche/toy --login alice --task toy-0001 --deal d
 check "start, trusted by a closed project, without the line's word: set aside, and the line does not name the word" eval \
@@ -2153,6 +2162,10 @@ STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive/ready "")" STU
   launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
 check "refused: the project's owner handing over a member's own branch name" eval \
   'refused 2 "the hand-over'"'"'s branch is not the one" && [ -n "$(git -C "$OWNERS" rev-parse --verify --quiet refs/heads/hive-own/hive/ready)" ] && slot_empty'
+STUB_API_LOGIN=Bee-ruche STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 \
+  launch hive submit --project Bee-ruche/toy --login Bee-ruche --task toy-0001 --deal d --message m --model x
+check "the owner's submit: --state given, with no signal, so that the feed says whether the project's run reads its branches" eval \
+  '[ "$CODE" -eq 1 ] && [ "$(grep -A1 -x -- --state "$STUB_DIR/argv.tool" | tail -n 1)" = /hive/state ]'
 STUB_API_LOGIN=Bee-ruche STUB_HANDOVER="$(hand_over withdraw hive-own/hive/ready "")" STUB_TOOL_OUT="$(said "HANDED-OVER delete hive-own/hive/ready")" \
   launch hive ready --project Bee-ruche/toy --login Bee-ruche --withdraw
 check "the project's owner: its branch of the project's own repository deleted, WITHDRAWN" eval \
@@ -3860,6 +3873,49 @@ printf '%s\n' "made $BASE hive-sandbox-1-1" "names bee src no-such-name" > "$PUT
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a mark whose line of names holds words that are no guarded name: those are not read, the guarded ones there pass" eval \
   '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+# The root's guarded files the command was shown read-only from the clone, held by a digest of their bytes: one it wrote
+# to all the same (as it can on macOS under another spelling of the name, .GITIGNORE, where the disk folds case: the
+# stand-in writes to the file itself) is a stop, the clone left where it is and no mark kept, so that the next start puts
+# the tip's back. So after a command that was stopped with no trap run, by the mark's « held » line.
+HELD_MISS="STOP: a guarded file at the clone's root, which the sandbox's command was shown read-only, does not hold what it held before that command"
+printf '*.o\n' > "$CLONE/.gitignore"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "a guarded file at the root the command left as it was: it passes, the start kept, no mark left" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && [ -f "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ]'
+STUB_SANDBOX_WRITE=.gitignore launch "${SANDBOX[@]}"
+check "a guarded file at the root the command changed: a stop, the start's record removed, the clone left where it is, no mark left" eval \
+  'refused 3 "$HELD_MISS" && ran sandbox && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ -z "$(quarantined)" ] && [ -d "$CLONE/.git" ] && [ ! -e "$PUT_BACK_MARK" ]'
+printf '*.o\n' > "$CLONE/.gitignore"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+killed_in_sandbox STUB_SANDBOX_WRITE=.gitignore STUB_SANDBOX_SLEEP=60
+check "killed while its command runs: the mark holds the digest of the root's guarded files, after that of .git" eval \
+  'sed -n 3p "$PUT_BACK_MARK" | grep -Eqx "git [0-9a-f]{64}" && sed -n 4p "$PUT_BACK_MARK" | grep -Eqx "held [0-9a-f]{64}"'
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "the next command: a guarded file the stopped command changed is a stop, the start's record removed, nothing run" eval \
+  'refused 3 "$HELD_MISS" && ! ran tool && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && [ ! -e "$PUT_BACK_MARK" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+printf '%s\n' "made $BASE hive-sandbox-1-1" "names .gitignore" > "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark with no digest of the guarded files, as an older launcher wrote it: none is held, the command runs, the mark cleared" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+killed_in_sandbox STUB_SANDBOX_SLEEP=60
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "killed while its command runs, the guarded files as they were: the next command runs, the mark cleared, the start kept" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+killed_in_sandbox STUB_SANDBOX_SLEEP=60
+sed -i 's/^held .*/held not-a-digest/' "$PUT_BACK_MARK"
+STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a mark whose line for that digest holds none, all the rest as it was: a stop, nothing run" eval 'refused 3 "$HELD_MISS" && ! ran tool'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+head -c 8400000 /dev/zero > "$CLONE/.gitignore"
+launch "${SANDBOX[@]}"
+check "guarded files at the root past their bound: a stop before the command, no container of the sandbox made, no mark, the start kept" eval \
+  'refused 2 "the guarded files at the clone'"'"'s root" && ! ran sandbox && [ ! -e "$PUT_BACK_MARK" ] && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+rm -f "$CLONE/.gitignore"
 # The clone's own .git, held by a digest of what git reads its settings from and of what it runs or takes rules from
 # (config, config.worktree, commondir, hooks, info: names, modes, bytes), taken by the tool's image right before the
 # command and again after it. What a command wrote there (as it could under another spelling of .git where the disk
@@ -3917,7 +3973,7 @@ unquarantine && rm -f "$CLONE/.git/hooks/post-checkout" "$CLONE/pipe"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 killed_in_sandbox STUB_SANDBOX_GIT=hooks/post-checkout STUB_SANDBOX_SLEEP=60
 check "killed while its command runs: the mark keeps, on a line of its own, the digest of the clone's .git taken before the command" eval \
-  'grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" && [ "$(grep -c . "$PUT_BACK_MARK")" -eq 3 ] && grep -qx planted "$CLONE/.git/hooks/post-checkout"'
+  'grep -Eqx "git [0-9a-f]{64}" "$PUT_BACK_MARK" && [ "$(grep -c . "$PUT_BACK_MARK")" -eq 4 ] && grep -qx planted "$CLONE/.git/hooks/post-checkout"'
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 Q=$(quarantined)
 check "the next command: the clone's .git is not what the mark's digest says: the clone moved aside whole, its tool not run" eval \

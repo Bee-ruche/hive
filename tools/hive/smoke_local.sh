@@ -23,7 +23,7 @@ LOGIN="${SMOKE_LOGIN:-hive-smoke}"
 [[ $LOGIN =~ ^[A-Za-z0-9-]{1,39}$ ]] || { echo "smoke: SMOKE_LOGIN is a GitHub login"; exit 2; }
 [[ $PROJECT =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "smoke: the project as owner/name"; exit 2; }
 here=$(cd "$(dirname "$0")/../.." && pwd -P) || exit 2
-command -v docker >/dev/null 2>&1 && docker version >/dev/null 2>&1 || { echo "smoke: Docker is not running here"; exit 2; }
+command -v docker >/dev/null 2>&1 && docker version >/dev/null 2>&1 || { echo "smoke: Docker is not running here, or its command is not on this shell's PATH (on macOS it may lie in ~/.docker/bin)"; exit 2; }
 command -v timeout >/dev/null 2>&1 || { echo "smoke: timeout is not on PATH"; exit 2; }
 
 home=$(mktemp -d "${TMPDIR:-/tmp}/hive-smoke.XXXXXX") || exit 2
