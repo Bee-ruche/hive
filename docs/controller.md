@@ -37,7 +37,7 @@ not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `session` | optional: `ai` (unless given), the headless AI takes the session, or `code`, the hive's script does ("The session in plain code"; with `mode=os-scheduler` alone); the roles call the `ai` either way |
-| `ai_kind` | optional: `claude` (unless given), or `codex`, for the reviewer and the pin reader under Codex CLI ("The roles under Codex"; with `session=code` alone, and `ai` given, Codex's command). `codex` is not offered yet: the tick refuses it |
+| `ai_kind` | optional: `claude` (unless given), or `codex`, for the roles under Codex CLI ("The roles under Codex"; with `session=code` alone, and `ai` given, Codex's command). `codex` is not offered yet: the tick refuses it |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
 | `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with (Codex's command with `ai_kind=codex`, not offered yet, which `controller.sh set` is then to take too): they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
@@ -950,7 +950,8 @@ lines it plans, why) and a last line that counts them. `role.sh` does the rest:
   bound on a cut (`cutter.changes`) is the gate's to hold, as for any cut;
 - it writes the two files itself, by names of its own, in its own folder: the deterministic cut's proposal as
   `cutter.sh read` made it, the closed tasks marked, the new ones after it; the published backlog, the planned lines after
-  it. No word of the answer is run, or names a file. Where the deterministic cut failed, no cut is published;
+  it. No word of the answer is run, or names a file. Where the deterministic cut failed, no cut is published, and its AI is
+  not asked: a `CANNOT role`;
 - it holds them to the gate (`cutter.sh check`). What the gate refuses goes back to the AI, in a new session, with its
   answer: the gate's lines alone (or `role.sh`'s own, on a line that is no task), plain characters, 40 of them and 8192
   bytes at most; twice at most, and only where time is left: its AI, the checks and the publication have the role's 30
@@ -1014,7 +1015,19 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
 
 - [`codex-role.sh`](../tools/hive/codex-role.sh) puts its guide and its files on its input, whole, each between two lines of
   a mark drawn for that run. Past 400000 bytes in all, or where a byte is no UTF-8 (which Codex refuses), it is not asked:
-  the reviewer's answer is then `cannot`, `cannot-read`, and the pin reader's a `CANNOT role`.
+  the reviewer's answer is then `cannot`, `cannot-read`, and the pin reader's and the cutter's a `CANNOT role`.
+- The cutter reads two files that grow with the project for ever, and is given them shorter, under Codex alone: the backlog
+  without the lines that are tasks already, which it reads in `proposal.jsonl`; and `proposal.jsonl` with every task, but
+  "(left out: this task is finished)" for the context of those done or closed, by the tally. The last three of these keep
+  theirs, as models, and so does any task there is work on: the item, and each one that `cut.json` or the tally's lists
+  name (one closed as stuck that it is to cut again, above all). Its input says how many of each were left out, and its sheet
+  what that means. Nothing else is shortened, and the files `role.sh` makes of its answer, which the gate holds and which are
+  published, are made from the whole ones. (On 27 December 2026 a first try's input was 27 % of the 400000 bytes
+  for jsonTestsBee's cutter, 64 % for tcpdumpRustBee's and 63 % for lieroBee's; shortened, 26 %, 55 % and 48 %.)
+- For another try the cutter is given, on its input, its answer of before and what the gate said. That answer is whole there or
+  there is no other try: one of more than 65536 bytes, or one with which the input would pass 400000, ends as
+  `outcome=refused`, and the person reads why in `controller.sh show`. Each try has a mark of its own: an answer may hold the one
+  it was asked with.
 - Two bars take the tools away, and each run has both: the flags, and the hive's own catalog of models
   ([`codex-models.json`](../tools/hive/codex-models.json)), whose entry names no tool. A model that is not in it is refused.
   Either bar alone left tools that read files (seen on 0.179.0).
@@ -1053,10 +1066,9 @@ preferences), which were not tried.
 
 **What stays open.** The person's own `AGENTS.md`, in Codex's folder, still enters the role's prompt: no flag keeps it out,
 and it is their own words, no stranger's. Settings that a company's ChatGPT workspace sends to Codex were not tried: they
-may give tools back, and a tool called then has run, though the answer is not taken. The cutter
-has no way under Codex yet, and stays Claude Code's (with `ai_kind=codex`, a `CANNOT role`): it needs no tool but its
-file reader now, and whether what it reads fits in one input is not settled. No project's review has been
-read by a model this way.
+may give tools back, and a tool called then has run, though the answer is not taken. No project's review has been read by a
+model this way, and no project's cut made: whether a model gives the cutter's four parts whole, with their counts, is not
+known, nor how good its tasks are.
 
 ## Rehearsing the table
 

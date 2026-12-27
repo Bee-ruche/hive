@@ -146,10 +146,10 @@ if [ -n "${HIVE_CONTROLLER_PROJECT:-}" ]; then
   [ "$cpus$memory$seconds" = "22g900" ] && [ "$workflow" = hive.yml ] \
     || refused "run by the controller's session, cutter.sh takes no --workflow, --cpus, --memory or --timeout: its defaults bound it"
 fi
-# Run as the controller's role (role.sh sets these for its session, whose rules let it call this script alone): its
-# project alone, and its files in its work folder alone, whatever the session was told; the container's bounds its
-# defaults. While a role's session runs (its mark, role.sh's process alive), a call that carries no role's words is
-# refused: the role never goes without them.
+# Run by role.sh for the controller's cutter (role.sh sets these on its own calls, check and publish; its AI has no shell and
+# calls nothing): its project alone, and its files in the folder role.sh made for them alone; the container's bounds its
+# defaults. While the role runs (its mark, role.sh's process alive), a call that carries no such words is refused: no
+# other call reads or publishes a cut in the middle of the role's.
 # (A mark whose process this machine says is gone, or one older than a role lasts, is a role stopped before it took its
 # mark away (WSL shut down, the machine restarted, a KILL before its trap): taken away here, and the call goes on. role.sh
 # writes it once its read is done, and its session lasts ROLE_SECONDS (30 minutes) at most: ROLE_MARK_MINUTES is that and

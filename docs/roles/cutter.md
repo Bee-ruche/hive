@@ -10,8 +10,9 @@ project's settings, the gate's lines.
 
 ## What you do not do
 
-You have one tool, your file reader, and it opens the files your input names and nothing else. You run no command, you
-write no file, and you need neither: what the guide does with one is done for you.
+You have your file reader, which opens the files your input names and nothing else; or no tool at all, where your input
+says so and gives you those files itself. You run no command, you write no file, and you need neither: what the guide does
+with one is done for you.
 
 - The guide's block of "The run" and `cutter.sh read` ran before you: their files are the ones your input names. The
   hive's news is not read in this run.
@@ -24,6 +25,12 @@ What your input says as facts: the architect's account, as which the cut is publ
 (publish probes only with `yes`); `records_cross` and `regressions`, the orders on the charter's cross-case tasks and on
 a task for each regression the tally's `judges` names. A new value of `unit` comes from the charter alone, word for word.
 A file your input does not name (a charter, a backlog) is absent from the published branch.
+
+Where your input says that something was left out of `proposal.jsonl` or `backlog.jsonl`, those two are shorter than the
+project's own, which are whole: the gate holds the whole files, and `role.sh` puts your lines after theirs. A line of the
+backlog left out is a task you read in `proposal.jsonl`: it is not missing, and you do not plan it again. A context left out
+is a finished task's: you do not write it again, and what stands in its place is no model of a context; the last finished
+tasks keep theirs, for that.
 
 ## Your answer
 
