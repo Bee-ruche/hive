@@ -43123,7 +43123,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
 
     def test_codex_is_given_little_of_the_environment(self):
         """Its programs, its sign-in and its network: no key of the person's, no variable that would change where it asks."""
-        proxy = "http://who:pass word\\n%s'\"$(id)@proxy:1"
+        proxy = "http://who:pass word\\n%s'\"$(id)@proxy:1\na second line, a blank at its end "
         (self.bin / "env").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> {shlex.quote(str(self.tmp / "env-asked"))}\nexec {shlex.quote(shutil.which("env"))} "$@"\n')
         os.chmod(self.bin / "env", 0o755)
         more = {"OPENAI_API_KEY": "SECRET", "OPENAI_BASE_URL": "http://elsewhere", "GH_TOKEN": "SECRET", "RUST_LOG": "trace", "HTTPS_PROXY": proxy, "a.name": "SECRET",

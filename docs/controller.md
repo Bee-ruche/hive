@@ -982,7 +982,7 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
 - A `.codex/` folder above the role's own is read by Codex where it is in a git repository that the person had Codex trust (a
   home kept in git, say): the servers of tools it names were given to the model, and ran when called (0.179.0). Two of the
   flags keep it out, and either alone did: the person's config unread, which names what is trusted, and
-  `project_root_markers=[]`, with which Codex looks in no folder above the role's, a new one that this script makes.
+  `project_root_markers=[]`, with which Codex looks in no folder above the role's, a new one that `role.sh` makes.
 - Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key. None
   of their values is on a command line.
 - One tool called, or one event this script does not know, and there is no answer, whatever the role said after it. That is
