@@ -15307,7 +15307,8 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         """After start the agent reads and edits the clone's files by their path on the host, where a link is followed.
         A tip whose link leads out of the work tree (named from the root, climbing above it, or climbing through
         another link of the tip), or into its .git (in any case, with a Windows disk's dots and spaces, or its short
-        name), stops start before anything of the clone changes: exit code 3, the one line, no STARTED. Links that
+        name), stops start before anything of the clone changes: exit code 3, the one line, which names the link by its
+        object's id and never by its path (the project's words), no STARTED. Links that
         stay inside, climbing through the folders they lie in, start."""
         cases = {b"x": False, b"/etc/passwd": True, b"../x": True, b"a/../x": True, b".git/config": True, b".GIT/config": True,
                  b"./.git": True, b"sub/.git ./x": True, b"git~1/config": True, b"...": True, b"": True, b"..\\x": True, b"C:x": True,
@@ -15330,7 +15331,7 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
             with self.subTest(link=path):
                 tip = self.project_holds({path: ("120000", target)})
                 before, head = self.work_tree(), (work / ".git/HEAD").read_text()
-                self.stops(f"hive: {hive.LINK_LEAVES.format(path=path)}\n")
+                self.stops(f"hive: {hive.LINK_LEAVES.format(blob=hive.blob_id(target.encode()))}\n")
                 self.assertEqual((self.work_tree(), (work / ".git/HEAD").read_text()), (before, head), "nothing was changed")
                 sh("git", "push", "--quiet", "--force", str(self.w.upstream), f"{inside}:refs/heads/main", cwd=work)
                 self.assertEqual(self.w.tip(), inside)
@@ -15338,8 +15339,8 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         # And should the first reading not see it, the proof itself, after the checkout, holds each link to the rule.
         tip = self.project_holds({"leak": ("120000", "/etc/passwd")})
         with mock.patch.object(hive, "tip_link_leaving", return_value=None):
-            self.stops(f"hive: {hive.LINK_LEAVES.format(path='leak')}\n")
-        self.assertEqual(self.proof(tip), f"hive: {hive.LINK_LEAVES.format(path='leak')}\n")
+            self.stops(f"hive: {hive.LINK_LEAVES.format(blob=hive.blob_id(b'/etc/passwd'))}\n")
+        self.assertEqual(self.proof(tip), f"hive: {hive.LINK_LEAVES.format(blob=hive.blob_id(b'/etc/passwd'))}\n")
 
     def test_the_proof_reads_a_bounded_number_of_entries_for_a_bounded_time(self):
         """What start reads to show that the work tree is the tip's does not grow without bound: the tip's entries,
