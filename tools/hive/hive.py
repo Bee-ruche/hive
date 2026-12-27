@@ -3971,7 +3971,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     after which no fork is begun, from the plan's own deadline), or the room allowed for what the fetches leave
     (FETCHED_BYTES), what is left waits for the next run, at no cost to anybody. So does the fork of an account the run
     may no longer ask GitHub about, and every fork GitHub's list left out when it was cut short (ListCut).
-    `dealt_in`: the forks (numbers) live deals and duties were dealt in, read first among an account's forks.
+    `dealt_in`: the forks (numbers) live deals and duties were dealt in, read first among an account's forks, and asked
+    about by number in an order drawn at each run.
     The forks the hive knows by their number (`dealt_in` at every run; after a list cut short, the state's standing asks
     and the forks it remembers read of guardians, trusted accounts and the accounts `first` names) are asked of GitHub
     one by one when its list leaves them out (known_fork, KNOWN_FORKS_MOST, KNOWN_SECONDS, within API_CALLS_MOST),
@@ -4049,7 +4050,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # anybody who makes forks enough pushes the older ones out of it): those live deals and duties were dealt in
     # (`dealt_in`), at every run; and, when the list was cut short, those whose ask stands (KNOWN_ASKS_MOST of them at
     # most) and those the state remembers read of the accounts the project's file names a guardian or trusts with a
-    # role and of the accounts `first` names, the most recent first. Each the list left out is asked of GitHub by its
+    # role and of the accounts `first` names, the most recent first; those of the deals and duties in an order drawn at
+    # each run (drawn). Each the list left out is asked of GitHub by its
     # number (api.repository), KNOWN_FORKS_MOST at most within KNOWN_SECONDS, and read as if listed when GitHub says it
     # is a person's fork of the project; one GitHub says it holds no more is let go from the state, and every answer is
     # handed to the caller (`asked`: repo number -> GitHub's answer, None for none), who asks no more of it. The run's
@@ -4073,7 +4075,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             listing.append(own)
             if asked is not None:
                 asked[own["repo_id"]] = answer
-    dealt = [number for number in sorted(dealt_in) if type(number) is int]
+    order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
+
+    def drawn(number):
+        # A fork's place in the run's order, by its number: the one the forks of a tier are read in (below), and the one
+        # those of live deals and duties are asked about in: where a run cannot ask about them all, none is the last at each.
+        return hashlib.sha256(order + str(number).encode()).hexdigest()
+    dealt = sorted((number for number in dealt_in if type(number) is int), key=drawn)
     wanted = list(dealt)
     if cut_short:
         wanted += [int(key) for key, since in sorted(state["asking"].items(), key=lambda item: item[1], reverse=True)
@@ -4164,8 +4172,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             return unchanged(fork), ""
         behind_ = struggled(costly.get(str(fork["repo_id"]))) > 0
         return behind_, state["tried"].get(str(fork["repo_id"]), "") if behind_ else ""
-    order = secrets.token_bytes(16)  # (drawn here, at each run, and kept nowhere: nobody knows the order before the run reads)
-    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), hashlib.sha256(order + str(fork["repo_id"]).encode()).hexdigest()))
+    forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), drawn(fork["repo_id"])))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
     # An account is read when EACH of its forks this run reads (FORKS_PER_ACCOUNT) was: a candidate may sit in any of

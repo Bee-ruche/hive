@@ -6072,6 +6072,30 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             made = self.w.plan()
         self.assertEqual(([c["sha"] for c in made["queue"]], asked), ([candidate], [1101]))
 
+    def test_the_forks_of_live_deals_the_list_left_out_are_asked_about_in_an_order_drawn_at_each_run(self):
+        """Where a run cannot ask GitHub about every fork a live deal was dealt in that its list left out (KNOWN_FORKS_MOST
+        of them, KNOWN_SECONDS), those it asks about are drawn at each run, never the lowest numbers each time: alice's,
+        the highest of six, is asked about in one of them, and her candidate read."""
+        candidate, clock, real = self.alice.submit("toy-0001"), [5000.0], self.w.api.repository
+        dealt, asked = {11, 12, 13, 14, 15, 1101}, []
+
+        def repository(repo_id):
+            asked.append(repo_id)
+            clock[0] += 25  # (three questions, then no time for another)
+            return real(repo_id)
+
+        for bound in ({"KNOWN_FORKS_MOST": 2}, {"KNOWN_SECONDS": 60}):
+            runs, found = [], []
+            with mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [])), mock.patch.object(self.w.api, "repository", side_effect=repository), \
+                    mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.multiple(hive, **bound):
+                for _ in range(24):
+                    asked.clear()
+                    found += self.discovered(hive.empty_forks(), first={101: 0}, dealt_in=dealt)[0]
+                    runs.append(tuple(asked))
+            self.assertEqual({len(run) for run in runs}, {2 if "KNOWN_FORKS_MOST" in bound else 3}, "never all of them in one run")
+            self.assertEqual({number for run in runs for number in run}, dealt, "each in one of them")
+            self.assertIn(candidate, found)
+
     def test_the_deal_holders_found_slow_are_read_in_turn_and_take_their_part_of_tier_0(self):
         """Five deal holders whose forks are slow at every run, and one whose push needs 85 seconds: all of them last
         found slow, they are read after the others of tier 0, the one tried least lately first, while such forks have
