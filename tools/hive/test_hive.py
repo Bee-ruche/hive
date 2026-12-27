@@ -6169,7 +6169,9 @@ class TestWhatTheRunsRememberOfTheForks(Base):
 
         for bound in ({"KNOWN_FORKS_MOST": 2}, {"KNOWN_SECONDS": 60}):
             runs, found = [], []
-            with mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [])), mock.patch.object(self.w.api, "repository", side_effect=repository), \
+            draws = iter(hashlib.sha256(b"draw %d" % n).digest() for n in range(1000))  # (the same draws each time the test runs)
+            with mock.patch.object(hive.secrets, "token_bytes", side_effect=lambda size: next(draws)[:size]), \
+                    mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("cut", [])), mock.patch.object(self.w.api, "repository", side_effect=repository), \
                     mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.multiple(hive, **bound):
                 for _ in range(24):
                     asked.clear()

@@ -19334,7 +19334,7 @@ CONVERTED_ON_THE_HOST = ("STOP: the project's own rules convert (line ends, an e
                          "sandbox's launcher, a coding tool's settings, an agent's instructions. This tool takes such a file only as the "
                          "very bytes the project's tip holds. Run nothing from this clone, not even its sandbox: tell the user")
 LINK_LEAVES = ("STOP: the project's tip holds a link that leads out of the work tree, or into its .git (object {blob}: git ls-tree -r "
-               "shows its path). The agent opens the files by their path, and such a link leads to files not the project's. The task "
+               "<the tip> shows its path). Opened by its path, such a link leads to files not the project's. The task "
                "is not started. Run nothing from this clone, not even its sandbox, and open nothing in it: tell the user, with this line")
 CANNOT_KEEP_APART = ("STOP: the project's tip holds names that this machine's disk cannot keep apart (two that differ only by their case, "
                      "or by the Unicode form of a letter): no clone on this disk holds that tip as it is, a fresh one neither. Run "

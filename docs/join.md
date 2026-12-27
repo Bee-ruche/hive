@@ -266,8 +266,9 @@ One limit today:
    Credential Manager (Git for Windows brings it) you type nothing in a terminal; with GitHub CLI alone, you run its
    sign-in yourself, in a terminal of your own, as your assistant tells you. You give your assistant no password, token
    or code. If you have no GitHub account, you create one at github.com yourself. If you made your fork a while ago,
-   bring it up to date first (« Sync fork » on its page): GitHub CLI's sign-in has no right to change workflow files
-   unless you gave it that right, and GitHub then refuses a push that brings your fork newer ones.
+   bring it up to date first (« Sync fork » on its page): GitHub refuses a push that brings your fork newer
+   workflow files where git's sign-in has no right to change them. GitHub CLI asks for that right (`workflow`) only
+   when it also signs git in for you.
 4. **Open your assistant in a folder of your own.** An empty one, such as `hive-desk` in your home folder, is the
    safest: an assistant loads the agent files of the folder it starts in before your line. The launcher refuses
    your fork's clone (`~/.hive/work/<your-login>/<fork>`), a folder inside it, or a folder above it:

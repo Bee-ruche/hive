@@ -308,7 +308,7 @@ pushed to since they were made (their last push is dated before their making; wh
 the fork is not one of them). It is an order, drawn within each of the two groups, and nothing else: no account is
 refused or remembered for it, the accounts the project's file names or trusts, those active on the project and those
 whose ask or deal stands are not concerned, and an account asked about last is asked about all the same as soon as a
-run has questions left. An answer about an account the hive cannot read is remembered for the day: the account is not asked about
+run has questions and time left. An answer about an account the hive cannot read is remembered for the day: the account is not asked about
 again before the next one, and its fork holds nothing for the hive meanwhile. An account's age is the account's own,
 as GitHub gives it; a fork's own date decides nothing of it: a young fork says nothing of its owner's age, and the hive takes an old one for no proof of it either.
 
