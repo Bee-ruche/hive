@@ -4057,8 +4057,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     # is a person's fork of the project; one GitHub says it holds no more is let go from the state, and every answer is
     # handed to the caller (`asked`: repo number -> GitHub's answer, None for none), who asks no more of it. The run's
     # questions to GitHub are counted together (API_CALLS_MOST): the pages of the list, these, then the accounts asked
-    # about (eligible); the forks of live deals and duties are asked whatever is left, the others only while
-    # ACCOUNT_LOOKUPS_MOST questions are left for the accounts.
+    # about (eligible); these are asked only while ACCOUNT_LOOKUPS_MOST questions are left for the accounts, those of the
+    # deals and duties first.
     budget = API_CALLS_MOST - (-(-len(given) // FORKS_PAGE) + 1)  # (the pages read, and the one that ended the list or failed)
     # The project's own repository, read as its owner's fork where the project is open to any account, or its file lists
     # that owner, a person (own_fork_of, OWN_PREFIX): one question to GitHub, at each run, before the forks known by their
@@ -4091,7 +4091,7 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     wanted = [number for number in dict.fromkeys(wanted) if number not in numbers][:KNOWN_FORKS_MOST]
     known_until = min(until, time.monotonic() + KNOWN_SECONDS) if wanted else until  # (no question to the clock for nothing)
     for number in wanted:
-        if budget <= (0 if number in dealt else ACCOUNT_LOOKUPS_MOST) or time.monotonic() >= known_until:
+        if budget <= ACCOUNT_LOOKUPS_MOST or time.monotonic() >= known_until:
             log("discovery: the forks the hive knows by their number that GitHub's list left out could not all be asked about; the others wait"
                 + ("" if time.monotonic() >= known_until else " (the run's questions to GitHub are used up)"))
             break

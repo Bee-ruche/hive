@@ -6056,9 +6056,9 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             self.assertEqual(self.discovered(state, first={101: 1}), ([candidate], {101: True}), "asked by number, and read")
 
     def test_the_runs_questions_to_github_keep_their_part_for_the_accounts(self):
-        """The list's pages, the project's own repository (its owner's place), then the forks of live deals and duties asked
-        by number whatever is left, then the other forks asked by number while ACCOUNT_LOOKUPS_MOST questions are left, then the accounts asked about with what is
-        left. A complete list that leaves out the fork of a live deal has it asked by number all the same, and the plan
+        """The list's pages, the project's own repository (its owner's place), then the forks asked by number while
+        ACCOUNT_LOOKUPS_MOST questions are left, those of live deals and duties first, then the accounts asked about: however
+        many live deals the list left the forks of out, that part is theirs. A complete list that leaves out the fork of a live deal has it asked by number all the same, and the plan
         does not ask GitHub about it again."""
         forks = [self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104))]
         for fork in forks:
@@ -6082,6 +6082,14 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                           dealt_in={1101: 101})
         self.assertEqual((asked, len(users)), ([1101, 9000], 2), "two pages (the forks, then the one that failed), the project's own "
                                                                     "repository, the deal's fork, one ask (two questions left), two accounts")
+        asked.clear()
+        users.clear()
+        with mock.patch.object(self.w.api, "repository", side_effect=repository), mock.patch.object(self.w.api, "user", side_effect=user), \
+                mock.patch.object(self.w.api, "forks", side_effect=hive.ListCut("gh api: TimeoutExpired", given)), \
+                mock.patch.multiple(hive, API_CALLS_MOST=9, ACCOUNT_LOOKUPS_MOST=2):
+            _, _, reads = hive.discover(self.w.harvest, self.w.load()[0], self.w.api, set(), hive.now(), allow_local=True, accounts={},
+                                        forks_state=hive.empty_forks(), dealt_in={8000 + n: 800 + n for n in range(9)})
+        self.assertEqual((len(asked), len(users), sorted(reads.values())), (4, 2, [False, True, True]), "nine deals' forks: four asked about, and two accounts still")
         # A complete list that leaves out the fork of a live deal: asked by number, read; the plan asks no more.
         candidate = self.alice.submit("toy-0001")
         asked.clear()

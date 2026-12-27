@@ -278,7 +278,7 @@ its account is not read, at no cost, whatever another fork of the account holds.
 the forks whose ask stands and those the hive remembers read of guardians, trusted and active accounts, the most
 recent first (300 at most, within a minute); one GitHub says it holds no more is let go. A run asks GitHub 500
 questions at most while it reads the forks (the list's pages, these, the accounts asked about), and keeps 100 of them
-for the accounts but for the forks of live deals and duties; standing asks take half of the 300 at most. A
+for the accounts; the forks of live deals and duties come first in the rest, and standing asks take half of the 300 at most. A
 fork GitHub's list says was pushed to last when the hive last read it whole, a read that found nothing, and that holds
 no ask, deal or duty, is not listed again until the list says another push (`forks.json` keeps that instant for 20 000 forks at most, a week);
 the forks that changed are read first. `accounts.json` keeps the accounts a fork of which was listed at the last run
