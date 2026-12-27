@@ -838,7 +838,10 @@ cut_publish() {  # cut_publish: cutter.sh publish, its message made here: the ti
     1:*) refusals; return 1 ;;
     11:*) later "cutter.sh publish waits ($(printf '%s' "$told_" | grep -o -E 'state=[a-z-]{1,20}' | head -n 1))" ;;
     3:*|"2:CANNOT cut: git could not fetch the published branch"*) later "cutter.sh publish waits (GitHub gave no clone)" ;;
-    "2:REFUSED cut: --message: its title says other counts than the gate's"*) later "the gate counts it otherwise than a moment before (what is published, or dealt, moved)" ;;
+    # (its title is of the check's counts: others now are a branch that moved, or a fault of this script's, said as one)
+    "2:REFUSED cut: --message: its title says other counts than the gate's"*)
+      ! moved || later "the published branch moved while it was cut, and the gate counts it otherwise than the check did"
+      cannot "cutter.sh publish did not publish its cut: $told_" ;;
     124:*) cannot "cutter.sh publish was stopped at the end of the role's time: look at the project's pull requests; controller.sh retry asks for the cut again" ;;
     *) cannot "cutter.sh publish did not publish its cut: $told_" ;;
   esac

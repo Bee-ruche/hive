@@ -43243,6 +43243,11 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.assertEqual(len(list(self.tmp.glob("asked-*"))), asked)
                 self.assertEqual((base / "bee-ruche__toy.role-errors").exists(), want == told, "nothing to tell of a cut that waits")
                 (self.tmp / command).unlink()
+        # (moved, and its counts others than the check's; where it did not move, they are a fault: test_what_cutter_sh_answers_…)
+        self.fresh()
+        (self.tmp / "publish").write_text("2\nREFUSED cut: --message: its title says other counts than the gate's (x)\n")
+        self.assertEqual(self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_PUBLISHED": "9" * 40}),
+                         (11, waits[1].replace("and the gate refuses what was cut before", "and the gate counts it otherwise than the check did")))
         # (the published branch where it was, and a task closed that was dealt since: by the deterministic cut, no line of the AI's; by the
         # AI, its own to take back)
         self.assertIn('f"{task_id}: it is dealt now: a task is never closed', (REGISTRY / "tools/hive/hive.py").read_text())
@@ -43323,9 +43328,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 ("check-1", "3\nCANNOT cut: a clone in the container failed (what it said: x)", (11, clone.replace("sh publish", "sh check")), "ok cutter:backlog\n"),
                 ("publish", "3\nCANNOT cut: a clone in the container failed (what it said: x)", (11, clone), "ok cutter:backlog\n"),
                 ("publish", f"2\nCANNOT cut: {words[0]} (in ten minutes)", (11, clone), "ok cutter:backlog\n"),
-                ("publish", f"2\nREFUSED cut: {words[1]} (\u00ab Tasks: 0 new, 0 closed \u00bb: PASSED 0 new)",
-                 (11, "WAIT role cutter: the gate counts it otherwise than a moment before (what is published, or dealt, moved): nothing is published, and no word for its "
-                      "item: a later tick takes it up again"), "ok cutter:backlog\n"),
+                ("publish", f"2\nREFUSED cut: {words[1]} (x)", (2, f"CANNOT role cutter: cutter.sh publish did not publish its cut: REFUSED cut: {words[1]} (x)"), None),
                 ("publish", "2\nREFUSED cut: --message: its second line is empty (the title is one line)",
                  (2, "CANNOT role cutter: cutter.sh publish did not publish its cut: REFUSED cut: --message: its second line is empty (the title is one line)"), None),
                 ("publish", "2\nCANNOT cut: gh is not on this PATH\x1b[2J", (2, "CANNOT role cutter: cutter.sh publish did not publish its cut: CANNOT cut: gh is not on this PATH?[2J"), None),
