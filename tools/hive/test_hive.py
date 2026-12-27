@@ -6517,8 +6517,14 @@ class TestWhatTheRunsRememberOfTheForks(Base):
                 self.assertEqual([logins[number] in order_ for order_ in read], list(first), (ends, read))
             # Where more are owed a turn than a run reads, the last hour goes before the time that is up (each draw, seven times).
             for _ in range(7):
-                state["begun"] = {other: at(100) for other in logins}
+                state["begun"] = {other: at(60) for other in logins}
                 self.assertEqual(run(160, 0, ends={int(other): [at(180 if other == number else 130)] for other in logins})[0][0], logins[number])
+
+            def drawn():
+                state["begun"] = {}
+                return run(160, 0, ends={int(other): [at(130 if other == number else 500)] for other in logins})[0]
+            # (None begun, as after a run that had time for all: the draw alone, one whose time is up not behind those that hold on.)
+            self.assertTrue(any(logins[number] in drawn() for _ in range(40)))
 
     def test_a_plan_tells_the_reading_when_each_live_deal_ends(self):
         bob, told, real = self.w.fork("bob", 102), [], hive.discover

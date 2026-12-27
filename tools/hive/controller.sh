@@ -602,7 +602,7 @@ case "$command" in
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
     [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
-    [ ! -L "$base.released" ] && [ ! -L "$base.released/$1" ] || stop "$base.released/$1 is a link: not a file of the controller's"
+    [ ! -L "$base.released" ] && [ ! -L "$base.released/$1" ] && [ ! -d "$base.released/$1" ] || stop "$base.released/$1 is a link or a folder: not a file of the controller's"
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
     [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
     if [ -z "$held" ] && [ -f "$base.check-failed/$1" ]; then held="$(head -n 1 "$base.check-failed/$1") (its check, before the config or the check changed)"; fi

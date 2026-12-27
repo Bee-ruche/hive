@@ -4280,9 +4280,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             return True, state["tried"].get(str(fork["repo_id"]), "")
         # (A deal is dealt just after its ask was read: by turns alone its holder would begin it as the last of them.)
         # (The last hour goes before the time that is up: where more are owed a turn than a run reads, those whose time is up, who pile
-        # up, would leave no place for it. "" and "0" sort before any instant.)
+        # up, would leave no place for it. "" and "0" sort before any instant. One never begun, as every account is once a run had time for all, stays first.)
         return False, min(("" if turn < iso(parse_iso(end) - dt.timedelta(hours=ENDING_HOURS)) <= iso(instant) < end else
-                           "0" if turn < end <= iso(instant) else turn for end in (ends or {}).get(fork["id"], ())), default=turn)
+                           "0" if turn and turn < end <= iso(instant) else turn for end in (ends or {}).get(fork["id"], ())), default=turn)
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), drawn(fork["repo_id"])))
     # An account that is not here has no fork the hive reads for a member (a fork the project bars is one of them,
     # even when it is read for its owner's rulings or duties).
