@@ -74,10 +74,12 @@ step() {
 
 # role ROLE ARGUMENT…: that role by role.sh; ROLE, its line's fields after the role's name (status 0); CANNOT (its answer
 # does not read, or it could not be made); WAIT: its AI failed, and controller-run.sh, which reads role.sh's own mark, waits
-# and tells the person; or LATER, not begun: too late in this session, the next one takes the item up
+# and tells the person; or LATER, not begun, the item left with no word for a next session: too late in this one, or the
+# roles wait since their AI last failed (HIVE_CONTROLLER_ROLES_HELD, controller-run.sh's word)
 role() {
   local said code last
   ROLE=LATER
+  [ -z "${HIVE_CONTROLLER_ROLES_HELD:-}" ] || return 1
   [ $(( $(date +%s) - BEGAN )) -lt "$ROLE_START" ] || return 1
   said="$(bash "$HERE/role.sh" "$@" < /dev/null 2> "$ERRORS")"; code=$?
   last="$(printf '%s\n' "$said" | tr -d '\r' | grep -a -v '^[[:space:]]*$' | tail -n 1)"
@@ -239,7 +241,7 @@ report_item() {  # the day's report: the journal since the last one, and what wa
     | awk -v project="$PROJECT" '
       function note(list, entry) { return list (list == "" ? "" : "; ") entry }
       $2 ~ /^code=[0-9]+$/ { ticks++; next }
-      # (controller-run.sh writes it before that session\047s own line: one more in the count of the sessions that follow)
+      # (controller-run.sh writes it after that session\047s own line: that of the session that told the last report is said here)
       $2 == "run" && $3 == "(a" && $4 == "role\047s" && $5 == "AI" && $6 == "failed:" { roles++; next }
       $2 == "session" {
         sub(/ \[not held: .*/, "")
@@ -256,7 +258,7 @@ report_item() {  # the day's report: the journal since the last one, and what wa
       END {
         printf "%s on %s: %d ticks, %d of them woke the controller%s.\n", (last == "" ? "So far" : "Since the report of " last), project, ticks, woke,
           (failed ? ", " failed " of these sessions ended in error or told nothing that reads" : "")
-        if (roles) printf "The AI of a role failed in %d of them: its item waits, and is tried again by itself (controller.sh show).\n", roles
+        if (roles) printf "The AI of a role failed %d time%s: its item waits, and is tried again by itself (controller.sh show).\n", roles, (roles > 1 ? "s" : "")
         printf "It did: %s%s.\n", (did == "" ? "nothing" : did), (more ? "; and " more " more (controller.sh show)" : "")
       }' | tr -c '\n\40-\176' '?' | cut -c1-480
   held="$(printf '%s\n' "$OUT" | grep -a -E '^HELD [a-z-]+ key=' | sed 's/: .*$//; s/^HELD /  /')"

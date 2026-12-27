@@ -381,7 +381,7 @@ spell of failures (once more if it turns into an AI not signed in, or from that 
 journal, at the first session whose AI does not fail; the items are then taken up again with nothing for the person to do.
 An item whose role failed so in two sessions whose own AI did not fail is taken as the cause at the third (the acceptances
 count as one item: `due` names the newest, whose diff holds those before it; with `session=code`, only sessions where
-another role answered count: "The session in plain code"): `role.sh`
+that role's AI is shown to work count, and the wait holds the roles alone: "The session in plain code"): `role.sh`
 answers `CANNOT`, the item is failed, the person is told so and no wait is counted; a diff that breaks the reviewer's AI
 thus delays the others 30 minutes, then an hour, before it is failed. The third strike, an answer of that role for the
 item, another digest, `controller.sh retry` or, for the acceptances, `controller.sh release` forgets its count
@@ -825,11 +825,16 @@ the hive's own hint, printable ASCII alone. And, where the table leaves a sessio
   read`) has bounds of its own, and the session is stopped at 45, a role in it begun again by the next;
 - no item is begun once 19 have their word, but the day's report: the next session takes them up (those a day's tick alone
   prints, `doctor` and `measure`, the next day's);
-- a role's AI that fails is no strike of its item ("The AI signed in, for the scheduler") unless another role answered in the
-  same session: the session has no AI of its own to show that the AI works, and with no quota, no sign-in or no such program
-  every role fails alike. What was accepted is then waited for, and goes through once the AI is back. Its cost: an item that
-  always breaks its role, alone, is never `failed`; it is tried again after each wait, four hours at most, told when it
-  begins, then counted in each day's report;
+- a role's AI that fails ("The AI signed in, for the scheduler") makes the roles wait, not the session: it is run at each
+  tick that ends with 10, starts no role until the wait is over, leaves their items with no word, and does the rest, a merge, a
+  revert, the alarm and the day's report among them. One that finds nothing else to do ends with 11 and writes one line in the
+  journal, « run (its roles not woken: … »;
+- such a failure is a strike of its item only where that role's AI is shown to work: with no quota, no sign-in or no such
+  program every role fails alike, and the session has no AI of its own to tell the two apart. A role of the same model that
+  answered after the failure, in the same session, shows it; else `controller-run.sh` asks that AI one fixed question of a few
+  words, once a session at most (`role.sh probe`: the role's command and model, the reader's rights, two minutes; any answer
+  is one, whatever it says). Where it answers, the third such failure is the item's, `failed`, and the wait ends; where it
+  does not, no strike is counted: what was accepted is waited for, and goes through once the AI is back;
 - the day's report counts the journal since the last report told, not since midnight, so that no hour of the journal goes
   unsaid;
 - an item it does not know (a later `due`'s) is told, with its fields.
