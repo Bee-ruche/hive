@@ -619,6 +619,41 @@ class TestTreesOnTheHost(Base):
         with self.assertRaisesRegex(JudgeError, "the tip's skeleton"):
             relay.sources_of(str(broken), manifest, [], str(self.root / "other"))
 
+    def test_what_a_total_is_counted_from_is_what_the_build_is_given_and_what_builds_it(self):
+        """The key an earlier total is found again by (weighed_from): the same for the same files in another folder, at
+        another time; another for any change of what the build is given, of the data, of the memory, of the image's
+        compilers or of the kind's own code. No bound of time, and nothing a program leaves, has a part in it."""
+        manifest, compilers, made = relay.check_manifest(MANIFEST), ["binutils 2.42-4ubuntu2.3", "gcc-13 13.3.0-6ubuntu2~24.04"], iter(range(100))
+
+        def key(tip=None, files=(("codec/codec.c", b"theirs"),), changed=None, toolchain=compilers):
+            with_changes = {**manifest, **(changed or {})}
+            sources = relay.sources_of(str(tip or TOY), with_changes, files, str(self.root / f"sources-{next(made)}"))
+            return relay.weighed_from(sources, with_changes, toolchain)
+
+        first = key()
+        self.assertTrue(type(first) is int and 0 < first < 2 ** 48, "a whole number a ledger's line holds exactly")
+        self.assertEqual(key(), first)
+        slower = {name: manifest[name] + 1 for name in ("build_seconds", "encode_seconds", "decode_seconds", "output_mb", "program_bytes", "program_files")}
+        self.assertEqual(key(changed=slower), first, "a bound says nothing of what is weighed")
+        moved = write_tree(self.root / "moved", {"bee/relay/main.c": (TOY / "bee/relay/main.c").read_text() + "/* moved */\n"})
+        plain = write_tree(self.root / "plain", {"bee/relay/build": lambda path: path.chmod(0o755 if not path.stat().st_mode & 0o111 else 0o644)})
+        others = {"the program": key(files=(("codec/codec.c", b"other"),)), "a file more": key(files=(("codec/codec.c", b"theirs"), ("codec/a.c", b""))),
+                  "a file's name": key(files=(("codec/other.c", b"theirs"),)), "the skeleton": key(tip=moved), "a file that may be run": key(tip=plain),
+                  "the data": key(changed={"data": {**manifest["data"], "sha256": "a" * 64}}), "the memory": key(changed={"memory_mb": 512}),
+                  "a compiler": key(toolchain=[compilers[0], "gcc-13 13.3.0-6ubuntu2~24.05"])}
+        elsewhere = self.root / "kind"
+        elsewhere.mkdir()
+        for name in relay.WEIGHERS:
+            (elsewhere / name).write_bytes((HERE / name).read_bytes())
+        with mock.patch.object(relay, "HERE", str(elsewhere)):
+            self.assertEqual(key(), first)
+            for name in relay.WEIGHERS:
+                source = (HERE / name).read_bytes()
+                (elsewhere / name).write_bytes(source + b"\n")
+                others[name] = key()
+                (elsewhere / name).write_bytes(source)
+        self.assertEqual(len({first, *others.values()}), 1 + len(others), others)
+
     def test_what_the_tip_must_hold(self):
         manifest = relay.check_manifest(MANIFEST)
         relay.tip_is_ready(str(TOY), manifest)
@@ -844,6 +879,40 @@ class TestWhatAnOutcomeMeans(unittest.TestCase):
             changed[at] ^= 1
             self.assertEqual(relay.how_it_differs(bytes(changed), data), f"the same length, another byte at offset {at}")
 
+    def test_the_image_says_what_compiles_in_it(self):
+        """The launcher's build also reads the image's own record of its packages: those that compile and link, with their
+        versions, are kept for the key of a total (weighed_from), and the others have no part in it."""
+        said = ("base-files 13ubuntu10\nbinutils 2.42-4ubuntu2.3\ngcc-13 13.3.0-6ubuntu2~24.04\nlibc6-dev 2.39-0ubuntu8.4\nlinux-libc-dev 6.8.0-60.63\n"
+                "clang-18 1:18.1.3-1ubuntu1\nrustc 1.75.0+dfsg0ubuntu1-0ubuntu7.1\npython3-minimal 3.12.3-0ubuntu2\n")
+        given = []
+
+        def launch(docker_, command, mounts, *_):
+            given.append(command[-1])
+            for name, text in (("chrono", "launcher"), ("gate", "gate"), ("packages", said)):
+                Path(mounts[1][0], name).write_text(text)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(relay, "launch", launch), \
+                mock.patch.object(relay, "bounded_folder", lambda path, _: contextlib.nullcontext(os.makedirs(path) or path)):
+            built, toolchain = relay.launcher_of(None, work)
+        self.assertEqual(built, {"chrono": b"launcher", "gate": b"gate"}, "what a container is given a copy of, and nothing else")
+        self.assertEqual(toolchain, ["binutils 2.42-4ubuntu2.3", "clang-18 1:18.1.3-1ubuntu1", "gcc-13 13.3.0-6ubuntu2~24.04", "libc6-dev 2.39-0ubuntu8.4",
+                                     "rustc 1.75.0+dfsg0ubuntu1-0ubuntu7.1"])
+        self.assertIn("dpkg-query -W -f '${Package} ${Version}\\n' > /output/packages", given[0])
+
+    def test_a_recorded_total_is_two_whole_numbers_or_the_judge_stops(self):
+        with mock.patch.object(relay, "judge", return_value={}) as judged, contextlib.redirect_stderr(io.StringIO()):
+            relay.main(["--tip", "t", "--tip-itself", "--recorded", "17:4270", "--recorded", f"{2 ** 48 - 1}:1"])
+            self.assertEqual(judged.call_args.args[0].recorded, [(17, 4270), (2 ** 48 - 1, 1)])
+            relay.main(["--tip", "t", "--tip-itself"])
+            self.assertIsNone(judged.call_args.args[0].recorded)
+            for wrong in ("", "17", "17:", ":4270", "17:-1", "0:4270", "17:0", "17:4270.5", "17:4270:1", " 17:4270", "17:4270\n", "a:4270", "9" * 16 + ":1", "1:" + "9" * 13):
+                with self.subTest(recorded=wrong), self.assertRaises(SystemExit) as stopped:
+                    relay.main(["--tip", "t", "--tip-itself", "--recorded", wrong])
+                self.assertEqual(stopped.exception.code, 2)
+        ran = subprocess.run([sys.executable, "-B", str(HERE / "relay.py"), "--tip", str(TOY), "--tip-itself", "--recorded", "17"], capture_output=True, text=True)
+        self.assertEqual((ran.returncode, "--recorded: KEY:BYTES, two whole numbers of an earlier report" in ran.stderr), (2, True),
+                         "a failure to judge: never a candidate's doing")
+
     def test_the_command_line(self):
         with self.assertRaises(JudgeError):
             relay.main(["--tip", "t"])
@@ -868,19 +937,22 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 
     PROGRAM = b"\x7fELF: the toy's program, as a build leaves it"
 
-    def judge_with(self, ends, candidate=False, busy=()):
+    def judge_with(self, ends, candidate=False, busy=(), recorded=None, programs=None):
         """One judgement of the toy, every container played: the n-th container of a step (« build », « encode »,
         « decode », counted from 1 over the whole judgement) ends as `ends` says: {step: {n: the launcher's figures
         changed, or « memory » (status 137, no line, Docker's record of a kill for memory), or « another message »}};
-        the others do what the toy's program does. Returns (the figures, or the error raised; what the judge logged;
-        how many containers of each step were started)."""
+        the others do what the toy's program does. `candidate`: its codec/codec.c, or True for the tip's own;
+        `programs`: {n: what the n-th build leaves}, PROGRAM otherwise; `recorded`: as --recorded gives them. Returns (the
+        figures, or the error raised; what the judge logged; how many containers of each step were started)."""
         started = {"build": 0, "encode": 0, "decode": 0}
+        self.commands = []
 
         def launch(docker, command, mounts, pids=2, entry=None, timeout_seconds=3600):
             lines = entry.decode().split("\n")
             token, words = lines[0], lines[2].split("\t")[2:]
             step = "build" if "--build" in words else words[-1]
             started[step] += 1
+            self.commands.append(words)
             folders = {target: host for host, target, _ in mounts}
             end = ends.get(step, {}).get(started[step], {})
             if end == "memory":
@@ -888,7 +960,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                 ran.oom_killed = True
                 return ran
             if step == "build":
-                Path(folders["/out"], "run").write_bytes(self.PROGRAM)
+                Path(folders["/out"], "run").write_bytes((programs or {}).get(started[step], self.PROGRAM))
             else:
                 name, wanted = relay.PHASES[step]
                 given = Path(folders["/in"], name).read_bytes()
@@ -911,20 +983,57 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                 os.mkdir(command[-1])
 
         tip = write_tree(self.root / f"tip-{len(list(self.root.iterdir()))}")
-        other = write_tree(self.root / f"candidate-{len(list(self.root.iterdir()))}") if candidate else None
+        changes = {"codec/codec.c": candidate} if isinstance(candidate, str) else None
+        other = write_tree(self.root / f"candidate-{len(list(self.root.iterdir()))}", changes) if candidate else None
         work = self.root / f"work-{len(list(self.root.iterdir()))}"
         work.mkdir()
-        args = mock.Mock(tip=str(tip), candidate=str(other) if other else None, task_file=None, budget=3600, tip_itself=not candidate)
+        args = mock.Mock(tip=str(tip), candidate=str(other) if other else None, task_file=None, budget=3600, tip_itself=not candidate, recorded=recorded)
         said = io.StringIO()
         with mock.patch.object(relay.container.Docker, "launch", launch), mock.patch.object(relay.container, "mount_point", mount_point), \
                 mock.patch.object(relay, "image_of", return_value="sha256:" + "0" * 64), \
                 mock.patch.object(relay, "bare_image", return_value="sha256:" + "1" * 64), \
-                mock.patch.object(relay, "launcher_of", return_value={"chrono": b"launcher", "gate": b"gate"}), contextlib.redirect_stderr(said):
+                mock.patch.object(relay, "launcher_of", return_value=({"chrono": b"launcher", "gate": b"gate"}, ["gcc 1"])), contextlib.redirect_stderr(said):
             try:
                 result = relay.judge(args, str(work))
             except (JudgeError, Refusal) as error:
                 result = error
         return result, said.getvalue(), started
+
+    def test_the_tip_is_held_to_the_least_it_was_counted_at_from_the_same_build_and_data(self):
+        """R5. A tip that measures more in this judgement than an earlier one recorded, for the same key, is held to what
+        was recorded: a candidate below what the tip measures today and not below that takes nothing off. A total recorded
+        under another key changes nothing, nor one above what is measured; and the tip against itself is as measured."""
+        message, plain = len(pairs(DATA)), len(self.PROGRAM)
+        heavy, between = {1: self.PROGRAM + b"\0" * 100, 2: self.PROGRAM + b"\0" * 40}, message + plain + 40
+
+        def judged(recorded=None, programs=heavy):
+            figures, log, _ = self.judge_with({}, candidate="theirs", recorded=recorded, programs=programs)
+            self.assertIsInstance(figures, dict, figures)
+            return figures
+
+        first = judged()
+        own, theirs = first["tip_weighed_from"], first["weighed_from"]
+        self.assertEqual((first["tip_measured_bytes"], first["tip_total_bytes"], first["total_bytes"], first["sure_total_bytes"]),
+                         (message + plain + 100, message + plain + 100, between, 1), "nothing recorded: the tip as it measures")
+        self.assertGreater(first["gain_total_bytes"], 0)
+        self.assertNotEqual(own, theirs, "each side's total is counted from its own files")
+        held = judged([(theirs, 1), (own, message + plain + 10), (own, message + plain), (own, message + plain + 50)])
+        self.assertEqual((held["tip_weighed_from"], held["tip_measured_bytes"], held["tip_total_bytes"], held["total_bytes"], held["sure_total_bytes"]),
+                         (own, message + plain + 100, message + plain, between, 0), "the least recorded under the tip's own key")
+        self.assertEqual(held["gain_total_bytes"], math.floor((1 - between / (message + plain)) * 1e6) / 1e6)
+        self.assertLess(held["gain_total_bytes"], 0)
+        self.assertEqual(judged([(own, message + plain)], {1: heavy[1], 2: self.PROGRAM[:-1]})["sure_total_bytes"], 1, "one byte below it is a gain")
+        for recorded in ([(theirs, 1), (own + 1, 1)], [(own, message + plain + 101)]):
+            with self.subTest(recorded=recorded):
+                self.assertEqual({**judged(recorded)}, first)
+        itself, _, _ = self.judge_with({}, recorded=[(own, 1)], programs=heavy)
+        self.assertEqual((itself["total_bytes"], itself["tip_total_bytes"], itself["tip_measured_bytes"], itself["weighed_from"], itself["tip_weighed_from"]),
+                         (message + plain + 100,) * 3 + (own, own))
+
+    def test_every_build_is_given_one_date(self):
+        self.judge_with({}, candidate="theirs")
+        builds = [words for words in self.commands if "--build" in words]
+        self.assertEqual([words[3:] for words in builds], [["/usr/bin/env", "SOURCE_DATE_EPOCH=946684800", "/bin/sh", "/src/bee/relay/build"]] * 2)
 
     def test_a_phases_folder_not_given_back_keeps_the_phases_outcome(self):
         """A phase's memory file system that cannot be unmounted after its run stopped: said in the log, and the run's own
@@ -1082,7 +1191,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 class TestTheJudgeInContainers(Base):
     """The whole judge, in containers, on the toy project: honest programs, then hostile ones."""
 
-    def judge(self, candidate=None, tip=None, files=None, budget=3600):
+    def judge(self, candidate=None, tip=None, files=None, budget=3600, recorded=()):
         """(exit status, the report, what the judge said) of one judgement, run as the base runs it."""
         self.count = getattr(self, "count", 0) + 1
         out = self.root / f"report-{self.count}.json"
@@ -1091,6 +1200,8 @@ class TestTheJudgeInContainers(Base):
         for path in files or ["codec/"]:
             command += ["--task-file", path]
         command += ["--candidate", str(candidate)] if candidate else ["--tip-itself"]
+        for key, total in recorded:
+            command += ["--recorded", f"{key}:{total}"]
         ran = subprocess.run(command, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
         report = json.loads(out.read_text())
         self.assertEqual(report["code"], ran.returncode, ran.stderr)
@@ -1191,6 +1302,21 @@ class TestTheJudgeInContainers(Base):
         self.assertEqual(self.judge(tip=accepted)[1]["total_bytes"], better["total_bytes"], "the same figure when it is the tip's own")
         back = self.answered(TIP_PROGRAM, 0, tip=accepted)
         self.assertEqual((back["tip_total_bytes"], back["sure_total_bytes"]), (better["total_bytes"], 0))
+        # what a total was counted from: the same number for the same files, a candidate's then the tip's; and a tip held to
+        # a lesser total recorded under it
+        self.assertEqual(better["tip_weighed_from"], report["weighed_from"])
+        self.assertEqual(back["tip_weighed_from"], better["weighed_from"], "the accepted candidate's key is the tip's after it")
+        held = self.answered(BETTER, 0, recorded=[(better["tip_weighed_from"], better["total_bytes"]), (better["weighed_from"], 1)])
+        self.assertEqual((held["tip_measured_bytes"], held["tip_total_bytes"], held["gain_total_bytes"], held["sure_total_bytes"]),
+                         (tip_total, better["total_bytes"], 0.0, 0))
+
+    def test_a_compilers_word_for_today_is_the_same_in_every_build(self):
+        dated = TIP_PROGRAM + 'const char *const bee_dated __attribute__((used)) = __DATE__ " " __TIME__;\n'
+        left = []
+        built = relay.Judgement.build
+        with mock.patch.object(relay.Judgement, "build", lambda *a, **k: left.append(built(*a, **k)) or left[-1]):
+            self.assertEqual(self.with_a_door_open(dated)[0], 0)
+        self.assertIn(b"Jan  1 2000 00:00:00", left[-1])
 
     def test_the_decoder_finds_the_data_nowhere_but_in_the_message(self):
         """R1 and R4. An encoder leaves the data wherever it can name a place and an empty message; a decoder looks there."""

@@ -274,7 +274,8 @@ ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 JUDGE_ATTEMPTS = 3  # a deal whose candidates fail the judge, or the hive's own reading, this many times is answered: judge_failed
 RUN_KEY = re.compile(r"[0-9a-f]{32}\Z")
 PLAN_MAX_AGE_HOURS = 24  # the write step applies no plan older than this
-UNANSWERED_RUNS = 6  # a deal the hive spent this many runs on without an answer, for no fault it can pin on the candidate: not_answered
+UNANSWERED_RUNS = 6  # a deal the hive spent this many runs or more on without an answer, for no fault it can pin on the candidate...
+UNANSWERED_HOURS = 24  # ... over this long at least from the first of them, is closed (Ledger.given_up): not_answered
 # What the write step says, once, when a deal ends so and the one before it, of the same member on the same task, did too:
 # the task is then kept from that member for BACKOFF_MAX_HOURS (Ledger.kept_awhile), and dealt to others meanwhile.
 UNANSWERED_TWICE = ("task {task}: two deals of the same account on it in a row ended without an answer (not_answered): it goes to "
@@ -667,7 +668,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "judge_refused": "the judge refused the candidate",
     "judge_failed": "three times the judge failed on this deal's candidates, or the hive could not derive them, while both worked on the project itself",
     "push_refused": "the project's repository declined the commit, three times (a rule on its content)",
-    "not_answered": "the hive spent six runs on this deal's candidates without an answer, for no fault it can pin on them",
+    "not_answered": "the hive spent six runs or more, over at least a day, on this deal's candidates without an answer, for no fault it can "
+                    "pin on them",
     "requirement_not_met": "correct, but a figure the project requires of every contribution is not met",
     "goal_not_met": "correct, but the task's goal is not met",
     "not_proven": "correct, and the figure the task asks for is reached, but the proof the project takes of it is missing or did not "
@@ -2361,22 +2363,34 @@ class Ledger:
                 kept[task] = iso(parse_iso(last) + dt.timedelta(hours=BACKOFF_MAX_HOURS))
         return kept
 
+    def spent(self, task, member_id, deal, ruling=None):
+        """The ledger's lines of the runs the hive spent without an answer on a deal's candidates, or on the commit a
+        ruling admits (`ruling`, which alone then counts)."""
+        return [e for e in self.events if e.get("type") == "error" and (e.get("ruling") == ruling if ruling is not None else (
+            e.get("ruling") is None and e.get("task") == task and e.get("member_id") == member_id and e.get("deal") == deal))]
+
+    def given_up(self, entry, instant):
+        """True where the runs spent without an answer on a candidate of the plan end its deal (or, of a commit a
+        guardian admitted, its ruling) at `instant`, for no fault the hive can pin on it: UNANSWERED_RUNS of them or more,
+        the first UNANSWERED_HOURS old at least. A machine down for some hours, however close its runs, ends no deal by itself."""
+        spent = self.spent(entry["task"], entry["member_id"], entry["deal"], entry["admit"]["ruling"] if entry.get("admit") else None)
+        return len(spent) >= UNANSWERED_RUNS and instant - parse_iso(min(e["at"] for e in spent)) >= dt.timedelta(hours=UNANSWERED_HOURS)
+
     def marks(self, task, member_id, deal):
         """The runs the hive spent on a deal's candidates without an answer: [(kind, unproven)]. Counted for the deal,
         not for the commit: putting another commit in place of one that failed starts nothing afresh.
         kind: « judge » (the judge failed on it while its machine works), « push » (the project's repository declined
         it; unproven when no push of that run had landed before it), « hive » (the hive could not derive it), « none »
-        (the judging stopped while on it). A run spent on a commit a guardian admitted is counted for the ruling
-        (ruling_marks), never for the deal the commit once answered."""
-        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.events
-                if e.get("type") == "error" and e.get("task") == task and e.get("member_id") == member_id and e.get("deal") == deal
-                and e.get("ruling") is None]
+        (the judging stopped while on it, or went down there: its machine, or the tip at fault). A run spent on a
+        commit a guardian admitted is counted for the ruling (ruling_marks), never for the deal the commit once
+        answered."""
+        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.spent(task, member_id, deal)]
 
     def ruling_marks(self, ruling):
         """The runs the hive spent, without an answer, on the commit a ruling admits: [(kind, unproven)], as marks
         gives them for a deal. Counted for the ruling: what the commit cost before it was refused is not held
         against its second judgement, and another ruling on the same commit starts its own count."""
-        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.events if e.get("type") == "error" and e.get("ruling") == ruling]
+        return [(e.get("kind", "judge"), bool(e.get("unproven"))) for e in self.spent(None, None, None, ruling)]
 
     def promises(self):
         """(open, voided): the pushes the hive promised and has not closed (neither a verdict on the candidate nor a
@@ -5216,7 +5230,7 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
             queue.append({"sha": entry["sha"], "repo_id": entry["repo_id"], "login": entry["login"], "member_id": member_id,
                           "task": task_id, "model": entry["model"] if entry["model"] in models else None, "deal": deal["at"],
                           "declined": any(kind == "push" for kind, _ in marks), **({"signals": said} if said else {})})
-            rank[entry["sha"]] = bool(marks)
+            rank[entry["sha"]] = len(marks)
     # 2a. rulings. Each is held against the project's file, its tasks and the ledger as it stands here, the deals just
     # found over included (admissible); of several that stand on one commit one is taken, by the draw, and the others
     # (`second`) are answered « duplicate » once that one's commit is among this plan's candidates (further down). A
@@ -5246,9 +5260,9 @@ def plan(repo, tip, config, tasks, ledger, api, state_folder, allow_local=False,
         queue.append({**candidate_of(ruling, ledger, models), "declined": any(kind == "push" for kind, _ in marks),
                       "admit": {"ruling": ruling["ruling"], "guardian_id": ruling["guardian_id"], "guardian": ruling["guardian"],
                                 "waive": dict(ruling["waive"])}})
-        rank[ruling["sha"]] = bool(marks)
+        rank[ruling["sha"]] = len(marks)
     # Oldest deal first, so that a candidate the run's time left out moves up. After them: those a run already
-    # failed on (one that breaks the judging delays the others once).
+    # spent itself on without an answer, the fewest such runs first (one the judging stops on delays the others once).
     queue.sort(key=lambda c: (c["declined"], rank[c["sha"]], c["deal"], draw(key, c["sha"])))
     queue = queue[:config["limits"]["queue"]]
     # The time to weigh them: WEIGH_SECONDS, within what the plan's deadline leaves once the last candidate begun and the
@@ -6440,6 +6454,13 @@ def clean_report(report, metrics):
     return {name: report[name] for name in metrics if number(report.get(name))}
 
 
+def kept_figures(judge):
+    """The names of the figures the hive keeps of a judgement under these judge settings: judge.metrics, and, of the relay
+    kind, those the next judgements are given back (RELAY_KEPT)."""
+    more = RELAY_KEPT if judge.get("kind") == "relay" else ()
+    return [*judge["metrics"], *(name for name in more if name not in judge["metrics"])]
+
+
 def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, started=(), versions=None):
     """Goes through the plan's candidates (one per task at most: its holder's), oldest deal first, on a tip that
     moves with each acceptance, and returns (outcomes, tip). verdict_of(entry, task, tip, tree, commit) gives the
@@ -6453,11 +6474,12 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
     `started` is what the judging step says it started on). Errors are counted for the candidate's deal. Three that
     are the candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works,
     the hive could not derive it while it derives the project's own tip, the project declined it right after
-    another push landed. Six runs without an answer otherwise (the judging stopped while on it, the project declines
-    every push), and the deal is closed at no cost to its member. When the hive cannot even derive the project's own
-    tip, its machine is down: nobody is marked, and nothing more is tried in the run. Whatever else is raised while a
-    candidate is processed (no failure of git's on it) is a fault of the hive's own: an error that counts against
-    nobody, said on the log by its kind and the hive's own lines.
+    another push landed. Six runs or more without an answer otherwise, over at least a day (the judging stopped while on
+    it, its machine down or the tip at fault included; the project declines every push), and the deal is closed at no
+    cost to its member (Ledger.given_up). When the hive cannot even derive the project's own tip, its machine is down:
+    nobody is marked, and nothing more is tried in the run. Whatever else is raised while a candidate is processed (no
+    failure of git's on it) is a fault of the hive's own: an error that counts against nobody, said on the log by its
+    kind and the hive's own lines.
 
     A COMMIT A GUARDIAN ADMITTED (an entry with « admit ») goes through all of it as any candidate does, on the tip as
     it stands when its turn comes: the limits, the merge, the structure's rules, the judge, the project's
@@ -6516,7 +6538,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             strikes = [kind for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven]
             if len(strikes) >= JUDGE_ATTEMPTS:
                 raise Refusal("push_refused" if "push" in strikes else "judge_failed")
-            if len(marks) >= UNANSWERED_RUNS:
+            if ledger.given_up(entry, instant):
                 raise Refusal("not_answered")
             if entry["long"]:  # the plan counted its commits: its objects were not carried to this step
                 raise Refusal("too_many_commits", {"commits": config["limits"]["commits"] + 1})
@@ -6721,10 +6743,10 @@ class Judges:
 
     def metrics(self):
         """Every figure a version of this run keeps (the write step reads the judging step's answers with them)."""
-        names = list(self.config["judge"]["metrics"])
+        names = kept_figures(self.config["judge"])
         for version in older_judges(self.ledger, self.plan, self.config, self.tasks) if self.current and self.ledger is not None else ():
             read = self.settings_of(version)
-            names += [name for name in (read[0]["judge"]["metrics"] if read else ()) if name not in names]
+            names += [name for name in (kept_figures(read[0]["judge"]) if read else ()) if name not in names]
         return names
 
 
@@ -6748,7 +6770,9 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     candidate, it is asked about the project's own tip against itself. If that fails too, the machine is down:
     nothing is answered, nothing more is judged in this run, and no candidate is refused for the breakdown. The same
     holds, without the question, when the judge's own answer says the failure is on the tip's side (`"fault": "tip"`,
-    which a kind takes from the report its judge wrote: TIP_FAULT).
+    which a kind takes from the report its judge wrote: TIP_FAULT). The candidate it was on stays the one the judging
+    stopped on (`started`): the write step marks it « none », which is no fault of its own, and the next run begins with
+    the others (plan), so that no candidate heads run after run a judging it cannot be answered in.
 
     The judging has a total time allowed: no judgement is started that could end after `deadline` (on the
     monotonic clock), `longest` being what one judgement of the current judge may take (an older version's, its own
@@ -6776,6 +6800,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             except (HiveError, OSError) as error:
                 log(f"{label}: judge version {version['id']}: its files cannot be put in the trees ({error})")
                 return dict(stale)
+        if getattr(function, "takes_recorded", False):  # (the relay kind's call; an older pin's, which knows none, is given none)
+            named = {**named, "recorded": recorded_totals(judges.ledger.events if judges.ledger is not None else (), verdicts.values())}
         folder = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir))
         try:
             answer = judge_trees(repo, function, folder, tip, tree, task, commit, settings.get("history", history), base=base, read=read, **named)  # (the trees written, judged, the folder removed)
@@ -6786,7 +6812,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             answer = {"code": 2}
         code = answer.get("code") if isinstance(answer, dict) else 2
         code = code if code in (0, 1) and type(code) is int else 2
-        said = {"code": code, "report": clean_report(answer.get("report") if isinstance(answer, dict) else None, settings["metrics"])}
+        said = {"code": code, "report": clean_report(answer.get("report") if isinstance(answer, dict) else None, kept_figures(settings))}
         if code == 2 and isinstance(answer, dict) and answer.get("fault") == TIP_FAULT:
             said["fault"] = TIP_FAULT  # (on a failure to judge alone, and in that one spelling: never kept with an answer)
         return said
@@ -6844,11 +6870,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
                 "the deal ends at no cost")
             return keep(commit, dict(stale))
         if answer["code"] == 2 and (at_fault or not machine_works(tip, task)):
-            state["down"] = state["machine"] = True
-            if started is not None and commit in started:
-                started.remove(commit)  # the machine or the tip, not this candidate: it is not the one the judging stopped on
-                if save:
-                    save(verdicts, started)
+            state["down"] = state["machine"] = True  # (the candidate stays in `started`: marked « none », tried after the others)
             if at_fault:
                 log(f"the judge found the fault on the tip's side, for task {safe_text(task['id'], 40)}: nothing more is judged in this run")
             else:
@@ -6948,7 +6970,7 @@ def rebaseline_lines(due, answers, judge_settings, current, run, instant):
         answer = answers.get(item["commit"]) if isinstance(answers, dict) else None
         if not (isinstance(answer, dict) and answer.get("code") in (0, 1, 2) and type(answer.get("code")) is int):
             continue
-        report = clean_report(answer.get("report"), judge_settings["metrics"])
+        report = clean_report(answer.get("report"), kept_figures(judge_settings))
         word = {0: "passing", 1: "failing"}.get(answer["code"], "unknown")
         short = sorted({c["name"] for c in judge_settings["require"] if not requirement_met(c, report)}) if word == "passing" else []
         lines.append({"type": "rebaseline", "at": iso(instant), "run": run, "commit": item["commit"], "parent": item["parent"],
@@ -8438,8 +8460,36 @@ def the_reference_judge(registry_root, settings, workdir):
 
 
 RELAY_FIGURES = ("total_bytes", "tip_total_bytes", "gain_total_bytes", "sure_total_bytes", "message_bytes", "program_bytes",
-                 "encode_seconds", "decode_seconds", "encode_memory_kb", "decode_memory_kb", "builds", "runs", "tip_retried")
+                 "encode_seconds", "decode_seconds", "encode_memory_kb", "decode_memory_kb", "builds", "runs", "tip_retried",
+                 "tip_measured_bytes", "weighed_from", "tip_weighed_from")
+# Those the hive keeps of every relay judgement, whatever the project lists (kept_figures): what each side weighed and what
+# it was counted from, as the judge says them. The next judgements are given them back (recorded_totals).
+RELAY_KEPT = ("total_bytes", "weighed_from", "tip_measured_bytes", "tip_weighed_from")
+RECORDED_MOST = 64  # the most recorded totals a judgement is given, those of the latest judgements
 TIP_RETRIED_MOST = 4  # the most steps of the tip's one relay judgement runs once more: its build, its two encodings and its decoding
+
+
+def recorded_totals(lines, answers=()):
+    """What earlier relay judgements counted, for the next ones: {what a total was counted from (the judge's key: weighed_from,
+    tip_weighed_from): the least total counted from it}, RECORDED_MOST at most, those of the latest judgements. `lines`: the
+    ledger's, of which are read the verdicts and the acceptances measured again (which stand where the acceptance does:
+    measuring old ones again puts none before the present tip's): the tip's own total in each (tip_measured_bytes), and the
+    candidate's (total_bytes) where it was accepted; `answers`: this run's, of the judge, a candidate's where it is correct.
+    They are the judge's own figures, nothing a candidate, a task or a fork says; a line written before the judge said what
+    it counted from gives none. Only the judge can tell which one is the present tip's: it compares the key it works out
+    now, so a total of another build, other data, another judge or another toolchain is given and not used."""
+    least, latest, landed = {}, {}, {}
+    for n, line in enumerate([e for e in lines if e.get("type") in ("verdict", "rebaseline")] + [a for a in answers if isinstance(a, dict)]):
+        report, commit = line.get("report") if isinstance(line.get("report"), dict) else {}, str(line.get("commit"))
+        if line.get("result") == "accepted":
+            landed[commit] = n
+        place = landed.get(commit, 0) if line.get("type") == "rebaseline" else n
+        accepted = line.get("result") == "accepted" or line.get("answer") == "passing" or line.get("code") == 0
+        for own, key, total in ((0, "tip_weighed_from", "tip_measured_bytes"), *([(1, "weighed_from", "total_bytes")] if accepted else [])):
+            key, total = report.get(key), report.get(total)
+            if type(key) is int and type(total) is int and 0 < key < 10 ** 15 and 0 < total < 10 ** 12:
+                least[key], latest[key] = min(total, least.get(key, total)), max((place, own), latest.get(key, (0, 0)))
+    return {key: least[key] for key in sorted(least, key=latest.get)[-RECORDED_MOST:]}
 
 
 def relay_judge(registry_root, workdir=None, timeout=3600):
@@ -8451,19 +8501,26 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
     tip's and the same at each of its runs). The tip against itself is asked with --tip-itself; the tip judged as a
     candidate (`question`) is a candidate's whole judgement, as for the second kind.
 
+    `recorded` (recorded_totals), which the run's judging step gives and no other caller does: what earlier judgements
+    counted. The judge holds the tip to the least counted from the same build and data (--recorded); where that is less
+    than what the tip weighs in this judgement, the run's log says both.
+
     A step of the tip's that the judge ran once more (tip_retried, in the report it wrote, whatever its answer) is
     said in the run's log by this call, in its own words: the judge's own line about it stays in the output this
     call does not show. The judge's output is not read for it: it can hold what the programs judged wrote."""
     judge_py = Path(registry_root) / "tools/judge/relay.py"
 
-    def run(base, candidate, task, tip, commit, question=False):
+    def run(base, candidate, task, tip, commit, question=False, recorded=None):
         out = Path(base).parent / "relay.json"
         command = [sys.executable, str(judge_py), "--tip", str(base), "--budget", str(max(1, timeout - REFERENCE_MARGIN)), "--json", str(out)]
         for path in task.get("files") or ():
             command += ["--task-file", str(path)]
         if workdir:
             command += ["--workdir", str(workdir)]
-        command += ["--tip-itself"] if commit == tip and not question else ["--candidate", str(candidate)]
+        if commit == tip and not question:
+            command += ["--tip-itself"]
+        else:
+            command += ["--candidate", str(candidate)] + [word for key, total in (recorded or {}).items() for word in ("--recorded", f"{key}:{total}")]
         try:
             out.unlink()  # never an earlier judgement's report
         except OSError:
@@ -8478,6 +8535,10 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
         # the judge's own word and its exit status must agree: anything else is a failure to judge
         code = ran.returncode if isinstance(report, dict) and ran.returncode in (0, 1) and report.get("code") == ran.returncode else 2
         said = {"code": code, "report": {name: report[name] for name in RELAY_FIGURES if code == 0 and number(report.get(name))}}
+        weighs, held = said["report"].get("tip_measured_bytes"), said["report"].get("tip_total_bytes")
+        if weighs is not None and held is not None and held < weighs:
+            log(f"judge: the tip weighs {weighs} bytes in this judgement and was counted at {held} before, from the same build and data: "
+                f"{commit} for {task['id']} is compared with {held} (docs/relay-judge.md, \"The tip's recorded total\")")
         # The judge's own word that its failure is the tip's doing: in the report it wrote, which agrees with its exit status.
         if code == 2 and ran.returncode == 2 and isinstance(report, dict) and report.get("code") == 2 and report.get("fault") == TIP_FAULT:
             said["fault"] = TIP_FAULT
@@ -8487,6 +8548,7 @@ def relay_judge(registry_root, workdir=None, timeout=3600):
                 f"{commit} for {task['id']} (docs/relay-judge.md, \"When the tip is at fault\")")
         return said
 
+    run.takes_recorded = True  # (what the judging step reads of a judge's function before it gives it any: judging)
     return run
 
 
@@ -9149,9 +9211,10 @@ def save_state(state_root, project, instant):
                     "than anything should: a person must look at it")
 
 
-JUDGE_DOWN = ("the judge failed on the project's own tip in this run: its machine is down, or the tip itself, as the last integrations "
-              "left it, no longer passes the project's own check. What was not judged waits for the next run, and nobody is refused "
-              "for it; if the next run says the same, a person must look at the machine and at the tip's last commits")
+JUDGE_DOWN = ("the judge failed on the project's own tip in this run: its machine is down, or the tip, as the last integrations left it, "
+              "no longer passes the project's own check. What was not judged waits for the next run, and nobody pays for it (six runs or "
+              "more, over at least a day, end a deal at no cost); if the next run says the same, a person must look at the machine and at "
+              "the tip's last commits")
 
 
 def cmd_apply(args):
@@ -10724,7 +10787,7 @@ def judge_identity(registry_root, config):
 JUDGE_READERS = ("number", "TIP_FAULT", "REFERENCE_MARGIN", "JUDGE_STOP_SECONDS", "clean_report")
 KIND_READERS = {"common": ("the_common_judge", "judge_figures", "exact_values", "figure_key", "SUSPECT_KINDS", "EXACT_PREFIXES", "PROOF"),
                 "reference": ("the_reference_judge",),
-                "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST"),
+                "relay": ("the_relay_judge", "RELAY_FIGURES", "TIP_RETRIED_MOST", "kept_figures", "RELAY_KEPT", "recorded_totals", "RECORDED_MOST"),
                 "proof": ("the_proof_judge",),
                 "tests": ("the_tests_judge", "TESTS_FIGURES")}
 # What the kinds' calls, judge_process, the readers above and the judging step's own reading of an answer (judging: ask)
@@ -10859,13 +10922,13 @@ def older_judges(ledger, plan_, config, tasks=None):
     """The older versions this run rebuilds (judged_under): those its candidates were dealt under, the latest deal's
     first, OLDER_JUDGES_MOST at most. The image step builds their images and the judging step judges with them; a
     candidate under any other is answered as one whose judge could not be rebuilt (judge_retired)."""
-    current, latest, done = plan_.get("judge"), {}, ledger.done()
+    current, latest, done, now = plan_.get("judge"), {}, ledger.done(), instant(plan_.get("at"))
     for entry in plan_.get("queue", ()):
         marks = ledger.ruling_marks(entry["admit"]["ruling"]) if entry.get("admit") else ledger.marks(entry["task"], entry["member_id"], entry["deal"])
         strikes = sum(1 for kind, unproven in marks if kind in ("judge", "hive", "push") and not unproven)
         task = tasks.get(entry["task"]) if tasks is not None else {}
         if entry.get("long") or entry.get("heavy") or entry.get("large") or entry["task"] in done or strikes >= JUDGE_ATTEMPTS \
-                or len(marks) >= UNANSWERED_RUNS or task is None or task.get("closed"):
+                or (now is not None and ledger.given_up(entry, now)) or task is None or task.get("closed"):
             continue  # (refused before the judge, as process refuses it: it needs no judge rebuilt)
         version, _ = judged_under(ledger, plan_, entry, config)
         if version is not None and version["id"] != current["id"]:
@@ -14178,9 +14241,10 @@ def doctor_state(out, seen):
 
 
 def doctor_judges(out, seen):
-    """The judge versions the ledger's live deals were dealt under (judge_version, Ledger.live_judges), what the project
-    retires (judge.retire) and the acceptances under an older version the current judge finds worse (judges_tallied).
-    Says nothing for a ledger whose deals name no version and a file that retires none."""
+    """The judge versions the ledger's live deals were dealt under (judge_version, Ledger.live_judges), those of a pin
+    the hive advises against that the project has not retired (judges_to_retire, from the hive's main as its clone here
+    holds it), what the project retires (judge.retire) and the acceptances under an older version the current judge
+    finds worse (judges_tallied). Says nothing for a ledger whose deals name no version and a file that retires none."""
     if seen.ledger is None or seen.config is None:
         return
     said = judges_tallied(seen.ledger, seen.config)
@@ -14196,6 +14260,9 @@ def doctor_judges(out, seen):
                                   "and image) for its candidates until its last deal ends (deal_hours, then grace_hours); a version that "
                                   "lets wrong work through is retired with judge.retire (docs/common-judge.md, \"Changing the judge while "
                                   "deals run\")")
+    main = due_hive_main(Path(seen.registry)) if live else None  # (an advice that does not read is said by the line « pin »)
+    for version, (pin, deals) in judges_to_retire(seen.ledger, seen.config, pins_advice(Path(seen.registry), main)[1] if is_sha(main) else ()).items():
+        out.say("MISSING", "judges", retire_said(version, pin, deals))
     idle = sorted(name for name in judges["retired"] if name not in live)
     if idle:
         out.say("NOTE", "judges", "judge.retire names version(s) no live deal holds: " + ", ".join(idle) + ": take them out of the file once "
@@ -16858,7 +16925,8 @@ NOISE_TIMES = 2  # a floor proposed for a measured gain: this many times the lar
 NOISE_STEP = 1e-4  # ... rounded up to a ten-thousandth
 VALUES_SHOWN = 5  # how many of the judgements' values a line quotes
 COUNTED_GAINS = ("gain_instructions_",)  # the common judge's gains on an instruction count (judge_figures: its report's « instructions »)
-EXACT_FIGURES = {"relay": ("total_bytes", "message_bytes", "program_bytes", "tip_total_bytes", "gain_total_bytes")}  # counted, never timed
+EXACT_FIGURES = {"relay": ("total_bytes", "message_bytes", "program_bytes", "tip_total_bytes", "tip_measured_bytes", "gain_total_bytes",
+                           "weighed_from", "tip_weighed_from")}  # counted, never timed
 # The words a variable of the environment's name holds when it is a credential: none reaches the judge's processes.
 PLUGIN_HERE = ("the common judge loads the project's plug-in (bee/judge/project.py) in its own process, on this machine, with what that "
                "process can reach (your home folder included), as it does on the run's machine; the units and builds run in its containers. "
@@ -18056,6 +18124,34 @@ def due_rev_set(repo, *revisions):
     return set(listed.stdout.split()) if listed.returncode == 0 else None
 
 
+def judges_to_retire(ledger, config, holes):
+    """The judge versions the project still has to retire for a hole the hive names: those live deals were dealt under
+    (Ledger.deals: live until the deal ends, its grace and the wait of its candidate included) whose code is a pin among
+    `holes` (pins_advice), and that the project's file does not retire: {version: (that pin, how many live deals)}. A
+    run reads neither the hive's main nor its advice: it judges those deals by that version until they end, or until
+    judge.retire names it (judged_under). A version's name holds no pin: where the hole is not in what it names, the next
+    pin's version is the same one, the run's own, and the run judges those deals with that pin's code. The ledger says so
+    once the latest deal was dealt under it by another pin: there is nothing to retire then. Read, and said, by due and
+    the doctor; nothing here changes what a run does."""
+    retired, found = config["judge"].get("retire", {}), {}
+    latest = next((e["judge"] for e in reversed(ledger.events) if e.get("type") == "deal" and version_ok(e.get("judge"))), None) if holes else None
+    kept = latest["id"] if latest and latest["hive"] and latest["hive"] not in holes else None
+    for deal in ledger.deals().values() if holes else ():
+        version = (ledger.deal_line(deal["task"], deal["member_id"], deal["at"]) or {}).get("judge") if deal["state"] == "live" else None
+        if version_ok(version) and version["hive"] in holes and version["id"] not in retired and version["id"] != kept:
+            found[version["id"]] = (version["hive"], found.get(version["id"], (None, 0))[1] + 1)
+    return dict(sorted(found.items()))
+
+
+def retire_said(version, pin, deals):
+    """What due and the doctor say of a version to retire (judges_to_retire), with the entry of judge.retire as the
+    project's file takes it: short enough for due's line, which is cut at LINE_MOST, its fields included."""
+    entry = json.dumps({version: f"the hive advises against its pin {pin[:12]}"})
+    return (f"{deals} live deal(s) are judged by judge version {version}, of a pin the hive advises against ({PINS_FILE}). In the same "
+            f"change as the new pin (now, if it is merged), judge.retire takes {entry}: the current judge then judges them "
+            "(docs/common-judge.md). Add nothing where the feed's judges.current is still that version once the new pin runs")
+
+
 def due_hive_main(registry):
     """The commit of the hive's main as its own clone here knows it (refs/remotes/origin/main, else refs/heads/main), or
     None when this tree is no clone or holds neither, or when it takes its main from another hive (other_hive_origin): the pins a
@@ -18777,6 +18873,10 @@ def due(out, args, project, repo):
                 out.say("DUE", "pin", reading["fields"], reading["hint"], key=reading["key"])
             else:
                 out.say("CANNOT" if reading["level"] == "cannot" else "NOTE", "pin", reading["fields"], reading["hint"])
+        # The judge versions of such a pin that live deals still have, once the project moved to another pin as before.
+        for version, (pin, deals) in list(judges_to_retire(seen.ledger, seen.config, pins_advice(registry, main)[1]).items())[:DUE_SAME_MOST]:
+            out.say("DUE", "pin", [("judge", version), ("deals", deals), ("pin", pin), ("main", main), ("why", "hole")],
+                    retire_said(version, pin, deals) + ": tell the person", key=f"pin:retire:{version}")
     elif pins:
         out.say("CANNOT", "pin", hint=f"the hive's own clone here cannot tell how far the pin is behind its main (fetch {HIVE_REPOSITORY}'s main)")
     if not args.offline:

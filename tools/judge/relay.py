@@ -3,7 +3,7 @@
 first but the message it left (docs/relay-judge.md).
 
   relay.py --tip TREE --candidate TREE [--task-file PATH …] --budget SECONDS [--tip-itself] [--workdir DIR]
-           [--json FILE] [--keep]
+           [--recorded KEY:BYTES …] [--json FILE] [--keep]
   relay.py --tip TREE --image-only
 
 Exit code: 0 correct, 1 refused (the candidate's doing), 2 failure to judge (the machine's, the project's or the
@@ -36,7 +36,9 @@ The rules (docs/relay-judge.md):
       messages are the same bytes; the tip decodes once and the candidate twice, and each decoding is the data;
   R4  a phase is one process, which is native code and is taken for no more: once the gate has opened its two files
       it can read and write the descriptors it holds, use its own memory, and end; every other system call is refused
-      before it is carried out (gate.c). Its processor time and its memory are bounded from outside it.
+      before it is carried out (gate.c). Its processor time and its memory are bounded from outside it;
+  R5  the tip is held to the least it was ever counted at: its total is the smaller of what it measures now and what an
+      earlier judgement recorded (--recorded) for the same build and data (weighed_from).
 """
 
 import argparse
@@ -86,7 +88,15 @@ DATA_SECONDS = 60            # counted in a judgement's worst case for the host'
 LAUNCHER_SECONDS = 60        # the launcher's and the gate's own build: two small files of C
 DEPTH = 32                   # folders a candidate's tree may nest: deeper is no tree the judge reads
 REAPER = 15                  # seconds the launcher's own clock waits, for a build, beyond the gate's (which ends the whole build)
+# Every build is given one date, a compiler's word for « now » (__DATE__, an archive's times): the one its files carry.
+BUILD_DATE = f"SOURCE_DATE_EPOCH={container.TIME}"
 HERE = os.path.dirname(os.path.abspath(__file__))
+# What a total is counted by and made with, beside the data and the build's own files (weighed_from): this kind's code, and
+# the image's packages that compile and link.
+WEIGHERS = ("relay.py", "reference.py", "reading.py", "container.py", "chrono.c", "gate.c")
+TOOLCHAIN = re.compile(r"(?:binutils|clang|cpp|g\+\+|gcc|libc6|libclang|libgcc|libllvm|libstd-rust|libstdc\+\+|lld|llvm|make|rustc|wabt)")
+KEY_BYTES = 6                # of a SHA-256, as a number the hive's ledger holds exactly
+RECORDED = re.compile(r"([1-9][0-9]{0,14}):([1-9][0-9]{0,11})")
 GATE_SOURCE = os.path.join(HERE, "gate.c")  # the kind's own: what shuts a phase's program off from the system's calls
 # The image a phase runs in: nothing but the link the hive's mounts go through (container.LINK). Its name says what
 # it is made of: another content would be another name.
@@ -324,6 +334,22 @@ def sources_of(tip, manifest, files, target):
     return target
 
 
+def weighed_from(sources, manifest, toolchain):
+    """What a program's total is counted from, as one number: this kind's own code (WEIGHERS), the image's compilers and
+    linkers (`toolchain`: launcher_of), the data (its SHA-256), the memory every container has, and every file the build
+    is given (sources_of: path, bytes and whether it may be run). Two judgements of one key weigh the same thing, so
+    their totals may be compared; a change of any of them is another key. It is worked out from what the build is GIVEN,
+    before it starts: nothing a program does or leaves changes it."""
+    given = sorted(os.path.relpath(os.path.join(folder, name), sources) for folder, _, names in os.walk(sources) for name in names)
+    digest = hashlib.sha256(json.dumps([manifest["data"]["sha256"], manifest["memory_mb"], toolchain]).encode())
+    for root, relative in [(HERE, name) for name in WEIGHERS] + [(sources, relative) for relative in given]:
+        path = os.path.join(root, relative)
+        with open(path, "rb") as f:
+            executable = root == sources and os.stat(path).st_mode & 0o111 != 0
+            digest.update(json.dumps([relative, executable, hashlib.sha256(f.read()).hexdigest()]).encode())
+    return int.from_bytes(digest.digest()[:KEY_BYTES], "big") or 1
+
+
 # ---------------------------------------------------------------- the data: a file of the tip, or fetched once and kept
 
 def checked(blob, size, fingerprint, what):
@@ -469,21 +495,25 @@ def launcher_of(docker_, work):
     """What stands around a program in a container: two programs of the hive, never a line of the project's or of a
     candidate's, built in the judge's image and linked statically (a phase's container holds no library). `chrono`
     (chrono.c) starts a command and reads its times from the kernel; `gate` (gate.c) opens a phase's two files, shuts
-    the system's calls and starts the program. Returns {name: bytes}: each container is given copies of its own."""
+    the system's calls and starts the program. Returns ({name: bytes}, the image's toolchain): each container is given
+    copies of its own; the toolchain is the image's packages of TOOLCHAIN with their versions, from the image's own record
+    (each machine makes its image from the packages of the day, so an image's id does not say what compiles in it)."""
     source = os.path.join(work, "launcher-source")
     for name, path in (("chrono.c", os.path.join(HERE, "chrono.c")), ("gate.c", GATE_SOURCE)):
         with open(path, "rb") as f:
             keep_file(source, name, f.read())
     compiler = "cc -O2 -std=gnu99 -Wall -Wextra -static"
-    command = ["sh", "-c", f"{compiler} /source/chrono.c -o /output/chrono && {compiler} /source/gate.c -o /output/gate"]
+    command = ["sh", "-c", f"{compiler} /source/chrono.c -o /output/chrono && {compiler} /source/gate.c -o /output/gate && "
+                           "dpkg-query -W -f '${Package} ${Version}\\n' > /output/packages"]
     built = {}
     with bounded_folder(os.path.join(work, "launcher-out"), 16) as out:
         launch(docker_, command, [(source, "/source", True), (out, "/output", False)], 64, LAUNCHER_SECONDS, JudgeError, "the launcher's build")
-        for name in ("chrono", "gate"):
+        for name in ("chrono", "gate", "packages"):
             built[name] = left(out, name, 16 << 20, JudgeError, f"the launcher's build: /output/{name}")
             if not built[name]:
                 raise JudgeError(f"the launcher's build left no /output/{name}")
-    return built
+    packages = built.pop("packages").decode("utf-8", "replace").splitlines()
+    return built, sorted(line for line in packages if TOOLCHAIN.match(line))
 
 
 def prepare(tip):
@@ -577,7 +607,7 @@ class Judgement:
         self.docker, self.bare = container.Docker(image, memory=memory), container.Docker(bare_image(), memory=memory)
         self.manifest, self.work, self.count = manifest, work, 0
         self.builds = self.runs = 0  # every build and every phase started, a step of the tip's run once more included
-        self.launcher = launcher_of(self.docker, work)
+        self.launcher, self.toolchain = launcher_of(self.docker, work)
 
     def folder(self, name):
         self.count += 1
@@ -612,12 +642,13 @@ class Judgement:
     def build(self, sources, blame, what):
         """A program as the tip's own script builds it from `sources`: the bytes of /out/run, read by the host. Those
         bytes are what the program weighs and what every phase is given a copy of. The build's bound is processor
-        time, all its processes together, as a phase's is."""
+        time, all its processes together, as a phase's is. Every build is given the same date (BUILD_DATE)."""
         self.builds += 1
         launcher = self.launcher_in(self.folder("launcher"))  # (a copy of its own: no folder is given to two containers)
         container.fixed_times(launcher)
         with bounded_folder(self.folder("out"), self.manifest["output_mb"]) as out:
-            self.timed(self.docker, ["/bin/sh", "/src/" + BUILD], [(launcher, "/chrono", True), (sources, "/src", True), (out, "/out", False)],
+            self.timed(self.docker, ["/usr/bin/env", BUILD_DATE, "/bin/sh", "/src/" + BUILD],
+                       [(launcher, "/chrono", True), (sources, "/src", True), (out, "/out", False)],
                        self.manifest["build_processes"], self.manifest["build_seconds"], self.manifest["build_seconds"], blame, what, many=True)
             binary = left(out, "run", self.manifest["output_mb"] << 20, blame, what + ": /out/run")
         if not binary:
@@ -707,10 +738,16 @@ def judge(args, work):
 
     STATE["step"] = 3  # the tip's build: given the tip's skeleton and its program, and not the data
     judgement = Judgement(image_of(manifest), manifest, work)
+
+    def built(program, folder, blame, what):
+        """(the program as its build left it, what its total is counted from: weighed_from)."""
+        sources = sources_of(args.tip, manifest, program, judgement.folder(folder))
+        key = weighed_from(sources, manifest, judgement.toolchain)
+        return judgement.build(sources, blame, what), key
+
     # Each step of the tip's is run once more if it fails in a way its bytes do not decide (once_more), and only then
     # taken for the tip's fault.
-    tip_program = once_more(lambda: judgement.build(sources_of(args.tip, manifest, tip_files, judgement.folder("tip-sources")),
-                                                    TipFault, "the tip's build"))
+    tip_program, tip_key = once_more(lambda: built(tip_files, "tip-sources", TipFault, "the tip's build"))
 
     # The tip's whole figure comes first, before anything of the candidate's is built or run: a failure on the tip's side
     # (TipFault) then has nothing of this candidate's in it, and the base may take it for that (it stops judging, and
@@ -732,16 +769,19 @@ def judge(args, work):
         raise TipFault("the tip's own program does not give the data back: " + how_it_differs(back, the_data(args.tip, manifest)))
     del back
     tip_weight = len(tip_program)
-    tip_total = len(tip_message) + tip_weight
+    tip_measured = len(tip_message) + tip_weight
     if args.tip_itself:  # does the machine work, and the project's own tip: that was all of it
-        return {"message_bytes": len(tip_message), "program_bytes": tip_weight, "total_bytes": tip_total, "tip_total_bytes": tip_total,
+        return {"message_bytes": len(tip_message), "program_bytes": tip_weight, "total_bytes": tip_measured, "tip_total_bytes": tip_measured,
+                "tip_measured_bytes": tip_measured, "weighed_from": tip_key, "tip_weighed_from": tip_key,
                 "gain_total_bytes": 0.0, "sure_total_bytes": 0, "encode_seconds": seconds_of(tip_time, tip_again), "decode_seconds": seconds_of(back_time),
                 "encode_memory_kb": max(tip_time["maxrss_kb"], tip_again["maxrss_kb"]), "decode_memory_kb": back_time["maxrss_kb"],
                 "builds": judgement.builds, "runs": judgement.runs, "tip_retried": STATE["tip_retried"]}
     del tip_message
+    # R5: a candidate gains on the least the tip was counted at, now or before, from the same build and data.
+    tip_total = min([tip_measured] + [total for key, total in args.recorded or () if key == tip_key])
 
     STATE["step"] = 5  # the candidate's build (the tip's skeleton, its program, not the data); then R3: the same data twice
-    program = judgement.build(sources_of(args.tip, manifest, files, judgement.folder("candidate-sources")), Refusal, "the candidate's build")
+    program, key = built(files, "candidate-sources", Refusal, "the candidate's build")
     data = the_data(args.tip, manifest)  # (read again, and held to its fingerprint again)
     message, first = judgement.encode(program, data, encode_most, Refusal, "the candidate's first encoding")
     again, second = judgement.encode(program, data, encode_most, Refusal, "the candidate's second encoding")
@@ -764,10 +804,12 @@ def judge(args, work):
     weight = len(program)
     total = len(message) + weight
     return {"message_bytes": len(message), "program_bytes": weight, "total_bytes": total, "tip_total_bytes": tip_total,
+            "tip_measured_bytes": tip_measured, "weighed_from": key, "tip_weighed_from": tip_key,
             # (rounded DOWN to a millionth: a gain is never written larger than it is)
             "gain_total_bytes": math.floor((1.0 - total / tip_total) * 1e6) / 1e6,
-            # The proof: the candidate's exact total is below the tip's, both counted here, from outside both programs, and
-            # the candidate's own was the same at each of its runs. There is no noise to be beyond.
+            # The proof: the candidate's exact total is below the tip's, both counted from outside both programs (the tip's
+            # here, or in an earlier judgement of the same build and data where it was less), and the candidate's own was
+            # the same at each of its runs. There is no noise to be beyond.
             "sure_total_bytes": 1 if total < tip_total else 0,
             "encode_seconds": seconds_of(first, second), "decode_seconds": seconds_of(*times),
             "encode_memory_kb": max(first["maxrss_kb"], second["maxrss_kb"]), "decode_memory_kb": max(m["maxrss_kb"] for m in times),
@@ -792,6 +834,15 @@ def write_report(path, report):
         raise
 
 
+def recorded(text):
+    """--recorded's value: (what a total was counted from, that total), as an earlier report gives them (weighed_from,
+    total_bytes)."""
+    match = RECORDED.fullmatch(text)
+    if not match:
+        raise argparse.ArgumentTypeError("KEY:BYTES, two whole numbers of an earlier report")
+    return int(match.group(1)), int(match.group(2))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Bee's judge of the third kind: two phases, the second with the first's message alone.")
     parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
@@ -799,6 +850,8 @@ def main(argv=None):
     parser.add_argument("--task-file", action="append", help="a file the task lists (repeat)")
     parser.add_argument("--budget", type=int, default=3600, help="seconds a whole judgement of this project is given")
     parser.add_argument("--tip-itself", action="store_true", help="the commit judged is the tip's: does the machine work?")
+    parser.add_argument("--recorded", action="append", type=recorded, metavar="KEY:BYTES",
+                        help="what an earlier judgement's total was counted from, and that total (repeat)")
     parser.add_argument("--workdir", help="where this judgement's folders are made")
     parser.add_argument("--json", help="where the report is written")
     parser.add_argument("--keep", action="store_true", help="keep the work folder")

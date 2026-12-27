@@ -619,7 +619,10 @@ is left out of a version's name, and the current version keeps its own. Keep it 
 member worked under. Take the entry out once the version has no live deal (the doctor's NOTE says when). **A
 fix of the hive's sandbox is such a change**: an older pin runs its candidates in its own sandbox, so where a newer pin
 closes a hole in it, retire the versions the tally names under the older pins, or their live deals run with the hole
-until they end.
+until they end. Where the hive lists the older pin among its `holes` ([hosting.md](hosting.md), "Which version of the
+hive a project runs"), `hive.py due` (`pin`, `why=hole`, with `judge=`) and the doctor (`judges`, MISSING) name each
+such version that live deals still have, with its entry of `judge.retire` written out: it goes in with the new pin, in
+the same change.
 
 **Where the old rule still holds.** Nowhere for a project at a pin with versions. The first change of the pin to such a
 commit is itself a change of the judge whose live deals name no version: they are judged by the new pin's judge, as
