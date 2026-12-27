@@ -644,7 +644,9 @@ case "$command" in
       signedout_="" outdigest_="" outkind_=""
       if [ -f "$base.signedout" ] && [ ! -L "$base.signedout" ] && read -r signedout_ _ outdigest_ outkind_ < "$base.signedout" && [[ "$signedout_" =~ ^[0-9]{1,4}$ ]] && [ "$signedout_" -ge 1 ] \
         && [[ "$outkind_" =~ ^(error|role)?$ && "$outdigest_" =~ ^[0-9a-f]{64}$ ]] && grep -a -q -E " digest=$outdigest_ " "$base.heartbeat" 2> /dev/null; then
-        if [ "$outkind_" = role ]; then
+        if [ "$outkind_" = role ] && [ "$(grep -a -m 1 '^session=' "$conf" 2> /dev/null | tr -d '\r' | cut -d= -f2-)" != code ]; then
+          echo "But a role's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (the replies below say what it said first). Nothing to do: the session is woken again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout wakes it at the next tick."
+        elif [ "$outkind_" = role ]; then
           echo "But a role's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (the replies below say what it said first). Nothing to do: it is run again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout has it run at the next tick."
         elif [ "$outkind_" = error ]; then
           echo "But the session's AI ENDED IN ERROR at the last $((10#$signedout_)) sessions (its quota, its service or a crash: the replies below say what it said first). Nothing to do: it is woken again by itself, half an hour later at the earliest, then an hour, two, four at most; rm $base.signedout wakes it at the next tick."

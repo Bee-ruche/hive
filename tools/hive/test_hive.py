@@ -43273,6 +43273,19 @@ sys.exit(code)
         self.assertEqual((len(calls), journal), (1, "pin:advised:2cde1a046ebf failed"), "an answer on other commits")
         _, calls, journal, told = self.step(self.fixture("pin.out").replace(f" to={to}", ""))
         self.assertEqual((calls, journal), ([], "pin:advised:2cde1a046ebf told"), "no commit to read up to: told, no role")
+        self.assertIn("naming no two commits to read", told)
+        # (a judge version to retire names no such commit either: the hive's words are told to their last, no word cut)
+        entry = '{"0123456789ab": "the hive advises against its pin 1ac80fab0717"}'
+        for hint in (f"judge.retire takes {entry}: tell the person", f"212 live deal(s) {'were dealt under it ' * 12}judge.retire takes {entry}. {'They are then judged anew, ' * 16}the end"):
+            self.assertNotIn(" ", hint[479:481], "a word to cut")
+            line = f"DUE pin key=pin:retire:0123456789ab judge=0123456789ab deals=2 pin={pin} main={to} why=hole: {hint}\n"
+            _, calls, journal, told = self.step(line, {"pin": "yes"}, role_pin_reader=(safe, 0))
+            self.assertEqual((calls, journal), ([], "pin:retire:0123456789ab told"))
+            first, *rest = told.splitlines()
+            self.assertEqual((first, " ".join(rest)), ("The item pin:retire:0123456789ab needs your look, a judge version to retire. The hive says:", hint))
+            self.assertTrue(any(entry in piece for piece in rest) and all(len(piece) <= 480 for piece in rest))
+        _, calls, _, _ = self.step(self.fixture("pin.out").replace(f" to={to}", f" judge=0123456789ab to={to}"), role_pin_reader=(safe, 0))
+        self.assertEqual(len(calls), 1, "two commits to read: read, whatever else the line names")
         for order in ("measure", "report"):
             code, calls, journal, told = self.step(self.fixture(f"{order}.out"), {order: "no" if order == "measure" else "off"})
             self.assertEqual((calls, journal.split(" ")[1], told), ([], "told", ""), "the word alone")
@@ -43334,8 +43347,13 @@ sys.exit(code)
                 Path(f"{base}.journal").write_text(f"2026-12-11T05:00:09Z {failed}\n" + journal.replace(reported, reported + f"2026-12-11T06:00:09Z {failed}\n" * after)
                                                    + f"2026-12-11T07:00:09Z {failed}\n" * last)
                 told = self.step(self.fixture("report.out"))[3]
-                if said: self.assertIn(f"\nThe AI of a role failed {said}: its item waits, and is tried again by itself (controller.sh show).\nIt did: ", told)
+                if said: self.assertIn(f"\nThe AI of a role failed {said}: its item waits, and is tried again by itself, unless it is said failed below (controller.sh show).\nIt did: ", told)
                 else: self.assertNotIn("The AI of a role", told)
+        # (the third in a row for an item, which controller-run.sh writes in other words, is a failure as the two before it)
+        third = "run (a role's AI failed three times in a row for an item: no more wait for it)"
+        self.assertIn("run (a role'\"'\"'s AI failed three times in a row for an item: no more wait for it)", (REGISTRY / "tools/hive/controller-run.sh").read_text())
+        Path(f"{base}.journal").write_text(journal + f"2026-12-11T07:00:09Z {failed}\n2026-12-11T08:00:09Z {failed}\n2026-12-11T09:00:09Z {third}\n")
+        self.assertIn("\nThe AI of a role failed 3 times: ", self.step(self.fixture("report.out"))[3])
         Path(f"{base}.journal").write_text(journal)
         _, _, journal, told = self.step(held + self.fixture("report.out"))
         self.assertEqual(journal, "report:2026-12-12 told")
@@ -44394,6 +44412,13 @@ esac
         self.assertFalse(spell.exists())
         self.assertRegex(self.file("journal").splitlines()[-1], r" session publish:40:ready none$")
         spell.write_bytes(before)
+        # (a sentence said for no word is the person's to read all the same)
+        step = self.hive / "tools/hive/controller-step.sh"
+        code_ = step.read_text()
+        step.write_text("echo 'A sentence for the person.'\necho 'JOURNAL none'\n")
+        self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, misses=True, more=self.more)[0], 0)
+        self.assertIn("A sentence for the person.", self.file("replies").split("\n== ")[0])
+        step.write_text(code_)
         # (a script of the session's that fails is told, held or not, and counted)
         (self.hive / "tools/hive/controller-step.sh").write_text("exit 3\n")
         self.assertEqual(self.go(self.P, "--digest", self.the_digest, signedout=True, misses=True, more=self.more)[0], 3)
@@ -45548,7 +45573,17 @@ EOF
         state.write_text(f"2 1700000000 {self.digest()} role\n")
         out = self.tool("show", self.P)[1]
         self.assertIn("But a role's AI ENDED IN ERROR at the last 2 sessions", out)
+        self.assertIn("the session is woken again by itself", out)
         self.assertNotIn("NOT SIGNED IN", out)
+        # (the session in plain code waits for no AI: the roles alone do)
+        conf = self.dir / "bee-ruche__toy.conf"
+        before = conf.read_bytes()
+        conf.write_bytes(before + b"session=code\n")
+        out = self.tool("show", self.P)[1]
+        self.assertIn("But a role's AI ENDED IN ERROR at the last 2 sessions", out)
+        self.assertIn("it is run again by itself", out)
+        self.assertNotIn("the session is woken again by itself", out)
+        conf.write_bytes(before)
         state.unlink()
         self.assertNotIn("NOT SIGNED IN", self.tool("show", self.P)[1], "forgotten, and the journal's last line is no session's")
 
