@@ -218,7 +218,7 @@ main() {
   # (a session that queued no key, told or failed (no JOURNAL line, JOURNAL none, keys of no DUE line, words that did not
   # move its items), wakes again at every tick for the same items: after two such sessions in a row, woken for the same
   # items, the next waits an hour, then two, four, a day at most. Other items, another hive commit or another digest (the
-  # config changed) wake it at once, and so does the person's controller.sh retry, which forgets them (an item a session
+  # config changed) wake it at once, and so does the person's controller.sh retry or release, which forgets them (an item a session
   # moved is gone from the next tick's lines). A session stopped past its time is counted (each costs the whole bound); one
   # with no shell, a HOME refused, or whose AI failed, or a role's, is not: the first two once the person mends them, the
   # next tick wakes it; an AI that failed, after its own wait, above; nor one in plain code whose roles were held by that

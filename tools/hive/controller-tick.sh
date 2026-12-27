@@ -447,10 +447,15 @@ held_cannot() {  # held_cannot COMMIT PUBLISHED: 0 when the newest word kept for
   [ "$newest" != "$base.checked/$1-${2:0:12}" ] || [ -n "$(find "$newest" -maxdepth 0 -mmin +60 2>/dev/null)" ]
 }
 
+is_released() {  # is_released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link)
+  [ -d "$base.released" ] && [ ! -L "$base.released" ] && [ -f "$base.released/$1" ] && [ ! -L "$base.released/$1" ]
+}
+
 check_item() {  # check_item LINE PUBLISHED: the private check of the commit of one line of due's, an acceptance (accept) or a
   # publication whose branch has no pull request (publish state=no-pr), its key the commit's own; a DUE line is checked (a
   # pass kept is not run again), a HELD one only when held_cannot says so, and named DUE again, in .out, when its word is
-  # no longer cannot (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again.
+  # no longer cannot (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again. A commit the
+  # person released has no check run, nor needs one in the config: its DUE line has a NOTE check line that says released.
   local line="$1" level key short sha said
   if [[ "$line" =~ ^(DUE|HELD)\ accept\ key=(accept:([0-9a-f]{12}))\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] \
      || [[ "$line" =~ ^(DUE|HELD)\ publish\ key=(publish:([0-9a-f]{12}))\ commit=([0-9a-f]{40})\ state=no-pr(:|$) ]]; then
@@ -459,6 +464,12 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
     return 0
   fi
   [ "${sha:0:12}" = "$short" ] || return 0
+  if is_released "$sha"; then
+    [ "$level" = HELD ] || printf 'NOTE check commit=%s result=released reason=person: %s\n' "$sha" \
+      "the person read that commit and released it (controller.sh release): publish.sh --sha takes it with no check and no reviewer" >> "$TICK_WORK/out"
+    return 0
+  fi
+  [ -f "$TICK_WORK/check" ] || return 0
   if [ "$level" = HELD ]; then
     held_cannot "$sha" "$2" || return 0
     private_check "$sha" "$2" "$key"
@@ -787,8 +798,8 @@ main() {
   [[ -z "$args" || "$args" =~ ^(--since\ [0-9]{1,9}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*|--told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}(\ --told\ [a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80})*)$ ]] \
     || { refuse "args" "$notes.args holds no arguments of due (the session wrote it otherwise: empty it)"; return 2; }
   # The keys told since the last tick (.told-new: the session's last line, by controller-run.sh, told <key> or failed
-  # <key>; the person's controller.sh retry, retry <key>), moved aside before they are read, folded into due's arguments
-  # here, under this tick's mark, the one writer of .args. A failed key is kept in .failed with the hive's commit it failed
+  # <key>; the person's controller.sh retry and release, retry <key>), moved aside before they are read, folded into due's
+  # arguments here, under this tick's mark, the one writer of .args. A failed key is kept in .failed with the hive's commit it failed
   # at, and taken out of the arguments once the hive's commit is another: one more try with each new hive. A told key (an
   # item that waits on the person) stays told while due names it. A retry takes a key out, failed or told.
   failed_list=""
@@ -890,7 +901,7 @@ main() {
   # own NOTE check lines count: any other is taken out first.
   # (in every spacing and case, and no carriage return left in any line: what the session reads as the check's word is the tick's alone)
   tr -d '\r' < "$TICK_WORK/out" | grep -a -v -i -E '^[[:space:]]*NOTE[[:space:]]+check' > "$TICK_WORK/out.clean"; mv -f "$TICK_WORK/out.clean" "$TICK_WORK/out"
-  if [[ "$code" =~ ^(0|10|11)$ ]] && [ "$PUBLISH" = yes ] && [ -f "$TICK_WORK/check" ]; then
+  if [[ "$code" =~ ^(0|10|11)$ ]] && [ "$PUBLISH" = yes ]; then
     published="$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
     check_item "$(grep -a -m 1 -E '^DUE accept key=' "$TICK_WORK/out")" "$published"
     check_item "$(grep -a -m 1 -E '^DUE publish key=publish:[0-9a-f]{12} commit=[0-9a-f]{40} state=no-pr(:|$)' "$TICK_WORK/out")" "$published"
@@ -1110,7 +1121,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 # END address
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot is_released check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

@@ -5,9 +5,10 @@
 #
 #   controller-step.sh <owner/name> --digest <digest>
 #
-# It reads the tick's .out, .heartbeat and .seen/orders, and, for each DUE line in the table's order, runs the one of the
-# hive's scripts beside it that the row names (publish.sh, cutter.sh merge, revert.sh, role.sh), or tells the person. A
-# role is still a headless AI, run by role.sh, whose one line of fixed fields is all that is read here.
+# It reads the tick's .out, .heartbeat and .seen/orders, whether the reviewer held a commit (.reviewed/) and whether the
+# person released it (.released/), and, for each DUE line in the table's order, runs the one of the hive's scripts beside
+# it that the row names (publish.sh, cutter.sh merge, revert.sh, role.sh), or tells the person. A role is still a headless
+# AI, run by role.sh, whose one line of fixed fields is all that is read here.
 # Everything it reads is data: a value goes into a command only once it has its own shape (a commit, a task's id, a
 # word of a list), never a hint's text; a line that does not read is told, never guessed.
 #
@@ -120,6 +121,14 @@ prove() {  # a check its self-test has not proven: the command the NOTE line giv
   [ -z "$command" ] || tell "Its self-test must prove it first, in your own terminal: $command"
 }
 
+released() {  # released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link)
+  [ -d "$BASE.released" ] && [ ! -L "$BASE.released" ] && [ -f "$BASE.released/$1" ] && [ ! -L "$BASE.released/$1" ]
+}
+
+held() {  # held COMMIT REASON: the reviewer said fail on it: the person reads it, and releases it or not
+  tell "$WHAT is held: the reviewer said fail ($2) on commit $1. Read the commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $1"; word told
+}
+
 cut_item() {  # the cut's pull request
   local merge=""
   [ "$(order cut)" != yes ] || merge=--merge
@@ -136,17 +145,24 @@ accept_item() {
   field commit "$SHA" || { told "$WHAT: its line does not read."; return; }
   commit="$FIELD"
   if [ "$(order publish)" != yes ]; then told "$WHAT waits: the orders say publish no."; return; fi
+  # (released by the person: their reading stands for the check's word and the reviewer's, as publish.sh takes it, whose
+  # own gates all hold; asked again, the check's fail would call for a revert, and the reviewer's hold answers CANNOT)
+  if released "$commit"; then step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published; return; fi
   [ "$SAME_DIGEST" = 1 ] || return 0  # (no word of the check's is this tick's: the next tick's session reads its own)
   checked "$commit"
   case "$CHECK" in
     pass)
+      # (held at an earlier session, and asked for again since (controller.sh retry, or the release of another commit): held
+      # still, and told so; role.sh, which reads no held commit twice, would answer CANNOT)
+      reason=""; [ ! -f "$BASE.reviewed/$commit" ] || IFS= read -r reason < "$BASE.reviewed/$commit"
+      if [[ "$reason" =~ ^fail\ ([a-z-]{1,40})$ ]]; then held "$commit" "${BASH_REMATCH[1]}"; return; fi
       if role reviewer --project "$PROJECT" --commit "$commit"; then
         if [[ ! "$ROLE" =~ ^commit=$commit\ verdict=(pass|fail|cannot)\ reason=([a-z-]{1,40})$ ]]; then ROLE=CANNOT
         else
           reason="${BASH_REMATCH[2]}"
           case "${BASH_REMATCH[1]}" in
             pass) step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published ;;
-            fail) tell "$WHAT is held: the reviewer said fail ($reason) on commit $commit. Read the commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $commit"; word told ;;
+            fail) held "$commit" "$reason" ;;
             cannot) tell "$WHAT is not published: the reviewer could not judge commit $commit ($reason)."; word failed ;;
           esac
           return
@@ -177,6 +193,7 @@ publish_item() {
   case "$state" in
     ready) step publish.sh --project "$PROJECT" --sha "$commit" --merge; stepped opened published ;;
     no-pr)
+      if released "$commit"; then step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published; return; fi
       [ "$SAME_DIGEST" = 1 ] || return 0
       checked "$commit"
       if [ "$CHECK" = pass ]; then step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published

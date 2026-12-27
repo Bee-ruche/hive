@@ -41019,6 +41019,42 @@ print("{}")
         self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
         self.assertNotIn(key, self.file("args"))
 
+    def test_a_commit_the_person_released_has_no_check_run_and_its_line_says_so(self):
+        """The person's release stands for the check's word: the tick runs no check of that commit, whatever word was kept,
+        and its NOTE check line, which the session reads, says released; so does a machine with no private check. An item told
+        since stays told; another commit's check runs as ever; under publish no, no line."""
+        commit = "c" * 40
+        released = self.dir / "bee-ruche__toy.released"
+        released.mkdir()
+        (released / commit).write_text("")
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", f"accept:{commit[:12]}"]
+        no_pr = ["DUE", "publish", [["commit", commit], ["state", "no-pr"]], "its branch has no open pull request", f"publish:{commit[:12]}"]
+        counted = self.tmp / "check-runs"
+        self.check.write_text(f"#!/bin/sh\necho run >> {counted}\necho 'FAIL unit-differs' > \"$3\"\nexit 1\n")
+        said = f"NOTE check commit={commit} result=released reason=person: the person read that commit and released it (controller.sh release)"
+        for name, conf in (("a check in the config", {}), ("none", {"private_check": None})):
+            self.conf(**conf)
+            for line in (accept, no_pr):
+                with self.subTest(check=name, item=line[1]):
+                    code, out, err = self.tick(more=self.real_due(line))
+                    self.assertEqual(code, 10, (out, err))
+                    self.assertEqual([one[:len(said)] for one in self.file("out").splitlines() if "NOTE check" in one], [said])
+                    self.assertFalse(counted.exists(), "no check run")
+        self.conf()
+        (self.dir / "bee-ruche__toy.told-new").write_text(f"told accept:{commit[:12]}\n")
+        kept = self.dir / "bee-ruche__toy.checked"
+        kept.mkdir(exist_ok=True)
+        (kept / "digest").write_text(self.digest() + "\n")
+        (kept / f"{commit}-{'1' * 12}").write_text("cannot docker-unsteady\n")
+        os.utime(kept / f"{commit}-{'1' * 12}", (time.time() - 3700, time.time() - 3700))
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual((code, "NOTE check" in self.file("out"), counted.exists()), (0, False, False), "told since: it waits, nothing is run")
+        self.tick(more={"FAKE_ACCEPT": commit, "FAKE_ORDERS": json.dumps({"publish": "no"}), "FAKE_FORGE_LINE": said})
+        self.assertNotIn("NOTE check", self.file("out"), "publish no: no line, and one the tick did not write is taken out")
+        self.tick(more={"FAKE_ACCEPT": "d" * 40, "FAKE_FORGE_LINE": said.replace(commit, "d" * 40)})
+        self.assertEqual([one.split(":")[0] for one in self.file("out").splitlines() if "NOTE check" in one],
+                         [f"NOTE check commit={'d' * 40} result=fail reason=unit-differs"], "a commit nobody released: its check, and no line of another's")
+
     def test_an_acceptance_and_a_publication_of_one_commit_both_wake_when_their_word_is_no_longer_cannot(self):
         """An acceptance due and a publication of the same commit told (HELD, state=no-pr) share one word kept: once the
         acceptance's check turns the cannot into a pass, the publication's key is no longer told either, and the next tick
@@ -43514,6 +43550,11 @@ sys.exit(code)
         Path(f"{base}.out").write_text(lines)
         Path(f"{base}.seen/orders").write_text("".join(f"{key}={value}\n" for key, value in {**self.ORDERS, **(orders or {})}.items()))
         Path(f"{base}.heartbeat").write_text(f"at=2026-12-12T06:00:00Z code=10 digest={digest or self.DIGEST} machine={'0' * 32} hive={'e' * 40}\n")
+        if self.released is not None:
+            shutil.rmtree(f"{base}.released", ignore_errors=True)
+            for commit in self.released:
+                Path(f"{base}.released").mkdir(exist_ok=True)
+                Path(f"{base}.released/{commit}").write_text("")
         (self.tmp / "calls").write_text("")
         (self.tmp / "answers.json").write_text(json.dumps({name.replace("_", " ", 1).replace("_", "-"): said if isinstance(said, list) else [said]
                                                            for name, said in answers.items()}))
@@ -43529,6 +43570,7 @@ sys.exit(code)
         return ran.returncode, calls, journal, "\n".join(told)
 
     held = {}  # (controller-run.sh's word that the roles wait, where a test gives it)
+    released = ()  # (the commits the person released, where a test gives them; None: the folder is the test's own)
     path = ""  # (a folder before the PATH's own, where a test gives one)
 
     def test_a_sentence_ends_its_own_line_whatever_the_machines_cut_does(self):
@@ -43577,6 +43619,7 @@ sys.exit(code)
             "accept-failed.out": ({"revert": ("OPENED revert pr=9 commit=x: the revert's pull request", 0)}, [["revert", *project, "--sha", self.C]],
                                   "accept:3f2a9c1d0b7e told", "FAILED the private check (answers-differ)"),
             "accept-held.out": ({}, [], "accept:3f2a9c1d0b7e told", "is not published: the private check has no word on it"),
+            "accept-released.out": ({"publish": opened}, [[*publish, "--sha", self.C]], "accept:3f2a9c1d0b7e opened", None),
             "backlog.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:4:1 cut", None),
             "stuck.out": ({"role_cutter": self.cutter()}, [[*cut, "toy-0004", *orders]], "stuck:toy-0004 cut", None),
             "released.out": ({}, [], "released:toy-0005 told", "cut it again or close it"),
@@ -43605,6 +43648,7 @@ sys.exit(code)
         self.assertEqual(set(want), {path.name for path in self.FIXTURES.glob("*.out")}, "every fixture of the table")
         for name, (answers, calls, journal, told) in want.items():
             with self.subTest(fixture=name):
+                self.released = (self.C,) if name == "accept-released.out" else ()
                 code, ran, said, sentences = self.step(self.fixture(name), **answers)
                 self.assertEqual((code, ran, said), (0, calls, journal), self.err)
                 if told is None:
@@ -43706,6 +43750,61 @@ sys.exit(code)
         for name in ("publish-no-pr.out", "publish-ready.out"):
             _, calls, journal, told = self.step(self.fixture(name) + note % ("pass", "ok"), {"publish": "no"}, publish=opened)
             self.assertEqual((calls, journal.split(" ")[1], "the orders say publish no" in told), ([], "told", True), name)
+
+    def test_a_commit_the_person_released_goes_to_publish_whatever_the_check_and_the_reviewer_said(self):
+        """The person read a commit the check failed, or the reviewer held, and released it (controller.sh release): it is
+        published by publish.sh alone, whose own gates hold. Asked again, the check's fail would open a revert (revert.sh:
+        REFUSED state=released) and the reviewer's hold would answer CANNOT (role.sh), each told for a reason that is not one."""
+        publish = ["publish", "--project", self.P, "--sha", self.C]
+        opened = ("OPENED publish pr=41: x", 0)
+        again = {"revert": (f"REFUSED revert commit={self.C} state=released: nothing to revert", 2),
+                 "role_reviewer": ("CANNOT role reviewer: this commit is held (fail diff-doubt): the person reads it, then releases it (controller.sh release)", 2)}
+        accept, no_pr = self.fixture("accept.out"), self.fixture("publish-no-pr.out")
+        for name, line, more in (("the check's fail", self.fixture("accept-failed.out"), {}), ("the reviewer's fail", accept, {}),
+                                 ("no word of the check", re.sub(r"(?m)^NOTE check.*\n", "", accept), {}),
+                                 ("a check of another digest", accept, {"digest": "0" * 64}), ("no pull request", no_pr, {}),
+                                 ("no pull request, a check of another digest", no_pr, {"digest": "0" * 64})):
+            for held in ({}, {"HIVE_CONTROLLER_ROLES_HELD": "1"}):
+                with self.subTest(name=name, held=held):
+                    self.released, self.held = (self.C,), held
+                    code, calls, journal, told = self.step(line, publish=opened, **again, **more)
+                    self.assertEqual((code, calls, journal.split(" ")[1], told), (0, [publish], "opened", ""), self.err)
+        self.held = {}
+        for line in (self.fixture("accept-failed.out"), accept, no_pr):
+            _, calls, journal, told = self.step(line, {"publish": "no"}, publish=opened, **again)
+            self.assertEqual((calls, journal.split(" ")[1], "the orders say publish no" in told), ([], "told", True), "the orders are read first")
+        # (its own gates: what publish.sh keeps for the person is told as ever)
+        _, _, journal, told = self.step(accept, publish=(f"PERSON publish commit={self.C} state=held held={'b' * 40}: release it", 10), **again)
+        self.assertEqual((journal, f"state=held held={'b' * 40}" in told), ("accept:3f2a9c1d0b7e told", True))
+        # (another commit's release is none of this one's; nor is a link, or a folder, of its name)
+        self.released = ("b" * 40,)
+        # (one the reviewer held at an earlier session, asked for again by that release: held still, for the reason it was)
+        reviewed = self.dir / "bee-ruche__toy.reviewed"
+        reviewed.mkdir()
+        for kept, calls, word, words in (("fail diff-doubt", 0, "told", ("the reviewer said fail (diff-doubt)", f"controller.sh release {self.P} {self.C}")),
+                                         ("cannot sources-unread", 1, "opened", ()), ("pass ok", 1, "opened", ())):
+            with self.subTest(kept=kept):
+                (reviewed / self.C).write_text(kept + "\n")
+                _, ran, journal, told = self.step(accept, publish=opened, role_reviewer=self.reviewed())
+                self.assertEqual((sum(call[0] == "role" for call in ran), journal), (calls, f"accept:3f2a9c1d0b7e {word}"))
+                self.assertEqual([one for one in words if one not in told] if words else told, [] if words else "")
+        shutil.rmtree(reviewed)
+        self.assertEqual([call[0] for call in self.step(self.fixture("accept-failed.out"), publish=opened, **again)[1]], ["revert"])
+        self.assertEqual([call[0] for call in self.step(accept, publish=opened, **again)[1]], ["role"])
+        self.released = None
+        folder, linked = self.dir / "bee-ruche__toy.released", self.tmp / "linked"
+        shutil.rmtree(folder)
+        linked.mkdir()
+        (linked / self.C).write_text("")
+        for name in ("a link", "a folder", "a linked folder"):
+            with self.subTest(name=name):
+                if name == "a linked folder":
+                    folder.symlink_to(linked, target_is_directory=True)
+                else:
+                    folder.mkdir()
+                    (folder / self.C).symlink_to(linked / self.C) if name == "a link" else (folder / self.C).mkdir()
+                self.assertEqual([call[0] for call in self.step(accept, publish=opened, **again)[1]], ["role"])
+                folder.unlink() if folder.is_symlink() else shutil.rmtree(folder)
 
     def test_a_check_not_proven_is_told_with_its_command_whole(self):
         tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
@@ -45902,7 +46001,7 @@ EOF
     prove = False  # (install's own self-test writes the record here: the tick's tests' stand-in record stays out of its way)
     SCRIPT, P, DOCKER, GH = TestTheControllerTick.SCRIPT, TestTheControllerTick.P, TestTheControllerTick.DOCKER, TestTheControllerTick.GH
     file, docker_calls = TestTheControllerTick.file, TestTheControllerTick.docker_calls
-    found = TestTheControllerTick.found
+    found, real_due = TestTheControllerTick.found, TestTheControllerTick.real_due
 
     def test_set_changes_one_key_and_the_old_entry_is_refused_until_the_new_one(self):
         old = self.digest()
@@ -46241,6 +46340,104 @@ EOF
         code, out, err = self.tool("release", self.P, commit)
         self.assertEqual(code, 0, (out, err))
         self.assertTrue((self.dir / "bee-ruche__toy.released" / commit).exists())
+
+    # The scripts a session in plain code runs, as they answer of a commit held, then released: revert.sh of one released,
+    # role.sh reviewer of one it held; publish.sh, held to nothing here (TestThePublishStep holds its gate).
+    HELD_SCRIPTS = {
+        "publish": 'echo "OPENED publish pr=41 commit=$4: its pull request is opened"',
+        "revert": '[ ! -e "$base.released/$4" ] || { echo "REFUSED revert commit=$4 state=released: nothing to revert"; exit 2; }\n'
+                  'echo "OPENED revert pr=42 commit=$4: the revert\'s pull request"',
+        "role": '[ ! -e "$base.reviewed/$5" ] || { echo "CANNOT role reviewer: this commit is held (fail diff-doubt)"; exit 2; }\n'
+                'mkdir -p "$base.reviewed"; echo "fail diff-doubt" > "$base.reviewed/$5"\n'
+                'echo "ROLE reviewer commit=$5 verdict=fail reason=diff-doubt"'}
+
+    def session(self):
+        """The session in plain code, on the last tick's lines: (the scripts it ran, its JOURNAL line's items, what it told);
+        the keys it told queued for the next tick, as controller-run.sh queues them."""
+        base = self.dir / "bee-ruche__toy"
+        beside = self.tmp / "session"
+        beside.mkdir(exist_ok=True)
+        shutil.copy(REGISTRY / "tools/hive/controller-step.sh", beside)
+        Path(f"{base}.session-work").mkdir(exist_ok=True)
+        for name, text in self.HELD_SCRIPTS.items():
+            (beside / f"{name}.sh").write_text(f'base="$HOME/.hive/controller/bee-ruche__toy"\necho "{name} $*" >> "$HOME/calls"\n{text}\n')
+        (self.home / "calls").write_text("")
+        digest = re.search(r" digest=([0-9a-f]{64}) ", self.file("heartbeat")).group(1)
+        ran = subprocess.run([shutil.which("bash"), str(beside / "controller-step.sh"), self.P, "--digest", digest], capture_output=True, text=True, timeout=60,
+                             env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home)})
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        *told, journal = ran.stdout.splitlines()
+        with open(f"{base}.told-new", "a") as queue:
+            queue.writelines(f"{word} {key}\n" for key, word in re.findall(r"([a-z]+:\S+) (told)", journal))
+        return (self.home / "calls").read_text().splitlines(), journal, "\n".join(told)
+
+    def test_a_commit_the_person_releases_is_published_by_the_next_session_with_no_key_typed(self):
+        """docs/controller.md's ordinary way out of a check that fails a good commit, or of a reviewer's hold, tick by tick:
+        the session tells it, the next tick wakes no one, the person reads the commit and releases it, and the next tick
+        wakes the session, which runs publish.sh and nothing else: no revert, no second reading, no retry to type."""
+        self.prove = True
+        says = self.tmp / "check-says"
+        self.check.write_text(f"#!/bin/sh\nword=\"$(cat {says})\"\necho \"$word\" > \"$3\"\ncase \"$word\" in PASS*) exit 0 ;; *) exit 1 ;; esac\n")
+        for entry, commit, word, first, told in (("the check's fail", "c" * 40, "FAIL unit-differs", "revert", "FAILED the private check"),
+                                                 ("the reviewer's fail", "d" * 40, "PASS ok", "role", "the reviewer said fail (diff-doubt)")):
+            with self.subTest(entry=entry):
+                says.write_text(word + "\n")
+                key = f"accept:{commit[:12]}"
+                due = self.real_due(["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 1]], "the private check", key])
+                self.assertEqual(self.run_tick(self.P, "--digest", self.digest(), more=due)[0], 10)
+                calls, journal, said = self.session()
+                self.assertEqual(([call.split(" ")[0] for call in calls], journal), ([first], f"JOURNAL {key} told"))
+                self.assertIn(told, said)
+                self.assertEqual(self.run_tick(self.P, "--digest", self.digest(), more=due)[0], 0, "told: it wakes no one")
+                code, out, err = self.tool("release", self.P, commit)
+                self.assertEqual(code, 0, (out, err, on_tty.terminal))
+                self.assertIn(f"released: {commit}\nThe next tick wakes the session for it, if due still names it and the orders say publish yes: ", out)
+                self.assertEqual(self.run_tick(self.P, "--digest", self.digest(), more=due)[0], 10, "the next tick wakes the session")
+                calls, journal, said = self.session()
+                self.assertEqual((calls, journal, said), ([f"publish --project {self.P} --sha {commit}"], f"JOURNAL {key} opened", ""))
+
+    def test_a_release_wakes_what_the_commit_may_have_held_and_nothing_else(self):
+        """The commit alone does not give the key told: it may be a later acceptance's, or an open publication's (publish.sh's
+        PERSON state=fail|held held=<commit>). The acceptances' and the publications' keys are asked for again, where the tick
+        keeps them and where they wait for it; no other item's, and none before the person's yes."""
+        commit, later, queued = "a" * 40, "accept:" + "b" * 12, "accept:" + "c" * 12
+        args = self.dir / "bee-ruche__toy.args"
+        others = "--told pin:advised:2cde1a046ebf --told publish:40:check-failed --told released:toy-0005"
+        args.write_text(f"--since 7 --told {later} --told publish:41:ready {others} --told publish:{'d' * 12}\n")
+        queue, missed = self.dir / "bee-ruche__toy.told-new", self.dir / "bee-ruche__toy.unjournaled"
+        queue.write_text(f"told {queued}\n")
+        missed.write_text("3 1 x\n")
+        self.assertEqual(self.tool("release", self.P, commit, answer="no\n")[0], 2)
+        self.assertEqual((queue.read_text(), missed.exists()), (f"told {queued}\n", True), "no yes: nothing asked")
+        code, out, err = self.tool("release", self.P, commit)
+        self.assertEqual((code, missed.exists()), (0, False), (out, err))
+        lines = queue.read_text().splitlines()
+        self.assertEqual((lines[0], sorted(lines[1:])), (f"told {queued}", sorted(f"retry {key}" for key in (
+            later, queued, f"accept:{'a' * 12}", f"publish:{'a' * 12}", f"publish:{'d' * 12}", "publish:41:ready"))))
+        self.run_tick(self.P, "--digest", self.digest(), more={"FAKE_KEEP_TOLD": "1"})
+        self.assertEqual(self.file("args"), f"--since 7 {others}\n")
+        # (a key a tick stopped half-way left on its way into the arguments)
+        for name, key in (("told-new.reading", "accept:" + "f" * 12), ("told-new.more", "publish:52:ready")):
+            with self.subTest(left=name):
+                left = self.dir / f"bee-ruche__toy.{name}"
+                left.write_text(f"told {key}\n")
+                self.assertEqual(self.tool("release", self.P, commit)[0], 0)
+                self.assertIn(f"retry {key}\n", queue.read_text())
+                left.unlink()
+                queue.unlink()
+        # (a link where the controller keeps a file: refused before the yes, nothing written)
+        (self.tmp / "elsewhere").write_text("kept\n")
+        other = "e" * 40
+        for name in ("told-new", f"released/{other}"):
+            with self.subTest(link=name):
+                link = self.dir / f"bee-ruche__toy.{name}"
+                link.unlink(missing_ok=True)
+                link.symlink_to(self.tmp / "elsewhere")
+                code, out, err = self.tool("release", self.P, other)
+                self.assertEqual((code, (self.tmp / "elsewhere").read_text()), (2, "kept\n"), (out, err))
+                self.assertIn("is a link", err)
+                link.unlink()
+                self.assertFalse((self.dir / f"bee-ruche__toy.released/{other}").exists())
 
     def test_set_writes_nothing_the_ticks_rules_refuse(self):
         before = self.file("conf")

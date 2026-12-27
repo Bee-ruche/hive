@@ -6,6 +6,7 @@
 #   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
 #   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
+#   controller.sh release <owner/name> <commit>     a commit the check failed or the reviewer held, which the person read: published all the same
 #   controller.sh retry <owner/name> <key>          an item told (a failure, or one waiting on the person) wakes the session again
 #
 # install shows, before anything is written, the config as it will be, the private check it names (the part written for
@@ -35,6 +36,12 @@ export LC_ALL=C
 stop() { echo "controller.sh: $1" >&2; exit 2; }
 file_sha256() { if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -c1-64; }
 confirmed_sha() { local line=""; [ ! -f "$base.check-confirmed" ] || IFS= read -r line < "$base.check-confirmed"; printf '%s' "$line"; }
+
+told_again() {  # told_again KEY...: each key taken out of what is told at the next tick (.told-new, which the tick alone folds into
+  # due's arguments), and the sessions that queued no key forgotten, so that the next tick wakes the session at once
+  [ ! -L "$base.told-new" ] && printf 'retry %s\n' "$@" >> "$base.told-new" || return 1
+  rm -f "$base.unjournaled"
+}
 
 confirm() {  # confirm WHAT: the person's own yes, typed at their terminal; no terminal (an AI's shell, a schedule): refused
   local said=""
@@ -594,24 +601,36 @@ case "$command" in
     exit 0 ;;
   release)  # (a commit a check failed or the reviewer held, which the person read: publish.sh may publish past it again)
     [ $# -eq 1 ] && [[ "$1" =~ ^[0-9a-f]{40}$ ]] || stop "release takes the commit, forty hexadecimal digits"
+    [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
+    [ ! -L "$base.released" ] && [ ! -L "$base.released/$1" ] || stop "$base.released/$1 is a link: not a file of the controller's"
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
     [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
     echo "the commit $1: ${held:-nothing held by this machine}"
     confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
-    mkdir -p "$base.released" && [ ! -L "$base.released" ] && : > "$base.released/$1" || stop "it could not be written"
+    mkdir -p "$base.released" && : > "$base.released/$1" || stop "it could not be written"
     # (the acceptances' role failures, one item whatever commit each names, forgotten: a later one may try twice again)
     if [ -f "$base.role-failures" ] && [ ! -L "$base.role-failures" ]; then
       rm -f "$base.role-failures.new"
       (umask 077 && grep -a -v -E '^[1-9] accept ' "$base.role-failures" > "$base.role-failures.new")
       [ $? -le 1 ] && mv -f "$base.role-failures.new" "$base.role-failures" || stop "the release is written, but not the role failures' count"
     fi
-    echo "released: $1" ;;
+    # (what the person was told of the acceptances and the publications wakes the session again: the commit's own keys, and
+    # those told of a later acceptance or of an open publication, which this commit may be what held (publish.sh's held=). Read
+    # where the tick keeps them and where they wait for it)
+    keys="accept:${1:0:12} publish:${1:0:12}"
+    for file in "$base.args" "$base.told-new" "$base.told-new.more" "$base.told-new.reading"; do
+      [ -f "$file" ] && [ ! -L "$file" ] || continue
+      keys="$keys $(grep -a -o -E '(accept|publish):[0-9a-f]{12}|publish:[0-9]{1,10}:ready' "$file" | tr '\n' ' ')"
+    done
+    # shellcheck disable=SC2046,SC2086
+    told_again $(printf '%s\n' $keys | sort -u) || stop "the release is written, but not what wakes the session for it: controller.sh retry $project accept:${1:0:12}"
+    echo "released: $1"
+    echo "The next tick wakes the session for it, if due still names it and the orders say publish yes: publish.sh takes it, its own gates holding, with no check and no reviewer. A later acceptance that holds it has its own check and reviewer first. (A session that waits because its AI failed takes it up once that wait is over: controller.sh show.)" ;;
   retry)  # (an item told, its key in due's arguments: taken out at the next tick, which then wakes the session for it again;
     # no yes asked: it only lets the session try again what the orders already allow it to)
     [ $# -eq 1 ] && [[ "$1" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] || stop "retry takes the item's key, as its DUE line's key= field gives it"
     [ ! -L "$base.told-new" ] || stop "$base.told-new is a link: not a file of the controller's"
-    printf 'retry %s\n' "$1" >> "$base.told-new" || stop "it could not be written"
-    rm -f "$base.unjournaled"  # (and the sessions that queued no key forgotten: the next tick wakes it at once)
+    told_again "$1" || stop "it could not be written"
     rm -f "$base.signedout"    # (and those whose AI failed: the person has mended it, or will be told again)
     rm -f "$base.role-failures"  # (and each item's role failures: its role may wait and try again twice more)
     echo "the next tick takes $1 out of what is told: the session is woken for it again, if due still names it" ;;

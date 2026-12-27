@@ -176,8 +176,8 @@ made the person's alone (the tick and `controller-run.sh` run under a umask of 0
 line, `CANNOT due code=<n>`, and never reads as nothing due; the session reads it once, at its start),
 `.err` (what else the container said, which the session does not read), `.args` (due's `NEXT`: `--since` and the
 `--told` keys, the tick its one writer), `.told-new` (the keys told since the last tick: the session's last line, by
-`controller-run.sh`, and the person's `controller.sh retry`, which the tick folds into `.args`), `.failed` (each key told
-as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
+`controller-run.sh`, and the person's `controller.sh retry` and `release`, which the tick folds into `.args`), `.failed`
+(each key told as failed, with the hive's commit it failed at), `.daily` (the day the daily items were last read), `.daily-tried`,
 `.orders-last` (the orders the last tick read, kept to see them change), `.build` (the image's build), `.heartbeat`, `.journal`; and `controller-run.sh`'s `.reply` and `.reply-err` (the last
 session's output and errors), `.unjournaled` (the sessions in a row that queued no key), `.signedout` (the sessions in a
 row whose AI failed: "The AI signed in, for the scheduler"), `.role-ai-failed` (what `role.sh` leaves when its AI failed
@@ -190,7 +190,9 @@ arguments: the item then wakes no one. A key told as `told` (an item that waits 
 stays told while due names it. A key told as `failed` (a command that failed, a role's answer that did not read) is kept
 in `.failed` with the hive's commit: once the hive's commit is another (a new `advised`), the tick takes it out, and the
 session tries the item once more. The person asks for that at any time: `controller.sh retry <owner/name> <key>` (the
-key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. **A change of the orders wakes what they held**:
+key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. `controller.sh release <owner/name>
+<commit>` asks it by itself for the commit's acceptance and publication, and for those told of a later acceptance or of an
+open publication, which that commit may have held. **A change of the orders wakes what they held**:
 when the orders a tick reads differ from those the tick before read (`.orders-last`), the keys told of the items a changed
 order governs (`publish`: `accept`, `publish`, `sync`; `revert`: `accept`; `cut`: `cut`, `backlog`, `stuck`;
 `recut_released`: `released`; `records_cross` and `regressions`: `backlog`, `stuck`, `released`; `pin`, `measure`,
@@ -208,7 +210,7 @@ characters: the items after them are journaled as not held and wake the session 
 before them are held all the same. After two sessions in a row that queued no key (no `JOURNAL` line,
 `JOURNAL none`, keys of no `DUE` line), woken for the same items, the next waits an hour, then two, four, up to a day
 (`.unjournaled`). Other items, another hive commit or another digest wake it at once; a session that queues a key, and
-`controller.sh retry`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
+`controller.sh retry` or `release`, forget them; `controller.sh show` says when it is held back. A session stopped past its time
 tells nothing and is counted, each one costing the whole bound; one with no shell, a `HOME` refused, or whose AI failed,
 is not: it fails at once and the run ends in error. With no shell or a `HOME` refused, the next tick wakes it once the
 person mends it; an AI that failed: once its wait is past, or at once when the person removes `.signedout`, "The
@@ -500,6 +502,9 @@ writes its word on a line of the `.out` (any other line of that shape is taken o
 NOTE check commit=<40 hex> result=pass|fail|cannot reason=<code>: the private check of that commit, run by the tick
 ```
 
+A commit the person released (`controller.sh release`, "The publication gate" below) has no check run, whatever the config
+names: the same line, by the tick too, then says `result=released reason=person`.
+
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
 `<owner>__<name>.check-proven` ("Its self-test, and its record", below): where it does not name these very bytes (no
 self-test held, or the check changed since), the check is not run and its word is `cannot not-proven`, kept an hour as
@@ -529,7 +534,8 @@ The tick checks a FAIL once more at once (a FAIL then anything else is `cannot d
 and then runs the check again; `revert.sh` takes only a FAIL against the published tip as it is, of the last six
 hours. A check that fails a
 good commit every time is the person's to see: they read it, close the revert, and release the commit (`controller.sh
-release`). The word is kept in
+release`), which wakes the session for it at the next tick: it is then published with no word of the check. The word is
+kept in
 `~/.hive/controller/<owner>__<name>.checked/` by the commit and the published tip it was held against (a `cannot` an
 hour alone, then the check runs again; a `cannot` the session told the person of, which due then names `HELD`, is run
 again all the same once its hour is over, or at once against another published tip, and a word that is then a pass
@@ -730,9 +736,9 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no word `told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
-| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
+| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=released` (the person read it and released it): `publish.sh --sha <commit>` at once, no reviewer and no revert. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
-| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
+| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass` or `result=released`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the architect's AI merges (`routine-merge.sh`, not yours to run): nothing more (it opens none beside it). |
 | `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
@@ -791,10 +797,14 @@ session could call `gh` itself), and only for a commit whose private check the t
 and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and none whose range holds a commit a check
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`
-(their yes typed there; a yes an AI relays is not one). A reviewer's `cannot` is no hold: the commit is read again.
+(their yes typed there; a yes an AI relays is not one). The next tick then wakes the session for it, with no key to type:
+`publish.sh --sha` takes the commit at once, neither checked nor reviewed again, and every other gate here holds. A
+reviewer's `cannot` is no hold: the commit is read again.
 Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
 alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is
-`CANNOT state=controller-unread`. `revert.sh` reverts only a commit whose newest word in `.checked/` is the tick's FAIL.
+`WAIT state=controller-unread`, exit 11, nothing done, call again later, but GitHub's plain refusal (HTTP 4xx other than a
+rate limit, 408 or 429), which is `CANNOT state=controller-unread`. `revert.sh` reverts only a commit whose newest word in
+`.checked/` is the tick's FAIL.
 
 ## The session in plain code
 
@@ -805,7 +815,7 @@ new digest in their entry; `session=ai`, or no such key, is the AI's session, as
 
 **What stays the same.** The same scripts, with the same arguments, under the same config's account and
 `HIVE_CONTROLLER_PROJECT`; the same gates (`publish.sh` reads the orders live, and publishes only a commit the tick's
-check and the reviewer passed); the same bound of 45 minutes, lock, `.replies`, journal and told keys: its last line is a
+check and the reviewer passed, or the person released); the same bound of 45 minutes, lock, `.replies`, journal and told keys: its last line is a
 `JOURNAL` line, which `controller-run.sh` holds to its shape and to this tick's DUE lines as it does an AI's. The roles
 (reviewer, pin reader, cutter) are still a headless AI, run by `role.sh`, with its waits when that AI fails or
 is not on the entry's PATH, and `controller.sh set` still asks for one.
@@ -819,7 +829,10 @@ the hive's own hint, printable ASCII alone. And, where the table leaves a sessio
 - a word that asks nothing of anybody now (`DONE`, `WAIT`, and `READY` before the next tick's `--merge`) is `none`; a cut's
   `WAIT` under `cut=no` too, so that its `READY` is told when it comes;
 - the word of a private check is taken only from a tick of this very digest; otherwise the item is left, with no word, to
-  the next tick's session;
+  the next tick's session (a commit the person released needs none: the script reads the release itself, and takes the
+  commit to `publish.sh` while the roles wait, too);
+- an acceptance the reviewer held, asked for again (`controller.sh retry`, or the release of another commit), is told held
+  as before, with the command that releases it: `role.sh`, which reads no held commit twice, would answer `CANNOT`;
 - one cut at a time: no cutter runs while a cut's pull request stands, nor after one this session opened;
 - no role is begun once the session has run 10 minutes: the next session takes it up. That is a guard, no promise of its
   whole time: a role's AI may take 30 minutes, what `role.sh` makes ready before it (the clone, the notes, `cutter.sh
