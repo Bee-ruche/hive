@@ -23910,7 +23910,7 @@ def cmd_ready(args):
             push(store, fork, commit, READY_BRANCH)
     if slot is None:
         print(f"ASKED {commit}")
-    print("THEN: stop here. The hive deals at its next run (about an hour): the next run of this worker finds the task. If this "
+    print("THEN: stop here. The hive deals at its next run: the next run of this worker finds the task. If this "
           f"worker will not run again, take the ask back so that no task waits for it: hive.py ready --project {config['repo']} "
           f"{said_again(args)} --withdraw"
           + (". The owner of a project open to any account: « next » says whether the project's run reads this ask (CANNOT-ASK: it does not)"
@@ -24203,13 +24203,13 @@ def cmd_release(args):
         f"and deals run out in {ESCALATION_DAYS} days since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
-              "run (about an hour). Tell the user, and ask again only from a machine that runs it")
+              "run. Tell the user, and ask again only from a machine that runs it")
     elif args.because == "assistant_refused":
         print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run (about an "
               f"hour), {waits}; this makes no task stuck. Once that wait is over, "
               "the next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
-        print(f"THEN: stop here. The hive ends the deal at its next run (about an hour), {waits}"
+        print(f"THEN: stop here. The hive ends the deal at its next run, {waits}"
               ", as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)")
 
 
@@ -24316,7 +24316,7 @@ def cmd_duty(args):
                   "run holds it to the cutter's gate and ends the duty. Otherwise the duty runs out at that time, or ends when you give it "
                   "back (this same command with --release and one of its codes), and either costs you a wait before your next duty")
         else:
-            print("WAIT: your duty's time and the grace are up: the hive ends it at its next run (about an hour). Ask for no duty before then")
+            print("WAIT: your duty's time and the grace are up: the hive ends it at its next run. Ask for no duty before then")
         return
     elif wait:
         print(f"WAIT until {wait}: the hive deals you no duty before then (a duty of yours ran out, or you gave one back)")
@@ -24339,7 +24339,7 @@ def cmd_duty(args):
             print(f"RELEASED {commit}")
         # The wait Ledger.duty_wait will count: the first wait from the release's line, never doubled; a wait of an earlier
         # duty that ran out was over when this duty was dealt, and is longer only if the project's backoff_hours grew since.
-        print(f"THEN: stop here. The hive ends the duty at its next run (about an hour), then deals you no duty for {config['backoff_hours']} "
+        print(f"THEN: stop here. The hive ends the duty at its next run, then deals you no duty for {config['backoff_hours']} "
               "hour(s) from then, the first wait (longer only if a wait of an earlier duty of yours ends later)")
     else:
         if slot is None:
@@ -24434,7 +24434,7 @@ def cmd_admit(args):
             return
         push(store, fork, ruling, branch)
     print(f"PUSHED {ruling}")
-    print("THEN: stop here. The hive reads the ruling at its next run (about an hour) and answers it once, on a line of its ledger: "
+    print("THEN: stop here. The hive reads the ruling at its next run and answers it once, on a line of its ledger: "
           "the commit is judged again on the project's tip as soon as its task is free. To take the ruling back before it is "
           f"answered: hive.py admit --project {config['repo']} --task {task['id']} {said_again(args)} --withdraw")
 

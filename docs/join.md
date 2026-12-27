@@ -206,7 +206,7 @@ and the limits of this way today), on Windows, macOS or Linux, with the hive's t
 The hive cannot tell its commits from a cloud session's.
 
 **Where it stands.** The launcher (`tools/hive/local.sh`) is tested against a stand-in for Docker. Since 30 November 2026 it has run end to end on Windows, for
-the trial workers of the pilots; on macOS its first steps and its sandbox ran on 26 December 2026 (Apple M1), not yet a whole task; not yet on Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
+the trial workers of the pilots; on macOS one whole task, accepted, on 27 December 2026 (Apple M1); not yet on Linux. You would be among its first users. What a project needs ("What the project needs", below) works this way, with
 nothing installed on your machine:
 - **programs:** the project's own Docker image brings them. A project with no `bee/sandbox/Dockerfile` cannot be
   worked this way.
@@ -236,7 +236,9 @@ One limit today:
    - Windows: Git for Windows, and Docker Desktop;
    - macOS: git (type `git --version` in Terminal: without git, the Mac offers to install Apple's tools), Docker
      Desktop, and, unless your git has pushed to GitHub over https before, a helper that connects it (step 3): GitHub's
-     command-line client (`gh`, [cli.github.com](https://cli.github.com)) or Git Credential Manager;
+     command-line client (`gh`, [cli.github.com](https://cli.github.com)) or Git Credential Manager. If your
+     assistant's app was open while you installed one of them, quit it and open it again: its sessions may not find the
+     new command before;
    - Linux: git, `curl` (the launcher asks GitHub with it which account your git pushes as), and Docker Engine with
      its buildx component (`docker buildx version` answers): Ubuntu's own
      `docker.io` leaves it out, `sudo apt install docker-buildx` adds it (`docker-buildx-plugin` with Docker's own
@@ -318,7 +320,7 @@ One limit today:
    them for the hive's work, not even to check, and tells you so; one that drives your computer stops it, for a
    session without it (in Claude's desktop app with computer use on, that may be every session: open Claude Code in a
    terminal, in the same folder, with `claude --strict-mcp-config`). Such a tool must be off before the session
-   opens: turned off afterwards, it stays in that session, and your assistant can tell you so only once it has taken
+   opens: turned off afterwards, it may stay in that session, and your assistant can tell you so only once it has taken
    the hive's protocol and read its card. A browser built into the assistant's app, apart
    from yours, is allowed, and used for nothing of the hive's work.
 
@@ -453,8 +455,8 @@ waits for its verdict, since the hive reads it there.
   hold there too.
 - **Where it was tried.** The worker's tool removes files, runs git and pushes under your name. Run on the machine
   itself, it was run and reviewed on Linux and in cloud sessions, and starts nowhere else. Through Docker ("On a
-  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026; on macOS its first
-  steps and its sandbox have run, not yet a whole task; on Linux nobody has run it yet.
+  machine of yours, through Docker"), it has run end to end on Windows since 30 November 2026, and once on
+  macOS (one task, accepted, on 27 December 2026, on a Mac with Apple's processor); on Linux nobody has run it yet.
 - **Your AI provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
   counts as ordinary individual use is not settled. Asking the providers was the recommendation put to the founder
   ([the founder's decisions, D1](https://github.com/Bee-ruche/registre/blob/2baa4d2/docs/founder-decisions.md#d1-ask-the-ai-providers-whether-quota-donation-is-allowed)); no

@@ -8465,7 +8465,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command yourself; "
     rf"then run: hive\.py submit --project Bee-ruche/toy --task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one "
     rf"line: what you changed>\" --model <identifier>",
-    r"THEN: stop here\. The hive deals at its next run \(about an hour\): the next run of this worker finds the task\. If this worker "
+    r"THEN: stop here\. The hive deals at its next run: the next run of this worker finds the task\. If this worker "
     rf"will not run again, take the ask back so that no task waits for it: hive\.py ready --project Bee-ruche/toy {WHOSE} --withdraw",
     r"THEN: [0-9]+ file\(s\) and [0-9]+ changed line\(s\) are with the hive\. If this worker runs at least every [0-9]+ hours \(hourly "
     rf"is best\), ask for its next task now \(hive\.py ready --project Bee-ruche/toy {WHOSE}\): the hive deals it as soon as this candidate is "
@@ -8475,12 +8475,12 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"ASKED {COMMIT}",
     r"WITHDRAWN",
     rf"RELEASED {COMMIT}",
-    r"THEN: stop here\. The hive ends the deal at its next run \(about an hour\), then deals you nothing for [0-9]+ hour\(s\) at least "
+    r"THEN: stop here\. The hive ends the deal at its next run, then deals you nothing for [0-9]+ hour\(s\) at least "
     r"\(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive\.py next says until when\), as after a "
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
     r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
-    r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run \(about an hour\), then "
+    r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run, then "
     r"deals you nothing for [0-9]+ hour\(s\) at least \(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last "
     r"acceptance: hive\.py next says until when\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
     r"\(next says ASK\): another task may suit your assistant",
@@ -8497,9 +8497,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"Otherwise the duty runs out at that time, or ends when you give it back \(this same command with --release and one of its codes\), and "
     r"either costs you a wait before your next duty",
     r"WAIT: your proposal is pushed and the hive has not read it yet: its next run holds it to the cutter's gate and ends the duty",
-    r"WAIT: your duty's time and the grace are up: the hive ends it at its next run \(about an hour\)\. Ask for no duty before then",
+    r"WAIT: your duty's time and the grace are up: the hive ends it at its next run\. Ask for no duty before then",
     rf"WAIT until {INSTANT}: the hive deals you no duty before then \(a duty of yours ran out, or you gave one back\)",
-    r"THEN: stop here\. The hive ends the duty at its next run \(about an hour\), then deals you no duty for [0-9]+ hour\(s\) from then, the "
+    r"THEN: stop here\. The hive ends the duty at its next run, then deals you no duty for [0-9]+ hour\(s\) from then, the "
     r"first wait \(longer only if a wait of an earlier duty of yours ends later\)",
     r"THEN: stop here\. The hive deals one duty of this role at a time, at its pace, to the least loaded account that asked: run this again "
     r"after its next run to see whether it is yours\. The hive reads the ask only if the project's settings trust your account with this "
@@ -17689,7 +17689,7 @@ class TestGuardians(Base):
         code, text = self.admit("--task", "toy-0001", "--commit", candidate, "--waive", "suspects=1")
         self.assertEqual(code, 0, self.err)
         ruling = pushed()
-        self.assertEqual(text, f"PUSHED {ruling}\nTHEN: stop here. The hive reads the ruling at its next run (about an hour) and answers it once, on a "
+        self.assertEqual(text, f"PUSHED {ruling}\nTHEN: stop here. The hive reads the ruling at its next run and answers it once, on a "
                                "line of its ledger: the commit is judged again on the project's tip as soon as its task is free. To take the ruling "
                                "back before it is answered: hive.py admit --project Bee-ruche/toy --task toy-0001 --login gina --withdraw\n")
         self.assertEqual(clone_refs(), refs, "no branch of the clone moved: the ruling is made in a store of the tool's own")
@@ -24741,7 +24741,7 @@ class TestGivingADealBack(Volunteer):
         code, text = self.release("toy-0001", dealt)
         given = self.fork_branch("hive/release/toy-0001")
         self.assertEqual((code, self.spoken(text)), (0, [f"RELEASED {given}",
-                         "THEN: stop here. The hive ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least "
+                         "THEN: stop here. The hive ends the deal at its next run, then deals you nothing for 2 hour(s) at least "
                          "(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive.py next says until when), "
                          "as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)"]), self.err)
         raw = sh("git", "cat-file", "commit", given, cwd=self.alice.bare).stdout
@@ -24765,7 +24765,7 @@ class TestGivingADealBack(Volunteer):
         self.w.run()
         code, text = self.release("toy-0001", dealt, "cannot_run")
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. "
-                                                            "The hive ends the deal at its next run (about an hour). Tell the user, and ask again "
+                                                            "The hive ends the deal at its next run. Tell the user, and ask again "
                                                             "only from a machine that runs it"), self.err)
         # A worker run by a schedule has no memory of its own: the feed says the member's last deal was given back so, and
         # next asks for no task by itself, whatever its wait, until the user asks again.
@@ -24795,7 +24795,7 @@ class TestGivingADealBack(Volunteer):
         self.w.run()
         code, text = self.release("toy-0001", dealt, "assistant_refused")
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and tell the user which task your assistant would not do. The hive "
-                                                            "ends the deal at its next run (about an hour), then deals you nothing for 2 hour(s) at least (more "
+                                                            "ends the deal at its next run, then deals you nothing for 2 hour(s) at least (more "
                                                             "past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: "
                                                             "hive.py next says until when); "
                                                             "this makes no task stuck. Once that wait is over, the next run of this worker "
@@ -29428,7 +29428,7 @@ class TestTheDutyCommand(Volunteer):
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "duties": {mark: {"role": "cut", "at": "2026-11-12T09:30:00Z", "until": "2026-11-12T11:30:00Z"}}}))
         self.assertTrue(self.duty()[1].startswith("DUTY cut until 2026-11-12T11:30:00Z\n"), "within the grace, the duty is still the account's")
         (self.w.state / "feed.json").write_text(json.dumps({**feed, "duties": {mark: {"role": "cut", "at": "2026-11-12T09:00:00Z", "until": "2026-11-12T11:00:00Z"}}}))
-        self.assertEqual(self.duty(), (0, "WAIT: your duty's time and the grace are up: the hive ends it at its next run (about an hour). Ask for no "
+        self.assertEqual(self.duty(), (0, "WAIT: your duty's time and the grace are up: the hive ends it at its next run. Ask for no "
                                           "duty before then\n"))
         self.one_line(self.duty("--release", "out_of_reach"), "the hive's feed shows no duty of yours of the role cut whose time is not up", begins=True)
         self.assertIsNone(self.fork_branch(hive.DUTY_BRANCH))

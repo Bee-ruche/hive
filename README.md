@@ -178,8 +178,8 @@ The full path is in [docs/architect.md](docs/architect.md).
   task.** Timed on our own account alone (48 tasks, 3 to 10 December 2026): from the ask to the verdict, half took less
   than 55 minutes, nine in ten less than an hour and three quarters, setup not counted. These count only tasks that
   reached a verdict: how often a newcomer gets none is not measured, and no newcomer has been timed yet.
-- **The Docker way** has run end to end on Windows since 30 November 2026. It is written for macOS and Linux, but has
-  not been run there yet.
+- **The Docker way** has run end to end on Windows since 30 November 2026, and once on macOS (one task, accepted, on 27
+  December 2026, on a Mac with Apple's processor). It is written for Linux too, but has not been run there yet.
 - **One task at a time through Docker.** The unattended scheduled worker is for cloud sessions and for Linux without
   Docker only.
 - **Waits after a task that ends without an acceptance.**
