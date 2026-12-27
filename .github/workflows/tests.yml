@@ -55,8 +55,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success" \
-            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")] | length')" || passed=""
+          own="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)" || own=""  # (this workflow, by its number)
+          export own
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select((.workflow_id | tostring) == env.own and .head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")] | length')" || passed=""
           if [[ "$passed" =~ ^[1-9][0-9]*$ ]]; then echo "passed=yes" >> "$GITHUB_OUTPUT"; echo "this commit passed as a pull request's: only the judges' jobs run again"
           else echo "no such run: everything runs"; fi
 

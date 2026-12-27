@@ -1235,8 +1235,8 @@ the file (a test holds the two copies equal), the same permission, `continue-on-
   lost, or a job stopped at its time limit, writes none. `again` runs when `needs.next.outputs.ended` is not there, and
   not by `needs.next.result`, which `continue-on-error` leaves uncertain.
 - `!cancelled()` in its `if`: a run a person cancels still asks for nothing.
-- Its wait is counted from the run's start, as `next`'s: what is already past is not waited again, so that it never
-  makes a quick loop.
+- Its wait is counted from the run's start, as `next`'s: what is already past is not waited again, but for two minutes,
+  so that it never makes a quick loop.
 - Where `next` had asked and was then lost, the run it asked for waits behind this one, in the caller's concurrency
   group: it is not over, so `again` sees it and asks for none.
 - In a run where `next` came to its end, `again` is skipped: it shows in the run as `next / again`, not run.
@@ -1262,8 +1262,9 @@ The second:
    whose name holds ASCII letters, digits, `.`, `_`, `/` and `-` alone; and it reads this run's id. A branch named
    otherwise gets no next run, and a warning says so.
 2. It asks GitHub when this run's first job began (the run's jobs, `started_at`), and waits until `next_minutes` have
-   passed since then; a run longer than that asks at once. When the start cannot be read, it waits `next_minutes` from
-   now; it never waits longer. **A push ends the wait**, so that a bee's ask or its candidate waits a minute or two,
+   passed since then, and two minutes from now at the least. When the start cannot be read, it waits `next_minutes` from
+   now; it never waits longer. **A push ends the wait**, so that a bee's ask or its candidate waits two or three minutes
+   (or for the end of the run under way, then those),
    not a run's whole time (measured on 27 December 2026 on one bee's task, from the ask to the verdict: 41 minutes, of
    which the hive worked one and a half in each of its two runs):
    - every 30 seconds it asks GitHub which of the project's forks was pushed to last, and when (one GraphQL question,
@@ -1273,7 +1274,8 @@ The second:
    - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
      reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
      alone: the hive pushes to `hive-state` at every run, which is no news;
-   - **two minutes pass at least between the end of a run's work and the next run**, whoever pushes and however often.
+   - **two minutes pass at least between the end of a run's work and the next run this job asks for**, whoever pushes
+     and however often, and after a run longer than `next_minutes` too.
      What is merged into the project is merged there, while no run works (the merge window: `publish.sh`, the
      controller, a person), and any account may push to its own fork each second: it gets fifteen runs an hour or so,
      and never closes that window;

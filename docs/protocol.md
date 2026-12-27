@@ -1633,7 +1633,7 @@ cannot measure on the judge's data.
 ## What this version does not do yet
 
 - Deal while it judges (a light run of `plan` and `record` beside a full one), so that a worker who asks during a long
-  judgement does not wait for its end: a push starts the next run within a minute or two, but one run at a time.
+  judgement does not wait for its end: a push starts the next run two or three minutes later, but one run at a time.
 - Judge in parallel (several candidates at once, then one confirming judgement), needed above a few thousand
   contributions a week.
 - Read only the forks that changed since the last run: it lists every fork it reads, and fetches again only those

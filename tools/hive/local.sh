@@ -9,7 +9,7 @@
 #
 #   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--tier <1-3>] [--wait]   (check, clone if none, refresh,
 #                                                                  setup, next, which alone takes the tier; --wait: once the hive has
-#                                                                  run, or after five minutes)
+#                                                                  answered, or after five minutes)
 #   local.sh do      (the words of one of these commands, after local.sh, read from hive-do.txt in the session's folder)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
@@ -103,7 +103,7 @@ ASK_BYTES=4096              # an ask's, a release's, a duty's bundle, at most
 CANDIDATE_BYTES=268435456   # a candidate's bundle, at most (hive.py CHANGED_BYTES_MOST)
 PROJECT_COMMITS=500         # how far back from the project's tip a candidate's base may lie (hive.py PROJECT_COMMITS)
 WAIT_MINUTES=90             # the longest wait of « One task now » (the guide's bound): next says what an ask may bring within it (--within)
-GO_WAIT_SECONDS=300         # the longest wait between two looks of « One task now »: go --wait (go_wait)
+GO_WAIT_SECONDS=300         # the longest wait between two looks of « One task now »: go --wait (go_wait, go_until)
 GO_LOOK_EVERY=20            # how often it asks meanwhile whether the project's state moved, in seconds
 GO_LOOK_SECONDS=15          # how long one such question may take, at most
 EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
@@ -455,9 +455,11 @@ git_ceiling() {  # <the folder git is asked from>: the ceiling git is given for 
   printf '%s' "$above"
 }
 
-# The wait of go --wait: the five minutes between two looks of « One task now », cut short as soon as the hive has run,
-# so that a bee does not sleep on a task or a verdict that is there. Every run writes the project's branch hive-state (its
-# deals as it starts, its verdicts as it ends): the branch's commit alone tells it.
+# The wait of go --wait: the five minutes between two looks of « One task now », cut short as soon as the hive has
+# answered, so that a bee does not sleep on a task or a verdict that is there. Every run writes the project's branch
+# hive-state (its deals as it starts, its verdicts as it ends): the branch's commit alone tells that there is something to
+# read; whether it is this bee's is read by go itself (go_until), so that the runs a busy project makes for others wake no
+# assistant, whose every look its owner pays for.
 # The look runs on this machine's own git, as store_fetch asks the same public address, and not in the tool's container:
 # it asks for one line, unpacks nothing and runs nothing of the project's, where a container would need the gate and the
 # project's lock, which « status » takes meanwhile. (hive.py has the same wait, hive wait, for a worker with no launcher:
@@ -508,30 +510,56 @@ go_look() {  # <seconds> <the ceiling git is given for GO_DIR>: the branch's com
   kill -TERM -- "-$GO_LOOK" 2>/dev/null
   GO_LOOK=""
 }
-go_wait() {  # GO_WAIT_SECONDS at most, less once the project's state is no longer the one this machine holds. Compared with
-  # that one, and not with the state as the wait begins: a run that ended since the last refresh would be missed. (The
-  # first move after a push may be a run's that began before it: « go » then says to wait, and the next look waits again.)
-  # A look that fails, or an answer that is no commit, changes nothing: the wait goes on to its end.
-  local began=$SECONDS held above tip left ended="whether the project's state moved could not be seen"
+GO_MOVED="the project's state moved"
+go_wait() {  # <seconds>: those at most, less once the project's state is no longer the one this machine holds. Compared with
+  # that one, and not with the state as the wait begins: a run that ended since the last refresh would be missed. GO_ENDED
+  # says how it ended. A look that fails, or an answer that is no commit, changes nothing: the wait goes on to its end.
+  local began=$SECONDS most=$1 held above tip left
+  GO_ENDED="whether the project's state moved could not be seen"
   trap go_left EXIT
   held=$(held_state)
   if [ -n "$held" ] && GO_DIR=$(mktemp -d "$HIVE/.ask.XXXXXX" 2>/dev/null) && above=$(git_ceiling "$GO_DIR"); then
     # (More left than the whole wait: this machine's clock was set back meanwhile. The wait ends there.)
-    while left=$((GO_WAIT_SECONDS - (SECONDS - began))) && [ "$left" -gt 0 ] && [ "$left" -le "$GO_WAIT_SECONDS" ]; do
+    while left=$((most - (SECONDS - began))) && [ "$left" -gt 0 ] && [ "$left" -le "$most" ]; do
       go_look "$((left < GO_LOOK_SECONDS ? left : GO_LOOK_SECONDS))" "$above"
       tip=$(state_tip "$GO_DIR/said")
-      if [ -z "$tip" ]; then ended="whether the project's state moved could not be seen"
-      elif [ "$tip" = "$held" ]; then ended="the project's state did not move"
-      else ended="the project's state moved"; break; fi
-      left=$((GO_WAIT_SECONDS - (SECONDS - began)))
+      if [ -z "$tip" ]; then GO_ENDED="whether the project's state moved could not be seen"
+      elif [ "$tip" = "$held" ]; then GO_ENDED="the project's state did not move"
+      else GO_ENDED=$GO_MOVED; break; fi
+      left=$((most - (SECONDS - began)))
       [ "$left" -le 0 ] || go_pause "$((left < GO_LOOK_EVERY ? left : GO_LOOK_EVERY))"
     done
   else
-    go_pause "$GO_WAIT_SECONDS"
+    go_pause "$most"
   fi
   go_left
   trap - EXIT
-  say "LOCAL waited $((SECONDS - began)) seconds: $ended"
+}
+go_until() {  # go --wait: waits, then looks (go_once), and again while the look says that the hive has not answered this
+  # bee's ask or its candidate yet, until GO_WAIT_SECONDS have passed; what the last look alone printed is printed. So a
+  # wait lasts those seconds and one look at most, as it always did.
+  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited
+  while :; do
+    go_wait "$left"
+    waited=$((SECONDS - began))
+    said=$(go_once)
+    code=$?
+    left=$((GO_WAIT_SECONDS - (SECONDS - began)))
+    # (A wait that ended otherwise than by a move took its whole time. More left than the whole wait: this machine's clock
+    # was set back meanwhile, and the wait ends there.)
+    if [ "$code" -ne 0 ] || [ "$GO_ENDED" != "$GO_MOVED" ] || [ "$left" -le 0 ] || [ "$left" -gt "$GO_WAIT_SECONDS" ] || ! printf '%s\n' "$said" | go_unanswered; then break; fi
+    looked=$((looked + 1))
+  done
+  [ "$looked" -eq 0 ] || GO_ENDED="$GO_ENDED ($looked move(s) before brought this bee no answer)"
+  say "LOCAL waited $waited seconds: $GO_ENDED"
+  [ -z "$said" ] || printf '%s\n' "$said"
+  exit "$code"
+}
+go_unanswered() {  # whether what next printed, on the standard input, is one of the two waits of « One task now » (point 2),
+  # on a line of its own, and no task (whose data, after TASK, is a text of the project's)
+  awk '/^TASK /{ task = 1 }
+    /^WAIT: your (ask of [0-9TZ:-]+|candidate) is pushed and the hive has not answered it yet$/{ waits = 1 }
+    END { exit !(waits && !task) }'
 }
 
 # go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
@@ -539,20 +567,8 @@ go_wait() {  # GO_WAIT_SECONDS at most, less once the project's state is no long
 # refresh, setup and next, each run as this launcher runs it alone, its lines passed through, the login check's own
 # LOCAL login line gives. It stops at the first that does not end well, with that command's code. It pushes nothing:
 # ready, start, submit, release and duty stay commands of their own. --needs-accepted and --tier, given, go to next alone.
-if [ "$COMMAND" = go ]; then
-  # The digest and the tier are held to their shapes before anything runs (next would refuse them, but only after the
-  # clone and setup).
-  if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
-  if [ -n "$TIER" ] && ! [[ $TIER =~ ^[123]$ ]]; then die "--tier: the hardest tier of task the bee takes, 1, 2 or 3, as it gives it to ready"; fi
-  # --wait: the five minutes at most between two looks of « One task now », waited here, so that a look is one command (the
-  # assistant needs no sleep of its own, which its owner would be asked to allow too): go_wait.
-  if [ -n "$GO_WAIT" ]; then go_wait; fi
-  # Without --wait, go is a new task line's first step: the record of a task that ended in this session (ENDED, which
-  # refuses another ask: ended_refused) is taken away. A start's own record stays.
-  if [ -z "$GO_WAIT" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
-    first=""; IFS= read -r first < "$HIVE/started/$OWNER/$NAME"
-    case "$first" in "ENDED "*) rm -f "$HIVE/started/$OWNER/$NAME" ;; esac
-  fi
+go_once() {  # check, clone if there is none, refresh, setup, next, in this shell's place: it never returns
+  local self who said code clone login
   self=("$BASH" "${BASH_SOURCE[0]}")
   who=(--project "$PROJECT")
   [ -z "$LOGIN" ] || who+=(--login "$LOGIN")
@@ -580,6 +596,22 @@ if [ "$COMMAND" = go ]; then
   [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
   [ -z "$TIER" ] || who+=(--tier "$TIER")
   exec "${self[@]}" hive next "${who[@]}"
+}
+if [ "$COMMAND" = go ]; then
+  # The digest and the tier are held to their shapes before anything runs (next would refuse them, but only after the
+  # clone and setup).
+  if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
+  if [ -n "$TIER" ] && ! [[ $TIER =~ ^[123]$ ]]; then die "--tier: the hardest tier of task the bee takes, 1, 2 or 3, as it gives it to ready"; fi
+  # Without --wait, go is a new task line's first step: the record of a task that ended in this session (ENDED, which
+  # refuses another ask: ended_refused) is taken away. A start's own record stays.
+  if [ -z "$GO_WAIT" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
+    first=""; IFS= read -r first < "$HIVE/started/$OWNER/$NAME"
+    case "$first" in "ENDED "*) rm -f "$HIVE/started/$OWNER/$NAME" ;; esac
+  fi
+  # --wait: the five minutes at most between two looks of « One task now », waited here, so that a look is one command (the
+  # assistant needs no sleep of its own, which its owner would be asked to allow too): go_until.
+  if [ -n "$GO_WAIT" ]; then go_until; fi
+  go_once
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
 AGAIN="the owner connects their GitHub account again, as the worker's guide says (nothing to type in a terminal)"

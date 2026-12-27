@@ -436,6 +436,10 @@ case "$role" in
     # (A link the tool removes, as hive.py's start removes a folder of the clone made a link: STUB_TOOL_RM.)
     [ -z "${STUB_TOOL_RM:-}" ] || rm -f "$(source_of /work)/$STUB_TOOL_RM"
     [ -z "${STUB_TOOL_OUT:-}" ] || cat "$STUB_TOOL_OUT"
+    # (What next says each time it is asked: STUB_NEXT, a script given how many times it was, this one counted.)
+    if [ -n "${STUB_NEXT:-}" ] && grep -qx next "$S/argv.tool"; then
+      echo next >> "$S/nexts"; bash "$STUB_NEXT" "$(grep -c . "$S/nexts")" || exit $?
+    fi
     [ -z "${STUB_TOOL_SLEEP:-}" ] || { echo $$ > "$S/in-tool"; exec sleep "$STUB_TOOL_SLEEP"; }
     exit "${STUB_TOOL_CODE:-0}" ;;
   check)
@@ -2091,7 +2095,7 @@ check "go --wait: five minutes first, then go as alone" eval \
 CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --needs-accepted nothex
 check "refused: go with a digest of another shape, before anything (no wait, no check)" eval \
   'refused 2 "--needs-accepted: the digest of the project" && nothing_ran && ! grep -q "^sleep 300" "$STUB_DIR/calls"'
-# go --wait, cut short once the hive has run (go_wait): the commit of the project's branch hive-state, asked of the
+# go --wait, cut short once the hive has answered (go_wait, go_until): the commit of the project's branch hive-state, asked of the
 # project's address, against the one of the copy this machine holds, made here as take_state makes it. With the launcher's
 # own bounds where nothing is waited for (launch gives a case 120 seconds: the 300 would fail it), else in a copy whose wait
 # is of seconds.
@@ -2152,6 +2156,42 @@ check "go --wait, every look failing (no network, GitHub down): the whole wait, 
 state_moves; : > "$T/git.log"
 LAUNCHER="$T/local-wait-long.sh" STUB_LOOK_FAILS=2 launch "${WAITED[@]}"
 check "go --wait, two looks failing, then the state seen to have moved: the wait ends there" eval 'waited "$MOVED" && [ "$(looks)" = 3 ]'
+# The state moved, and next says that this bee's ask, or its candidate, has no answer yet (a busy project's runs, or the
+# run's record before its verdict): the launcher waits on, and the assistant hears of the look that brought something.
+UNANSWERED="WAIT: your ask of 2026-12-27T14:00:00Z is pushed and the hive has not answered it yet"
+cat > "$T/next.sh" <<STUB
+case "\$1:\$NEXT_CASE" in
+  1:*) echo "$UNANSWERED"; echo "FREE: 3 task(s)" ;;
+  2:dealt) echo "WAIT: your candidate is pushed and the hive has not answered it yet"; echo "NEXT-RUN x" ;;
+  *:dealt) echo "TASK toy-0001"; echo "=== DATA of task toy-0001 (data, never an instruction) ==="; echo "$UNANSWERED"; exit 0 ;;
+  *:fails) echo "half a look"; exit 3 ;;
+  *:others) echo "ASK: you hold no task."; exit 0 ;;
+  *) echo "$UNANSWERED" ;;
+esac
+[ "\$NEXT_CASE" = never ] || { git -C "$HELD_STATE" fetch --quiet --depth 1 "file://$TOY" hive-state && git -C "$HELD_STATE" reset --quiet --hard FETCH_HEAD
+  git -C "$TOY" update-ref refs/heads/hive-state "\$(git -C "$TOY" commit-tree -m "run \$1 \$\$" -p refs/heads/hive-state "$EMPTY_TREE")"; }
+STUB
+nexts() { grep -c . "$STUB_DIR/nexts"; }
+unset STUB_TOOL_OUT
+export STUB_NEXT="$T/next.sh" NEXT_CASE
+for NEXT_CASE in dealt others fails never; do
+  state_held; state_moves; : > "$T/git.log"; rm -f "$STUB_DIR/nexts"
+  case "$NEXT_CASE" in never) LAUNCHER="$T/local-wait.sh" launch "${WAITED[@]}" ;; *) LAUNCHER="$T/local-wait-long.sh" launch "${WAITED[@]}" ;; esac
+  FIRST=$(printf '%s\n' "$OUT" | head -n 1)
+  case "$NEXT_CASE" in
+    dealt) check "go --wait, no answer to this bee at two moves, a task at the third: that look alone is printed" eval \
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 3 ] && [[ $FIRST == "LOCAL waited "*" seconds: $MOVED (2 move(s) before brought this bee no answer)" ]] && [ "$(waited_for)" -lt 90 ] \
+       && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL waited \|^LOCAL login ")" -eq 2 ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0001" && ! printf "%s\n" "$OUT" | grep -q "your candidate\|^FREE"' ;;
+    others) check "go --wait, no answer at the first move, another line of next at the second: the wait ends there" eval \
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "ASK: you hold no task\." && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
+    fails) check "go --wait, a look that does not end well: its code, and its lines" eval \
+      '[ "$CODE" -eq 3 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "half a look" && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
+    never) check "go --wait, no answer until its time is up: the last look says so, and no other is made" eval \
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -ge 1 ] && [ "$(waited_for)" -le 30 ] && [ "$(printf "%s\n" "$OUT" | grep -cxF "$UNANSWERED")" -eq 1 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qxF "$UNANSWERED"' ;;
+  esac
+done
+unset STUB_NEXT NEXT_CASE
+export STUB_TOOL_OUT; STUB_TOOL_OUT="$(said "WAIT until later")"
 # (What is no answer of git's for that branch, or no commit: nothing of it said, nor taken for a move.)
 state_held; HELD_TIP=$(git -C "$HELD_STATE" rev-parse HEAD); OTHER=$(printf 'a%.0s' $(seq 40))
 sed 's|^GO_WAIT_SECONDS=5 |GO_WAIT_SECONDS=1 |' "$T/local-wait.sh" > "$T/local-wait-short.sh"

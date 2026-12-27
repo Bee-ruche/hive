@@ -22529,6 +22529,7 @@ def cmd_status(args):
 # hive wait: the wait between two looks of a worker that waits with its user (the guide's « One task now », point 2), the
 # same as the local bee's launcher's (local.sh go --wait: GO_WAIT_SECONDS, GO_LOOK_EVERY, GO_LOOK_SECONDS).
 WAIT_SECONDS, WAIT_EVERY, WAIT_LOOK = 300, 20, 15  # at most; between two questions to the project's address; for one of them
+WAIT_LEAST = 120  # at least: a busy project's runs move the state for others too, and each look of a worker costs its user quota
 
 
 def wait_pause(seconds):
@@ -22539,7 +22540,7 @@ def wait_pause(seconds):
 def cmd_wait(args):
     """Waits until the hive has run: until the project's branch hive-state, as the project's own address gives it, is at
     another commit than the clone of it given (--state), which each run moves as it starts and as it ends; WAIT_SECONDS at
-    most. Compared with that clone, the state this worker last read, never with the branch as the wait begins: a run
+    most, WAIT_LEAST at least (the launcher's go --wait has none: it reads by itself whether the move answers its bee). Compared with that clone, the state this worker last read, never with the branch as the wait begins: a run
     that ended since it was taken would be missed. (The first move after a push may be a run's that began before it: next
     says to wait, and the worker waits again.) A question that fails, an answer that names no commit, a folder that is no
     clone: nothing is known to have moved, and the wait goes on to its end. Nothing is written, no login is needed, and no
@@ -22560,6 +22561,7 @@ def cmd_wait(args):
                 tip = None
             ended = unseen if tip is None else "the project's state did not move" if tip == held else "the project's state moved"
             if tip not in (None, held):
+                wait_pause(max(0, began + WAIT_LEAST - time.monotonic()))
                 break
             wait_pause(max(0, min(began + WAIT_SECONDS - time.monotonic(), WAIT_EVERY)))
     print(f"LOOK after {round(time.monotonic() - began)} seconds: {ended or unseen}: take it afresh, then run next")
@@ -23158,8 +23160,8 @@ def run_line(feed, cadence, mine=None):
         return (f"{iso(due)}: the hive's next run is due by then (a push starts it, within {ESTIMATE_PUSH_MINUTES} minutes most often; with none, the "
                 f"project's runs come about every {minutes} minutes); what it deals and judges is in the state about {ESTIMATE_PUSH_MINUTES} minutes "
                 "after it starts, or later when it judges")
-    return (f"{iso(due)}: the hive's next run is due by then at the latest (the project's runs come about every {minutes} minutes, or a "
-            "minute or two after a push where its hive looks for one); what it deals and judges is in the state about "
+    return (f"{iso(due)}: the hive's next run is due by then at the latest (the project's runs come about every {minutes} minutes, or "
+            "two or three minutes after a push where its hive looks for one); what it deals and judges is in the state about "
             f"{ESTIMATE_RUN_MINUTES} minutes after it starts, or later when it judges")
 
 
@@ -25181,8 +25183,8 @@ def main(argv=None):
     p.add_argument("--login", required=True, help="the GitHub account whose standing is read")
     p.add_argument("--state", required=True, help="a clone of the project's branch hive-state")
     p.set_defaults(run=cmd_status)
-    p = sub.add_parser("wait", help="wait until the hive has run (the project's branch hive-state moved from the clone of it given), five minutes "
-                                    "at most: between two looks of a worker that waits with its user; no token")
+    p = sub.add_parser("wait", help="wait until the hive has run (the project's branch hive-state moved from the clone of it given), two minutes "
+                                    "at least and five at most: between two looks of a worker that waits with its user; no token")
     p.set_defaults(volunteer=True)
     p.add_argument("--project", required=True, help="the project's repository on GitHub, owner/name")
     p.add_argument("--state", required=True, help="the clone of the project's branch hive-state this worker last read")
