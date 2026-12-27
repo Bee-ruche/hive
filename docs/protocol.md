@@ -271,7 +271,12 @@ holds no such repository, or it is another account's, or no longer a fork of the
 stands, or does not answer, the list left it out, and the fork was not read. What the state remembers of a fork the
 list left out is kept: a list may be cut short. A run reads the list a page of 100 forks at a time, newest first, 200
 pages at most within two minutes: a page that fails, or a list longer than that, leaves the forks of the pages read
-read as usual, and the others waiting, at no cost to anybody. The fork a live deal or duty was dealt in is read whatever the
+read as usual, and the others waiting, at no cost to anybody. A list longer than a run reads is read on by the next one:
+its 30 newest pages first (fewer once half the time is used), then on from where the last run stopped, and from the end
+of the list to its start again. `forks.json` keeps that place (the page, and the number of the last fork read there), so
+that forks made or deleted meanwhile, which move the others from page to page, let none go past unread: a fork older than
+those pages is listed once every few runs (at 1.2 seconds a page, 2 runs for 20 000 forks and 5 for 40 000). The fork a
+live deal or duty was dealt in is read whatever the
 list holds: GitHub is asked about it by its number when the list leaves it out, in an order drawn at each run, so that
 where one run cannot ask about them all (the bounds below), the next ones do; while GitHub has not answered about it,
 its account is not read, at no cost, whatever another fork of the account holds. When the list was cut short, so are
@@ -299,7 +304,7 @@ order is drawn from the system's secret source, as the draws of the deals are, a
 compute it before the run, and adding forks to the list moves no other fork. While the runs leave forks waiting for
 want of time, the accounts of the fourth tier (every other fork) come in turn before that draw: first those none of
 whose forks took reading time there lately, then the one that took some least lately (`forks.json` keeps when, for a
-week and 5000 accounts at most, and lets go of it all once a run reaches every fork). When
+week and 5000 accounts at most, and lets go of it all once a run had time for every fork it listed). When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other
 accounts' at least), those left wait for the next run, at no cost to their members. An account the hive has not asked

@@ -5873,6 +5873,126 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         with mock.patch.object(hive.subprocess, "run", side_effect=lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=pages.pop(0), stderr="")):
             self.assertEqual((len(api.forks("Bee-ruche/toy")), pages), (1, []), "the list ends on a page that holds none")
 
+    def reading(self, numbers, seconds=0.0, broken=(), newest=3):
+        """GitHub's list of forks of these numbers (a list the test may change between two runs), four a page, and a run's
+        reading of it: `newest` pages, then eight in all. A function of the place kept, which gives the numbers read, the
+        place the next run has, whether the list was read whole, and the pages asked for."""
+        clock, asked = [5000.0], []
+
+        def page(path, *args, timeout, **options):
+            asked.append(int(path.rsplit("&page=", 1)[1]))
+            clock[0] += min(seconds, timeout)
+            if seconds > timeout or asked[-1] in broken:
+                raise hive.HiveError("gh api failed: HTTP 502")
+            return [{"full_name": f"u{n}/toy", "repo_id": n, "login": f"u{n}", "id": n, "type": "User"}
+                    for n in sorted(numbers, reverse=True)[4 * asked[-1] - 4:4 * asked[-1]]]
+
+        def run(place):
+            asked.clear()
+            with mock.patch.multiple(hive, FORKS_PAGE=4, FORKS_PAGES_NEWEST=newest, FORKS_PAGES_MOST=8), mock.patch.object(hive.GhApi, "_json_lines", side_effect=page), \
+                    mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]):
+                try:
+                    listed, place, whole = hive.GhApi().forks("Bee-ruche/toy", **({"place": place} if place else {})), None, True
+                except hive.ListCut as cut:
+                    listed, place, whole = cut.listed, cut.place, False
+            self.assertTrue(hive.place_ok(place or {}), place)
+            self.assertEqual(len(asked), len(set(asked)), "no page is asked for twice in a run")
+            return {fork["repo_id"] for fork in listed}, place, whole, list(asked)
+        return run
+
+    def test_a_list_longer_than_a_run_reads_is_read_on_from_where_the_last_run_stopped(self):
+        """The newest pages at every run, then the page the last run stopped at, once more, and those after it; from the
+        end, those after the newest again. Every fork is so listed in its turn. A list a run reads whole keeps no place,
+        and is read page after page until one holds none, as ever."""
+        numbers = list(range(1, 81))  # (twenty pages)
+        run, place, pages, seen = self.reading(numbers), None, [], []
+        for _ in range(6):
+            listed, place, whole, asked = run(place)
+            pages.append(asked)
+            seen.append(listed)
+            self.assertFalse(whole)
+        self.assertEqual(pages, [[1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 8, 9, 10, 11, 12], [1, 2, 3, 12, 13, 14, 15, 16], [1, 2, 3, 16, 17, 18, 19, 20],
+                                 [1, 2, 3, 20, 21, 4, 5, 6], [1, 2, 3, 6, 7, 8, 9, 10]])
+        self.assertEqual((set().union(*seen[:4]), place), (set(numbers), {"page": 10, "number": 41}))
+        # The list grew short enough for one run: read whole, from the place too, and the place let go.
+        del numbers[:-16]
+        self.assertEqual(run(place), (set(numbers), None, True, [1, 2, 3, 10, 9, 7, 4, 5]), "a step back, two, four, to a page read already")
+        self.assertEqual(run(None), (set(numbers), None, True, [1, 2, 3, 4, 5]))
+
+    def test_no_fork_of_a_long_list_goes_past_unread_whatever_forks_are_made_and_deleted_between_two_runs(self):
+        """The place is public. Before each run that would list a fork, its neighbours delete as many forks as bring it
+        before the page that run reads on from, and make others later: it is listed all the same, turn after turn. Many
+        forks made between two runs push the older ones on: some are read twice, none is missed."""
+        target, numbers, top = 1000, [*range(900, 1061)], 1060
+        run, place, seen, struck = self.reading(numbers), None, [], 0
+        for n in range(60):
+            before, first = sum(number > target for number in numbers), 4 * (place["page"] - 1) if place else 0
+            if place and place["page"] > 3 and first <= before < first + 20:
+                nearest = sorted(number for number in numbers if number > target)[:before - first + 1]
+                numbers[:] = [number for number in numbers if number not in nearest]
+                struck += 1
+            else:
+                made = max(0, 60 - before)
+                numbers.extend(range(top + 1, top + 1 + made))
+                top += made
+            listed, place, _, _ = run(place)
+            if target in listed:
+                seen.append(n)
+        gaps = [after - at for at, after in zip([-1, *seen], [*seen, 60])]
+        self.assertTrue(struck >= 5 and seen and max(gaps) <= 12, (struck, seen))
+        still = list(range(1, 81))
+        run, place, found = self.reading(still), None, set()
+        for n in range(13):  # (three pages of new forks before each run, of the five it reads beyond the newest: one further at each)
+            listed, place, _, _ = run(place)
+            found |= listed
+            still.extend(range(1000 + 12 * n, 1012 + 12 * n))
+        self.assertLessEqual(set(range(1, 81)), found)
+
+    def test_a_long_list_is_read_on_while_github_is_slow_or_never_gives_a_page_and_whatever_the_state_says(self):
+        """The newest pages take half the time or so, so that the place moves on; a run that got no further than its
+        place lets go of it, so that the pages before one GitHub never gives are read again, but one that failed before
+        it came there keeps it; and a place no list has costs some steps back, no more."""
+        numbers = list(range(1, 81))
+        run, place, seen = self.reading(numbers, seconds=20, newest=8), None, set()  # (six questions in the 120 seconds, not eight: four of the newest, the place, and one)
+        for _ in range(16):
+            listed, place, _, asked = run(place)
+            self.assertLessEqual(len(asked), 6)
+            seen |= listed
+        self.assertEqual(seen, set(numbers))
+        run, place, runs = self.reading(numbers, broken={7}), None, []
+        for _ in range(4):
+            listed, place, whole, asked = run(place)
+            self.assertFalse(whole)
+            runs.append(asked)
+        self.assertEqual(runs, [[1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 6, 7]] * 2)
+        for broken, asked, after in ((2, [1, 2], [1, 2, 3, 10, 11, 12, 13, 14]), (10, [1, 2, 3, 10], [1, 2, 3, 4, 5, 6, 7, 8])):
+            _, place, _, first = self.reading(numbers, broken={broken})({"page": 10, "number": 41})
+            self.assertEqual((first, self.reading(numbers)(place)[3]), (asked, after), broken)
+        run = self.reading(numbers)
+        for page in (4, 100, hive.FORKS_PAGE_FURTHEST):
+            listed, place, whole, asked = run({"page": page, "number": 10 ** 18})
+            self.assertTrue(len(asked) <= 8 and listed >= set(range(69, 81)), (page, asked))
+        config, listing, every, state = self.w.load()[0], [], self.w.api.forks, hive.empty_forks()
+
+        def forks(repo, **options):
+            listing.append(options)
+            raise hive.ListCut("cut", every(repo), *([{"page": 40, "number": 7}] if len(listing) == 1 else []))
+
+        with mock.patch.object(self.w.api, "forks", side_effect=forks):
+            for kept in ({"page": 40, "number": 7}, {}, {}):
+                self.assertEqual(self.discovered(state, config)[1], {101: True})
+                self.assertEqual((state["place"], hive.forks_ok(state)), (kept, True))
+        self.assertEqual(listing, [{}, {"place": {"page": 40, "number": 7}}, {}], "the place kept is the next run's, once")
+        state["place"] = {"page": 40, "number": 7}
+        with mock.patch.object(self.w.api, "forks", side_effect=lambda repo, place: every(repo)):
+            self.discovered(state, config)
+        self.assertEqual(state["place"], {}, "a list read whole keeps none")
+        empty = hive.empty_forks()
+        for wrong in (None, [], {"page": 40}, {"page": 0, "number": 7}, {"page": 40, "number": 0}, {"page": True, "number": 7}, {"page": 40.0, "number": 7},
+                      {"page": "40", "number": 7}, {"page": 40, "number": 7, "more": 1}, {"page": hive.FORKS_PAGE_FURTHEST + 1, "number": 7},
+                      {"page": 40, "number": 10 ** 19}):
+            self.assertFalse(hive.forks_ok({**empty, "place": wrong}), wrong)
+
     def test_the_forks_the_hive_knows_by_their_number_are_read_whatever_the_list_holds(self):
         """GitHub's list is newest first and bounded: forks made in their thousands push the older ones out of it. The
         fork a live deal was dealt in, and those the state remembers of guardians, trusted and active accounts, and of
