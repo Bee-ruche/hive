@@ -8527,6 +8527,67 @@ class TestIgnoreList(Base):
         (self.w.state / "ignored.json").write_text(json.dumps(["a" * 40]))
         self.assertEqual(hive.read_ignored(self.w.state), {}, "a list of another shape is read as empty")
 
+    def test_what_a_list_cut_short_leaves_out_is_kept_a_week_and_within_a_bound_the_longest_left_out_let_go_first(self):
+        def at(days):
+            return hive.parse_iso(NOW) + hive.dt.timedelta(days=days)
+
+        def tips(count, letter="a"):
+            return [f"{n:039x}{letter}" for n in range(count)]
+        known = {"1": tips(2), "2": tips(1), "3": tips(2), "10": tips(2), "20": tips(1)}
+        away = {"1": hive.iso(at(-6.9)), "2": hive.iso(at(-7)), "3": hive.iso(at(-1)), "20": hive.iso(at(-3)), "77": hive.iso(at(-1))}
+        kept, since = hive.ignored_kept(known, {"20", "30"}, away, at(0))
+        self.assertEqual((kept, since), ({fork: known[fork] for fork in ("1", "3", "10", "20")}, {"1": away["1"], "3": away["3"], "10": NOW}),
+                         "a week after the first run that missed it, a fork's are let go; one found again starts anew; a new one is said left out now")
+        # (Within the bound: the one listed, then the one left out last, 10, then 3, then 1.)
+        for most, forks in ((7, "20 10 3 1"), (6, "20 10 3"), (5, "20 10 3"), (4, "20 10"), (3, "20 10"), (2, "20"), (0, "")):
+            with mock.patch.object(hive, "IGNORED_KEPT_MOST", most):
+                kept, since = hive.ignored_kept(known, {"20", "30"}, away, at(0))
+                self.assertEqual((set(kept), set(since)), (set(forks.split()), set(forks.split()) - {"20"}), most)
+        with mock.patch.object(hive, "IGNORED_KEPT_MOST", 3):
+            self.assertEqual(set(hive.ignored_kept(known, set(known), {}, at(0))[0]), {"2", "20"}, "of those listed, the ones that hold most go first")
+            self.assertEqual(set(hive.ignored_kept(known, set(), {}, at(0))[0]), {"20", "10"}, "of one instant, the oldest forks go first")
+        self.assertEqual(hive.ignored_kept({"1": tips(1)}, set(), {"1": "9999-01-01T00:00:00Z"}, at(0))[1], {"1": NOW}, "never an instant to come")
+        self.assertEqual(hive.ignored_kept({"1": [], "2": []}, {"2"}, {}, at(0)), ({"2": []}, {}), "a fork left out of which nothing is known takes no entry")
+        empty = hive.empty_forks()
+        for wrong in (None, [], {"alice": NOW}, {"1101": "soon"}, {"1101": 7}):
+            self.assertFalse(hive.forks_ok({**empty, "away": wrong}), wrong)
+
+    def test_a_fork_github_leaves_out_of_a_list_cut_short_is_let_go_after_a_week_and_read_once_more_if_it_comes_back(self):
+        bob, real, tips = self.w.fork("bob", 102), self.w.api.forks, {}
+        for fork in (self.alice, bob):
+            fork.fresh("notes").write("lib.c", LIB + f"int {fork.login};\n").commit(f"plain work of {fork.login}'s").push()
+            tips[sh("git", "rev-parse", "HEAD", cwd=fork.work).stdout.strip()] = fork.login
+        cut = lambda repo: (_ for _ in ()).throw(hive.ListCut("cut", [fork for fork in real(repo) if fork["login"] != "bob"]))
+
+        def run(days, listing=None):
+            read, message = set(), hive.commit_message
+            with mock.patch.dict(os.environ, {"HIVE_NOW": hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(days=days))}), \
+                    mock.patch.object(self.w.api, "forks", side_effect=listing or real), \
+                    mock.patch.object(hive, "commit_message", side_effect=lambda repo, sha, *args, **options: read.add(tips.get(sha)) or message(repo, sha, *args, **options)):
+                self.w.run()
+            return sorted(read), sorted(hive.read_ignored(self.w.state)), hive.read_forks(self.w.state)["away"]
+        self.assertEqual(run(0), (["alice", "bob"], ["1101", "1102"], {}))
+        self.assertEqual(run(1, cut), ([], ["1101", "1102"], {"1102": "2026-11-13T12:00:00Z"}), "kept, and since when it is left out")
+        self.assertEqual(run(7.9, cut), ([], ["1101", "1102"], {"1102": "2026-11-13T12:00:00Z"}))
+        self.assertEqual(run(7.95), ([], ["1101", "1102"], {}), "listed again: nothing of it is read again, and the week starts anew")
+        self.assertEqual(run(8, cut)[2], {"1102": "2026-11-20T12:00:00Z"})
+        self.assertEqual(run(15, cut), ([], ["1101"], {}), "a week later, let go")
+        self.assertEqual(run(15.1), (["bob"], ["1101", "1102"], {}), "still there: read once more, and put aside again")
+        self.assertEqual(run(15.2), ([], ["1101", "1102"], {}))
+        del self.w.forks["bob"]
+        self.assertEqual(run(15.3), ([], ["1101"], {}), "gone from a whole list: let go at once")
+
+    def test_a_file_larger_than_the_bound_is_cut_by_the_next_run_and_never_taken_as_damaged(self):
+        self.alice.fresh("notes").write("lib.c", LIB + "int n;\n").commit("plain work").push()
+        self.w.run()
+        mine, real = hive.read_ignored(self.w.state), self.w.api.forks
+        hive.write_ignored(self.w.state, {**mine, **{str(5000 + n): [f"{n:040x}"] for n in range(9)}})
+        with mock.patch.object(hive, "IGNORED_KEPT_MOST", 4), mock.patch.object(hive, "fetch_heads", side_effect=AssertionError("fetched")), \
+                mock.patch.object(self.w.api, "forks", side_effect=lambda repo: (_ for _ in ()).throw(hive.ListCut("cut", real(repo)))):
+            self.assertEqual(len(hive.read_ignored(self.w.state)), 10)
+            self.w.run()
+            self.assertEqual(hive.read_ignored(self.w.state), {**mine, **{str(5000 + n): [f"{n:040x}"] for n in (6, 7, 8)}})
+
     def test_a_fork_with_more_branches_than_the_hive_lists_is_not_read(self):
         self.alice.submit("toy-0001")
         with mock.patch.object(hive, "HEADS_PER_FORK_MAX", 1), \

@@ -1389,7 +1389,9 @@ The hive's files there:
   branch than its task's ruling branch; a duty marker or a proposal anywhere but at its place, an ask for a duty that
   was used, and a duty's release or a proposal once read). A guardian's ruling at its branch is not listed there: it is read at each
   run until the ledger holds its answer. Only what is still at a tip of that fork is kept: what one fork pushes
-  never costs another its entries.
+  never costs another its entries. A fork that GitHub's list, cut short, leaves out keeps its own for a week, and a
+  run takes up 100 000 commits at most: the forks left out longest go first, and one that is still there is then read
+  again.
 - `accounts.json`: when each account that owns a fork was created, asked of GitHub once, kept while a fork of it is
   listed.
 - `forks.json`, once a run had something of it to remember: the forks found costly on their branches as they stood
@@ -1397,8 +1399,9 @@ The hive's files there:
   within the day), the accounts whose forks were found costly within the day (when, and why the last time), the forks
   whose ask was left standing and their accounts' first asks, the accounts GitHub's answer about could not be read
   that day, the findings that wait for a run that tells them from GitHub's doing, the forks read whole with
-  GitHub's instant of their last push, when each account last took reading time while forks waited for it, and the
-  place a list longer than a run reads is read on from ("Whose forks are read"). Written
+  GitHub's instant of their last push, when each account last took reading time while forks waited for it, the
+  place a list longer than a run reads is read on from ("Whose forks are read"), and since when that list leaves out a
+  fork `ignored.json` holds something of. Written
   by `record` from the plan; a file of fewer parts the runs wrote before (the first three at least) is read with the
   others empty, one of more parts than the run knows without those, and a file that is not as the hive writes it is
   read as empty.

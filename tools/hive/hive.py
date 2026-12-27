@@ -2447,6 +2447,7 @@ def write_state(folder, name, data):
 
 
 def ignored_ok(data):
+    # (No bound is asked here: a file that holds more than IGNORED_KEPT_MOST is cut by the next run, never taken as damaged.)
     return isinstance(data, dict) and all(isinstance(k, str) and FORK_ID.match(k) and isinstance(v, list) and all(is_sha(x) for x in v)
                                           for k, v in data.items())
 
@@ -2455,9 +2456,32 @@ def read_ignored(folder):
     """What the hive does not read again, fork by fork: {fork's id: [commit ids]}: branch tips without a marker,
     tips marked for another member than the fork's owner, submits for a deal their member does not hold, asks already
     served. Kept per fork, and only
-    for commits still at a tip of that fork: what one fork pushes never costs another its entries."""
+    for commits still at a tip of that fork: what one fork pushes never costs another its entries, short of the bound of
+    the whole (ignored_kept)."""
     data = read_state(folder, "ignored.json", {})
     return data if ignored_ok(data) else {}
+
+
+def ignored_kept(known, listed, away, instant):
+    """What stays of that list (`known`) once GitHub gave the forks `listed` (their numbers, as text), and since when the
+    others are left out: (known, away). A list cut short says nothing of those: what is known of them stays STALE_DAYS
+    from the first run that did not find them (`away`: fork -> that instant), and a run that finds them again starts it
+    anew. IGNORED_KEPT_MOST commits stay in all (the run adds those it reads), a fork's together: the fork left out
+    longest goes first (of one instant, the oldest fork), and of those listed, which go last, the one that holds most.
+    A fork let go is read again if it is still there, its tips fetched and put aside once more: once for one left out, at
+    each run for one listed while the whole is past the bound. An ask a deal used is not served again (Ledger.used_asks);
+    a trusted account's for a duty, which no line names, may be, each time. And one that holds more such tips than
+    heads_per_fork waits, as any with too many new branches, until it has fewer."""
+    now_, stale = iso(instant), iso(instant - dt.timedelta(days=STALE_DAYS))
+    away = {fork: min(away.get(fork, now_), now_) for fork in known if known[fork] and fork not in listed}
+    kept, room = {}, IGNORED_KEPT_MOST
+    for fork in sorted(known.keys() & listed, key=lambda fork: (len(known[fork]), int(fork))) \
+            + sorted((fork for fork in away if away[fork] > stale), key=lambda fork: (away[fork], int(fork)), reverse=True):
+        room -= len(known[fork])
+        if room < 0:
+            break
+        kept[fork] = list(known[fork])
+    return kept, {fork: away[fork] for fork in kept if fork in away}
 
 
 def write_ignored(folder, mapping):
@@ -3695,6 +3719,7 @@ ASKING_KEPT_MOST = 2000  # the most standing asks the state remembers (and the m
 UNREAD_KEPT_MOST = 5000  # the most accounts whose answer the hive could not read that the state remembers, for the day
 OWNERS_KEPT_MOST = 5000  # the most accounts whose forks were found costly within STRIKES_HOURS that the state remembers
 PENDING_KEPT_MOST = 5000  # the most forks whose findings wait for a run that tells them from GitHub's doing (discover)
+IGNORED_KEPT_MOST = 100000  # the most commits of ignored.json a run takes up (ignored_kept): 6 MB or so, where STATE_BYTES of it are read
 READ_KEPT_MOST = 20000  # the most forks the state remembers read whole, with what GitHub said of their last push then
 ACCOUNTS_KEPT_MOST = 20000  # the most accounts accounts.json holds: those a fork of which GitHub listed at the last run (discover)
 # The most of a discovery's time the forks of each tier may take (fork_tier: 0, 1, 2), counted as the time each of its
@@ -3857,7 +3882,7 @@ def first_allowance(entry):
 
 
 def empty_forks():
-    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}, "pending": {}, "read": {}, "tried": {}, "begun": {}, "place": {}}
+    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}, "pending": {}, "read": {}, "tried": {}, "begun": {}, "place": {}, "away": {}}
 
 
 def place_ok(place):
@@ -3882,7 +3907,9 @@ def forks_ok(data):
     GitHub's doing}}, "read": {fork's number: {"id": its account's number, "pushed": GitHub's instant of its last push
     when it was last read whole, "at": that run's instant, "quiet": whether that read found nothing}}, "tried": {fork's
     number: when a fork of tier 0 last found slow, failing or too long to read was last begun}, "begun": {account's number:
-    when a fork of it was last begun}, "place": where a list cut short is read on from (place_ok)}, each within its bound."""
+    when a fork of it was last begun}, "place": where a list cut short is read on from (place_ok), "away": {fork's number:
+    since when GitHub's list, cut short, leaves out a fork ignored.json holds something of (ignored_kept)}}, each within
+    its bound."""
     def numbered(part, most, ok):
         return isinstance(data[part], dict) and len(data[part]) <= most and all(isinstance(k, str) and bool(FORK_ID.match(k)) and ok(v)
                                                                              for k, v in data[part].items())
@@ -3897,7 +3924,8 @@ def forks_ok(data):
                          and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(dated(at) for at in v["at"]))
             and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at", "quiet"} and type(v["id"]) is int
                          and dated(v["pushed"]) and dated(v["at"]) and type(v["quiet"]) is bool)
-            and numbered("tried", TRIED_KEPT_MOST, dated) and numbered("begun", BEGUN_KEPT_MOST, dated) and place_ok(data["place"]))
+            and numbered("tried", TRIED_KEPT_MOST, dated) and numbered("begun", BEGUN_KEPT_MOST, dated) and place_ok(data["place"])
+            and numbered("away", IGNORED_KEPT_MOST, dated))
 
 
 def forks_pruned(state, instant):
@@ -3933,7 +3961,7 @@ def forks_pruned(state, instant):
                               instant - dt.timedelta(hours=STRIKES_HOURS), PENDING_KEPT_MOST),
             "read": recent(state["read"], lambda v: parse_iso(v["at"]), stale, READ_KEPT_MOST),
             "tried": recent(state["tried"], parse_iso, stale, TRIED_KEPT_MOST),
-            "begun": recent(state["begun"], parse_iso, stale, BEGUN_KEPT_MOST), "place": state["place"]}
+            "begun": recent(state["begun"], parse_iso, stale, BEGUN_KEPT_MOST), "place": state["place"], "away": state["away"]}
 
 
 def read_forks(folder):
@@ -4187,9 +4215,10 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     if owner is not None:  # (the project's owner, read in its own repository where the file takes it: the account the guards meant for
         # unknown accounts never hold back, unguarded; None where the run reads no such place)
         owner["id"] = next((fork["id"] for fork in readable if fork.get("own")), None)
-    ignored = {str(fork["repo_id"]): list(known.get(str(fork["repo_id"]), ())) for fork in readable}  # forks that are gone drop out
-    if cut_short:  # (... but a list cut short says nothing of the forks it left out: what is known of them is kept)
-        ignored = {**{fork: list(tips) for fork, tips in known.items()}, **ignored}
+    # What is not read again: forks that are gone drop out, but a list cut short says nothing of those it left out (ignored_kept).
+    here = {str(fork["repo_id"]) for fork in readable}
+    kept, state["away"] = ignored_kept(known if cut_short else {fork: known[fork] for fork in known.keys() & here}, here, state["away"], instant)
+    ignored = {**{fork: [] for fork in here}, **kept}
     # FORKS_PER_ACCOUNT forks of one account are read in a run, the others wait (what is said of the account, in
     # `reads` and `duty_reads`, is said of those read: read only when each of them was): first the fork a live deal or duty of the account was dealt
     # in, then the one under the project's own name (where its members' commands push by default), then the newest (its
