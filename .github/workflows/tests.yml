@@ -53,6 +53,7 @@ jobs:
       - name: Hive protocol tests (standard library only), one part
         env:
           HIVE_TEST_SHARD: ${{ matrix.shard }}/4
+          HIVE_TEST_JOBS: "4"  # (the runner's processors: this part's tests in processes side by side)
         run: python3 tools/hive/test_hive.py
 
   hive:
@@ -404,6 +405,7 @@ jobs:
         include:
           - os: macos-latest
             shell: bash
+            jobs: "4"
             part: ""
             classes: >-
               TestTheControllerRun TestTheLaunch TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable
@@ -411,10 +413,12 @@ jobs:
           # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes)
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+            jobs: "4"
             part: ", part 1"
             classes: TestTheControllerRun TestTheLaunch TestTheRoles
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+            jobs: "4"
             part: ", part 2"
             classes: >-
               TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
@@ -446,4 +450,5 @@ jobs:
       - name: The controller, its tool, its roles, publish, revert, the cutter and due's tick on the host
         env:
           CLASSES: ${{ matrix.classes }}
+          HIVE_TEST_JOBS: ${{ matrix.jobs }}  # (side by side: one after the other they took 57 minutes, on a machine mostly idle)
         run: python3 tools/hive/test_hive.py $CLASSES
