@@ -5386,6 +5386,64 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             entries, _, reads = hive.discover(self.w.harvest, config, self.w.api, set(), hive.now(), allow_local=True, accounts=accounts)
         self.assertEqual((len(asked), len(entries), sorted(reads.values())), (3, 3, [True, True, True]), "asked at the next run")
 
+    def asked_about(self, members=None, accounts=None, dates=None, at=NOW, state=None, **options):
+        """The accounts a run asks GitHub about, in its order, and that order as drawn alone: forty forks of accounts 201 to
+        240, each too young, `dates` what GitHub's list says of an account's fork beside (its number -> the fields)."""
+        config, asked, forks = self.w.load()[0], [], range(201, 241)
+        config = {**config, "members": {**config["members"], **(members or {})}}
+        listed = [{"full_name": f"u{n}/toy", "repo_id": n + 1000, "login": f"u{n}", "id": n, "type": "User", **(dates or {}).get(n, {})} for n in forks]
+
+        def user(login):
+            asked.append(int(login[1:]))
+            return {"id": asked[-1], "created_at": "2026-11-10T00:00:00Z", "type": "User"}
+
+        with mock.patch.object(self.w.api, "forks", return_value=listed), mock.patch.object(self.w.api, "user", side_effect=user), \
+                mock.patch.object(hive.secrets, "token_bytes", return_value=b"o" * 16), mock.patch.object(hive, "fork_url", return_value="x"), \
+                mock.patch.object(hive, "listed_heads", side_effect=hive.HiveError("not listed here")):
+            hive.discover(self.w.harvest, config, self.w.api, set(), hive.parse_iso(at), allow_local=True, accounts=dict(accounts or {}),
+                          forks_state=state, **options)
+        return asked, sorted(forks, key=lambda n: hashlib.sha256(b"o" * 16 + str(n + 1000).encode()).hexdigest())
+
+    def test_the_accounts_numbered_above_one_known_too_young_are_asked_about_after_the_others(self):
+        """An order alone, drawn within each group: every account is asked about while the run has questions left."""
+        of_age = "2026-08-14T12:00:00Z"  # (ninety days before NOW, to the second)
+        known = {"205": "", "207": "2020-01-01T00:00:00Z", "210": of_age, "220": "2026-11-01T00:00:00Z", "230": "2026-11-05T00:00:00Z"}
+        first = lambda drawn, last: [n for n in drawn if n not in last] + [n for n in drawn if n in last]  # noqa: E731
+        asked, drawn = self.asked_about(accounts=known)
+        drawn = [n for n in drawn if str(n) not in known]
+        self.assertEqual(asked, first(drawn, range(221, 241)), "220 is the lowest number of an account too young: 210 is of age, 205 is no person's")
+        self.assertEqual(self.asked_about(accounts=known, at="2026-11-12T11:59:59Z")[0], first(drawn, range(211, 241)), "a second before, 210 was too young")
+        self.assertEqual(self.asked_about()[0], self.asked_about()[1], "none is known too young: the drawn order")
+        # Neither a project that asks no age, nor one that lists its members, nor the accounts the file trusts are concerned.
+        for members in ({"min_account_age_days": 0}, {"only": list(range(201, 241))}, {"all_trusted": True}):
+            self.assertEqual(self.asked_about(members, known)[0], drawn, members)
+        self.assertEqual(self.asked_about({"trusted": [239]}, known)[0], first(drawn, set(range(221, 241)) - {239}))
+        # Nor the forks of tiers 0 to 2 (the accounts of live deals, the active ones, the standing asks): the drawn order there.
+        deals, active, asks = {211, 212, 239, 240}, {213, 214, 237, 238}, {215, 216, 217, 233, 234, 235}
+        state = {**hive.empty_forks(), "asking": {str(n + 1000): NOW for n in asks}}
+        asked = self.asked_about(accounts=known, state=state, first={**dict.fromkeys(deals, 0), **dict.fromkeys(active, 1)})[0]
+        tiers = [[n for n in drawn if n in tier] for tier in (deals, active, asks)]
+        self.assertEqual(asked, [*sum(tiers, []), *first([n for n in drawn if n not in deals | active | asks], range(221, 241))])
+        self.assertNotEqual(tiers, [first(tier, range(221, 241)) for tier in tiers], "(the order drawn here tells the two apart)")
+
+    def test_the_accounts_whose_fork_was_never_pushed_to_are_asked_about_after_the_others(self):
+        """GitHub's list dates a fork's last push before its making when nothing was pushed to it since. A date it does not
+        give, or gives otherwise, puts no fork last."""
+        made, before, after = "2026-11-12T08:00:00Z", "2026-11-12T07:59:59Z", "2026-11-12T08:00:01Z"
+        dates = {n: {"created_at": made, "pushed_at": before if n % 2 else after} for n in range(201, 231)}
+        odd = ({"pushed_at": before}, {"created_at": made}, {"created_at": made, "pushed_at": None}, {"created_at": None, "pushed_at": before},
+               {"created_at": made, "pushed_at": made}, {"created_at": made, "pushed_at": 0}, {"created_at": made, "pushed_at": "2026-02-30T00:00:00Z"},
+               {"created_at": "2026-11-12", "pushed_at": before}, {"created_at": [made], "pushed_at": before}, {})
+        dates.update(zip(range(231, 241), odd))
+        asked, drawn = self.asked_about(dates=dates)
+        never = range(201, 231, 2)
+        self.assertEqual(asked, [n for n in drawn if n not in never] + [n for n in drawn if n in never])
+        for members in ({"min_account_age_days": 0}, {"only": list(range(201, 241))}):
+            self.assertEqual(self.asked_about(members, dates=dates)[0], drawn, members)
+        with mock.patch.object(hive.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")) as run:
+            hive.GhApi().forks("Bee-ruche/toy")
+        self.assertIn("type: .owner.type, pushed_at, created_at", run.call_args.args[0][4], "both dates are asked of GitHub's list")
+
     def test_the_state_of_the_forks_is_bounded_and_kept_through_a_list_cut_short(self):
         self.w.set_config({"members": {"deals_per_day": 1}})
         self.w.deal(self.alice, "toy-0002")  # (her deal is live: her ask stands)

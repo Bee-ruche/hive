@@ -301,9 +301,16 @@ accounts' at least), those left wait for the next run, at no cost to their membe
 GitHub about yet is asked when its fork is first reached, before the fork is listed: the fork of an account too young
 (or not a person's) is never listed, whatever it holds. A run asks about 100 accounts at most (each is asked once, and
 remembered), and the forks of the others wait, unlisted: an account that holds a deal was asked about when it was
-dealt. An answer about an account the hive cannot read is remembered for the day: the account is not asked about
+dealt. Where a project is open to any account and asks an age of it (`members.min_account_age_days` above 0), two kinds
+of forks have their account asked about after the others': those of an account whose number is above the lowest one the
+hive knows too young (GitHub numbers its accounts in the order they signed up), and those GitHub's list says were never
+pushed to since they were made (their last push is dated before their making; where the list does not give both dates,
+the fork is not one of them). It is an order, drawn within each of the two groups, and nothing else: no account is
+refused or remembered for it, the accounts the project's file names or trusts, those active on the project and those
+whose ask or deal stands are not concerned, and an account asked about last is asked about all the same as soon as a
+run has questions left. An answer about an account the hive cannot read is remembered for the day: the account is not asked about
 again before the next one, and its fork holds nothing for the hive meanwhile. An account's age is the account's own,
-as GitHub gives it; a fork's own date decides nothing: a young fork says nothing of its owner's age, and the hive takes an old one for no proof of it either.
+as GitHub gives it; a fork's own date decides nothing of it: a young fork says nothing of its owner's age, and the hive takes an old one for no proof of it either.
 
 **A guardian's fork is read for its rulings** ("Guardians"), in the same way and within the same bounds, whatever
 this section says of its account as a member's: the project's file names a guardian by the account's number, as it

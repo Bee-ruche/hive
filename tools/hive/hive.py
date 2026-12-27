@@ -2548,7 +2548,7 @@ class GhApi:
                 raise ListCut(f"GitHub's list of forks not read within {FORKS_LIST_SECONDS} s", listed)
             try:
                 lines = self._json_lines(f"repos/{repo}/forks?per_page={FORKS_PAGE}&sort=newest&page={page}", "--jq",
-                                         ".[] | {full_name, repo_id: .id, login: .owner.login, id: .owner.id, type: .owner.type, pushed_at}",
+                                         ".[] | {full_name, repo_id: .id, login: .owner.login, id: .owner.id, type: .owner.type, pushed_at, created_at}",
                                          timeout=max(1, min(API_SECONDS, left)))
             except HiveError as error:
                 raise ListCut(str(error), listed) from None
@@ -3278,7 +3278,7 @@ def eligible(fork, api, config, instant, accounts, lookups=None, ask=True):
     An answer the hive cannot read is not kept in `accounts`, but is remembered for the day: the account is not asked
     about again that day, and its fork is not read. ask=False: None for an account not known yet, without asking
     (discover asks at first sight, before a fork is listed: the fork of an account too young is never listed). The age
-    is the account's own, as GitHub gives it: a fork's own date decides nothing (a young fork says nothing of its
+    is the account's own, as GitHub gives it: a fork's own date decides nothing of it (a young fork says nothing of its
     owner's age, and an old one is taken for no proof of it either)."""
     if barred(fork, config):
         return False
@@ -3984,8 +3984,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     leave of it goes to the others of the tier that waited: turns), its other
     fork begun within half the time at each such run (first_allowance); in tiers 3 and 4 such forks take
     TROUBLED_SHARE of the time together at most. A question to GitHub about an account keeps to the fork's bound, or
-    to the discovery's end. `accounts` keeps the accounts a fork of which was listed (all of them after a list cut short),
-    ACCOUNTS_KEPT_MOST at most.
+    to the discovery's end; where the project is open to any account and asks an age of it, the accounts not asked about yet
+    that are likely too young, or whose fork was never pushed to, are asked about after the others (asked_last).
+    `accounts` keeps the accounts a fork of which was listed (all of them after a list cut short), ACCOUNTS_KEPT_MOST at most.
 
     An ask may name the part of the project its member prefers. What the fork wrote there is compared with `parts`
     (the project's own strings: project_parts) and goes no further than that comparison: the entry keeps the
@@ -4167,12 +4168,32 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         return (levels[fork["repo_id"]] == 3 and seen is not None and seen["quiet"] and stamp(fork.get("pushed_at"))
                 and fork["pushed_at"] == seen["pushed"])
 
+    # The lowest number of an account known too young for the project at this instant (None: none is, or the order below is
+    # not for this project: it lists its members, or asks no age).
+    floor = config["members"]["min_account_age_days"] if config["members"]["only"] is None else 0
+    young = min((int(account) for account, created in accounts.items() if created and (instant - parse_iso(created)).days < floor), default=None) \
+        if floor > 0 else None
+
+    def asked_last(fork):
+        # Which accounts not asked about yet the run asks GitHub about after the others (ACCOUNT_LOOKUPS_MOST at a run), in
+        # tier 3 alone: those numbered above one known too young (GitHub's documentation lists its users by their number and
+        # « in the order that they signed up »: a higher number is a younger account), and those whose fork was never pushed
+        # to since it was made, as GitHub's list says it (its last push is dated before its making): it holds no ask. An
+        # order alone, told again at each run: were the numbers not in that order, an account old enough would wait behind
+        # the others, never be refused. A date the list does not give, or gives otherwise than as an instant, puts no fork
+        # last. Not for an account the file lifts the age for (unguarded), nor where no age is asked.
+        if floor <= 0 or levels[fork["repo_id"]] != 3 or str(fork["id"]) in accounts or unguarded(config, fork["id"], fork["id"] if fork.get("own") else None):
+            return False
+        made, pushed = fork.get("created_at"), fork.get("pushed_at")
+        return (young is not None and fork["id"] > young) or (dated(made) and dated(pushed) and pushed < made)
+
     def behind(fork):
         # Within tier 0, an account whose fork was last found slow, failing or too long to read comes after the others
         # (first_allowance), and among those the one begun least lately first (« tried »: each in its turn, whatever
-        # the draw); within tier 3, the forks that changed since they were last read whole come first.
+        # the draw); within tier 3, the forks that changed since they were last read whole come first, but for those whose
+        # account is asked about last.
         if levels[fork["repo_id"]] != 0:
-            return unchanged(fork), ""
+            return unchanged(fork) or asked_last(fork), ""
         behind_ = struggled(costly.get(str(fork["repo_id"]))) > 0
         return behind_, state["tried"].get(str(fork["repo_id"]), "") if behind_ else ""
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), drawn(fork["repo_id"])))
