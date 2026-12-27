@@ -436,9 +436,9 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   began to judge, because `limits.judging_seconds` was used up or `limits.judgements_per_sweep` reached: the feed's
   `no_room`. `left=` is how many the last run left, `since=` the first of these runs, `limit=` the limit that stopped the
   last one, with its value now and its most. A run that left none and took 45 minutes or more, from its plan to its
-  answers, is one of these runs too: `limit=run`, with `minutes=` in the place of `left=`. Once for one spell, keyed on its
-  first run; gone with a run that leaves none so and answers sooner, and sixteen hours after the last run that did; never on
-  a paused project; told to the person), `trouble` (a refusal of
+  answers, is one of these runs too: `limit=run`, with `minutes=` in the place of `left=`; a run with nothing to judge
+  after it is passed over. Once for one spell, keyed on its first run; gone with a run that leaves none so and answers
+  sooner, and sixteen hours after the last run that did; never on a paused project; told to the person), `trouble` (a refusal of
   the hive's or the judge's trouble, `judge_failed`, `push_refused` or `not_answered`, after `--since`), `run-failed`
   (the newest run over failed, timed out, waits for an approval, or was cancelled with no newer run of the same branch
   waiting or going, a ghost aside: one the concurrency group superseded is passed over, and the run over before it read), `bot-push` (what `github-actions[bot]` does that the run never does, as GitHub's activity shows it: on

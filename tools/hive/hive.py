@@ -7900,14 +7900,17 @@ def no_room_after(before, outcomes, late, instant, minutes=None):
     took DUE_SLOW_MINUTES or more to answer (`minutes`: minutes_to_answer), is one of these runs too, with « minutes » in
     the place of « left » and SLOW_RUN as its limit. A quicker one that left candidates for another cause (its machine
     down, its judging stopped, nothing judged after one the repository had declined) says nothing of the room: `before`
-    stands as it was. The write step run again for the same plan counts its run once."""
+    stands as it was; so does one whose judge was asked about none, after a late one (the run that deals a lone bee its
+    next task has no candidate, and says nothing of the judge's pace). The write step run again for the same plan counts
+    its run once."""
     left = [o["left_by"] for o in outcomes if o.get("left_by") == "judgements_per_sweep" or (late and o.get("left_by") == "judging_seconds")]
     if left:
         said = {"left": len(left), "limit": left[0]}
     elif minutes is not None and minutes >= DUE_SLOW_MINUTES:
         said = {"minutes": minutes, "limit": SLOW_RUN}
     else:
-        return before if any(o["result"] == "skipped" for o in outcomes) else None
+        silent = any(o["result"] == "skipped" for o in outcomes) or minutes is None and before and before["limit"] == SLOW_RUN
+        return before if silent else None
     at = iso(instant)
     first, runs = (before["since"], before["runs"] + (before["last"] != at)) if before else (at, 1)
     return {**said, "since": first, "last": at, "runs": runs}

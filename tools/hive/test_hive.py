@@ -36333,6 +36333,18 @@ class TestAJudgeWithNoRoom(Base):
         self.assertEqual(self.run_at("16:00:00", ends="17:40:00"), (None, None), "one refused before the judge was asked: no judge is slow")
         self.assertEqual([(e["result"], e["judged"]) for e in self.w.events() if e["type"] == "verdict"], [("accepted", True)] * 4 + [("refused", False)])
 
+    def test_a_run_with_nothing_to_judge_between_two_late_ones_ends_nothing(self):
+        """A lone bee's own round: a run judges its candidate, late; the next deals it a task, and has none to judge."""
+        self.candidates(0)
+        first = {"minutes": 50, "limit": "run", "since": NOW, "last": NOW, "runs": 1}
+        self.assertEqual(self.run_at("12:00:00", ends="12:50:00")[1], first)
+        self.assertEqual(self.run_at("13:00:00"), (first, first), "nothing was asked of the judge: nothing is said of its pace")
+        self.candidates(1)
+        second = {**first, "minutes": 60, "last": "2026-11-12T14:00:00Z", "runs": 2}
+        self.assertEqual(self.run_at("14:00:00", ends="15:00:00"), (first, second))
+        self.candidates(2)
+        self.assertEqual(self.run_at("15:10:00", ends="15:20:00"), (second, None), "a candidate answered in ten minutes: gone")
+
     def test_a_late_run_that_left_candidates_says_those_and_one_the_judge_gave_no_answer_in_is_late_all_the_same(self):
         self.w.set_config({"limits": {"judgements_per_sweep": 1}})
         self.candidates(0, 1)
@@ -36402,7 +36414,7 @@ class TestAJudgeWithNoRoom(Base):
         left = [{"result": "skipped", "left_by": "judgements_per_sweep"}, {"result": "accepted"}]
         self.assertEqual(hive.no_room_after(before, left, False, at), {**before, "left": 1, "limit": "judgements_per_sweep"})
         self.assertEqual(hive.no_room_after(before, left, False, at + hive.dt.timedelta(seconds=1))["runs"], 3)
-        self.assertIsNone(hive.no_room_after(before, [], False, at), "a run with no candidate at all leaves none: those that waited were given up")
+        self.assertIsNone(hive.no_room_after(before, [], False, at), "after a run that left some, one with no candidate leaves none: they were given up")
         self.w.set_config({"limits": {"judgements_per_sweep": 1}})
         self.candidates(0, 1, 2)
         first = self.run_at("12:00:00")[1]
@@ -38162,8 +38174,10 @@ class TestWhatIsDue(Base):
                 self.w.plan()
                 self.w.record()
                 verdicts, _ = self.w.judge()
-            with self.subTest(plan), self.when(f"2026-11-12T{ends}Z"):
+            with self.when(f"2026-11-12T{ends}Z"):
                 self.w.apply(verdicts)
+            with self.subTest(plan), self.when(f"2026-11-12T{ends[:2]}:55:00Z"):
+                self.w.run()  # (after each, a run with nothing to judge, which changes nothing of it)
                 self.quiet_project((self.w.state / "ledger.jsonl").read_text(), self.w.feed_file())
                 self.assertEqual([(level, fields) for level, item, fields in self.items(self.due(offline=True)[1]) if item == "judge-behind"], due)
 
