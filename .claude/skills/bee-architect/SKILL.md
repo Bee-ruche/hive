@@ -1030,7 +1030,8 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    commit). **The project's `check`** (`hive/project.json`), one command for the sandbox: a reference project's names
    the task's unit, `sh bee/check.sh {unit}` (as `examples/reference-project/hive/project.json`), which the worker's
    tool fills in from the task's `options.unit`; a check left empty gives the bees no CHECK line. It asks what any sound
-   work holds, never a task's own gain: the tip must pass it (the rehearsal runs it, section 7).
+   work holds, never a task's own gain: the tip must pass it (the rehearsal runs it or says why not,
+   section 7).
    **The project's check of its judge**, on each pull request: copy the reference to `.github/workflows/judge-check.yml`
    and add the project's own checks the way its steps are written. For a common judge, the reference is
    `examples/project/.github/workflows/judge-check.yml` (`docs/common-judge.md`, "The project's judge check"); for a
@@ -1432,8 +1433,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    failure); the doctor, on a throwaway clone of `<CLONE>` (section 4, "Before the launch"); the sandbox's image built
    from `bee/sandbox/Dockerfile` and asked, with no network, for the programs the check and the tasks' files need (a
    compiler for C); the project's `check` run in it on `<branch>`'s tip, as each bee runs it on its work (line
-   `worker-check`: a check that refuses the tip refuses every bee; a check that names `{unit}`, or that may read the
-   files of `needs`, is a NOTE: run that one yourself);
+   `worker-check`: a check that refuses the tip refuses every bee; a check that names `{unit}`, one that may read the
+   files of `needs`, and a proof project's are a NOTE: run that one yourself on what the tip already answers);
    and the judge on `<branch>`'s tip with fake candidates refused (`hive.py measure --times 1
    --fakes`, section 5), where this machine can run it. **A WRONG is yours to mend in `<CLONE>`**, with the architect's
    yes for the change, and the rehearsal again: nothing is on GitHub yet, so no pull request. Run it again after any

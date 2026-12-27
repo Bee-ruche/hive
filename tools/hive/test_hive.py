@@ -14094,7 +14094,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
             self.assertIn(f" {words} ", flat)
         self.assertEqual(re.findall(r"--mount (\S+)", flat),
                          ['type=bind,source="$PWD/worker",target=/work', 'type=bind,source="$PWD/worker/bee",target=/work/bee,readonly',
-                          'type=bind,source="$PWD/worker/hive",target=/work/hive,readonly', 'type=bind,source="$PWD/input",target=/input,readonly'])
+                          'type=bind,source="$PWD/worker/hive",target=/work/hive,readonly', 'type=bind,source="$PWD/worker/.git",target=/work/.git,readonly',
+                          'type=bind,source="$PWD/input",target=/input,readonly'])
         self.assertIn(' worker-sandbox -c "$1" }', flat)
 
     def with_stand_ins(self, place, script, **programs):
@@ -14127,13 +14128,15 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
                 ("a hidden file first", ":", writes, lambda tip: (tip / "cases/.a.case").write_text("x"), True, ["sh bee/check.sh", case]),
                 ("the project's own command", ":", writes, lambda tip: self.set_check(tip, "sh bee/check.sh && sh bee/more.sh"), True,
                  ["sh bee/check.sh && sh bee/more.sh", case]),
-                ("no command", ":", writes, lambda tip: self.set_check(tip, ""), False, []),
+                ("no command", ":", writes, lambda tip: self.set_check(tip, ""), True, []),
+                ("a command the hive gives no worker", ":", writes, lambda tip: self.set_check(tip, "sh bee/check.sh " + "a" * 190), False, []),
                 ("a command of two lines", ":", writes, lambda tip: self.set_check(tip, "true\nsh bee/check.sh"), False, [])):
             with self.subTest(name), tempfile.TemporaryDirectory() as place:
                 place = Path(place)
                 shutil.copytree(example, place / "tip")
                 if mutate:
                     mutate(place / "tip")
+                shutil.copytree(place / "tip", place / "project")
                 docker = (f"[ \"$1\" = run ] || exit 9\nfor last; do :; done\nprintf '%s\\n' \"$last\" >> asked\n"
                           f"case \"$last\" in *\" case \"*) cp input/in given; {written} ;; *) {check} ;; esac\n")
                 done = self.with_stand_ins(place, script, docker=docker)
@@ -14142,7 +14145,8 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
                 if passes and case in asked:
                     self.assertIn("byte for byte", done.stdout)
                     self.assertEqual((place / "given").read_bytes(), given)
-                self.assertFalse((place / "tip/cases/worker-check.case").exists(), "the tip the judge is given is left as it was")
+                self.assertFalse([held for held in ("tip", "project") if (place / held / "cases/worker-check.case").exists()],
+                                 "the tip the judge is given is left as it was")
 
     @staticmethod
     def set_check(tip, check):
@@ -51392,8 +51396,14 @@ sys.exit(0)
     def test_the_projects_check_is_run_on_the_tip_as_the_launcher_runs_a_bees(self):
         launcher = (REGISTRY / "tools/hive/local.sh").read_text(encoding="utf-8")
         rehearsal = (REGISTRY / "tools/hive/rehearse.sh").read_text(encoding="utf-8")
-        guarded = [re.findall(r'^GUARDED="([^"]*)"$', text, re.M) for text in (launcher, rehearsal)]
-        self.assertEqual((len(guarded[0]), guarded[0]), (1, guarded[1]), "the names the sandbox shows read-only: the launcher's own")
+        for names in ("GUARDED", "GIT_VIEW"):
+            held = [re.findall(rf'^{names}="([^"]*)"', text, re.M) for text in (launcher, rehearsal)]
+            self.assertEqual((len(held[0]), held[0]), (1, held[1]), "the names the sandbox shows read-only: the launcher's own")
+        view = held[0][0].split()
+        self.assertEqual(self.reader().PLAIN_COMMAND.pattern, hive.ONE_LINE.pattern, "a check the rehearsal takes, the hive gives a bee")
+        # (Git Bash on Windows: a place in the container is not rewritten; a Windows Python's lines end with LF alone)
+        self.assertIn('dkcmd=(env MSYS_NO_PATHCONV=1 "MSYS2_ARG_CONV_EXCL=*" ', rehearsal)
+        self.assertIn('sys.stdout.reconfigure(encoding="utf-8", newline="\\n")', (REGISTRY / "tools/hive/rehearse.py").read_text(encoding="utf-8"))
         before = self.rights()
         code, out, err = self.rehearse("--plugin-runs-here")
         self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), (out, err))
@@ -51402,7 +51412,11 @@ sys.exit(0)
         (ran,) = self.checks_run()
         args, words = ran["args"], " ".join(ran["args"])
         build = next(entry for entry in self.logged("docker") if entry["args"][:2] == ["buildx", "build"])["args"]
-        self.assertEqual(args[-3:], [build[build.index("-t") + 1], "-c", "sh bee/check.sh"])
+        self.assertEqual((args[-5:-3], args[-2:]), ([build[build.index("-t") + 1], "-c"], ["hive-check", "sh bee/check.sh"]))
+        for check, ended in (("true", (0, "")), ("exit 125", (1, "(it ended with 125)\n")), ("exit 124", (1, "(it ended with 124)\n")),
+                             ("printf '%s|' \"a  b\" '$x' '\\n'; false", (1, "a  b|$x|\\n|(it ended with 1)\n"))):  # (125 is docker's alone, 124 the bound's)
+            done = subprocess.run(["sh", *args[-4:-1], check], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), ended)
         (limits,) = re.findall(r"^LIMITS=\(--rm (.*) --cpus \"\$CPUS\" --memory \"\$MEMORY\" --memory-swap \"\$MEMORY\" --pull never\)$", launcher, re.M)
         (cpus,), (memory,) = re.findall(r"^CPUS=(\S+)$", launcher, re.M), re.findall(r"^MEMORY=(\S+)$", launcher, re.M)
         self.assertIn(f"run --rm {limits} --cpus {cpus} --memory {memory} --memory-swap {memory} --pull never --network none --user ", words)
@@ -51410,15 +51424,20 @@ sys.exit(0)
         self.assertNotRegex(words, r"--user 0\b", "never root")
         self.assertEqual(ran["tree"], [".git", ".github", "bee", "hive", "src"], "the tip's files, in a copy of the rehearsal's own")
         mounts = [args[at + 1] for at, word in enumerate(args) if word == "--mount"]
-        self.assertEqual([(mount.split("target=")[1], str(self.clone) in mount) for mount in mounts],
-                         [("/work", False), ("/work/.git,readonly", False), ("/work/bee,readonly", False), ("/work/.github,readonly", False),
-                          ("/work/hive,readonly", False)])
+        self.assertFalse([mount for mount in mounts if str(self.clone) in mount], "nothing of the architect's own clone")
+        places = [mount.split("target=")[1] for mount in mounts]
+        self.assertEqual(places[:5], ["/work", "/work/bee,readonly", "/work/.github,readonly", "/work/hive,readonly", "/work/.git,tmpfs-size=67108864"])
+        self.assertIn('MOUNTS+=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=67108864$git_mode")', launcher)
+        self.assertLessEqual({"/work/.git/HEAD,readonly", "/work/.git/refs,readonly", "/work/.git/objects,readonly", "/work/.git/index,readonly"}, set(places[5:]))
+        self.assertLessEqual(set(places[5:]), {f"/work/.git/{name},readonly" for name in view})
         self.assertIn(["rm", "-f", args[args.index("--name") + 1]], [entry["args"] for entry in self.logged("docker")], "its container removed")
-        # Docker's own failure is no fault of the check's.
-        self.state("docker", {"check": 125, "check_said": "docker: Error response from daemon: no space"})
-        code, out, err = self.rehearse("--plugin-runs-here")
-        self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
-        self.assertIn("CANNOT worker-check: docker could not run the project's check here (docker: Error response from daemon: no space ): it is not asked of the tip", out)
+        # Docker's own failure is no fault of the check's, and a check cut at the rehearsal's bound is not known to fail.
+        for ended, said in ((125, "docker could not run the project's check here (docker: Error response from daemon: no space ): it is not asked of the tip"),
+                            (124, "« sh bee/check.sh » did not end within the rehearsal's 30 minutes on hive's tip")):
+            self.state("docker", {"check": ended, "check_said": "docker: Error response from daemon: no space"})
+            code, out, err = self.rehearse("--plugin-runs-here")
+            self.assertEqual((code, out.splitlines()[-1]), (0, "REHEARSAL green"), out)
+            self.assertIn(f"CANNOT worker-check: {said}", out)
         # What it cannot ask of the tip it says, and runs nothing: a unit's check, files the launcher fetches, no check at all.
         self.state("docker", {})
         for name, before, after, said in (
@@ -51426,7 +51445,8 @@ sys.exit(0)
                 ("needs", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh", "needs": [{"kind": "file", "name": "x"}]',
                  "NOTE worker-check: « sh bee/check.sh » is not run here: it may read the files of the project's needs"),
                 ("none", '"check": "sh bee/check.sh"', '"check": ""', None),
-                ("a proof's", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh", "judge": {"kind": "proof"}', None)):
+                ("a proof's", '"check": "sh bee/check.sh"', '"check": "sh bee/check.sh", "judge": {"kind": "proof"}',
+                 "NOTE worker-check: « sh bee/check.sh » is not run here: the open statements have no proof yet")):
             with self.subTest(name):
                 self.make_clone(mutate=self.edit("hive/project.json", before, after))
                 (self.tmp / "docker.log").unlink()
@@ -51601,10 +51621,11 @@ sys.exit(0)
             ("no compiler", None, {"missing": ["cc|gcc|clang|tcc"]}, {},
              "WRONG sandbox: the image of bee/sandbox/Dockerfile holds no cc or gcc or clang or tcc, which the project's check, its needs or its tasks' files ask"),
             ("a check that refuses the tip", None, {"check": 1, "check_said": "check: src/toy.c is not as it was"}, {},
-             "WRONG worker-check: « sh bee/check.sh », which every bee runs before it submits, refuses hive's tip in the sandbox's image (it ended with 1: check: src/toy.c is not as it was"),
-            ("a check with no end", None, {"check": 124}, {}, "WRONG worker-check: « sh bee/check.sh » did not end within 30 minutes on hive's tip"),
+             "WRONG worker-check: « sh bee/check.sh », which every bee runs before it submits, refuses hive's tip in the sandbox's image (check: src/toy.c is not as it was"),
             ("a check of two lines", self.edit("hive/project.json", '"sh bee/check.sh"', '"sh bee/check.sh\\nid"'), {}, {},
-             "WRONG worker-check: hive/project.json's check is no line of printable ASCII"),
+             "WRONG worker-check: hive/project.json's check is not one line of printable ASCII, 200 characters at most"),
+            ("a check the hive gives no bee", self.edit("hive/project.json", '"sh bee/check.sh"', '"sh bee/check.sh ' + "a" * 190 + '"'), {}, {},
+             "WRONG worker-check: hive/project.json's check is not one line of printable ASCII, 200 characters at most"),
             ("no build", None, {"build": 1}, {}, "WRONG sandbox: bee/sandbox/Dockerfile on hive did not build"),
             ("no shell", None, {"no_sh": True}, {}, "WRONG sandbox: the image of bee/sandbox/Dockerfile runs no sh"),
             ("doctor", None, {}, {"doctor": {"lines": ["OK published: main", "WRONG tasks: toy-0001: no goal", "MISSING charter: write it", "DECIDE"], "code": 1}},

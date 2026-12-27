@@ -58,7 +58,7 @@ merges; the controller's config is on the architect's machine, changed with `con
 - **Where it is explained:** [hosting.md](hosting.md), "What a project holds", item 1; [protocol.md](protocol.md), "A project's files".
 
 ### `check`
-- **What it does:** The project's own quick check: one command line a worker runs in the project's sandbox before it submits. Where it names `{unit}`, the task's unit is written in its place. The project's tip must pass it: a check that refuses the tip refuses every worker (the launch's rehearsal runs it).
+- **What it does:** The project's own quick check: one command line a worker runs in the project's sandbox before it submits. Where it names `{unit}`, the task's unit is written in its place. The project's tip must pass it: a check that refuses the tip refuses every worker (the launch's rehearsal runs it, or says why it does not).
 - **Default:** `""`: the project has no check. No preset sets it.
 - **How the bootstrap chooses it:** no rule; the architect's guide writes one command for the sandbox, and a reference project's names the unit (`sh bee/check.sh {unit}`).
 - **When to change it:** When the project's judge counts `suspects` against a bound (a value of the judge's settings): the check then runs the judge's reading of the compiled code (`tools/judge/suspects.py` with `analysis.py` of the pin).

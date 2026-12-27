@@ -228,7 +228,9 @@ if [ -n "$docker" ]; then
   case "$docker" in */resources/bin/docker|*/resources/bin/docker.exe) plugins="$plugins, \"$(host_path "${docker%/bin/docker*}/cli-plugins")\"" ;; esac
   case "$plugins" in *\\*|*[[:cntrl:]]*) plugins="" ;; esac
   printf '{"cliPluginsExtraDirs": [%s]}\n' "$plugins" > "$scratch/docker-config/config.json"
-  dkcmd=(env "DOCKER_CONFIG=$(host_path "$scratch/docker-config")")
+  # (MSYS_…: Git Bash rewrites what looks like a path in a program's arguments, a place in the container too: never here,
+  # where each place of this machine is given in the form Docker takes, host_path)
+  dkcmd=(env MSYS_NO_PATHCONV=1 "MSYS2_ARG_CONV_EXCL=*" "DOCKER_CONFIG=$(host_path "$scratch/docker-config")")
   [ -z "$endpoint" ] || dkcmd+=("DOCKER_HOST=$endpoint")
   dkcmd+=("$docker")
 fi
@@ -252,40 +254,49 @@ leave() {
   running="" built="" builder=""
 }
 trap 'leave; rm -rf "$scratch"' EXIT
-# (local.sh's GUARDED, what the sandbox shows a command read-only: TestTheRehearsal holds the two equal)
+# (local.sh's GUARDED and GIT_VIEW, what the sandbox shows a command read-only: TestTheRehearsal holds each equal)
 GUARDED="bee .claude .mcp.json .cursor .cursorrules .github AGENTS.md CLAUDE.md CLAUDE.local.md GEMINI.md .gemini .codex .windsurf \
 .windsurfrules .clinerules .roo .continue .aider.conf.yml .aiderignore .vscode .idea .devcontainer .envrc hive .gitignore .gitattributes .gitmodules"
+GIT_VIEW="HEAD refs packed-refs objects shallow index"
+# (what the container runs: any failure of the check's own ends it with 1, so that 125 is Docker's word alone, and 124 the bound's)
+HELD='sh -c "$1" || { echo "(it ended with $?)"; exit 1; }'
 # check_the_tip: the project's check run on the hive's branch's tip, in the sandbox's image just built, as local.sh runs a
-# bee's command (its user, bounds, /tmp, and the guarded names read-only, a link among them left out), in a copy of the
-# tip of this run's own.
+# bee's command (its user, bounds, /tmp, what it sees of .git, and the guarded names read-only, a link among them left
+# out), in a clone of this run's own, whose files no setting of this machine's git changes.
 check_the_tip() {
-  local tree="$scratch/tip" plain=("$git" -c core.hooksPath=/dev/null) user mounts name code=0
+  local tree="$scratch/tip" user mounts name code=0
+  local plain=("$git" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.attributesFile=/dev/null -c core.autocrlf=false -c core.eol=lf)
   # (--no-hardlinks: a file of the clone's own .git is never this copy's, whose rights are opened below)
-  if ! { "${plain[@]}" clone --quiet --no-checkout --no-hardlinks "$clone" "$tree" && gitc archive --format=tar "$local_B" | tar -x -C "$tree" \
-         && "${plain[@]}" -C "$tree" update-ref --no-deref HEAD "$local_B" && "${plain[@]}" -C "$tree" read-tree "$local_B" \
-         && chmod -R a+rwX "$tree"; } > "$scratch/tip.err" 2>&1; then
+  if ! { bounded_run 600 "${plain[@]}" clone --quiet --no-checkout --no-hardlinks --no-recurse-submodules --template= "$clone" "$tree" \
+         && bounded_run 600 "${plain[@]}" -C "$tree" checkout --quiet --detach "$local_B" && chmod -R a+rwX "$tree"; } > "$scratch/tip.err" 2>&1; then
     say CANNOT "worker-check: no copy of $branch's tip could be made ($(last_lines "$scratch/tip.err")): the project's check is not run here"
     return
   fi
   user="$(id -u):$(id -g)"
   [ "${user%%:*}" != 0 ] || user=65534:65534  # (the sandbox is never root)
-  mounts=(--mount "type=bind,source=$(host_path "$tree"),target=/work" --mount "type=bind,source=$(host_path "$tree/.git"),target=/work/.git,readonly")
+  mounts=(--mount "type=bind,source=$(host_path "$tree"),target=/work")
   for name in $GUARDED; do
     [ -L "$tree/$name" ] || [ ! -e "$tree/$name" ] || mounts+=(--mount "type=bind,source=$(host_path "$tree/$name"),target=/work/$name,readonly")
+  done
+  mounts+=(--mount "type=tmpfs,target=/work/.git,tmpfs-size=67108864")
+  for name in $GIT_VIEW; do
+    [ ! -e "$tree/.git/$name" ] || mounts+=(--mount "type=bind,source=$(host_path "$tree/.git/$name"),target=/work/.git/$name,readonly")
   done
   echo "  (running the project's check on $branch's tip, in that image, with no network, as each bee runs it: 30 minutes at most)"
   running="hive-rehearse-check-$unique"
   bounded_run 1800 "${dkcmd[@]}" run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
     --cpus 2 --memory 2g --memory-swap 2g --pull never --network none --user "$user" --name "$running" --entrypoint /bin/sh --no-healthcheck \
-    -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${mounts[@]}" "$tag" -c "$worker_check" \
-    > "$scratch/check" 2>&1 < /dev/null || code=$?
+    -e HOME=/tmp/home -e LANG=C.UTF-8 --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${mounts[@]}" "$tag" -c "$HELD" hive-check "$worker_check" \
+    2>&1 < /dev/null | tail -c 65536 > "$scratch/check"
+  code="${PIPESTATUS[0]}"
   dk rm -f "$running" > /dev/null 2>&1
   running=""
+  chmod -R u+rwX "$tree" 2> /dev/null  # (a folder the check closed would stay behind, as this run's folder is removed)
   case "$code" in
     0) say OK "worker-check: « $(shown "$worker_check") », which every bee runs before it submits, passes on $branch's tip in the sandbox's image" ;;
     125) say CANNOT "worker-check: docker could not run the project's check here ($(last_lines "$scratch/check")): it is not asked of the tip" ;;
-    124) say WRONG "worker-check: « $(shown "$worker_check") » did not end within 30 minutes on $branch's tip, with 2 processors and 2 GB as a bee has: give the bees a quicker check" ;;
-    *) say WRONG "worker-check: « $(shown "$worker_check") », which every bee runs before it submits, refuses $branch's tip in the sandbox's image (it ended with $code: $(last_lines "$scratch/check")): every bee would be told to change what is not its own; mend the check, or what it finds (it asks what any sound work holds, never a task's own gain)" ;;
+    124) say CANNOT "worker-check: « $(shown "$worker_check") » did not end within the rehearsal's 30 minutes on $branch's tip, with 2 processors and 2 GB as a bee has (which waits for it on every task, three hours at most): whether it passes is not known here; a quicker check is worth writing" ;;
+    *) say WRONG "worker-check: « $(shown "$worker_check") », which every bee runs before it submits, refuses $branch's tip in the sandbox's image ($(last_lines "$scratch/check" 4)): every bee would be told to change what is not its own; mend the check, or what it finds (it asks what any sound work holds, never a task's own gain)" ;;
   esac
 }
 if [ "$dockerfile" = ok ]; then

@@ -655,7 +655,7 @@ the judge: the judge can accept the tip while that check refuses it, and then ev
 not its own. Run it on the tip in the workers' sandbox (`bee/sandbox/`), with the options the launcher gives it, as a
 step of the judge check's own job: the branch's rule requires that job alone, so a job beside it would block no merge.
 `examples/tests-project/.github/workflows/judge-check.yml` writes the step out (the other references leave it to the
-project, and the doctor does not ask for it; the launch's rehearsal runs the check once, before the launch). A reference
+project, and the doctor does not ask for it; the launch's rehearsal runs the check once before the launch, where it can). A reference
 project runs it for each unit its tip already answers; a proof project does not, its open statements having no proof yet.
 The case met: lieroBee's harness asked the processor what it knows with the instruction `cpuid`. The judge counts such an
 instruction against the base, which holds the same harness, and found nothing; the workers' check reads their build alone

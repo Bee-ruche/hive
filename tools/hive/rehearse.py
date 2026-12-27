@@ -25,6 +25,7 @@ import sys
 NO_COMMIT = "0" * 40
 REPO_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}\Z")  # --hive's shape (hive.py's own)
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+PLAIN_COMMAND = re.compile(r"[ -~]{1,200}\Z")  # (hive.py's ONE_LINE: a check of another form, and no bee is given a task)
 FILE_MOST = 1 << 20  # the most a workflow, the project's file or the sandbox's recipe may weigh to be read here
 DEPTH_MOST = 64  # the deepest a workflow's nodes may nest here (GitHub's own workflows nest a few levels)
 KNOWN_FAILURE = "bee/judge/known-failure"
@@ -1047,18 +1048,21 @@ def read_sandbox(args, config):
     for group in programs_of(repo, args.hive_commit, tip_config, read_tasks(repo, args.hive_commit, tip_config)):
         print(f"FACT guess {group[1:]}" if group.startswith("+") else f"FACT program {group}")
     # The project's check, which every bee runs on its work before it submits, asked of the tip itself (rehearse.sh runs it).
-    # Not a proof's: an open statement has no proof yet; nor a unit's: a unit still to be written answers nothing.
     check, needs = tip_config.get("check"), tip_config.get("needs")
-    if kind == "proof" or not isinstance(check, str) or not check.strip():
+    if not isinstance(check, str) or not check.strip():
         return
-    if "{unit}" in check:
+    if not PLAIN_COMMAND.match(check):
+        say("WRONG", "worker-check", f"hive/project.json's check is not one line of printable ASCII, 200 characters at most, so no bee would be given a "
+            f"task: {shown(check, 80)}")
+    elif kind == "proof":
+        say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: the open statements have no proof yet, so it refuses them. Run it in the "
+            "sandbox's image for a file whose statements are all proved")
+    elif "{unit}" in check:
         say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: the units still to be written would not pass it. Run it in the sandbox's "
             "image for each unit the tip already answers")
     elif any(isinstance(need, dict) and need.get("kind") in ("file", "document") for need in (needs if isinstance(needs, list) else [])):
         say("NOTE", "worker-check", f"« {shown(check, 80)} » is not run here: it may read the files of the project's needs, which the launcher fetches "
             "on a bee's machine")
-    elif not re.fullmatch(r"[ -~]{1,1000}", check):
-        say("WRONG", "worker-check", f"hive/project.json's check is no line of printable ASCII of 1,000 characters at most: {shown(check, 80)}")
     else:
         print(f"FACT check {check}")
 
@@ -1100,4 +1104,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # (rehearse.sh reads these lines: a Windows Python would end each with CR LF, and « ok » would no longer be « ok »)
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     main(sys.argv[1:])
