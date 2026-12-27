@@ -1747,7 +1747,10 @@ The details of each way:
   `judges.unmeasured`). **A change that closes a
   hole** (the older judge lets wrong work through): with the architect's yes, add the older version to `judge.retire`
   on `<published>` (`{"<version>": "<why, one line>"}`): its live deals are then judged by the current judge, a refusal
-  at no cost to their members, and their feed and `hive next` say so. Rare and explicit; take the entry out once the
+  at no cost to their members, and their feed and `hive next` say so. Where the hole is the hive's own (the pin is
+  among the `holes` of its `hive/pins.json`), `hive due` and the doctor (`judges`, MISSING) write the entry of each such
+  version: put it in the same change as the new pin, which alone leaves those deals to the old judge. Rare and explicit;
+  take the entry out once the
   doctor says no deal holds it. The first move to a pin with versions is the one change still best made while the
   tally shows no task `dealt`: deals dealt before it name no version, and the new judge judges them.
 - **A reference project's private check.** Its judge draws fresh cases at each judgement and keeps no file of private

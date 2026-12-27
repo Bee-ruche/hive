@@ -685,6 +685,11 @@ class Base(unittest.TestCase):
             os.chdir(here)
         return "".join(c.args[0] for c in out.write.call_args_list), seen
 
+    @staticmethod
+    def when(at):
+        """The runs' clock, at this instant."""
+        return mock.patch.dict(os.environ, {"HIVE_NOW": at})
+
     def refused(self, reason, results=None):
         result = self.one(results if results is not None else self.w.run())
         self.assertEqual((result["result"], result.get("reason")), ("refused", reason), result)
@@ -851,8 +856,9 @@ class TestIntegration(Base):
         self.assertEqual(self.w.run(), [], "and it is answered: never read again")
 
     def test_a_judge_whose_machine_is_down_costs_no_candidate_anything(self):
-        """The judge fails on everything, the project's own tip included: that is the machine, not the candidates.
-        No mark, no place lost, nothing of anybody's day used."""
+        """The judge fails on everything, the project's own tip included: that is the machine, not the candidates. Each
+        run marks the one candidate the judging stopped on (« none »), the least marked first, so that no candidate pays
+        for the breakdown and both are judged once the machine is back."""
         bob = self.w.fork("bob", 102)
         self.alice.submit("toy-0001")
         bob.write("src/b.c", "int b;\n").commit().marker("toy-0002").push()
@@ -863,10 +869,14 @@ class TestIntegration(Base):
             raise OSError("no container runtime")
 
         for _ in range(hive.UNANSWERED_RUNS + 2):
-            self.assertEqual([o["result"] for o in self.w.run(down)], ["skipped", "skipped"])
-            self.assertEqual(self.w.started, [], "the judging step does not say it stopped on a candidate")
-        self.assertEqual(self.w.events(), [])
+            self.assertEqual([(o["result"], o.get("kind")) for o in self.w.run(down)], [("error", "none"), ("skipped", None)])
+            self.assertEqual(len(self.w.started), 1, "the judging step says the one candidate it stopped on")
+        self.assertEqual({(e["type"], e["kind"]) for e in self.w.events()}, {("error", "none")})
+        self.assertEqual([[e["task"] for e in self.w.events()].count(task) for task in ("toy-0001", "toy-0002")],
+                         [(hive.UNANSWERED_RUNS + 2) // 2] * 2, "each in its turn")
         self.assertEqual(len(calls), 2 * (hive.UNANSWERED_RUNS + 2), "one candidate and one check of the machine per run")
+        config, _, ledger = self.w.load()
+        self.assertEqual([ledger.standing(member, hive.now(), config)[1] for member in (101, 102)], [None, None], "nobody waits for it")
         self.assertEqual(sorted(o["result"] for o in self.w.run()), ["accepted", "accepted"], "judged once the machine is back")
 
     def test_a_candidate_the_judging_stopped_on_six_times_ends_at_no_cost_to_its_member(self):
@@ -875,11 +885,41 @@ class TestIntegration(Base):
         for _ in range(hive.UNANSWERED_RUNS):
             _, _, outcomes = self.w.sweep()
             self.assertEqual(self.one(self.w.apply({}, started=[self.one(outcomes)["commit"]])[0])["kind"], "none")
-        self.assertEqual(self.refused("not_answered")["sha"], candidate)
-        self.assertEqual(self.w.run(), [])
+        with self.when("2026-11-13T12:00:00Z"):
+            self.assertEqual(self.refused("not_answered")["sha"], candidate)
+            self.assertEqual(self.w.run(), [])
+            config, _, ledger = self.w.load()
+            self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "the hive's own failure costs its member nothing")
+            self.assertEqual(self.w.deals()["toy-0001"], ("alice", "closed"), "and the task can be dealt again")
+
+    def answer_at(self, at, judge=None):
+        """What a run at this instant says of its one candidate, its judge's machine down unless a judge is given."""
+        def down(base, candidate, task, tip, commit):
+            raise OSError("no container runtime")
+
+        with self.when(at):
+            outcome = self.one(self.w.run(judge or down))
+        return outcome["result"], outcome.get("kind") or outcome.get("reason")
+
+    def test_a_machine_down_for_two_hours_leaves_a_lone_candidate_its_deal(self):
+        """However close the runs that found it down: the candidate is judged once the machine is back."""
+        self.alice.submit("toy-0001")
+        for minutes in range(0, 120, 120 // (hive.UNANSWERED_RUNS + 2)):
+            self.assertEqual(self.answer_at(f"2026-11-12T{12 + minutes // 60}:{minutes % 60:02d}:00Z"), ("error", "none"))
+        self.assertEqual(self.w.deals()["toy-0001"], ("alice", "live"), "it keeps its task meanwhile")
+        self.assertEqual(self.answer_at("2026-11-12T14:00:00Z", judge_by_content), ("accepted", None))
+
+    def test_a_machine_down_for_a_day_ends_a_lone_candidates_deal_at_no_cost(self):
+        """Six runs or more without an answer, and a day since the first of them: the one and the other."""
+        self.alice.submit("toy-0001")
+        for hour in range(12, 12 + hive.UNANSWERED_RUNS - 2):
+            self.assertEqual(self.answer_at(f"2026-11-12T{hour}:00:00Z"), ("error", "none"))
+        self.assertEqual(self.answer_at("2026-11-13T11:30:00Z"), ("error", "none"), "the fifth")
+        self.assertEqual(self.answer_at("2026-11-13T11:45:00Z"), ("error", "none"), "the sixth")
+        self.assertEqual(self.answer_at("2026-11-13T11:59:59Z"), ("error", "none"), "six before it, and not yet a day")
+        self.assertEqual(self.answer_at("2026-11-13T12:00:00Z"), ("refused", "not_answered"))
         config, _, ledger = self.w.load()
-        self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "the hive's own failure costs its member nothing")
-        self.assertEqual(self.w.deals()["toy-0001"], ("alice", "closed"), "and the task can be dealt again")
+        self.assertEqual(ledger.standing(101, hive.parse_iso("2026-11-13T12:00:00Z"), config)[:2], (1, None), "no wait, no rank lost")
 
     def test_a_candidate_the_hive_cannot_derive_is_refused_only_if_the_hive_derives_the_project_itself(self):
         """The same rule as for the judge: a failure is the candidate's doing only if the machine works."""
@@ -4015,7 +4055,7 @@ class TestSecondReview(Base):
         lines = [(e["type"], e.get("kind"), e.get("reason")) for e in events if e["sha"] == declined]
         self.assertEqual(set(lines[:-1]), {("error", "push", None)}, "each run that met it has its line")
         self.assertIn(lines[-1], (("verdict", None, "push_refused"), ("verdict", None, "not_answered")),
-                      "three times declined right after another push of the run landed, or six runs in all: it ends in an answer")
+                      "three times declined right after another push of the run landed, or six runs in all by the next day: it ends in an answer")
         self.assertLessEqual(len(lines), hive.UNANSWERED_RUNS + 1)
         self.assertEqual([e["result"] for e in events if e["sha"] == honest and e["type"] == "verdict"], ["accepted"], "the others are served")
         self.assertNotIn("AKIA", sh("git", "log", "-p", "main", cwd=self.w.upstream).stdout)
@@ -4045,12 +4085,14 @@ class TestSecondReview(Base):
         for _ in range(hive.UNANSWERED_RUNS):
             self.assertIn("no push of this run landed before it", self.attempt()[1])
         self.assertEqual({(e["type"], e["kind"], e["unproven"]) for e in self.w.events()}, {("error", "push", True)})
-        self.assertEqual(self.refused("not_answered")["sha"], first, "six runs: the candidate is told to come back")
-        config, _, ledger = self.w.load()
-        self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "nothing is held against its member: no wait, no rank lost")
-        hook.unlink()
-        self.alice.fresh("again").submit("toy-0001", content=LIB + "int again;\n")
-        self.assertEqual(self.one(self.w.run())["result"], "accepted", "pushed again once the project takes pushes, it is integrated")
+        with self.when("2026-11-13T12:00:00Z"):
+            self.assertEqual(self.refused("not_answered")["sha"], first, "six runs, over a day: the candidate is told to come back")
+            config, _, ledger = self.w.load()
+            self.assertEqual(ledger.standing(101, hive.now(), config)[:2], (1, None), "nothing is held against its member: no wait, no rank lost")
+            hook.unlink()
+            self.w.deal(self.alice, "toy-0001", at="2026-11-13T11:00:00Z", fresh=True)
+            self.alice.fresh("again").submit("toy-0001", content=LIB + "int again;\n")
+            self.assertEqual(self.one(self.w.run())["result"], "accepted", "pushed again once the project takes pushes, it is integrated")
 
     def test_a_first_candidate_the_project_declines_does_not_stop_a_new_project(self):
         hook = self.w.upstream / "hooks/pre-receive"
@@ -6669,8 +6711,9 @@ class TestDealing(Base):
         self.w.set_config({"members": {"deals_per_day": 50}})
         self.answered(self.alice, "toy-0001", "not_answered", at="2026-11-10T10:00:00Z")
         self.assertEqual(self.w.load()[2].kept_awhile(self.alice.id, hive.now()), {}, "once keeps nothing")
-        dealt = self.w.deal(self.alice, "toy-0001", fresh=True)  # the second deal: its runs without an answer are spent
-        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": NOW, "run": f"test-error-{n}", "task": "toy-0001",
+        dealt = self.w.deal(self.alice, "toy-0001", at="2026-11-11T11:00:00Z", fresh=True)  # the second deal: its runs without an answer are spent
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "hive", "unproven": True, "at": f"2026-11-11T1{n + 1}:30:00Z",
+                                           "run": f"test-error-{n}", "task": "toy-0001",
                                            "deal": dealt, "member_id": self.alice.id, "repo_id": self.alice.id + 1000, "sha": f"{n + 1:040x}"}
                                           for n in range(hive.UNANSWERED_RUNS)])
         self.alice.submit("toy-0001")
@@ -7187,9 +7230,9 @@ class TestDealing(Base):
         accepted. A candidate that the run refuses, even at no cost to its member (the hive never could answer it),
         leaves the ask where it is: the member is dealt at a later run, as any asker."""
         self.answered(self.alice, "toy-0003")
-        dealt = self.hold(self.alice, "toy-0002")[0]
+        dealt = self.w.deal(self.alice, "toy-0002", at="2026-11-11T11:00:00Z", fresh=True)
         sha = self.alice.write("src/a2.c", "int a;\n").commit().marker("toy-0002", deal=dealt).push()
-        hive.Ledger(self.w.state).append([{"type": "error", "kind": "none", "at": "2026-11-12T11:30:00Z", "run": f"r{number}", "task": "toy-0002",
+        hive.Ledger(self.w.state).append([{"type": "error", "kind": "none", "at": "2026-11-11T11:30:00Z", "run": f"r{number}", "task": "toy-0002",
                                            "deal": dealt, "member_id": self.alice.id, "repo_id": 1101, "sha": sha} for number in range(6)])
         ask = self.alice.ready()
         self.assertEqual(len(self.w.plan()["conditional"]), 1)
@@ -7205,7 +7248,8 @@ class TestDealing(Base):
         """When the judge fails on a candidate and then on the project's own tip, nothing more is judged, and no
         candidate pays for it: neither when the judge was down from the start of the run, nor when it had answered
         for a candidate earlier in the run and fails from the next one on (which of the two left it failing, the
-        hive cannot tell). What was accepted before is integrated. The run says that its judge failed on the tip."""
+        hive cannot tell). The one it stopped on is marked « none », which is no fault of its own. What was accepted
+        before is integrated. The run says that its judge failed on the tip."""
         state = {"broken": False}
 
         def judge(base, candidate, task, tip, commit):
@@ -7229,11 +7273,54 @@ class TestDealing(Base):
         second = self.hold(self.alice, "toy-0001")[0]
         self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* LEAVES THE JUDGE FAILING */\n", deal=second)
         outcomes, down = run("12:00:00", broken=True)
-        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "skipped"), ("alice", "skipped")], True))
-        self.assertEqual((self.w.events(), self.w.load()[2].marks("toy-0001", self.alice.id, second)), ([], []))
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "error"), ("alice", "skipped")], True))
+        marks = lambda: [self.w.load()[2].marks(*held) for held in (("toy-0002", self.bob.id, first), ("toy-0001", self.alice.id, second))]  # noqa: E731
+        self.assertEqual(marks(), [[("none", False)], []])
+        with self.at("12:30:00"):  # (a run whose candidates reach no judge: nothing changes)
+            self.assertEqual([c["login"] for c in self.w.plan()["queue"]], ["alice", "bob"], "the one it stopped on goes after the other")
         outcomes, down = run("13:00:00")
-        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "accepted"), ("alice", "skipped")], True))
-        self.assertEqual((self.w.load()[2].marks("toy-0001", self.alice.id, second), self.w.deals()["toy-0001"]), ([], ("alice", "live")))
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("alice", "error"), ("bob", "skipped")], True))
+        outcomes, down = run("14:00:00")
+        self.assertEqual(([(o["login"], o["result"]) for o in outcomes], down), ([("bob", "accepted"), ("alice", "error")], True))
+        self.assertEqual((marks()[1], self.w.deals()["toy-0001"]), ([("none", False)] * 2, ("alice", "live")))
+
+    def test_a_candidate_the_judging_goes_down_on_goes_after_the_others_and_ends_at_no_cost(self):
+        """A fault the judge finds on the tip's side for one task alone (a unit whose reference fails, say) stops the
+        judging at that task's candidate, and at no other. The candidate, whose deal is the oldest, heads one run and
+        not the next: the other is judged there, and what is dealt after it too. Its member is charged nothing, whatever
+        the number of runs: after six or more, over a day, its deal ends without an answer (not_answered), and the runs go
+        on without it."""
+        judged = []
+
+        def judge(base, candidate, task, tip, commit):
+            if task["id"] == "toy-0002":
+                return {"code": 2, "fault": "tip"}
+            judged.append(task["id"])
+            return {"code": 0, "report": {"gain": 0.0, "outputs_compared": 1}}
+
+        def run(clock, day="12"):
+            with self.at(clock, day):
+                self.w.plan()
+                self.w.record()
+                return {o["login"]: (o["result"], o.get("kind") or o.get("reason")) for o in self.w.apply(self.w.judge(judge)[0])[0]}
+
+        first = self.hold(self.bob, "toy-0002")[0]  # the older deal: judged first
+        self.bob.attempt("toy-0002", first)
+        second = self.hold(self.alice, "toy-0001")[0]
+        self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* a change */\n", deal=second)
+        self.assertEqual(run("12:00:00"), {"bob": ("error", "none"), "alice": ("skipped", None)})
+        self.assertEqual(run("12:10:00"), {"alice": ("accepted", None), "bob": ("error", "none")}, "the other candidate is judged")
+        self.assertEqual(judged, ["toy-0001"])
+        for n in range(2, hive.UNANSWERED_RUNS):
+            self.assertEqual(run(f"12:{n}5:00"), {"bob": ("error", "none")})
+            self.assertEqual(self.w.deals()["toy-0002"], ("bob", "live"), "it keeps its task meanwhile")
+        self.assertEqual(run("13:10:00"), {"bob": ("error", "none")}, "six runs within an hour end nothing")
+        self.assertEqual(run("11:59:59", "13"), {"bob": ("error", "none")})
+        self.assertEqual(run("12:00:00", "13"), {"bob": ("refused", "not_answered")}, "a day after the first, it is answered")
+        config, _, ledger = self.w.load()
+        with self.at("12:00:00", "13"):
+            self.assertEqual(ledger.standing(self.bob.id, hive.now(), config)[:2], (1, None), "no wait, no rank lost")
+        self.assertEqual((run("12:10:00", "13"), self.w.notes["down"]), ({}, False), "the next run is sound")
 
     def test_the_run_says_the_judges_own_reason_for_the_tip_against_itself_alone(self):
         """When the judge fails on the tip against itself, the run's log says the reason the judge wrote in its report (a
@@ -7264,8 +7351,8 @@ class TestDealing(Base):
     def test_a_judge_that_finds_the_tip_at_fault_charges_nobody_and_stops_the_judging(self):
         """A failure to judge (2) whose answer says, as the judge's own report says it, that the failure is the tip's own
         doing (`"fault": "tip"`) is taken as the judge failing on the project's own tip: nothing more is judged in the
-        run, the candidate it was on gets no mark, the tip is not asked about (the judge has said), and the run says its
-        judge failed on the tip. Without the field a 2 is as before: the tip itself passes, a mark on the candidate; it
+        run, the candidate it was on is marked « none » (no fault of its own), the tip is not asked about (the judge has
+        said), and the run says its judge failed on the tip. Without the field a 2 is as before: the tip itself passes, a mark on the candidate; it
         fails, the judging stops. In an answer of 0 or 1 the field changes nothing, and no answer kept holds it."""
         said = {"candidate": None, "tip": 0}
         asked_about_the_tip = []
@@ -7288,9 +7375,10 @@ class TestDealing(Base):
         dealt = self.hold(self.alice, "toy-0001")[0]
         self.alice.fresh("hive/submit/toy-0001").submit("toy-0001", content=LIB + "/* a change */\n", deal=dealt)
         marks = lambda: self.w.load()[2].marks("toy-0001", self.alice.id, dealt)  # noqa: E731
-        # the tip at fault: down, no mark, no question about the tip, nothing kept
+        # the tip at fault: down, no question about the tip, no answer kept
         verdicts, outcomes, down = run("12:00:00", {"code": 2, "fault": "tip"})
-        self.assertEqual((verdicts, outcomes, down, marks(), asked_about_the_tip), ({}, {"alice": ("skipped", None)}, True, [], []))
+        self.assertEqual((verdicts, outcomes, down, marks(), asked_about_the_tip),
+                         ({}, {"alice": ("error", "none")}, True, [("none", False)], []))
         self.assertEqual(self.w.deals()["toy-0001"], ("alice", "live"))
         # a field of another spelling, or none: as before; the tip itself passes, a mark on the candidate
         for clock, candidate in (("13:00:00", {"code": 2}), ("14:00:00", {"code": 2, "fault": "Tip"})):
@@ -7298,10 +7386,10 @@ class TestDealing(Base):
                 verdicts, outcomes, down = run(clock, candidate)
                 self.assertEqual((outcomes, down, asked_about_the_tip), ({"alice": ("error", "judge")}, False, ["toy-0001"]))
                 self.assertNotIn("fault", json.dumps(verdicts))
-        self.assertEqual(len(marks()), 2)
-        # without the field, and the tip itself fails: the judging stops, no mark
+        self.assertEqual(marks(), [("none", False)] + [("judge", False)] * 2)
+        # without the field, and the tip itself fails: the judging stops, and no third mark counts against the candidate
         verdicts, outcomes, down = run("15:00:00", {"code": 2}, tip=2)
-        self.assertEqual((outcomes, down, len(marks())), ({"alice": ("skipped", None)}, True, 2))
+        self.assertEqual((outcomes, down, marks()[3:]), ({"alice": ("error", "none")}, True, [("none", False)]))
         # in a refusal the field changes nothing: refused by the judge, its deal over
         verdicts, outcomes, down = run("16:00:00", {"code": 1, "fault": "tip"})
         self.assertEqual((outcomes, down, asked_about_the_tip), ({"alice": ("refused", "judge_refused")}, False, []))
@@ -7432,6 +7520,114 @@ class TestDealing(Base):
                 with mock.patch.object(hive, "judge_process", side_effect=ran), contextlib.redirect_stderr(logged):
                     self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "c" * 40, "c" * 40, question=True), expected)
                 self.assertEqual(logged.getvalue(), said)
+
+    def test_the_relay_kinds_call_gives_its_judge_what_earlier_judgements_counted(self):
+        """The relay kind's call hands its judge the totals it is given (--recorded KEY:BYTES), for a candidate and for the
+        tip judged as one, never for the tip against itself; given none, its command is as before. Where the judge held
+        the tip to less than it weighed in this judgement, the call says both in the run's log."""
+        judge = hive.judge_of("/registry", {"kind": "relay", "timeout_seconds": 900}, None)
+        figures = {"total_bytes": 90, "tip_total_bytes": 100, "tip_measured_bytes": 100, "weighed_from": 18, "tip_weighed_from": 17}
+        line = ("judge: the tip weighs 100 bytes in this judgement and was counted at 80 before, from the same build and data: "
+                + "c" * 40 + " for toy-0001 is compared with 80 (docs/relay-judge.md, \"The tip's recorded total\")\n")
+        given = ["--recorded", "17:80", "--recorded", "19:7"]
+        for commit, named, recorded, held, passed in (("c" * 40, {}, {17: 80, 19: 7}, 80, given), ("c" * 40, {}, {17: 100}, 100, ["--recorded", "17:100"]),
+                                                      ("t" * 40, {"question": True}, {17: 80, 19: 7}, 100, given), ("t" * 40, {}, {17: 80}, 100, []),
+                                                      ("c" * 40, {}, {}, 100, []), ("c" * 40, {}, None, 100, [])):
+            with self.subTest(commit=commit, recorded=recorded, **named), tempfile.TemporaryDirectory() as folder:
+                base, commands, report = Path(folder) / "base", [], {**figures, "tip_total_bytes": held}
+                base.mkdir()
+
+                def ran(command, timeout):
+                    commands.append(command)
+                    (base.parent / "relay.json").write_text(json.dumps({"code": 0, **report}))
+                    return subprocess.CompletedProcess(command, 0, "", "")
+
+                logged = io.StringIO()
+                with mock.patch.object(hive, "judge_process", side_effect=ran), contextlib.redirect_stderr(logged):
+                    self.assertEqual(judge(base, base, {"id": "toy-0001", "files": ["src/"]}, "t" * 40, commit, recorded=recorded, **named),
+                                     {"code": 0, "report": report})
+                (command,) = commands
+                self.assertEqual(command[command.index("--recorded"):] if passed else [w for w in command if w.startswith("--recorded")], passed)
+                self.assertEqual("--tip-itself" in command, commit == "t" * 40 and not named)
+                self.assertEqual(logged.getvalue(), line if held < 100 else "")
+        self.assertEqual([kind for kind in hive.JUDGES if getattr(hive.judge_of("/registry", {"kind": kind, "timeout_seconds": 900}, None), "takes_recorded", False)],
+                         ["relay"], "what the judging step reads before it gives any (judging)")
+
+    def test_what_earlier_judgements_counted_is_read_of_the_judges_figures_alone_and_bounded(self):
+        """recorded_totals: the least total of each key, the tip's in every line that keeps figures, a candidate's where it
+        was accepted (or measured again); nothing of a line that has no key, or whose figures are not whole numbers above
+        zero; the latest said RECORDED_MOST, no more."""
+        tip = lambda key, total: {"tip_weighed_from": key, "tip_measured_bytes": total}  # noqa: E731
+        own = lambda key, total: {"weighed_from": key, "total_bytes": total}  # noqa: E731
+        lines = [{"type": "verdict", "result": "accepted", "report": {**tip(1, 100), **own(2, 90)}},
+                 {"type": "verdict", "result": "refused", "reason": "goal_not_met", "report": {**tip(2, 95), **own(3, 94)}},
+                 {"type": "rebaseline", "answer": "passing", "report": {**tip(1, 99), **own(4, 88)}},
+                 {"type": "verdict", "result": "refused", "reason": "judge_refused"},
+                 {"type": "verdict", "result": "accepted", "report": {"total_bytes": 80, "tip_total_bytes": 90}},
+                 {"type": "error", "report": tip(5, 1)}, {"type": "verdict", "result": "accepted", "report": [1]},
+                 *({"type": "verdict", "result": "accepted", "report": tip(*wrong)} for wrong in ((6, 0), (0, 6), (6, -1), (6, 1.5), (6.0, 5), (True, 5), (6, "5"), (6, None)))]
+        self.assertEqual(hive.recorded_totals(lines), {2: 90, 1: 99, 4: 88})
+        self.assertEqual(hive.recorded_totals([]), {})
+        self.assertEqual(hive.recorded_totals(lines, [{"code": 0, "report": {**tip(4, 88), **own(7, 85)}}, {"code": 1, "report": {}}, {"code": 2}]),
+                         {2: 90, 1: 99, 4: 88, 7: 85}, "and of this run's own answers")
+        many = [{"type": "verdict", "result": "accepted", "report": {**tip(1000, 50), **own(n, n)}} for n in range(1, 3 * hive.RECORDED_MOST)]
+        kept = hive.recorded_totals(many)
+        self.assertEqual((len(kept), kept[1000], min(kept)), (hive.RECORDED_MOST, 50, 2 * hive.RECORDED_MOST + 1), "the latest, the tip's own among them")
+        # old acceptances measured again after the tip's: they stand where they were accepted, before the tip's total
+        many = [{"type": "verdict", "result": "accepted", "commit": f"{n:040x}", "report": {**tip(n, 60), **own(n + 1, 50)}} for n in range(1, 101)]
+        again = [{"type": "rebaseline", "answer": "passing", "commit": f"{n:040x}", "report": {**tip(n + 1000, 60), **own(n + 1001, 49)}} for n in range(1, 81)]
+        kept = hive.recorded_totals(many + again)
+        self.assertEqual((len(kept), kept[101]), (hive.RECORDED_MOST, 50), "the present tip's own, last accepted")
+        again += [{"type": "rebaseline", "answer": "passing", "commit": f"{100:040x}", "report": {**tip(1100, 60), **own(1101, 48)}}]
+        self.assertEqual(hive.recorded_totals(many + again + again[:80])[1101], 48, "and under the judge that measured it again")
+
+    def test_a_tip_that_weighs_more_than_when_it_was_counted_gives_the_next_candidate_nothing(self):
+        """The whole way of a recorded total: the judge says what each side weighed and what it was counted from; the ledger
+        keeps it, though the project lists none of it; the next run's judging gives it back, with this run's own answers,
+        to a judge that takes it. A tip that measures more by then is no gain for whoever is only below that."""
+        proved = {"kind": "metric", "name": "gain_total_bytes", "min": 0.0001, "and": [{"name": "sure_total_bytes", "min": 1}]}
+        self.w.set_config({"judge": {"kind": "relay", "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
+        self.w.tasks_file.write_text("".join(json.dumps({"id": f"toy-000{n}", "title": "Fewer bytes", "files": ["src/"], "goal": proved}) + "\n" for n in (1, 2, 3)))
+        weighs, given = {}, []  # (what the tip weighs in this run; what each judgement was given)
+        relay = hive.judge_of(str(self.w.registry), {"kind": "relay", "timeout_seconds": 900}, None)
+
+        def judged(command, timeout):
+            """The relay judge's program, as its call starts it: what each side weighs is in this run (the tip) or in the file
+            the candidate brings; what it is counted from, in its files; and rule 5, on what the call gives."""
+            base, candidate = ({path.name: path.read_bytes() for path in (Path(command[command.index(word) + 1]) / "src").iterdir()} for word in ("--tip", "--candidate"))
+            recorded = {int(key): int(total) for key, total in (command[n + 1].split(":") for n, word in enumerate(command) if word == "--recorded")}
+            given.append(recorded)
+            own, theirs = (int(hashlib.sha256(repr(sorted(files.items())).encode()).hexdigest()[:12], 16) for files in (base, candidate))
+            (total,) = (int(text[5:-2]) for name, text in candidate.items() if base.get(name) != text)
+            held = min(weighs["tip"], recorded.get(own, weighs["tip"]))
+            Path(command[command.index("--json") + 1]).write_text(json.dumps(
+                {"code": 0, "total_bytes": total, "tip_total_bytes": held, "gain_total_bytes": 1 - total / held, "sure_total_bytes": int(total < held),
+                 "tip_measured_bytes": weighs["tip"], "weighed_from": theirs, "tip_weighed_from": own}))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        def run(day, tip, *candidates, judge=relay):
+            weighs["tip"] = tip
+            with self.at("12:00:00", day), mock.patch.object(hive, "judge_process", side_effect=judged):
+                for minute, (fork, task, total) in enumerate(candidates):
+                    dealt = self.w.deal(fork, task, at=f"2026-11-{day}T11:{minute:02d}:00Z")
+                    fork.fresh(f"hive/submit/{task}-{day}").submit(task, path=f"src/{task[-1]}.c", content=f"int n{total};\n", deal=dealt)
+                return [(o["login"], o["result"], o.get("reason")) for o in self.w.run(judge)]
+
+        # in one run: the tip weighs 1000, then what alice's 900 made of it weighs 1000 too. bob's 950 takes nothing off 900
+        self.assertEqual(run("12", 1000, (self.alice, "toy-0001", 900), (self.bob, "toy-0002", 950)),
+                         [("alice", "accepted", None), ("bob", "refused", "goal_not_met")])
+        # the next day, from the ledger: it weighs 990, and 950 still takes nothing off 900
+        self.assertEqual(run("13", 990, (self.bob, "toy-0003", 950)), [("bob", "refused", "goal_not_met")])
+        self.assertEqual(run("14", 990, (self.alice, "toy-0002", 899)), [("alice", "accepted", None)], "below what it was counted at: progress")
+        reports = [line["report"] for line in self.lines("verdict")]
+        first, second = reports[0]["tip_weighed_from"], reports[0]["weighed_from"]
+        self.assertEqual([(r["total_bytes"], r["tip_measured_bytes"], r["tip_weighed_from"], r["sure_total_bytes"]) for r in reports],
+                         [(900, 1000, first, 1), (950, 1000, second, 0), (950, 990, second, 0), (899, 990, second, 1)], "kept, though the project lists no total")
+        self.assertEqual(given[:2], [{}, {first: 1000, second: 900}], "a ledger that holds none gives none; then this run's own answers")
+        self.assertEqual([totals[second] for totals in given[2:]], [900, 900])
+        # a judge that takes none (an older pin's) is given none
+        plain = lambda base, candidate, task, tip, commit: {"code": 1, "report": {}}  # noqa: E731
+        self.assertEqual(run("15", 990, (self.bob, "toy-0003", 1), judge=plain), [("bob", "refused", "judge_refused")])
 
     def test_over_many_draws_a_kept_preference_gives_a_task_its_member_could_be_dealt_anyway_and_moves_nobodys_turn(self):
         """The invariant of the dealing, held over many keys on tasks that share files, differ in tier, are closed or
@@ -16892,6 +17088,17 @@ class TestGuardians(Base):
         line = self.one(self.lines(world))
         self.assertEqual((line["ruling"], line["result"], line["reason"], self.standing(world=world)), (ruling, "refused", "judge_failed", before))
 
+        world, alice, gina = self.another()  # and the runs whose machine is down, as a deal's: six or more, over a day
+        ruling = gina.rule(alice, "toy-0001", self.flagged(alice, world=world), {"suspects": 1})
+
+        def down(base, tree, task, tip, commit):
+            raise OSError("no container runtime")
+        self.assertEqual([(o["result"], o.get("kind")) for o in (self.one(self.hour(world, down)) for _ in range(hive.UNANSWERED_RUNS + 1))],
+                         [("error", "none")] * (hive.UNANSWERED_RUNS + 1), "seven runs within the hour end nothing")
+        with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-13T12:00:00Z"}):
+            result = self.one(self.hour(world, down))
+        self.assertEqual((result["result"], result["reason"], self.one(self.lines(world))["ruling"]), ("refused", "not_answered", ruling))
+
     def test_a_ruling_is_answered_once_whatever_number_of_times_a_step_runs(self):
         candidate = self.flagged()
         never = self.alice.fresh("claude/other").write("lib.c", LIB + "int other;\n").commit().push()
@@ -21194,6 +21401,8 @@ class TestTheTipAsACandidate(Base):
                                       ("SUSPECT_KINDS", ("source",), {"common"}), ("PROOF", "proven_", {"common"}),
                                       ("the_common_judge", hive.the_relay_judge, {"common"}), ("RELAY_FIGURES", ("total_bytes",), {"relay"}),
                                       ("TIP_RETRIED_MOST", 9, {"relay"}), ("the_relay_judge", hive.the_proof_judge, {"relay"}),
+                                      ("kept_figures", hive.exact_values, {"relay"}), ("RELAY_KEPT", ("total_bytes",), {"relay"}),
+                                      ("recorded_totals", hive.exact_values, {"relay"}), ("RECORDED_MOST", 9, {"relay"}),
                                       ("the_reference_judge", hive.the_proof_judge, {"reference"}),
                                       ("the_proof_judge", hive.the_reference_judge, {"proof"}),
                                       ("number", hive.exact_values, set(digests)), ("TIP_FAULT", "base", set(digests)),
@@ -25309,6 +25518,13 @@ class TestJudgeVersions(Base):
         queue[3]["long"] = True
         older = hive.older_judges(ledger, {"judge": current, "queue": queue}, config, tasks)
         self.assertEqual([version["id"] for version in older], ["0" * 12])
+        # One whose deal the runs without an answer end needs none either, by the plan's instant, as the judging counts them.
+        ledger.append([{"type": "error", "at": NOW, "run": f"n{n}", "sha": "a" * 40, "task": "toy-0001", "member_id": 101,
+                        "deal": queue[0]["deal"], "kind": "none"} for n in range(hive.UNANSWERED_RUNS)])
+        for at, rebuilt in ((NOW, ["0" * 12]), ("2026-11-13T11:59:59Z", ["0" * 12]), ("2026-11-13T12:00:00Z", [])):
+            with self.subTest(plan=at):
+                older = hive.older_judges(ledger, {"at": at, "judge": current, "queue": queue}, config, tasks)
+                self.assertEqual([version["id"] for version in older], rebuilt)
         self.assertEqual(ledger.live_judges(), {f"{n}" * 12: {"deals": 1, "until": "2026-11-12T14:00:00Z"} for n in range(4)})
 
     def test_an_older_pin_runs_its_own_judge_code_fetched_from_the_hives_main(self):
@@ -37156,6 +37372,57 @@ class TestWhatIsDue(Base):
         self.synced()
         self.assertIn(("DUE", "plan-complete"), [(e[0], e[1]) for e in self.items(self.due()[1])],
                       "on a pin that does not know the key, the project's run refuses the whole file: due says so too")
+
+    def test_a_judge_version_of_a_pin_the_hive_advises_against_is_named_while_live_deals_have_it(self):
+        """A deal is judged by the version it was dealt under, so a new pin alone leaves the live deals of the old one to its
+        judge. due and the doctor name each such version whose pin is among the hive's holes, whatever pin the caller names now,
+        with the entry of judge.retire as the project's file takes it; and nothing for a deal that ended, a version the
+        file retires, or a pin the hive does not advise against. What a run does is unchanged: it reads no such advice."""
+        def advise(holes):
+            (self.registry / "hive/pins.json").write_text(json.dumps({"advised": self.main, "holes": holes}))
+            sh("git", "add", "-A", cwd=self.registry)
+            sh("git", "commit", "--quiet", "-m", "what the hive advises", cwd=self.registry)
+            return sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
+
+        def deal(number, version, pin, at="2026-11-12T11:00:00Z"):
+            return json.dumps({"type": "deal", "at": at, "until": "2026-11-12T14:00:00Z", "run": f"r{number}", "task": f"toy-000{number}",
+                               "member": f"m{number}", "member_id": 100 + number, "repo_id": 9000 + number,
+                               "judge": {"id": version, "tip": "1" * 40, "settings": "2" * 40, "hive": pin}}) + "\n"
+
+        def said():
+            """What due says of the item pin (offline: git and the ledger alone), and what the doctor says is missing of judges."""
+            _, lines = self.due(offline=True)
+            missing = [line for line in TestTheDoctor.doctor(self, registry=self.registry)[1] if line.startswith("MISSING judges")]
+            return [(e[0], e[2]) for e in self.items(lines) if e[1] == "pin" and "judge" in e[2]], lines, missing
+
+        old, kept, fine = "a" * 12, "b" * 12, "c" * 12
+        ledger = deal(1, old, self.hive_commit) + deal(2, old, self.hive_commit) + deal(4, kept, self.old_pin) + deal(5, fine, self.main)
+        self.quiet_project(ledger, ref=self.main)  # (the project moved to another pin already)
+        main = advise([])
+        self.assertEqual((said()[0], said()[2]), ([], []), "no hole: nothing to retire")
+        main = advise([self.hive_commit])
+        items, lines, missing = said()
+        self.assertEqual(items, [("DUE", {"key": f"pin:retire:{old}", "judge": old, "deals": "2", "pin": self.hive_commit, "main": main, "why": "hole"})])
+        entry = {old: f"the hive advises against its pin {self.hive_commit[:12]}"}
+        self.assertEqual([json.dumps(entry) in text for text in (next(line for line in lines if f"pin:retire:{old}" in line), *missing)], [True, True],
+                         "the same entry, written out, said by both")
+        self.assertIn("in the same change as the new pin", missing[0])
+        self.assertIn("Where the feed's judges.current is still that version once the new pin runs, add nothing", missing[0])
+        self.assertEqual(self.due("--told", f"pin:retire:{old}", offline=True)[0], 0, "said once")
+        # (a hole in nothing the version's name is made of: the new pin deals under the same name, which is then the run's own)
+        self.quiet_project(ledger + deal(6, old, self.main), ref=self.main)
+        self.assertEqual((said()[0], said()[2]), ([], []), "the new pin's own version: nothing to retire")
+        self.quiet_project(ledger + deal(6, old, self.main) + deal(7, fine, self.main), ref=self.main)
+        self.assertEqual([fields["deals"] for _, fields in said()[0]], ["2"], "no longer the run's own: those of the pin advised against are judged by its code")
+        self.quiet_project(ledger, ref=self.main)
+        advise([self.hive_commit, self.old_pin])
+        self.assertEqual([fields["judge"] for _, fields in said()[0]], [old, kept], "each version of each such pin")
+        self.w.set_config({"judge": {**JUDGE, "retire": entry}})  # the entry as it was given: the file takes it
+        self.synced()
+        self.assertEqual([fields["judge"] for _, fields in said()[0]], [kept], "a version the file retires is said no more")
+        over = {"type": "expired", "at": NOW, "run": "r9", "task": "toy-0004", "member_id": 104, "deal": "2026-11-12T11:00:00Z"}
+        self.quiet_project(ledger + json.dumps(over) + "\n", ref=self.main)
+        self.assertEqual((said()[0], said()[2]), ([], []), "nor one whose last deal ended")
 
     def test_the_pins_age_counts_mains_own_line_not_a_merged_branchs_older_commits(self):
         """The pin's age is that of the oldest commit of main's own line past it (its first parents): a branch merged

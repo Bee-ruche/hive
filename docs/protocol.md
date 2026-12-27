@@ -481,7 +481,7 @@ What ends a deal, and what it costs its member:
 | its candidate makes its task's files what another member's refused candidate made them on another task of its family (`copied_family`, "What the hive checks before judging") | **no wait**: a member dealt another task of the same family may well make, unaided, the change a refused try made there; the deal still counts in the day's limit, and the task is one the member held in vain |
 | its member gave it back (a release: `out_of_reach`, `cannot_run` or `assistant_refused`) | two hours within the member's grace, as when the judge refused a candidate, doubled past it (below, "The grace"), seven days at most. After a release `cannot_run` the worker asks for no task by itself (`CANNOT-ASK`); a member that asks all the same is counted as any. The deal ends hours before one left to run out, and never at less cost than trying. The deal counts in the day's limit, and the task is one the member held in vain; given back as out of reach (a probe too, when its member cannot try it at all) or because the assistant would not do it, it is never dealt to that member again |
 | its time is up and the fork holds no candidate | two hours within the member's grace, doubled past it (below, "The grace"), seven days at most |
-| the hive could not answer it in six runs for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
+| the hive could not answer it in six runs or more, over at least a day, for no fault of the candidate's (`not_answered`), could not read the fork for a day, or the project closed the task, or the judge the deal was dealt under could not be rebuilt for it (`judge_retired`), or the project retired that judge and the current one refused the candidate (`judge_changed`) | none: not the member's doing (nor is a deal whose time ran out while the project was paused) |
 
 These are a project's defaults (two hours as the first wait); a project whose file names one account alone may
 set the wait to nothing while it is tried, and then only the day's count is left of what follows.
@@ -563,7 +563,7 @@ it**: exactly what would land.
 | `not_proven` | the candidate is correct, degrades nothing and reaches the figure the task's goal asks for, but a proof the project takes of it (`judge.confirm`) is missing or short: everything the goal asks is there except its proofs. Nothing is accepted without its proof, and nothing is held against the member: no wait |
 | `judge_failed` | three times the judge failed on this deal's candidates (it ran out of time, for instance), or the hive could not derive them, while both worked on the project itself |
 | `push_refused` | the project's repository declined the commit (a rule on what may be pushed there), three times |
-| `not_answered` | the hive spent six runs on this deal's candidates without an answer, for no fault it can pin on them (see "What holds over time") |
+| `not_answered` | the hive spent six runs or more, over at least a day, on this deal's candidates without an answer, for no fault it can pin on them (see "What holds over time") |
 | `task_closed` | the project closed the task between the plan and the write step |
 | `judge_retired` | the judge version the deal was dealt under could not be rebuilt for its candidate (its settings, its files or its pin's code out of reach, more older versions live than a run rebuilds, or it fails on the tip itself while the current judge does not): at no cost ([common-judge.md](common-judge.md), "Changing the judge while deals run") |
 | `judge_changed` | the project retired the judge version the deal was dealt under (`judge.retire`: a hole closed), and the current judge refused the candidate: at no cost; the line keeps the current judge's figures |
@@ -667,7 +667,8 @@ the hive runs those git commands with an empty attribute source.
   project it is told about (its repository, as the user's prompt names it) and reads nothing of any other.
 - **A failure to judge is the candidate's doing only if the machine works and the tip is sound.** When the judge
   fails on a candidate, the hive asks it about the project's own tip against itself. If that fails too, the machine
-  is down: the run stops judging and no candidate pays for the breakdown. If it passes, the failure is counted
+  is down: the run stops judging and no candidate pays for the breakdown; the one it was on is marked as one the
+  judging stopped on, and the next run begins with the others ("What holds over time"). If it passes, the failure is counted
   against the deal, whose candidate is judged again at the next run, three times at most. A judge may also say, in
   its answer, that its failure is on the tip's side (`"fault": "tip"`: a kind that measures the tip in the same
   judgement as the candidate, before anything of the candidate's runs, takes it from the report its judge wrote;
@@ -677,12 +678,14 @@ the hive runs those git commands with an empty attribute source.
   statements did not compile or did not hold the task's statement as a theorem, before the candidate's file is judged;
   each is taken as the tip's, not as
   proof that its code is wrong): the hive then does as when the judge fails on the tip itself, without asking it: the run stops
-  judging, the candidate it was on pays nothing, and the log says that the judge found the fault on the tip's side,
-  and for which task. The field is read on a failure to judge alone, in that one spelling; a kind that never writes it
+  judging, the candidate it was on pays nothing and is marked the same way, and the log says that the judge found the
+  fault on the tip's side, and for which task. The field is read on a failure to judge alone, in that one spelling; a kind that never writes it
   is answered as before. A run whose judge failed on the project's own tip, or found it at fault, ends as a failure
   once everything it could decide is written, so that a person sees it: the machine may be down, or the tip itself
-  may no longer pass the project's check. A project whose tip is at fault stalls, its candidates waiting, until its
-  maintainers mend the tip (a revert of the commit that brought the fault in).
+  may no longer pass the project's check. A project whose tip is at fault for every task stalls until its
+  maintainers mend the tip (a revert of the commit that brought the fault in): its candidates wait, each run spent on
+  one of them in turn, and a deal that six runs or more were spent on so, over at least a day, ends at no cost to its
+  member. Where the fault shows for one task alone, the others' candidates are judged first.
 - **A measure accepts no candidate alone, whatever the project and whatever its judge.** A judge gives measures (a
   gain, a count) and proofs. A proof is a figure named `sure_<measure>`: 1 when the judge saw, by a comparison it
   made from outside the two programs and beyond its noise, that the candidate is better, else 0. A task may add a
@@ -1139,21 +1142,25 @@ What makes them hold:
 - **Not being answered never keeps a place.** Each run the hive spends on a candidate without an answer is
   recorded as a *mark*: the judge failed on it (`judge`), the project's repository declined it (`push`), the hive
   could not derive it (`hive`), or the judging stopped while it was on it (`none`: the judging step says which
-  commit it starts on before it starts). A candidate the judging never reached is not marked: nobody pays for the
-  time the others used up. A marked candidate goes after the unmarked ones; those the project declined go last,
-  and nothing more is judged in the run once one of them is accepted.
+  commit it starts on before it starts; the job was stopped there, or the judge failed there and then on the project's
+  own tip, or said that the fault was the tip's). A candidate the judging never reached is not marked: nobody pays for the
+  time the others used up. A marked candidate goes after the unmarked ones, those with the fewest marks first; those the
+  project declined go last, and nothing more is judged in the run once one of them is accepted.
 - **Marks end in an answer**, and are counted for the deal, not for the commit. Three marks that are the
   candidate's own doing, and it is refused, with its cost: the judge failed on it while its machine works, the
   hive could not derive it while it can still do all of that for the project's own tip (a failure that is only
   slowness is never counted), or the project's repository declined it right after another push of the same run
-  landed, or with GitHub's words that its content is why (a secret its scanning found, a file too large). Six runs without an answer for any other cause (the judging stopped
-  while on it; the project declines every push), and the deal is closed at no cost to its member. Taking a
+  landed, or with GitHub's words that its content is why (a secret its scanning found, a file too large). Six runs or
+  more without an answer for any other cause, over at least a day from the first of them (the judging stopped while on
+  it, the judge's machine down or the tip at fault included; the project declines every push), and the deal is closed
+  at no cost to its member: a machine down for some hours, however close its runs, ends no deal by itself. Taking a
   candidate away before its third failure and putting another in its place starts nothing afresh. And a candidate
   that git itself cannot read as it is written is refused at once.
 - **The judging has a time allowed** (four hours by default): no judgement is started that could end after it, and
   the answers are saved as they come, so that a judging job that is stopped leaves what it had.
 - **The hive's own faults cost members nothing.** A fork GitHub would not let the hive read decides nothing. The
-  judge's machine down, or the hive unable to derive even the project's own tip, marks nobody. What the judge ran
+  hive unable to derive even the project's own tip marks nobody; the judge's machine down marks the one candidate the
+  judging stopped on, at no cost: a `none` never counts among the three that refuse a candidate. What the judge ran
   on and the hive could not use is judged again.
 - **The state survives a run that stops**: its files are written whole or not at all, one cut short is read as
   empty, a ledger line cut short is removed before anything is added, and a line of one run is recorded once

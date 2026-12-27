@@ -16,7 +16,8 @@ Whatever the schedule, at the end:
   R4  the project's branch only ever moved forward, each task was integrated once, the ledger is plain JSON, a task
       is never dealt while its previous deal is live, and an account never holds two live deals nor more deals in
       a day than the project allows;
-  R5  no candidate is judged more than six times, and accounts that take tasks and waste them do not stop the work.
+  R5  no candidate is judged more than six times, but within the day that follows its first run without an answer, and
+      accounts that take tasks and waste them do not stop the work.
 
 Local git repositories only, standard library only. HIVE_SEEDS (default "1 2 3 4") chooses the schedules."""
 
@@ -320,7 +321,10 @@ class Schedule:
         t.assertNotIn("AKIA", th.sh("git", "log", "-p", "main", cwd=self.w.upstream).stdout)
         replay(t, everything, hive.DEFAULTS["members"]["deals_per_day"])
         for sha, (token, c) in by_sha.items():  # R5
-            judged = len([run for run in self.calls.get(token, []) if run in self.recorded_runs and run not in self.faulty])
+            marked = [e["at"] for e in everything if e.get("sha") == sha and e["type"] == "error"]
+            day = hive.iso(hive.parse_iso(min(marked)) + dt.timedelta(hours=hive.UNANSWERED_HOURS)) if marked else ""
+            judged = [run for run in self.calls.get(token, []) if run in self.recorded_runs and run not in self.faulty]
+            judged = len(judged[:6]) + len([run for run in judged[6:] if hive.iso(START + dt.timedelta(hours=run)) >= day])
             story = [(e["type"], e.get("kind") or e.get("reason") or e.get("result"), e.get("unproven"), e["at"][8:13])
                      for e in everything if e.get("sha") == sha]
             t.assertLessEqual(judged, 6, f"{token} ({c['kind']}, {c['login']}) was judged {judged} times in runs where nothing of the "
@@ -531,12 +535,12 @@ class TestTargetedSchedules(unittest.TestCase):
             s.run(at(13 + runs))
         self.assertEqual(s.accepted().get(honest), "victim", s.lines(honest))
         self.assertLessEqual((runs, s.calls["V"]), (3, 3), "one run for each account whose candidate the project declines")
-        for _ in range(2 * hive.UNANSWERED_RUNS):
+        for _ in range(hive.UNANSWERED_HOURS + 2):
             runs += 1
             s.run(at(13 + runs))
         self.assertEqual([s.lines(sha)[-1] for sha in declined], [("verdict", "not_answered")] * 2,
                          "and each of those ends in an answer: declined when no other push of the run had landed, it proves nothing "
-                         "against its member, and is given up after six runs")
+                         "against its member, and is given up after a day of such runs")
         self.assertNotIn("AKIA", th.sh("git", "log", "-p", "main", cwd=s.w.upstream).stdout)
 
     def test_a_write_step_run_again_marks_nobody_twice(self):

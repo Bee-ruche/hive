@@ -55,7 +55,7 @@ Nothing of the tip and nothing of the candidate runs on the judge's machine itse
 - The **gate** (`tools/judge/gate.c`, the kind's own program) stands between the hive's launcher and a program: it
   opens the phase's two files, shuts the system's calls, and starts the program.
 
-## The four rules
+## The five rules
 
 1. **Each phase has a world of its own, and the decode phase's holds the message and nothing of the encode phase.**
    A phase's container is built on an image the kind makes, which holds nothing (no system, no shell, no library,
@@ -92,6 +92,10 @@ Nothing of the tip and nothing of the candidate runs on the judge's machine itse
    (`test_a_phase_has_a_tick_clock_and_no_finer_one` pins it). Whether some machines have other counters a process
    can read that the setting does not cover is not established. Its processor time and its memory are bounded from
    outside it, and it has room for one process.
+5. **The tip is held to the least it was ever counted at.** The tip's total is the smaller of what it measures in this
+   judgement and what an earlier judgement recorded for the same build and data (below, "The tip's recorded total"):
+   a gain is what the candidate takes off the project's best figure, never what the tip put on since. And every build is
+   given one date (`SOURCE_DATE_EPOCH`), so that a compiler's word for « now » is the same in every judgement.
 
 What a program still has without a call: the addresses the system draws for its memory (Docker's own filter refuses
 the gate the call that would switch that off: tried, `personality(ADDR_NO_RANDOMIZE)` answers « not permitted »),
@@ -113,10 +117,10 @@ For the tip's tree and the candidate's tree, written out by the base:
 3. **The tip's build.** The hive's launcher and the kind's gate (two small files of C, linked statically); then the
    tip's program, in a container of the manifest's image that holds the tip's skeleton and the tip's program.
 4. **The tip's figure.** The tip's program encodes the data twice and decodes once (rules 1 and 3). Its total is
-   measured in this judgement, as the candidate's is: a gain is never a difference between two machines. **The tip
-   against itself** (`--tip-itself`) stops here, answered 0. Nothing of the candidate's has been built or run yet
-   (below, "When the tip is at fault"). A step of the tip's (its build, one of its phases) that fails in a way its
-   bytes do not decide is run once more before the tip is said to be at fault.
+   measured in this judgement, as the candidate's is, and held to what was recorded of it (rule 5). **The tip
+   against itself** (`--tip-itself`) stops here, answered 0, with its total as measured. Nothing of the candidate's has
+   been built or run yet (below, "When the tip is at fault"). A step of the tip's (its build, one of its phases) that
+   fails in a way its bytes do not decide is run once more before the tip is said to be at fault.
 5. **The candidate's build**, as the tip's, with the candidate's program; then **the candidate encodes, twice**
    (rule 3).
 6. **The candidate decodes, twice** (rule 1); each result is read no further than the data's length plus one byte.
@@ -126,8 +130,9 @@ The verdict:
 
 - **0, correct**: the candidate's program gives the data back at every run, within its bounds, with one message. The
   figures say whether that is a gain: `gain_total_bytes` (1 − candidate's total / tip's total, rounded down to a
-  millionth) and the proof `sure_total_bytes`, 1 when the candidate's exact total is below the tip's. A correct
-  program that is no smaller is correct, with a proof of 0: the base then refuses it for its task's goal.
+  millionth) and the proof `sure_total_bytes`, 1 when the candidate's exact total is below the tip's; the tip's total
+  is rule 5's in both. A correct program that is no smaller is correct, with a proof of 0: the base then refuses it for
+  its task's goal.
 - **1, refused**: what the candidate brings or does: a tree that differs elsewhere or is too large or too deep to
   read, a program that does not build within its bound, a phase that fails, is killed, passes its processor time,
   leaves no file or one past its bound, a message that changes, data that does not come back.
@@ -138,7 +143,40 @@ The verdict:
 
 Of the report the base keeps numbers only: `total_bytes`, `tip_total_bytes`, `gain_total_bytes`,
 `sure_total_bytes`, `message_bytes`, `program_bytes`, `encode_seconds`, `decode_seconds` (processor time, the
-larger of the candidate's two runs), `encode_memory_kb`, `decode_memory_kb`, `builds`, `runs`, `tip_retried`.
+larger of the candidate's two runs), `encode_memory_kb`, `decode_memory_kb`, `builds`, `runs`, `tip_retried`,
+`tip_measured_bytes`, `weighed_from`, `tip_weighed_from`.
+
+## The tip's recorded total
+
+A program whose bytes, or whose message, depend on something that is not in its sources and not in the data can weigh
+one thing the day it is accepted and another later: rule 3 holds within a judgement, not between two. So each judgement
+says, beside each side's total, **what that total was counted from**, as one number (a key: the first 48 bits of a
+SHA-256): `weighed_from` for the candidate (`total_bytes`), `tip_weighed_from` for the tip as it measured in that
+judgement (`tip_measured_bytes`). The hive keeps those four figures wherever it keeps a relay judgement's figures (an
+acceptance, a refusal for the task's goal, a requirement or a proof, an acceptance measured again), whatever
+`judge.metrics` lists.
+
+- **What the key covers**: every file the build is given (the tip's skeleton and the program: paths, bytes, and which
+  may be run), the data's SHA-256, the manifest's `memory_mb`, the kind's own code (`relay.py`, the three modules it
+  runs on, `chrono.c`, `gate.c`), and the versions of the image's packages that compile and link, read in the image
+  itself. All of it is known before the build starts: nothing a program does, prints or leaves changes its key.
+- **What the hive gives the next judgements** (`--recorded <key>:<bytes>`, 64 at most, those of the latest judgements):
+  for each key, the least total its ledger and this run's own answers hold: the tip's own in any judgement whose figures
+  were kept, and a candidate's, in the ledger once it was accepted (or measured again under a newer judge), in this
+  run's answers where it is correct. They are the judge's figures as the hive recorded them, never a word of a
+  candidate, a task or a fork.
+- **What the judge does with them**: it works the tip's key out itself, takes the totals given under that key and no
+  other, and holds the tip to the least of them and of what it measures now: that is `tip_total_bytes`, which the gain
+  and the proof are taken against. The run's log says it when the recorded one is the lesser.
+- **When a recorded total no longer applies**: new data, a change of the skeleton, a new pin of the hive that changes
+  the kind's code, a newer compiler in the image are each another key, and such a change may honestly move a total. The
+  tip is then taken as it measures, and recorded under its new key by the first judgement whose figures are kept. The
+  same for a ledger's lines from before the keys, and for a project's starting tip.
+- **What it does not do.** A total recorded under one key says nothing of another: after such a change the tip is
+  measured afresh. A program that weighs less on some machines is held to its lightest: a build script that compiles
+  for the machine it runs on (`-march=native`) makes totals that do not compare, and has no place in a project of this
+  kind. And `hive measure` and a judge's check of the project's own, which have no ledger at hand, give the tip as it
+  measures today.
 
 ## Time, and which side a doubt falls on
 
@@ -260,7 +298,7 @@ weigh and hold (a bound on what a build is given, not the count). `output_mb`: t
 
 | Program | Container sees | Asked |
 | --- | --- | --- |
-| `/bin/sh /src/bee/relay/build`, under the launcher and the gate's build mode | `/chrono` (a copy of the launcher and the gate), `/src` (the skeleton and one program's files), `/out`, in the manifest's image | leave `/out/run`, linked statically |
+| `/bin/sh /src/bee/relay/build`, under the launcher and the gate's build mode, `SOURCE_DATE_EPOCH` set to 946684800 (1 January 2000) | `/chrono` (a copy of the launcher and the gate), `/src` (the skeleton and one program's files), `/out`, in the manifest's image | leave `/out/run`, linked statically |
 | `/program/run encode`, behind the gate | its own memory file system: `/chrono` (the launcher, the gate), `/program/run`, `/in/data`, `/out`; and three files of `/etc` with fixed texts; in the empty image | read descriptor 3, write descriptor 4, exit 0 |
 | `/program/run decode`, behind the gate | the same, with `/in/message` | read descriptor 3, write descriptor 4, exit 0 |
 
@@ -284,7 +322,8 @@ own clock, and no call that reads any of them is let through.
 - **The builds' image.** A build runs in the manifest's image, compiler and all, with the system's calls open: it
   is the tip's own script that runs there, on the candidate's source. What a source can pull in when it is built
   is the project's build to bound (the pilot's rule refuses every way to include a file), and a build is never
-  given the data.
+  given the data. `SOURCE_DATE_EPOCH` is what compilers and archivers take for the date; a build that asks the machine
+  itself for the time is given it: what holds then is rule 5.
 - **A program fitted to the data.** The data is fixed and public: a program may be tuned to it, and that is the
   measure's nature (every byte of tuning that reaches the program is counted). That suits a figure that is the data's own;
   where the work must hold beyond the cases a judge shows, only the maintainers' private cases of
@@ -338,11 +377,13 @@ the tip itself, which moves within a run: a program accepted earlier in the run 
 judged against.
 
 The hive takes that answer as it takes a judge that fails on the tip itself ([protocol.md](protocol.md), "How a
-candidate is judged and integrated"): the run stops judging, the candidate it was on is not charged, the log says the
+candidate is judged and integrated"): the run stops judging, the candidate it was on is not charged (it is marked, and
+tried after the others at the next run), the log says the
 judge found the fault on the tip's side and for which task, and the run ends as a failure, so that a person sees it.
 A project whose tip wavers (a program that fails one of its own runs one time in some, on purpose or not: rule 3
 tests determinism, it does not enforce it) therefore stalls, loudly, from the first judgement that meets such a
-failure: its candidates wait, and nobody pays for them. **The architect recovers** by one revert of the commit that
+failure: its candidates wait, nobody pays for them, and a deal that six runs or more were spent on so, over at least a
+day, ends at no cost to its member. **The architect recovers** by one revert of the commit that
 brought the program in, on the hive's branch; the next run judges against the tip before it. A failure that was the
 machine's costs the run, and the next run on a sound machine judges again.
 

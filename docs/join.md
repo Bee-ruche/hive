@@ -290,6 +290,20 @@ One limit today:
    This was tried on Linux (WSL) with Codex CLI 0.179.0 alone, headless: its sandbox, the launcher's reads and
    `apply_patch` in the clone; not yet a whole task, nor Codex's own window, macOS or Windows.
 
+   Two things its commands can do, seen in that trial, are worth a precaution each:
+   - They read every file of the user Codex runs as, your other sign-ins included. Safest is a Linux user, or a small
+     Linux of its own, that holds nothing but two sign-ins: Codex's and GitHub's.
+   - **On Windows, run Codex inside WSL only.** Run on Windows itself, its sandbox gives a group of its own the right to
+     read the folders of your profile, and those rights stay there after it.
+
+   Its tools beyond the shell (plugins, apps, your screen, a browser) are of no use here: turn them off by adding this to
+   the end of the line above. The names are version 0.179.0's: a version that does not know one stops at once, with
+   « Unknown feature flag »: leave that one out.
+
+   ```text
+   --disable plugins --disable apps --disable computer_use --disable browser_use --disable browser_use_external --disable in_app_browser
+   ```
+
    Each step of the hive runs outside the sandbox, and asks your approval. Approve only the exact line your
    assistant shows, `bash ~/.hive/protocol/tools/hive/local.sh do`, for good if you choose; never a shorter prefix
    of it (`bash`, or `bash ~/.hive/protocol/tools/hive/local.sh`), which would let any command of the launcher run

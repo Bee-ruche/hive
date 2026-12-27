@@ -199,7 +199,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   (each run rebuilds the older ones for their candidates), when `judge.retire` names a version no live deal holds (take
   it out), and when the current judge, measuring an acceptance under an older version again, finds it worse (work to
   cut: the tally's `judges.regressions`), or could not measure it (the tally's `judges.unmeasured`: judge it by hand if it
-  matters). Nothing for a ledger whose deals name no version.
+  matters). MISSING for each version that live deals still have, whose pin the hive advises against (`holes` in
+  `hive/pins.json`, "What the hive advises", below) and that `judge.retire` does not name: the line gives the entry to add.
+  Nothing for a ledger whose deals name no version.
 - `branch`: the branch the hive writes exists.
 - `judge`: what the project's kind of judge needs, at the tip of the branch the hive writes, where the judge reads it:
   - the common judge: its plugin, read as a file and never loaded (the judge checks its contract when it loads it);
@@ -439,7 +441,9 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   the person, who reads it on the repository's activity page; `stale` (no run wrote the feed for longer than the runs' pace allows, while none goes,
   with the workflow's state), `pin` (each pin the caller names: the hive advises against it, `why=hole` from `hive/pins.json` on its
   main, found first; the pin is no commit of the hive's main, `why=offmain`; it is older than the file's `advised`,
-  `why=advised`; these three due offline too; or
+  `why=advised`; these three due offline too; with `judge=` and `why=hole`, a judge version of such a pin that live deals
+  still have, with the entry of `judge.retire` that hands them to the current judge, whichever pin the caller names now,
+  keyed `pin:retire:<version>`, offline too; or
   its main changed the judges or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
   more behind, by the clock of the machine due runs on, `why=old`; a NOTE otherwise, and offline; the key names why and
   what, so that it moves only when that does; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
@@ -1116,6 +1120,16 @@ their safety), and not for each commit. `holes` may list pins the hive advises a
 at the hive's main and says `DUE pin why=advised` (or `why=hole`) while the project's pin is older than `advised` (or
 listed), keyed on what the file says, so it wakes the architect once each time the hive moves it; a pin that is no
 commit of the hive's main is due too (`why=offmain`); the doctor says them on its line `pin`, MISSING or WRONG. A new pin stays the person's change of the judge, reviewed as below.
+**A pin in `holes` needs two changes, made together**: the new pin, and a `judge.retire` entry for each judge version
+that live deals have from the old one. A deal is judged by the version it was dealt under, its pin's code included,
+until it ends ([common-judge.md](common-judge.md), "Changing the judge while deals run"), and a run reads neither the
+hive's main nor this file: the new pin alone leaves those deals to the old judge. `due` (`pin`, with `judge=`) and the
+doctor (`judges`, MISSING) read the ledger for them, name each version and give its entry,
+`"<version>": "the hive advises against its pin <its first twelve digits>"`, before the new pin is taken and after,
+until the settings hold it or the last of those deals ends. A version's name holds no pin: where the hole is in nothing
+the name is made of (the launcher, the page), the new pin's judge has the same name and judges those deals already.
+Nothing is to be retired then: the feed's `judges.current` is still that version once the new pin runs, and `due` and
+the doctor stop naming it at the first deal the new pin deals.
 **A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
 not, and `advised` is the commit the hive has weighed for them (the architect's controller and the routine's tick,
 `due-tick.sh`, bring their own clone of the hive to it too, never to main's head). The files a
@@ -1160,9 +1174,10 @@ November. So the example caller asks three times an hour, at minutes 17, 37 and 
 one run at a time still holds, and a run that finds nothing new costs the project a few minutes of its Actions (and,
 with the page's caller, one more deployment of the page). While a run judges for hours, GitHub keeps one request of
 the group waiting and drops the older ones: nothing is lost, since each run reads everything afresh, and a run starts
-soon after a long one ends. The counts the protocol keeps in runs then come sooner: six runs without an answer,
-which close a deal at no cost to its member, and three failures of a candidate's own doing while the judge's machine
-works, which refuse it and may now come within an hour ("What holds over time" in `docs/protocol.md`). When GitHub
+soon after a long one ends. A count the protocol keeps in runs then comes sooner: three failures of a candidate's own
+doing while the judge's machine works, which refuse it, may now come within an hour; six runs or more without an
+answer close a deal, at no cost to its member, only over at least a day ("What holds over time" in
+`docs/protocol.md`). When GitHub
 drops them all, a worker still waits hours for its first task, and a candidate that long for its judgement;
 the deals lose nothing by it, since a deal expires only at a run that finds no candidate for it. A lead who wants a
 run sooner starts it by hand ("Run workflow" on the workflow's page, or `gh workflow run hive.yml`). Later, GitHub
