@@ -35,29 +35,59 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The hive protocol's suite, split in four jobs side by side (97 minutes in one at 9c289b2; 41 in a test container at
-  # bdc526c, once each bounded wait polled its first second in tenths): each class of tools/hive/test_hive.py in exactly
+  # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
+  # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
+  # 2026 these held fifteen of them while the projects' own runs waited behind. Where this very commit has a pull request's
+  # run that passed whole, from a branch of this repository, main's run keeps the judges' jobs alone, which save the images;
+  # a merge that makes a commit of its own finds none, and runs everything, as does a question GitHub does not answer.
+  already:
+    name: Whether this very commit has passed already
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.asked.outputs.passed }}
+    steps:
+      - name: A pull request's run of these tests on this commit, passed whole
+        id: asked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success" \
+            --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")] | length')" || passed=""
+          if [[ "$passed" =~ ^[1-9][0-9]*$ ]]; then echo "passed=yes" >> "$GITHUB_OUTPUT"; echo "this commit passed as a pull request's: only the judges' jobs run again"
+          else echo "no such run: everything runs"; fi
+
+  # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
+  # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at
+  # 6fb536e): each class of tools/hive/test_hive.py in exactly
   # one shard, by its measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}  # (on a pull request « already » is not run, and says nothing)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Hive protocol tests (standard library only), one part
         env:
-          HIVE_TEST_SHARD: ${{ matrix.shard }}/4
+          HIVE_TEST_SHARD: ${{ matrix.shard }}/2
           HIVE_TEST_JOBS: "4"  # (the runner's processors: this part's tests in processes side by side)
         run: python3 tools/hive/test_hive.py
 
   hive:
     name: The hive's tool, its other suites
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -81,6 +111,8 @@ jobs:
   # step with network.
   launcher:
     name: The local bee's launcher (test_local.sh)
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -100,6 +132,8 @@ jobs:
   # of a hand-over, then reads it once local.sh's own open_to_others has run on it.
   bound-folders:
     name: The local bee's bound folders, on Docker for Linux itself
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -145,6 +179,8 @@ jobs:
   # shapes the run uploads (JSON, a binary bundle, JSON); nothing of a pull request's runs but the hive's own tool.
   archives-written:
     name: The run's archives, written by the upload action
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -186,6 +222,7 @@ jobs:
   archives-taken:
     name: The run's archives, taken as the run takes them
     needs: archives-written
+    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}  # (said: a job left out before it, « already », would have it left out too)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -439,6 +476,8 @@ jobs:
   # Python cannot: no terminal of its own, Windows paths on PATH, CR LF in what its stand-ins write).
   machines:
     name: The person's machine (${{ matrix.os }}${{ matrix.part }})
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     strategy:
       fail-fast: false
       matrix:

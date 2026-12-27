@@ -52141,6 +52141,23 @@ class TestTheShards(unittest.TestCase):
         count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
         self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
 
+    def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):
+        """tests.yml's job « already »: on main alone, and every job either saves the judges' images there, and never waits on
+        it, or is left out where it says yes. A job with neither would be run twice; one that saves and is left out, never save."""
+        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow.split("\njobs:\n", 1)[1], re.M))
+        self.assertIn("    if: github.event_name == 'push'\n", jobs.pop("already"))
+        self.assertGreater(len(jobs), 9)
+        left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
+        for name, job in jobs.items():
+            with self.subTest(job=name):
+                if "actions/cache/save@" in job:
+                    self.assertNotIn("needs:", job)
+                elif name == "archives-taken":
+                    self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
+                else:
+                    self.assertIn(f"    needs: already\n    {left_out}", job)
+
     def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
         """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a
         fork that fails so is tried again, a growing pause between, five times in all; any other error at once."""
