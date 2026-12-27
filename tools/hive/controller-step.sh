@@ -218,11 +218,23 @@ cutter_item() {  # backlog, stuck, released
 }
 
 pin_item() {
-  local from to why pin
+  local from to why pin rest piece
   pin="$(order pin)"
   field pin "$SHA"; from="$FIELD"
   field to "$SHA"; to="$FIELD"
   field why '^(advised|judge|old|hole|offmain)$'; why="$FIELD"
+  # (no commit to read up to, a judge version of the project's to retire: the hive's own words, to their end, a line or more)
+  if [ -z "$to" ] && field judge '^[0-9a-f]{12}$'; then
+    tell "$WHAT needs your look, a judge version to retire. The hive says:"
+    rest="$HINT"
+    for _ in 1 2 3 4; do
+      piece="${rest:0:480}"
+      [ "${#rest}" -le 480 ] || piece="${piece% *}"
+      [ -z "$piece" ] || tell "$piece"
+      rest="${rest#"$piece"}" rest="${rest# }"
+    done
+    word told; return
+  fi
   if [ -z "$from" ] || [ -z "$to" ] || [ -z "$why" ]; then told "$WHAT needs your look: the pin reader was not run, its line naming no two commits to read."; return; fi
   if role pin-reader --project "$PROJECT" --from "$from" --to "$to" --why "$why" --pin "$pin" \
     && [[ "$ROLE" =~ ^from=$from\ to=$to\ verdict=(safe|concern)\ reasons=([a-z,-]{1,200})\ pr=null$ ]]; then
@@ -243,7 +255,7 @@ report_item() {  # the day's report: the journal since the last one, and what wa
       function note(list, entry) { return list (list == "" ? "" : "; ") entry }
       $2 ~ /^code=[0-9]+$/ { ticks++; next }
       # (controller-run.sh writes it after that session\047s own line: that of the session that told the last report is said here)
-      $2 == "run" && $3 == "(a" && $4 == "role\047s" && $5 == "AI" && $6 == "failed:" { roles++; next }
+      $2 == "run" && $3 == "(a" && $4 == "role\047s" && $5 == "AI" && $6 ~ /^failed:?$/ { roles++; next }
       $2 == "session" {
         sub(/ \[not held: .*/, "")
         # (the session that told the last report: what it did itself came after that report was made, and is said here)
@@ -259,7 +271,7 @@ report_item() {  # the day's report: the journal since the last one, and what wa
       END {
         printf "%s on %s: %d ticks, %d of them woke the controller%s.\n", (last == "" ? "So far" : "Since the report of " last), project, ticks, woke,
           (failed ? ", " failed " of these sessions ended in error or told nothing that reads" : "")
-        if (roles) printf "The AI of a role failed %d time%s: its item waits, and is tried again by itself (controller.sh show).\n", roles, (roles > 1 ? "s" : "")
+        if (roles) printf "The AI of a role failed %d time%s: its item waits, and is tried again by itself, unless it is said failed below (controller.sh show).\n", roles, (roles > 1 ? "s" : "")
         printf "It did: %s%s.\n", (did == "" ? "nothing" : did), (more ? "; and " more " more (controller.sh show)" : "")
       }' | tr -c '\n\40-\176' '?' | cut -c1-480
   held="$(printf '%s\n' "$OUT" | grep -a -E '^HELD [a-z-]+ key=' | sed 's/: .*$//; s/^HELD /  /')"

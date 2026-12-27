@@ -835,9 +835,10 @@ the hive's own hint, printable ASCII alone. And, where the table leaves a sessio
   words, once a session at most (`role.sh probe`: the role's command and model, the reader's rights, two minutes; any answer
   is one, whatever it says). Where it answers, the third such failure is the item's, `failed`, and the wait ends; where it
   does not, no strike is counted, the journal says so, and what was accepted is waited for, and goes through once the AI is
-  back. Its limits: the question is asked for the last failure that nothing shows, so that with two models, one of them out,
+  back. Its limits: the question is asked of the AI of the last such failure alone, so that with two models, one of them out,
   an item that breaks the other's role may have no strike until the first is back; and an AI that answers the question and
-  refuses the work itself, too long for it, counts as one that works, as it does under the AI's session;
+  refuses the work itself, too long for what is left of its quota, counts as one that works, as it does under the AI's
+  session: a sound item may then be « failed » after three tries, and `controller.sh retry` takes it up again;
 - the day's report counts the journal since the last report told, not since midnight, so that no hour of the journal goes
   unsaid;
 - an item it does not know (a later `due`'s) is told, with its fields.
