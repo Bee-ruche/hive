@@ -562,4 +562,4 @@ The first runs anywhere gcc and gcov are, the bugs level's judgements included (
 libraries, which come with gcc, are needed); the bugs are planted in copies of the toy, never in the toy (the kind's
 commands run there without Docker: `launch_here`, the tests' own stand-in for the container); the second needs Docker
 and root or `sudo -n` for the bounded folders, as the other kinds' meta-tests do. The hive's CI runs both, in the job
-« The judges ».
+« The judge's fifth kind (tests) ».

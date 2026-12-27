@@ -233,7 +233,7 @@ jobs:
   judges:
     name: The judges
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -259,6 +259,46 @@ jobs:
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/test_reference.py
+      - name: What the machine was doing, where a judge's tests failed
+        if: failure() || cancelled()
+        run: uptime; free -m; df -h /tmp; ps -eo comm= | sort | uniq -c | sort -rn | head -n 8; ps -eo pid,ppid,user,etimes,time,pcpu,rss,args --sort=-time | cut -c1-160 | head -n 25; docker ps
+      - name: The images this run built, kept for the next runs (on main only, once per key, the tests passed)
+        id: kept
+        if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
+        run: |
+          images=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^bee-(common-judge|proof-judge):[0-9a-f]{16}$' || true)
+          if [ -n "$images" ]; then
+            mkdir -p "$RUNNER_TEMP/images"
+            docker save --output "$RUNNER_TEMP/images/images.tar" $images
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.kept.outputs.saved == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: ${{ steps.images.outputs.cache-primary-key }}
+
+  judge-tests:
+    name: The judge's fifth kind (tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The month, in the images' key (each month's first run on main builds them again, from the network)
+        id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
+        id: images
+        if: ${{ !inputs.fresh_images }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+      - name: Loaded where found; the judge builds only an image whose label (its Dockerfile's fingerprint) the machine lacks
+        if: steps.images.outputs.cache-hit == 'true'
+        run: docker load --input "$RUNNER_TEMP/images/images.tar"
       - name: The fifth kind (tests), its unit tests and whole judgements on its own toy project
         env:
           BEE_JUDGE_INTEGRATION: "1"
