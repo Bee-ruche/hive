@@ -43155,7 +43155,11 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                             (self.tmp / "codex home/managed_config.toml", {"CODEX_HOME": str(self.tmp / "codex home")})):
             for link in (False, True):
                 with self.subTest(place=place, link=link):
-                    place.symlink_to("nowhere") if link else place.write_text("")
+                    gone = self.tmp / "gone" if link else place
+                    gone.write_text("")
+                    if link:  # (a link that leads nowhere, made while its target is there: MSYS2's nativestrict links refuse any other)
+                        place.symlink_to(gone)
+                        gone.unlink()
                     code, said = self.role(self.pass_, more=more)
                     self.assertEqual(code, 2)
                     self.assertIn(f"this machine has settings of Codex's ({place})", said)
