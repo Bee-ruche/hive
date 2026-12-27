@@ -56,12 +56,14 @@ codex_run() {
 }
 
 # codex_args CATALOG: CODEX_ARGS, what « codex » is given, its prompt on its input. The person's own config and rules are
-# not read; nothing is kept of the session; the sandbox is read-only, though no command can ask for it.
+# not read; nothing is kept of the session; the sandbox is read-only, though no command can ask for it. No folder above the
+# role's own is looked in (project_root_markers): where one is a git repository's that the person had Codex trust, a .codex/ in
+# it gave the model a server of tools (seen on 0.179.0). The config unread says so already, since it names what is trusted.
 codex_args() {
   local feature
   CODEX_ARGS=(exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --sandbox read-only --no-subagents)
   for feature in $CODEX_OFF; do CODEX_ARGS+=(--disable "$feature"); done
-  CODEX_ARGS+=(-c 'web_search="disabled"' -c project_doc_max_bytes=0 -c "model_catalog_json=\"$1\"")
+  CODEX_ARGS+=(-c 'web_search="disabled"' -c project_doc_max_bytes=0 -c 'project_root_markers=[]' -c "model_catalog_json=\"$1\"")
 }
 
 # codex_input MARK FOLDER: the prompt's second half, on standard output: the guide, then every other file of FOLDER, each

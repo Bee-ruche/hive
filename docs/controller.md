@@ -979,6 +979,10 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
   `/etc/codex/managed_config.toml` was given to the model (0.179.0). Where the machine has a `/etc/codex`, or Codex's folder a
   `managed_config.toml`, no role runs: waited for, the person told. The same where Codex's folder has a `.env`, whose variables
   Codex takes by itself (seen on 0.179.0).
+- A `.codex/` folder above the role's own is read by Codex where it is in a git repository that the person had Codex trust (a
+  home kept in git, say): the servers of tools it names were given to the model, and ran when called (0.179.0). Two of the
+  flags keep it out, and either alone did: the person's config unread, which names what is trusted, and
+  `project_root_markers=[]`, with which Codex looks in no folder above the role's, a new one that this script makes.
 - Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key. None
   of their values is on a command line.
 - One tool called, or one event this script does not know, and there is no answer, whatever the role said after it. That is
@@ -998,7 +1002,8 @@ model is called. On 0.179.0 under Linux, 27 December 2026, the one tool sent is 
 person, which `codex exec` answers as unavailable. Thirteen calls of tools it was not given (shells, editors, file
 readers, an MCP server's, a subagent) were each answered as unsupported, ran nothing and wrote nothing. A tool given on
 purpose in spite of the bars (a server of tools named after them on the command line) ran when it was called, showed in the
-events, and the answer after it would have been refused. Run the script
+events, and the answer after it would have been refused. A `.codex/` folder above the role's, said on the command line to be
+trusted, was not read; without `project_root_markers=[]` the script saw it read, and refused the version. Run the script
 again, on the machine that is to run the roles, and read what it says, before adding a version or a system to `CODEX_PROVEN`:
 another version is another program. For macOS, look first at the settings an organisation can give Codex there (its managed
 preferences), which were not tried.

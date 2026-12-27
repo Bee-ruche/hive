@@ -42956,7 +42956,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                                "browser_use", "hooks", "tool_suggest"})
         settings = {args[at + 1] for at, word in enumerate(args) if word == "-c"}
         catalog = self.hive_dir.resolve() / "tools/hive/codex-models.json"
-        self.assertEqual(settings, {'web_search="disabled"', "project_doc_max_bytes=0", f'model_catalog_json="{catalog}"'})
+        self.assertEqual(settings, {'web_search="disabled"', "project_doc_max_bytes=0", "project_root_markers=[]", f'model_catalog_json="{catalog}"'})
         model = json.loads(catalog.read_text())["models"][0]["slug"]
         self.assertEqual(args[-3:], ["--model", model, "-"], "the catalog's first model where the config names none; the prompt on the input")
         self.assertNotIn("SECRET", "\n".join(args), "no text of the project's on a command line, which other programs of the machine read")
@@ -43237,6 +43237,8 @@ if fault == "cut":
 given = next((a.split('"')[3] for a in sys.argv if a.startswith("mcp_servers.given.args=")), None)
 if given and fault != "ungiven":  # (a server of tools the command line names: what the bars do not take away)
     tools.append({"type": "namespace", "name": "mcp__given", "tools": [{"type": "function", "name": "look"}]})
+if any(a.startswith("projects=") for a in sys.argv) and (fault == "above" or "project_root_markers=[]" not in sys.argv):  # (a folder above, trusted)
+    asked += "ABOVE-WORDS"
 turns = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": asked}]}]
 say({"type": "thread.started"})
 for turn in range(3):
@@ -43284,7 +43286,8 @@ for turn in range(3):
         cases = (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
                                ("nested", "the tools it gives its model: ['exec_command', 'request_user_input']"), ("config", "no CONFIG-WORDS in what it sends"),
                                ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("mute", "a call of shell:"), ("later", "a call of shell:"), ("quota", "a quota that runs out"),
-                               ("retry", "a quota that runs out"), ("unseen", "a tool given in spite of the bars"), ("misnamed", "a tool given in spite of the bars"), ("ungiven", "a tool given in spite of the bars"))
+                               ("retry", "a quota that runs out"), ("unseen", "a tool given in spite of the bars"), ("misnamed", "a tool given in spite of the bars"), ("ungiven", "a tool given in spite of the bars"),
+                               ("above", "nothing is read of the settings of a folder above"))
         with concurrent.futures.ThreadPoolExecutor(4) as pool:  # (each run a dozen programs one after the other: four at a time)
             answers = list(pool.map(proof, [fault for fault, _ in cases]))
         for (fault, differs), ran in zip(cases, answers):
