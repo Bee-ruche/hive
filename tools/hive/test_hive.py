@@ -29056,6 +29056,18 @@ class TestDuties(Base):
                 self.w.run()
         self.assertEqual([(e["duty"], e["outcome"], e["fault"]) for e in self.lines("duty-end")], [(duty, "expired", False)], "it is gone")
 
+    def test_a_duty_whose_fork_github_did_not_answer_about_waits_whatever_its_accounts_other_fork_holds(self):
+        """The list leaves out the fork a duty was dealt in and holds another of the account's, read whole: while GitHub
+        does not answer about the first, the account is not read, and its duty does not run out at its cost."""
+        self.held(self.carol, "2026-11-12T08:00:00Z")  # (over at eleven, its grace included)
+        listed, real_url = self.w.api.forks, hive.fork_url
+        other = {"full_name": "carol/toy-again", "repo_id": 4999, "login": "carol", "id": 301, "type": "User"}
+        with mock.patch.object(self.w.api, "forks", side_effect=lambda repo: [other, *(f for f in listed(repo) if f["id"] != 301)]), \
+                mock.patch.object(hive, "fork_url", side_effect=lambda api, name, local: str(self.dave.bare) if name == "carol/toy-again" else real_url(api, name, local)):
+            for answer, ends in ((hive.HiveError("gh api failed (HTTP 502)"), []), (None, [False])):
+                with mock.patch.object(self.w.api, "repository", side_effect=[answer]):
+                    self.assertEqual([end["fault"] for end in self.w.plan().get("duty_ends", [])], ends, answer)
+
     def test_a_duty_the_hive_finds_over_a_day_late_costs_nothing_and_the_step_that_writes_holds_it(self):
         duty = self.held(self.carol, "2026-11-10T12:00:00Z")  # until two, and the grace: over at three, two days ago
         made = self.w.plan()
