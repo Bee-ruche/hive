@@ -324,7 +324,7 @@ demandent rien »):
   ("Checks are waited for in the turn").
 - **The bee's first task** (section 7, step 5): its ask is dealt at the next run, its candidate judged at the run
   after its push; half an hour to an hour and a half in all, and each of the bee's two waits 90 minutes at most in its
-  own session, which looks every five minutes by itself.
+  own session, which looks by itself each time the hive has run, at least every five minutes.
 - **The controller** (section 11): one tick every `pace_minutes` (its config), at the minutes of the scheduler's
   entry the person installed (`crontab -l` shows them, `controller.sh show` the last ticks): with a pace of 20, three
   ticks an hour, at minutes `controller.sh set` chose between the project's runs (where it could not read them, from
@@ -1585,8 +1585,8 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    push judges, in the judge's time (`judge.timeout_seconds` at most). Say it in two lines with this project's
    figures: in all, most often half an hour to an hour and a half, nearly all of it waiting, and each of its two waits
    up to 90 minutes in the bee's session, which then says so and gives its ask back. Say what they see meanwhile: the bee's session says each step
-   (its ask pushed, the task dealt, the candidate pushed, the verdict), and looks again every five minutes by itself:
-   nothing to type there; this session shows nothing of it, and the run's page on GitHub
+   (its ask pushed, the task dealt, the candidate pushed, the verdict), and looks again by itself each time the hive
+   has run, at least every five minutes: nothing to type there; this session shows nothing of it, and the run's page on GitHub
    (`https://github.com/<PROJECT>/actions`) shows each run. And when to come back here: once the bee's session ends,
    with its last lines pasted here, or at the time you name ("Every wait, one rule").
 

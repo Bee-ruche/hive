@@ -8,7 +8,8 @@
 # clone, then here with git. The hive cannot tell the commits apart from pushed ones.
 #
 #   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--tier <1-3>] [--wait]   (check, clone if none, refresh,
-#                                                                  setup, next, which alone takes the tier; --wait: five minutes first)
+#                                                                  setup, next, which alone takes the tier; --wait: once the hive has
+#                                                                  run, or after five minutes)
 #   local.sh do      (the words of one of these commands, after local.sh, read from hive-do.txt in the session's folder)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
@@ -102,6 +103,9 @@ ASK_BYTES=4096              # an ask's, a release's, a duty's bundle, at most
 CANDIDATE_BYTES=268435456   # a candidate's bundle, at most (hive.py CHANGED_BYTES_MOST)
 PROJECT_COMMITS=500         # how far back from the project's tip a candidate's base may lie (hive.py PROJECT_COMMITS)
 WAIT_MINUTES=90             # the longest wait of « One task now » (the guide's bound): next says what an ask may bring within it (--within)
+GO_WAIT_SECONDS=300         # the longest wait between two looks of « One task now »: go --wait (go_wait)
+GO_LOOK_EVERY=20            # how often it asks meanwhile whether the project's state moved, in seconds
+GO_LOOK_SECONDS=15          # how long one such question may take, at most
 EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Read-only in the sandbox: what is run or obeyed on the host (the sandbox's own folder, the CI's, coding tools' and
 # agents' settings and instructions, an editor's tasks, direnv's file) and the hive's files.
@@ -437,6 +441,99 @@ fi
 [ -z "$TRUSTED_GIVEN" ] || [ "$TRUSTED_GIVEN" = "$PROJECT" ] \
   || die "--trusted: the project the user's own line names, owner/name, exactly as --project gives it ($PROJECT)"
 
+# What curl and gh run with: none of the caller's proxies, certificate places or debug logs, through which a token
+# could be seen or its answer changed.
+NET_OWN=(env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy
+  -u CURL_CA_BUNDLE -u CURL_HOME -u SSL_CERT_FILE -u SSL_CERT_DIR -u SSLKEYLOGFILE -u OPENSSL_CONF -u GH_DEBUG -u DEBUG -u GH_HOST
+  -u GH_ENTERPRISE_TOKEN)
+git_ceiling() {  # <the folder git is asked from>: the ceiling git is given for it, printed: the folder above, as it
+  # resolves and in the form git takes. 1 if that folder cannot be read; 2 if its path holds the character that parts
+  # git's list of ceilings (« : », on Windows « ; »): read as two folders, it would stop nothing
+  local above
+  above=$(cd -P "$1/.." && pwd -P) && above=$(host_path "$above") && [ -n "$above" ] || return 1
+  case "$SYSTEM:$above" in windows:*';'*) return 2 ;; windows:*) ;; *:*:*) return 2 ;; esac
+  printf '%s' "$above"
+}
+
+# The wait of go --wait: the five minutes between two looks of « One task now », cut short as soon as the hive has run,
+# so that a bee does not sleep on a task or a verdict that is there. Every run writes the project's branch hive-state (its
+# deals as it starts, its verdicts as it ends): the branch's commit alone tells it.
+# The look runs on this machine's own git, as store_fetch asks the same public address, and not in the tool's container:
+# it asks for one line, unpacks nothing and runs nothing of the project's, where a container would need the gate and the
+# project's lock, which « status » takes meanwhile. (hive.py has the same wait, hive wait, for a worker with no launcher:
+# this machine need have no Python to run it.) No credential: none of the person's settings nor the system's, no helper, no
+# prompt, none of the environment's proxies (NET_OWN). The answer is held to a commit's forty digits and compared with the
+# commit this machine holds: never printed, nor used otherwise.
+GO_DIR="" GO_LOOK="" GO_PAUSE=""  # the look's folder, its process group, the pause's sleep: stopped as the launcher leaves (go_left)
+state_tip() {  # <file>: the commit it gives the branch hive-state, on a line as git writes one (« <commit> <reference> », in
+  # packed-refs as in what ls-remote says); nothing where it gives none
+  local tip ref
+  head -c 65536 "$1" 2>/dev/null | tr -d '\r' | while read -r tip ref; do
+    [ "$ref" = refs/heads/hive-state ] || continue
+    if [[ $tip =~ $SHA_RE ]]; then printf '%s' "$tip"; fi
+    break
+  done
+}
+held_state() {  # the commit of the copy of the project's state this machine holds (take_state), nothing if there is none; read
+  # from git's own files, with no git run there: that copy is a container's work
+  local git="$HIVE/state/$OWNER/$NAME/.git" head="" tip=""
+  [ -f "$git/HEAD" ] && IFS= read -r head < "$git/HEAD"
+  [ "$head" = "ref: refs/heads/hive-state" ] || return 0
+  if [ -f "$git/refs/heads/hive-state" ]; then
+    IFS= read -r tip < "$git/refs/heads/hive-state"
+    if [[ $tip =~ $SHA_RE ]]; then printf '%s' "$tip"; fi
+  elif [ -f "$git/packed-refs" ]; then state_tip "$git/packed-refs"; fi
+}
+go_left() {  # nothing of the wait's left sleeping, running or lying there
+  [ -z "$GO_PAUSE" ] || kill "$GO_PAUSE" 2>/dev/null
+  # (The look's whole group: git's helper, git-remote-https, outlives a git that is killed.)
+  [ -z "$GO_LOOK" ] || kill -TERM -- "-$GO_LOOK" 2>/dev/null || kill "$GO_LOOK" 2>/dev/null
+  [ -z "$GO_DIR" ] || rm -rf "$GO_DIR"
+  GO_PAUSE="" GO_LOOK="" GO_DIR=""
+}
+go_pause() { sleep "$1" < /dev/null > /dev/null 2>&1 & GO_PAUSE=$!; wait "$GO_PAUSE"; GO_PAUSE=""; }
+go_look() {  # <seconds> <the ceiling git is given for GO_DIR>: the branch's commit now, as git says it, in GO_DIR/said, within
+  # that time (nothing there if it cannot be had)
+  # (No reader on a pipe: a helper that outlives git would hold it past the bound. Past it, git's helper has its group
+  # ended with it, and ends by itself on a line gone quiet where that misses it: lowSpeedTime.)
+  : > "$GO_DIR/said"
+  set -m  # (its own process group: go_left)
+  ( cd "$GO_DIR" && within "$1" /dev/null "${NET_OWN[@]}" GIT_CEILING_DIRECTORIES="$2" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+      GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never SSH_ASKPASS= "$GIT" -c core.askPass= -c credential.helper= -c credential.interactive=never \
+      -c protocol.ext.allow=never -c protocol.file.allow="$FILE_PROTOCOL" -c http.lowSpeedLimit=1 -c http.lowSpeedTime="$GO_LOOK_SECONDS" \
+      ls-remote "$GITHUB/$OWNER/$NAME" refs/heads/hive-state ) < /dev/null > "$GO_DIR/said" 2>/dev/null &
+  GO_LOOK=$!
+  set +m
+  wait "$GO_LOOK" 2>/dev/null
+  kill -TERM -- "-$GO_LOOK" 2>/dev/null
+  GO_LOOK=""
+}
+go_wait() {  # GO_WAIT_SECONDS at most, less once the project's state is no longer the one this machine holds. Compared with
+  # that one, and not with the state as the wait begins: a run that ended since the last refresh would be missed. (The
+  # first move after a push may be a run's that began before it: « go » then says to wait, and the next look waits again.)
+  # A look that fails, or an answer that is no commit, changes nothing: the wait goes on to its end.
+  local began=$SECONDS held above tip left ended="whether the project's state moved could not be seen"
+  trap go_left EXIT
+  held=$(held_state)
+  if [ -n "$held" ] && GO_DIR=$(mktemp -d "$HIVE/.ask.XXXXXX" 2>/dev/null) && above=$(git_ceiling "$GO_DIR"); then
+    # (More left than the whole wait: this machine's clock was set back meanwhile. The wait ends there.)
+    while left=$((GO_WAIT_SECONDS - (SECONDS - began))) && [ "$left" -gt 0 ] && [ "$left" -le "$GO_WAIT_SECONDS" ]; do
+      go_look "$((left < GO_LOOK_SECONDS ? left : GO_LOOK_SECONDS))" "$above"
+      tip=$(state_tip "$GO_DIR/said")
+      if [ -z "$tip" ]; then ended="whether the project's state moved could not be seen"
+      elif [ "$tip" = "$held" ]; then ended="the project's state did not move"
+      else ended="the project's state moved"; break; fi
+      left=$((GO_WAIT_SECONDS - (SECONDS - began)))
+      [ "$left" -le 0 ] || go_pause "$((left < GO_LOOK_EVERY ? left : GO_LOOK_EVERY))"
+    done
+  else
+    go_pause "$GO_WAIT_SECONDS"
+  fi
+  go_left
+  trap - EXIT
+  say "LOCAL waited $((SECONDS - began)) seconds: $ended"
+}
+
 # go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
 # "On a machine, through Docker"): check, then the clone made if there is no finished one (its index: local.sh clone),
 # refresh, setup and next, each run as this launcher runs it alone, its lines passed through, the login check's own
@@ -447,9 +544,9 @@ if [ "$COMMAND" = go ]; then
   # clone and setup).
   if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
   if [ -n "$TIER" ] && ! [[ $TIER =~ ^[123]$ ]]; then die "--tier: the hardest tier of task the bee takes, 1, 2 or 3, as it gives it to ready"; fi
-  # --wait: the five minutes between two looks of « One task now », waited here, so that a look is one command (the
-  # assistant needs no sleep of its own, which its owner would be asked to allow too).
-  if [ -n "$GO_WAIT" ]; then sleep 300; fi
+  # --wait: the five minutes at most between two looks of « One task now », waited here, so that a look is one command (the
+  # assistant needs no sleep of its own, which its owner would be asked to allow too): go_wait.
+  if [ -n "$GO_WAIT" ]; then go_wait; fi
   # Without --wait, go is a new task line's first step: the record of a task that ended in this session (ENDED, which
   # refuses another ask: ended_refused) is taken away. A start's own record stays.
   if [ -z "$GO_WAIT" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
@@ -486,20 +583,7 @@ if [ "$COMMAND" = go ]; then
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
 AGAIN="the owner connects their GitHub account again, as the worker's guide says (nothing to type in a terminal)"
-# What curl and gh run with: none of the caller's proxies, certificate places or debug logs, through which a token
-# could be seen or its answer changed.
-NET_OWN=(env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy -u NO_PROXY -u no_proxy
-  -u CURL_CA_BUNDLE -u CURL_HOME -u SSL_CERT_FILE -u SSL_CERT_DIR -u SSLKEYLOGFILE -u OPENSSL_CONF -u GH_DEBUG -u DEBUG -u GH_HOST
-  -u GH_ENTERPRISE_TOKEN)
 LOGIN_ASK="" LOGIN_ANSWER=""  # found_login's temporaries, removed whatever happens (and by leave, later)
-git_ceiling() {  # <the folder git is asked from>: the ceiling git is given for it, printed: the folder above, as it
-  # resolves and in the form git takes. 1 if that folder cannot be read; 2 if its path holds the character that parts
-  # git's list of ceilings (« : », on Windows « ; »): read as two folders, it would stop nothing
-  local above
-  above=$(cd -P "$1/.." && pwd -P) && above=$(host_path "$above") && [ -n "$above" ] || return 1
-  case "$SYSTEM:$above" in windows:*';'*) return 2 ;; windows:*) ;; *:*:*) return 2 ;; esac
-  printf '%s' "$above"
-}
 found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as (LOGIN_VIA git), else gh's (LOGIN_VIA gh)
   # git's own credential for github.com, as the push signs in, asking nothing: no terminal, no askpass, no window of
   # the credential manager's. Its token stays in this function's variables: never printed, written, or in an argument.

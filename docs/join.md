@@ -579,7 +579,8 @@ The limits of this way, today:
   `members.banned` holds those it bans), and yours is the `id` that `https://api.github.com/users/<your-login>` shows.
 - **Nothing may happen.** The hive must run between the ask and the deal, and again before the verdict. Where each
   run asks for the next ([hosting.md](hosting.md), "The next run, asked for by the run"), runs come at the project's
-  pace, which your assistant's estimate gives; where GitHub's schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
+  pace, which your assistant's estimate gives, or sooner after a push where its hive looks for one; where GitHub's
+  schedule alone starts them, hours apart ([hosting.md](hosting.md), "GitHub starts it when
   it can"). The hive's home page lists a project only while its runs come by themselves. Before it asks, your
   assistant tells you what an ask may bring within 90 minutes, when the next run is due, the tasks and places free,
   and how long the project's asks waited lately, typically and at worst (measured from its ledger); it asks nothing
@@ -588,7 +589,8 @@ The limits of this way, today:
   speaks again. Otherwise it waits up to 90 minutes each time, then stops and tells you:
   other members may be dealt first. If no task came, it takes the ask back; a candidate it pushed stays with the
   hive, which answers it at its next run.
-- **Waiting spends your quota**: your assistant looks at the hive's state every five minutes while it waits.
+- **Waiting spends your quota**: while it waits, your assistant looks at the hive's state each time it has run,
+  and at least every five minutes.
 - **Nobody has timed it.**
 
 ## The trusted line

@@ -78,10 +78,11 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
   macOS your assistant cannot tell. It would ask, and wait its 90 minutes for nothing. [join.md](join.md), "One task
   now, with your assistant", its list "The limits of this way, today", says how to check before you paste the line.
 - **The hive deals at its runs.** A project's runs come at its own pace where each run asks for the next one (your
-  assistant's estimate gives it), hours apart where GitHub's schedule alone starts them. The hive's home page lists
+  assistant's estimate gives it), or sooner after a push where its hive looks for one, and hours apart where GitHub's
+  schedule alone starts them. The hive's home page lists
   only projects whose runs come by themselves.
-- **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks every five
-  minutes. That waiting spends your quota, and the session must stay open.
+- **Your assistant waits up to 90 minutes each time,** for the task and then for the verdict. It looks each time
+  the hive has run, and at least every five minutes. That waiting spends your quota, and the session must stay open.
 - **Before it asks, it tells you what to expect:** a task likely within so many minutes, or no time it can give. When
   no task is known to come within those 90 minutes (every task held past them, or none left), it asks nothing and stops at
   once, and tells you when to paste the line again.
