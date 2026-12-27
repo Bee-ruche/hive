@@ -275,7 +275,7 @@ read as usual, and the others waiting, at no cost to anybody. A list longer than
 its 30 newest pages first (fewer once half the time is used), then on from where the last run stopped, and from the end
 of the list to its start again. `forks.json` keeps that place (the page, and the number of the last fork read there), so
 that forks made or deleted meanwhile, which move the others from page to page, let none go past unread: a fork older than
-those pages is listed once every few runs (at 1.2 seconds a page, 2 runs for 20 000 forks and 5 for 40 000). The fork a
+those pages is listed once every few runs (at 1.2 seconds a page, 2 or 3 runs for 20 000 forks and 5 or 6 for 40 000). The fork a
 live deal or duty was dealt in is read whatever the
 list holds: GitHub is asked about it by its number when the list leaves it out, in an order drawn at each run, so that
 where one run cannot ask about them all (the bounds below), the next ones do; while GitHub has not answered about it,
@@ -305,8 +305,8 @@ compute it before the run, and adding forks to the list moves no other fork. Whi
 want of time, the accounts of a tier come in turn before that draw: first those none of whose forks took reading time
 lately, then the one that took some least lately (`forks.json` keeps when, for a week and 5000 accounts at most, and
 lets go of it all once a run had time for every fork it listed). An account that holds a live deal or duty has one turn
-more in its last hour, and one more once its time is up, before the others of its tier: a candidate pushed in time does
-not wait for all of theirs. When
+more in its last hour, and one more once its time is up, before the others of its tier (but where its fork was last found
+slow, failing or too long to read): a candidate pushed in time does not wait for all of theirs. When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other
 accounts' at least), those left wait for the next run, at no cost to their members. An account the hive has not asked
@@ -1389,9 +1389,9 @@ The hive's files there:
   branch than its task's ruling branch; a duty marker or a proposal anywhere but at its place, an ask for a duty that
   was used, and a duty's release or a proposal once read). A guardian's ruling at its branch is not listed there: it is read at each
   run until the ledger holds its answer. Only what is still at a tip of that fork is kept: what one fork pushes
-  never costs another its entries. A fork that GitHub's list, cut short, leaves out keeps its own for a week, and a
-  run takes up 100 000 commits at most: the forks left out longest go first, and one that is still there is then read
-  again.
+  costs another its entries only past the bound of the whole. A fork that GitHub's list, cut short, leaves out keeps its
+  own for a week, and a run takes up 100 000 commits at most: the forks left out longest go first, then those that hold
+  most, and one that is still there is then read again (or waits, where it holds more such branches than a fork may).
 - `accounts.json`: when each account that owns a fork was created, asked of GitHub once, kept while a fork of it is
   listed.
 - `forks.json`, once a run had something of it to remember: the forks found costly on their branches as they stood

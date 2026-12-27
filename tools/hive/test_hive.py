@@ -6510,7 +6510,7 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             number = next(number for number, login in logins.items() if login == order[-1])
             # (The holder was begun at 120, the six others at 100: by turns alone, three of these are read at 140, and three at 160.)
             for ends, first in (([195], (True, False)), ([200], (True, False)), ([201], (False, True)), ([175], (False, False)), ([135], (True, False)), ([120], (False, False)),
-                                ([500, 135], (True, False)), ([500, 100], (False, False)), ([], (False, False))):
+                                ([500, 135], (True, False)), ([100, 195], (True, False)), ([500, 100], (False, False)), ([], (False, False))):
                 state["begun"] = {other: at(100) for other in logins} | {number: at(120)}
                 read = [run(minutes, 0, ends={int(number): [at(end) for end in ends]})[0] for minutes in (140, 160)]
                 self.assertEqual([order_[0] == logins[number] for order_ in read], list(first), (ends, read))
