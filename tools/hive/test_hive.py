@@ -8478,8 +8478,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"THEN: stop here\. The hive ends the deal at its next run, then deals you nothing for [0-9]+ hour\(s\) at least "
     r"\(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive\.py next says until when\), as after a "
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
-    r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run \(about "
-    r"an hour\)\. Tell the user, and ask again only from a machine that runs it",
+    r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run\. "
+    r"Tell the user, and ask again only from a machine that runs it",
     r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run, then "
     r"deals you nothing for [0-9]+ hour\(s\) at least \(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last "
     r"acceptance: hive\.py next says until when\); this makes no task stuck\. Once that wait is over, the next run of this worker asks again "
@@ -29377,8 +29377,8 @@ class TestTheDutyCommand(Volunteer):
         self.assertEqual(self.fork_branch(hive.DUTY_BRANCH), asked, "nothing pushed")
         code, text = self.duty("--release", "cannot_run")
         given = self.fork_branch(hive.DUTY_BRANCH)
-        self.assertEqual((code, self.spoken(text)), (0, [f"RELEASED {given}", "THEN: stop here. The hive ends the duty at its next run (about an "
-                                                         "hour), then deals you no duty for 2 hour(s) from then, the first wait (longer only if a "
+        self.assertEqual((code, self.spoken(text)), (0, [f"RELEASED {given}", "THEN: stop here. The hive ends the duty at its next run"
+                                                         ", then deals you no duty for 2 hour(s) from then, the first wait (longer only if a "
                                                          "wait of an earlier duty of yours ends later)"]), self.err)
         self.assertEqual(self.message(given), f"Hive duty release: cut ({NOW})\n\nHive-Action: release\nHive-Member: alice\nHive-Role: cut\n"
                                               f"Hive-Deal: {NOW}\nHive-Because: cannot_run\n")

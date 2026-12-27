@@ -24205,8 +24205,8 @@ def cmd_release(args):
         print("THEN: stop here, and ask for no task: this machine cannot run the project's sandbox. The hive ends the deal at its next "
               "run. Tell the user, and ask again only from a machine that runs it")
     elif args.because == "assistant_refused":
-        print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run (about an "
-              f"hour), {waits}; this makes no task stuck. Once that wait is over, "
+        print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run"
+              f", {waits}; this makes no task stuck. Once that wait is over, "
               "the next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
         print(f"THEN: stop here. The hive ends the deal at its next run, {waits}"
