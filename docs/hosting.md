@@ -1268,12 +1268,15 @@ The second:
      alone: the hive pushes to `hive-state` at every run, which is no news;
    - **two runs start 120 seconds apart at least**, whoever pushes and however often: any account may push to its own
      fork each second, and gets one run every two minutes at most;
-   - **half of the hour's questions stay free.** GitHub answers a repository's runs so many questions an hour (1,000),
+   - **half of the hour's questions stay free.** GitHub answers a repository's runs so many questions an hour (1,000 by
+     its documentation; 5,000 in the job that asked it, below),
      and a run asks some thirty. With less than half of them left (`rate_limit`, a question that is free), or when
      GitHub does not say, a push waits for
      `next_minutes`, as before, and the log says so;
    - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
-     answered. A run whose start could not be read looks at nothing.
+     answered. A run whose start could not be read looks at nothing;
+   - a job's token that holds `actions: write` alone may ask all three questions (tried in a job of `Bee-ruche/hive` on
+     27 December 2026, of that repository and of another public one).
 3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
    schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
    counts for nothing), and asks for nothing if a run other than its own, on the same
@@ -1678,10 +1681,6 @@ on GitHub yet.
 
 - **The next run, asked for by the run, on GitHub** (written 2 December 2026; its step ran in the tests only, with
   bash and stand-ins for `gh` and `sleep`):
-  - that the job's token, which holds `actions: write` alone, may ask the wait's questions (the GraphQL one, the
-    repository's `activity`, `rate_limit`; written 27 December 2026; the first two were asked with a person's token, and
-    `activity` with none, on public projects): if GitHub refuses one, a push waits for `next_minutes`, and a warning in
-    each run's log says so;
   - that a `workflow_dispatch` made with the run's own token starts a run, as GitHub's documentation says, also from a
     called workflow's job, and with `actions: write` alone (no `contents: read`);
   - that the job's first step (added 2 December 2026), GitHub's compare API on the public `Bee-ruche/hive` with that
