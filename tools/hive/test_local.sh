@@ -2185,9 +2185,9 @@ for case in "no copy" "a copy on another branch" "a copy whose commit is none"; 
   check "go --wait, $case of the project's state here: the five minutes whole, nothing asked" eval \
     '{ [ "$case" = "no copy" ] || waited "$UNSEEN"; } && printf "%s\n" "$OUT" | head -n 1 | grep -qx "$LOOKED $UNSEEN" && [ "$(looks)" = 0 ] && [ "$(grep -c "^sleep 300$" "$STUB_DIR/calls")" = 1 ]'
 done
-# The launcher stopped (TERM, or INT as a Ctrl-C) while it waits: in the pause between two looks, in a look, and in the wait of a machine
-# that holds no state. Every sleep it started (their numbers kept by a stand-in: its pauses, the look's watchdog), git and
-# what git started, gone with it, and the look's folder.
+# The launcher stopped (TERM, or INT as a Ctrl-C) while it waits: in the pause between two looks, in a look, and in the
+# wait of a machine that holds no state. Every sleep it started (their numbers kept by a stand-in: its pauses, the look's
+# watchdog), git and what git started, gone with it, and the look's folder.
 mkdir -p "$T/napbin"
 printf '#!/bin/bash\necho "$$ $*" >> "%s"\nexec /bin/sleep "$@"\n' "$T/naps" > "$T/napbin/sleep"
 chmod +x "$T/napbin/sleep"
@@ -2195,10 +2195,9 @@ stopped_waiting() {  # <the signal> <the file that says the moment came> <what i
   local signal="$1" file="$2" said="$3" pid i p
   shift 3
   rm -f "$T/naps" "$T/in-look"; : > "$STUB_DIR/calls"
-  set -m  # (a job of its own: a shell with none starts it deaf to INT)
-  (cd "$T/desk" && exec env PATH="$T/napbin:$BASE_PATH" "$@" bash "$LAUNCHER" "${WAITED[@]}" < /dev/null > "$T/out" 2> "$T/err") &
+  # (--default-signal: a job of a shell with no job control starts deaf to INT, as these tests do where they are one)
+  (cd "$T/desk" && exec env --default-signal=INT PATH="$T/napbin:$BASE_PATH" "$@" bash "$LAUNCHER" "${WAITED[@]}" < /dev/null > "$T/out" 2> "$T/err") &
   pid=$!
-  set +m
   for i in $(seq 300); do grep -q "$said" "$file" 2>/dev/null && break; sleep 0.1; done
   grep -q "$said" "$file" 2>/dev/null || { kill -9 "$pid"; wait "$pid"; return 1; }
   sleep 0.3

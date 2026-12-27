@@ -10538,6 +10538,7 @@ class TestVolunteerSide(Volunteer):
                                 ("start", "--project", "Bee-ruche/toy", "--task", "toy-0001", "--deal", dealt),
                                 ("submit", "--project", "Bee-ruche/toy", "--task", "toy-0001", "--deal", dealt)):
                     self.one_line(self.run_cli(*command, "--login", "alice"), hive.ONLY_ON_LINUX)
+                self.one_line(self.run_cli("wait", "--project", "Bee-ruche/toy", "--state", self.state_root), hive.ONLY_ON_LINUX)
         self.assertEqual((self.work_tree(), self.fork_branches()), (before, ["refs/heads/main"]))
         self.assertNotIn("\x1b", self.err, "what a line quotes of the command line is made plain")
         self.assertEqual(sh("git", "remote", cwd=self.alice.work).stdout.split(), ["origin"], "setup without a login added nothing to the clone")
