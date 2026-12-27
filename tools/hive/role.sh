@@ -131,7 +131,7 @@ kind="$(grep -a -m 1 '^ai_kind=' "$conf" | tr -d '\r' | cut -d= -f2-)"
 case "${kind:=claude}" in
   claude) ;;
   codex)
-    [ "$role" != cutter ] || cannot "the cutter runs its own commands, which Codex cannot be held to: it runs with Claude Code alone"
+    [ "$role" != cutter ] && [ "$role:$as" != probe:cutter ] || cannot "the cutter runs its own commands, which Codex cannot be held to: it runs with Claude Code alone"
     # (the one door, controller-tick.sh's word: shut, no role runs under Codex, by hand either)
     grep -q '^CODEX_OFFERED=yes ' "$hive_dir/tools/hive/controller-tick.sh" 2> /dev/null || cannot "the config's ai_kind: codex is not offered yet"
     . "$hive_dir/tools/hive/codex-role.sh" 2> /dev/null && declare -F codex_args > /dev/null && [ -f "$hive_dir/tools/hive/codex-models.json" ] \
@@ -529,7 +529,7 @@ said="$work/said"
 # pin reader)
 if [ "$kind" = codex ] && [ -z "$decided" ]; then
   codex_args "$hive_dir/tools/hive/codex-models.json"
-  { printf '%s\n\n' "$prompt" && codex_input "$mark" "$work/read" && printf '\nNow your answer: the one object of JSON, on one line.\n'; } > "$work/asked" \
+  { printf '%s\n\n' "$prompt" && { [ "$role" = probe ] || { codex_input "$mark" "$work/read" && printf '\nNow your answer: the one object of JSON, on one line.\n'; }; }; } > "$work/asked" \
     || cannot "the role's files could not be put on its input"
   asked_bytes="$(wc -c < "$work/asked" | tr -d ' ')" unread=""
   if [ "$asked_bytes" -gt "$CODEX_INPUT_BYTES" ]; then unread="is $asked_bytes bytes, more than a role is given under Codex ($CODEX_INPUT_BYTES)"

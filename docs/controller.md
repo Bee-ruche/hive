@@ -981,6 +981,8 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
   loosen the two above.
 - A turn that did not end well (a quota that ran out) is the AI's failure: `WAIT role` under the controller, as with Claude
   Code.
+- The question that shows whether the AI works (`role.sh probe`, "The session in plain code") goes the same way, behind the
+  same bars, with nothing else on the input.
 - Only a version whose tools were read runs, on the system they were read on (`CODEX_PROVEN`): any other, a Codex that
   updated itself above all, is waited for, and fails no item ("The session in plain code"). The person is told which version
   it is, and the command that reads it.

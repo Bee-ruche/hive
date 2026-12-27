@@ -42825,6 +42825,24 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual((code, self.asked()), (11, False), told)
         self.assertIn("iconv is not on this PATH", self.errors())
 
+    def test_the_probe_is_the_fixed_question_alone(self):
+        """role.sh probe under Codex: the readers' command, model and bars, the question alone on its input; a tool called is no answer."""
+        ask = ("probe", "--project", self.P, "--as")
+        for role in ("reviewer", "pin-reader"):
+            self.assertEqual(self.role("anything at all", *ask, role), (0, "ROLE probe answered"))
+            self.assertEqual((self.tmp / "input").read_bytes(), b"Answer with the one word: ready. Use no tool.\n\n")
+            asked = (self.tmp / "asked").read_text().splitlines()
+            self.assertEqual((asked[0], asked[asked.index("--model") + 1], "--ignore-user-config" in asked), ("exec", "gpt-6.3-astra", True))
+        self.assertEqual(self.role("", *ask, "reviewer"), (11, "WAIT role probe: no answer at all"))
+        self.assertEqual(self.role("quota out", *ask, "reviewer", more={"FAKE_END": '{"type":"turn.failed","error":{"message":"quota out"}}\n'})[0], 11)
+        called = '{"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"given","tool":"look"}}\n'
+        self.assertEqual(self.role("ready", *ask, "reviewer", more={"FAKE_EVENTS": called}), (2, "CANNOT role probe: its AI called a tool, and under Codex it has none"))
+        code, said = self.role("ready", *ask, "reviewer", more={"FAKE_VERSION": "codex-cli 0.180.0"})
+        self.assertEqual((code, self.asked()), (11, False), said)
+        code, said = self.role("ready", *ask, "cutter")
+        self.assertEqual((code, self.asked()), (2, False), said)
+        self.assertEqual(self.errors(), "")
+
     def test_a_file_that_cannot_be_read_is_no_shorter_input(self):
         folder = self.tmp / "read"
         folder.mkdir()
