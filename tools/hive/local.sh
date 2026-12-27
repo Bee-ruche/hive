@@ -128,7 +128,15 @@ die_word() {  # <why> <the word it speaks of>: a stop over a word of the project
   exit 2
 }
 say() { printf '%s\n' "$*"; }
-lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+lower() { local low_; lowered low_ "$1"; printf '%s' "$low_"; }
+lowered() {  # <variable> <text>: the text in lower case (A to Z alone, as tr 'A-Z' 'a-z'), set in the variable: bash alone, no
+  # program and no shell of its own started, each of which costs a volunteer on Windows a tenth of a second or so
+  local LC_ALL=C text_="$2" upper_=ABCDEFGHIJKLMNOPQRSTUVWXYZ folded_=abcdefghijklmnopqrstuvwxyz i_
+  if [[ $text_ == *[ABCDEFGHIJKLMNOPQRSTUVWXYZ]* ]]; then
+    for ((i_ = 0; i_ < 26; i_++)); do text_="${text_//${upper_:i_:1}/${folded_:i_:1}}"; done
+  fi
+  printf -v "$1" '%s' "$text_"
+}
 # (hive.py's hive_address, in bash: every script that names the hive reads tools/hive/address beside it with these lines;
 # tools/hive/test_hive.py, TestACopyOfTheHive, holds each copy to the others and to hive.py's)
 # BEGIN address
@@ -164,16 +172,18 @@ case "$PATH" in
   ""|:*|*:|*::*) die "the PATH holds an empty entry (it begins or ends with a colon, or holds two in a row), which the shell reads as the folder it runs in: this launcher runs git and docker only from places named from the root. Take that colon out of the PATH, then run the command again" ;;
 esac
 set -f; old_ifs="$IFS"; IFS=: read -r -a early_path <<< "$PATH"; IFS="$old_ifs"; set +f
-for entry in ${early_path[@]+"${early_path[@]}"}; do
+# (Each entry resolved by a cd in one shell of their own, not a shell for each; its stop is the launcher's.)
+( for entry in ${early_path[@]+"${early_path[@]}"}; do
   case "$entry" in /*) ;; *) die "the PATH holds a relative entry ('$entry'): this launcher runs git and docker only from places named from the root" ;; esac
   [ -d "$entry" ] || continue
-  resolved=$(cd -P "$entry" 2>/dev/null && pwd -P) || continue
+  cd -P "$entry" 2>/dev/null || continue
+  resolved="$PWD"
   if [ -n "$hive_real" ] && under_ci "$resolved" "$hive_real"; then die "the PATH holds a folder below $HOME/.hive ($entry): nothing kept there is run on this machine"; fi
   # Nor in the session's folder, where a project's or an agent's files may lie: a program there named curl, gh or git
   # would be given the token or run in their place. (The rest of the PATH is this machine's, and trusted. A session in
   # the home folder itself, which only refresh and needs take, keeps the user's own folders of programs.)
   if [ "$here_real" != "$home_real" ] && under_ci "$resolved" "$here_real"; then die "the PATH holds a folder in this session's folder ($entry): nothing there is run by this launcher. Start the assistant in a folder of its own, out of the PATH"; fi
-done
+done ) || exit 2
 
 case "$(uname -s 2>/dev/null)" in
   MINGW*|MSYS*|CYGWIN*) SYSTEM=windows ;;
@@ -200,17 +210,25 @@ case "${DOCKER_HOST:-}" in
   *) die "DOCKER_HOST names a daemon that is not this machine's own (only unix:// and npipe:// are taken): unset it, then run the command again" ;;
 esac
 
+HIVE_HOST=""  # ~/.hive, resolved, as Docker takes it (asked of cygpath once, below)
 host_path() {  # a place of this machine as Docker and git take it (C:/Users/… on Windows)
-  if [ "$SYSTEM" = windows ]; then cygpath -m "$1"; else printf '%s' "$1"; fi
+  # (Below ~/.hive, a place named by plain characters alone is that folder's name and the rest as it is: cygpath, a program,
+  # is asked of any other, one with a character Windows takes no file's name with, or a part that ends with a dot.)
+  if [ "$SYSTEM" != windows ]; then printf '%s' "$1"
+  elif [ -n "$HIVE_HOST" ] && [ "${1#"$HIVE_REAL"/}" != "$1" ] && [[ ${1#"$HIVE_REAL"} =~ $PLAIN_BELOW ]]; then printf '%s%s\n' "$HIVE_HOST" "${1#"$HIVE_REAL"}"
+  else cygpath -m "$1"; fi
 }
+PLAIN_BELOW='^(/[A-Za-z0-9._+-]*[A-Za-z0-9_+-])+$'
 
 same_place() {  # true if the two places are one (without case on Windows and macOS)
-  if [ "$SYSTEM" != linux ]; then [ "$(lower "$1")" = "$(lower "$2")" ]; else [ "$1" = "$2" ]; fi
+  local a="$1" b="$2"
+  if [ "$SYSTEM" != linux ]; then lowered a "$a"; lowered b "$b"; fi
+  [ "$a" = "$b" ]
 }
 
 same_or_below() {  # true if $1 is $2 or lies below it (without case on Windows and macOS); both resolved
   local a="$1" b="$2"
-  if [ "$SYSTEM" != linux ]; then a=$(lower "$a"); b=$(lower "$b"); fi
+  if [ "$SYSTEM" != linux ]; then lowered a "$a"; lowered b "$b"; fi
   [ "$a" = "$b" ] || case "$a" in "$b"/*) return 0 ;; *) return 1 ;; esac
 }
 
@@ -281,12 +299,59 @@ within_stop() {  # as the launcher leaves: each command within still runs, its w
   done
   rm -rf "$WITHIN_RUN"; WITHIN_RUN=""
 }
+# Side by side: checks that wait for nothing of one another's, each a job of its own (on Windows a docker command costs most
+# of a second to start, whatever it asks, and a fork a tenth of one: few of them, then, and side by side). Each runs in a
+# process group of its own, so that a stop ends it whole, whatever it started (beside_stop). Each one's end is waited for by
+# its name and its code tested, before anything that rests on it, in the order the verdicts would have one after the
+# other: one that no beside_end waits for would be a hole. What a job prints passes by the disk, which may be full: only an
+# answer that must hold something is read so, never one whose silence would let the command go on.
+STOP_SECONDS=5  # how long a job that is stopped is waited for, at most, before it is killed outright
+BESIDE=""       # « <name>:<process group> » of each job whose end was not waited for yet, a space on each side
+BESIDE_SAID=""  # what the last one waited for printed
+beside() {  # <name> <command…>: the command started as a job, what it prints kept in this run's folder
+  # (Its within, if it runs one, notes nothing there for within_stop: its group is stopped whole.)
+  local name="$1"
+  shift
+  BESIDE="${BESIDE:- }"  # (set before it starts: a stop right after finds it among the shell's jobs, beside_stop)
+  set -m  # (its own process group)
+  ( WITHIN_RUN=""; "$@" ) < /dev/null > "$WITHIN_RUN/.beside.$name" &
+  BESIDE="$BESIDE$name:$! "
+  set +m
+}
+beside_end() {  # <name>: that job's end waited for: its code, and what it printed in BESIDE_SAID (as docker_said gives it: no
+  # carriage return, nor the last line's end); 125 for a name no job runs under
+  local rest="${BESIDE#* $1:}" group code
+  BESIDE_SAID=""
+  [ "$rest" != "$BESIDE" ] || return 125
+  group="${rest%% *}"
+  wait "$group"
+  code=$?
+  BESIDE="${BESIDE/ $1:$group / }"
+  [ "$BESIDE" != " " ] || BESIDE=""
+  { IFS= read -r -d '' BESIDE_SAID < "$WITHIN_RUN/.beside.$1"; } 2>/dev/null
+  BESIDE_SAID="${BESIDE_SAID//$'\r'/}"
+  BESIDE_SAID="${BESIDE_SAID%$'\n'}"
+  return "$code"
+}
+beside_stop() {  # as the launcher leaves: each job that still runs stopped, its group whole, and waited for
+  local group running began=$SECONDS
+  [ -n "$BESIDE" ] || return 0
+  set +m
+  BESIDE="" PROBED=""
+  { running=$(jobs -rp)
+    for group in $running; do kill -TERM -- "-$group" || kill -TERM "$group"; done  # (no group's: a command within, or its watchdog)
+    while running=$(jobs -rp); [ -n "$running" ] && [ $((SECONDS - began)) -lt "$STOP_SECONDS" ]; do sleep 0.1; done
+    for group in $running; do kill -KILL -- "-$group" || kill -KILL "$group"; done
+    [ -n "$running" ] || wait; } 2>/dev/null  # (what they said, and bash's own words on a job ended by a signal)
+}
 DISK_PAST=""  # what a disk's watcher of within found (« <first> <then> » past its bound), a file of this run's own: disk_past
 disk_past() {  # DISK_PAST made, or emptied, before a command within watches the disk of
   if [ -z "$DISK_PAST" ]; then DISK_PAST=$(mktemp "$HIVE/.disk.XXXXXX") || die "no room under $HIVE"; else : > "$DISK_PAST" || die "no room under $HIVE"; fi
 }
 disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within could not read the room free on that disk
-  [ "$(head -c 6 "$DISK_PAST" 2>/dev/null)" != unread ] \
+  local first=""
+  { IFS= read -r first < "$DISK_PAST"; } 2>/dev/null
+  [ "$first" != unread ] \
     || die "the room free on $2 could not be read, so $1 was not run: nothing is run here that its bound on that disk does not hold. Tell the user"
 }
 
@@ -1078,7 +1143,7 @@ if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then d
 PROTOCOL="$HIVE/protocol"
 CLONE="$HIVE/work/$LOGIN/$FORK"
 STATE="$HIVE/state/$OWNER/$NAME"
-NEEDS="$HIVE/needs/$(lower "$OWNER")/$(lower "$NAME")"
+lowered NEEDS "$OWNER/$NAME"; NEEDS="$HIVE/needs/$NEEDS"
 SLOT="$HIVE/outbox/$OWNER/$NAME"
 STARTED="$HIVE/started/$OWNER/$NAME"
 STORE="$HIVE/push/$OWNER/$NAME.git"
@@ -1096,6 +1161,8 @@ PUSHED_NOW="" GATE_UP="" EMPTY_ON_EXIT="" COPY="" LOCKED="" FETCHER="" SANDBOXIN
 SAME="" ASIDE_LINES="" PUT_BACK_PENDING="" LEAVE_MODE=tip KEPT="" STAGE="" RECORD_COPY="" TIP=""
 SANDBOX_DISK="" DISK_FILE="" OUTPUT_OPEN="" OUTPUT_FENCE="" CLIENT_FILE="" CODE_FILE="" CUT_FILE=""  # (the sandbox's output and disk: close_output, disk_watch)
 BUILDER_LOCKED=""  # (the lock all projects share over their builder: builder_lock)
+STATUS_OUT=""  # (what status prints, kept until it is shown)
+PROBER="" PROBED="" RESOLVER=""  # (the probe's container, and the folder it reads while it runs beside the gate's checks: watch_clock_and_owner; the names' probe's: egress_up)
 DISK_WATCHER=""  # (the container Docker's disk is read through while a project's image is built: docker_free)
 WEIGHT_ANSWER=""  # (fork_weight's temporary, removed whatever happens)
 CLONER="" CLONING="" REFRESHER="" OPENER=""  # (the clone's container, the folder it clones into: local.sh clone; the state's container: take_state)
@@ -1112,7 +1179,11 @@ lock_aside() {
     mv "$1/${2##*/}" "$2" 2>/dev/null  # (a rename onto a folder moves into it: moved back out)
   fi
 }
-unlock() { [ "$(lock_line "$1/pid")" != "$$" ] || rm -rf "$1"; }  # (this run's lock alone: one another took over is left to it)
+unlock() {  # <lock>: removed, if it is this run's (one another took over is left to it)
+  local holder=""
+  { IFS= read -r holder < "$1/pid"; } 2>/dev/null
+  [ "$holder" != "$$" ] || rm -rf "$1"
+}
 leave() {
   # The tip's files named as an agent's instructions, put back for a command that then ended before they were set aside
   # again (a start that failed, a push that did not land, a stop), or what a command in the sandbox may have left: set
@@ -1127,8 +1198,9 @@ leave() {
   # (aside_now). On a miss, what is named as an agent's instructions is set aside all the same, the record of the start
   # goes (start_gone), the mark stays, and one line says so: the next hive or sandbox command lists the clone first and,
   # where a link that misses is still there, names it and stops (pending_aside), whether this line was read or not.
-  local unremoved="" listed passed
-  within_stop  # (first: what a stop interrupted under within, stopped while its numbers are this run's children's)
+  local unremoved="" listed passed gone=() files=()
+  beside_stop  # (first: what a stop interrupted, its own jobs, then what runs under within, stopped while their numbers are this run's children's)
+  within_stop
   [ -z "$SANDBOX_DOG" ] || stop_sandbox_dog
   [ -z "$SANDBOX_DISK" ] || stop_disk_watch
   if [ -n "$SANDBOXING" ]; then
@@ -1156,18 +1228,24 @@ leave() {
       fi
     fi
   fi
-  rm -f ${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"} ${KEPT:+"$KEPT"} ${RECORD_COPY:+"$RECORD_COPY"}  # (KEPT: a record half written when a stop came)
+  files=(${SAME:+"$SAME" "$SAME.want"} ${ASIDE_LINES:+"$ASIDE_LINES"} ${KEPT:+"$KEPT"} ${RECORD_COPY:+"$RECORD_COPY"})  # (KEPT: a record half written when a stop came)
+  [ ${#files[@]} -eq 0 ] || rm -f "${files[@]}"
   [ -z "$STAGE" ] || rm -rf "$STAGE"
   [ -z "$COPY" ] || rm -rf "$COPY"
   [ -z "$EMPTY_ON_EXIT" ] || empty_slot
-  [ -z "$GATE_UP" ] || "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
-  [ -z "$FETCHER" ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1
-  [ -z "$OPENER" ] || "$DOCKER" rm -f "$OPENER" >/dev/null 2>&1
-  [ -z "$REFRESHER" ] || "$DOCKER" rm -f "$REFRESHER" >/dev/null 2>&1
+  # This run's containers that may still be there, each by its own name, in one command.
+  [ -z "$GATE_UP" ] || gone+=("$EGRESS")
+  [ -z "$FETCHER" ] || gone+=("$FETCHER")
+  [ -z "$OPENER" ] || gone+=("$OPENER")
+  [ -z "$REFRESHER" ] || gone+=("$REFRESHER")
+  [ -z "$CLONER" ] || gone+=("$CLONER")
+  [ -z "$DISK_WATCHER" ] || gone+=("$DISK_WATCHER")
+  [ -z "$PROBER" ] || gone+=("$PROBER")
+  [ -z "$RESOLVER" ] || gone+=("$RESOLVER")
+  [ ${#gone[@]} -eq 0 ] || "$DOCKER" rm -f "${gone[@]}" >/dev/null 2>&1
   # (A clone stopped as it was made: its container removed, then the folder it cloned into, once Docker lists that
   # container no more; one Docker does not say is gone leaves the folder, which the next clone names.)
   if [ -n "$CLONER" ]; then
-    "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1
     listed=$(docker_said ps -aq --no-trunc --filter "name=^/$CLONER\$") && [ -z "$listed" ] || CLONING=""
   fi
   [ -z "$CLONING" ] || rm -rf "$CLONING"
@@ -1175,41 +1253,43 @@ leave() {
   [ -z "$SAID" ] || rm -f "$SAID"
   [ -z "$LOCKED" ] || unlock "$LOCK"
   [ -z "$BUILDER_LOCKED" ] || unlock "$BUILDER_LOCK"
-  rm -f ${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"} ${WEIGHT_ANSWER:+"$WEIGHT_ANSWER"}
-  [ -z "$DISK_WATCHER" ] || "$DOCKER" rm -f "$DISK_WATCHER" >/dev/null 2>&1
-  rm -rf ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"}
+  files=(${BUILD_FILE:+"$BUILD_FILE"} ${BUILD_OUT:+"$BUILD_OUT"} ${BUILD_KEPT:+"$BUILD_KEPT"} ${DISK_PAST:+"$DISK_PAST"} ${WEIGHT_ANSWER:+"$WEIGHT_ANSWER"} ${STATUS_OUT:+"$STATUS_OUT"}
+    ${LOGIN_ASK:+"$LOGIN_ASK"} ${LOGIN_ANSWER:+"$LOGIN_ANSWER"})
+  [ ${#files[@]} -eq 0 ] || rm -rf "${files[@]}"
 }
 trap leave EXIT
 
 # ---------------------------------------------------------------------------------------------------------------
 # This machine: its places, where the session stands, its programs, Docker, the clock, the image.
 
-mkdir -p "$HIVE" || die "no room under $HIVE"
 # (The store and the copies of hand-overs: the owner's alone, but for the one copy opened to its check, open_to_others.)
 [ ! -L "$HIVE/push" ] || die "$HIVE/push is a link: the launcher's store is a folder of its own"
 mkdir -p "$HIVE/push" && chmod 700 "$HIVE/push" || die "no room under $HIVE"
 HIVE_REAL=$(cd -P "$HIVE" && pwd -P) || die "$HIVE cannot be read"
 # Docker reads each mount's words as fields separated by commas: every place this launcher shows a container lies below
 # ~/.hive, whose path must then hold no comma, no double quote and no line's end.
-case "$(host_path "$HIVE_REAL")" in
-  *,*|*'"'*|*$'\n'*|*$'\r'*) die "the path of $HIVE ($(host_path "$HIVE_REAL")) holds a comma, a double quote or a line's end, which Docker does not take in the places this launcher shows its containers: run the launcher from a home folder whose path holds none of them (a home folder of its own, as for a second GitHub login, docs/local.md)" ;;
+HIVE_HOST=$(host_path "$HIVE_REAL") || HIVE_HOST=""
+case "$HIVE_HOST" in
+  *,*|*'"'*|*$'\n'*|*$'\r'*) die "the path of $HIVE ($HIVE_HOST) holds a comma, a double quote or a line's end, which Docker does not take in the places this launcher shows its containers: run the launcher from a home folder whose path holds none of them (a home folder of its own, as for a second GitHub login, docs/local.md)" ;;
 esac
 # A launcher killed before it left kept its temporaries: those older than a day go (files of their names, and the
 # folders of a hand-over's copy, of a build's context and of a lock being taken, this one named +<name>.XXXXXX, as no
 # login nor repository is, so that a project's own lock, whatever its name, is never one of them; never a link; a
 # launcher running now has younger ones).
-find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
-  -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' -o -name '.weight.*' -o -name '.user.*' \) -mtime +0 -exec rm -f {} + 2>/dev/null
-find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
-[ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} + 2>/dev/null
-[ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} + 2>/dev/null
-# (And the folders of the commands within runs, and those git was asked its credential from: found_login, git_token.)
-find "$HIVE_REAL" -maxdepth 1 -type d \( -name '.within.*' -o -name '.ask.*' \) -mtime +0 -exec rm -rf {} + 2>/dev/null
-# (And an older launcher's found_login's, in the temporary folder: GitHub's answer about the account, and the folder
-# git was asked from, older than a day; another account's there, if any, stays, as rm leaves it.)
-find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} + 2>/dev/null
-WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || WITHIN_RUN=""  # (within, within_stop)
-true
+old_removed() {
+  find "$HIVE_REAL" -maxdepth 1 -type f \( -name '.build.*' -o -name '.dockerfile.*' -o -name '.links.*' -o -name '.aside.*' -o -name '.same.*' \
+    -o -name '.out.*' -o -name '.needs.*' -o -name '.kept.*' -o -name '.record.*' -o -name '.token.*' -o -name '.disk.*' -o -name '.weight.*' -o -name '.user.*' \) -mtime +0 -exec rm -f {} +
+  find "$HIVE_REAL/push" -mindepth 1 -maxdepth 1 -type d \( -name '.copy.*' -o -name '.context.*' \) -mtime +0 -exec rm -rf {} +
+  [ ! -d "$HIVE_REAL/locks" ] || find "$HIVE_REAL/locks" -mindepth 1 -maxdepth 2 -type d -name '+*' -mtime +0 -exec rm -rf {} +
+  [ ! -d "$HIVE_REAL/docker-config" ] || find "$HIVE_REAL/docker-config" -maxdepth 1 -type f -name '.config.*' -mtime +0 -exec rm -f {} +
+  # (And the folders of the commands within runs, and those git was asked its credential from: found_login, git_token.)
+  find "$HIVE_REAL" -maxdepth 1 -type d \( -name '.within.*' -o -name '.ask.*' \) -mtime +0 -exec rm -rf {} +
+  # (And an older launcher's found_login's, in the temporary folder: GitHub's answer about the account, and the folder
+  # git was asked from, older than a day; another account's there, if any, stays, as rm leaves it.)
+  find "${TMPDIR:-/tmp}/" -maxdepth 1 \( \( -type d -name 'hive-ask.*' \) -o \( -type f -name 'hive-user.*' \) \) -mtime +0 -exec rm -rf {} +
+}
+WITHIN_RUN=$(mktemp -d "$HIVE/.within.XXXXXX" 2>/dev/null) || die "no room under $HIVE"  # (within, within_stop, beside)
+beside old old_removed 2>/dev/null  # (while this machine is looked at; waited for before Docker's first answer is read)
 
 placed() {  # <place> <the place it must resolve to> <what it is>: prints the place resolved (no link on the way, nor at its end)
   local place="$1" real
@@ -1261,9 +1341,9 @@ if [ "$SYSTEM" = linux ]; then
     [ -z "$unread" ] || die "the protocol's tools ($PROTOCOL_TOOLS) are not readable by the containers that run as another user, and could not be made so: chmod -R go-w,a+rX that folder, then run the command again"
   fi
 fi
-HERE=$(pwd -P)
-if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$CLONE"; fi
 if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != status ]; then
+  HERE=$(pwd -P)
+  if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$CLONE"; fi
   if same_or_below "$HERE" "$CLONE_REAL" || same_or_below "$CLONE_REAL" "$HERE"; then
     die "this session's folder ($HERE) is the clone, lies inside it or above it: start the assistant in a folder of its own (~/hive-desk), and run local.sh from there"
   fi
@@ -1286,12 +1366,13 @@ command -v "$DOCKER" >/dev/null 2>&1 || die "docker is not on this machine's PAT
 LOCK_SECONDS=$((BUILD_SECONDS + SANDBOX_SECONDS + 3600))
 mkdir -p "$HIVE/locks/$OWNER" || die "no room under $HIVE"
 take_lock() {
-  local aside
+  local aside holder=""
   aside=$(mktemp -d "$HIVE/locks/$OWNER/+$NAME.XXXXXX") || return 1
   printf '%s\n' "$$" > "$aside/pid" && date -u +%s > "$aside/since"
   mv "$aside" "$LOCK" 2>/dev/null
-  if [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && [ ! -e "$LOCK/$(basename "$aside")" ]; then return 0; fi
-  rm -rf "$LOCK/$(basename "$aside")" "$aside"
+  { IFS= read -r holder < "$LOCK/pid"; } 2>/dev/null
+  if [ "$holder" = "$$" ] && [ ! -e "$LOCK/${aside##*/}" ]; then return 0; fi
+  rm -rf "$LOCK/${aside##*/}" "$aside"
   return 1
 }
 tries=0
@@ -1363,22 +1444,32 @@ store_fetch() {  # <git fetch's words…>: a fetch into the store, git's own lin
   return "$code"
 }
 
-ostype=$("$DOCKER" info --format '{{.OSType}}' 2>/dev/null) || die "Docker does not answer: start Docker (Docker Desktop on Windows and macOS), then run the command again"
+# Three questions to Docker and one to git, side by side, each a reading that changes nothing; nothing is built or run
+# before the last of their verdicts.
+beside buildx exec "$DOCKER" buildx version 2>/dev/null
+DOCKERFILE_ID=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$PROTOCOL")" rev-parse --verify --quiet "HEAD:tools/hive/Dockerfile" 2>/dev/null) \
+  || DOCKERFILE_ID=""  # (said below, in its turn)
+IMAGE="hive-tool:$DOCKERFILE_ID"
+[ -z "$DOCKERFILE_ID" ] || beside image exec "$DOCKER" image inspect --format '{{.Os}}' "$IMAGE" 2>/dev/null
+endpoint=$("$DOCKER" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)  # (read below, in its turn)
+beside_end old  # (the old temporaries, removed meanwhile)
+# (The tool's image there, of Linux containers: Docker answers, and runs them. With no such word, Docker is asked for its
+# own; an image it does not hold is built below.)
+ostype="" HELD_IMAGE=""
+beside_end image && HELD_IMAGE=1 ostype="$BESIDE_SAID"
+[ "$ostype" = linux ] || ostype=$("$DOCKER" info --format '{{.OSType}}' 2>/dev/null) || die "Docker does not answer: start Docker (Docker Desktop on Windows and macOS), then run the command again"
 [ "$ostype" = linux ] || die "Docker runs $ostype containers here: switch it to Linux containers"
 # The daemon the current context of Docker's settings names: this machine's own, as DOCKER_HOST must be. (An older
 # docker with no contexts answers nothing: DOCKER_HOST alone names its daemon then.)
-endpoint=$("$DOCKER" context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)
 case "$endpoint" in
   ""|unix://*|npipe://*) ;;
   *) die "Docker's current context names a daemon that is not this machine's own (only unix:// and npipe:// are taken): switch to this machine's own context (docker context use default), then run the command again" ;;
 esac
 # Docker builds every image through its buildx component (BuildKit): a Docker without it fails at the first build, in
 # words of its own. (Ubuntu's docker.io package leaves it out.)
-"$DOCKER" buildx version >/dev/null 2>&1 \
+beside_end buildx \
   || die "Docker's buildx component is missing (docker buildx version does not answer), and Docker builds the hive's images through it: install it (Ubuntu's own Docker, docker.io: sudo apt install docker-buildx; Docker's own packages: sudo apt install docker-buildx-plugin; Docker Desktop holds it), then run the command again"
-DOCKERFILE_ID=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$PROTOCOL")" rev-parse --verify --quiet "HEAD:tools/hive/Dockerfile" 2>/dev/null) \
-  || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
-IMAGE="hive-tool:$DOCKERFILE_ID"
+[ -n "$DOCKERFILE_ID" ] || die "the protocol's commit holds no tools/hive/Dockerfile: take the protocol afresh"
 BUILD_OUT="" BUILD_KEPT=""  # the build's temporaries, removed as the launcher leaves, whatever happened
 BUILD_ENV=()  # what a build runs with beyond the caller's environment (a project's build: build_settings)
 BUILD_DISK=""  # a project's own build: the function that reads the room free on Docker's disk (docker_free)
@@ -1876,7 +1967,7 @@ proof_checker() {  # SANDBOX_IMAGE for a project whose judge is of the proof kin
     --builder default --load -t "$SANDBOX_IMAGE" "$(host_path "$CONTEXT_DIR/tools/judge/proof")"
   say "LOCAL proof-checker $HIVE_PIN"
 }
-if ! "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; then
+if [ -z "$HELD_IMAGE" ]; then
   # Built from the protocol's commit, never from its work tree, nor pulled from a registry (its bytes copied aside
   # first, so that the build runs in this shell, not in a pipe's subshell, and leaves nothing behind).
   BUILD_FILE=$(mktemp "$HIVE/.dockerfile.XXXXXX") || die "no room under $HIVE"
@@ -1898,19 +1989,29 @@ LIMITS=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges 
 PROTOCOL_MOUNT=(--mount "type=bind,source=$(host_path "$PROTOCOL_TOOLS"),target=/hive/protocol/tools/hive,readonly")
 
 probe() {  # the owner of a folder (resolved) as the containers see it, then Docker's clock, from a throwaway container
-  "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=probe -w /tmp --mount "type=bind,source=$(host_path "$1"),target=/probed,readonly" \
-    "$IMAGE" sh -c 'stat -c %u:%g /probed && date -u +%s'
+  # (PROBER, its name), then this machine's own clock, read as that container ends, whenever its answer is read. (Docker's
+  # own errors go to 3, the launcher's error stream: beside, the job's own drops bash's word on a program a stop ended.)
+  "$DOCKER" run "${LIMITS[@]}" --name "$PROBER" --network none --label hive.role=probe --label "hive.install=$INSTALL_TOKEN" -w /tmp \
+    --mount "type=bind,source=$(host_path "$1"),target=/probed,readonly" "$IMAGE" sh -c 'stat -c %u:%g /probed && date -u +%s' 2>&3 && date -u +%s
 }
 
 OWNER_IDS=""
 watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
-  local said
-  said=$(probe "$1") || die "Docker could not run the tool's image: run the command again; if it fails again, tell the user"
-  OWNER_IDS=$(printf '%s\n' "$said" | sed -n 1p)
-  local docker_now now
-  docker_now=$(printf '%s\n' "$said" | sed -n 2p)
-  now=$(date -u +%s)
-  [[ $OWNER_IDS =~ ^[0-9]+:[0-9]+$ ]] && [[ $docker_now =~ ^[0-9]+$ ]] || die "Docker's answer was not understood: run the command again"
+  local said code docker_now="" now=""
+  if [ -n "$PROBED" ] && [ "$PROBED" = "$1" ]; then  # (started beside the gate's checks, on this very folder: egress_up)
+    PROBED=""
+    beside_end probe
+    code=$? said="$BESIDE_SAID"
+  else
+    install_token
+    PROBER="hive-probe-$$-$RANDOM"
+    said=$(probe "$1" 3>&2)
+    code=$? said="${said//$'\r'/}"
+  fi
+  [ "$code" -eq 0 ] || die "Docker could not run the tool's image: run the command again; if it fails again, tell the user"
+  PROBER=""  # (ended well: --rm removed it)
+  { IFS= read -r OWNER_IDS; IFS= read -r docker_now; IFS= read -r now; } <<< "$said"
+  [[ $OWNER_IDS =~ ^[0-9]+:[0-9]+$ ]] && [[ $docker_now =~ ^[0-9]+$ ]] && [[ $now =~ ^[0-9]+$ ]] || die "Docker's answer was not understood: run the command again"
   local skew=$((now - docker_now))
   [ "$skew" -lt 0 ] && skew=$((-skew))
   [ "$skew" -le "$CLOCK_SKEW" ] || die "Docker's clock is $skew seconds away from this machine's: restart Docker Desktop, then run the command again"
@@ -1918,7 +2019,8 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 
 # ---------------------------------------------------------------------------------------------------------------
 # The gate: hive-inner has no route out; this run's gate, on it and on the default bridge, tunnels to github.com:443
-# alone (egress.py). Started for each command, waited for, and removed at its end.
+# alone (egress.py). Started for each command, waited for, and removed at its end. Nothing is sent through it, and no
+# container of the tool's sits on that network, before every check of egress_up has said its word.
 
 SWEPT=""
 alive() {  # <process number>: true if a process of that number runs, whoever's: kill -0 answers for this account's own;
@@ -1929,67 +2031,126 @@ alive() {  # <process number>: true if a process of that number runs, whoever's:
   case "$(env LC_ALL=C kill -0 "$1" 2>&1)" in *"not permitted"*) return 0 ;; esac
   ps -p "$1" >/dev/null 2>&1
 }
+# One line a container, as docker ps gives it: its networks, its id, its name, its ports, and the two labels by which a
+# launcher knows its own, as JSON (on that one line, whatever another's label holds).
+LISTED_AS='{{.Networks}}|{{.ID}}|{{.Names}}|{{.Ports}}|{{json (.Label "hive.role")}}|{{json (.Label "hive.install")}}'
 sweep_left() {  # the containers a launcher of this install left running as it was killed with no trap run (its process is
-  # gone), removed, once a run: its gate, its clone's, its state's, its watcher of Docker's disk and its
-  # opening of the clone, each held to its labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose launcher still runs, this
-  # project's or another's, this account's or another's (alive), is left; Docker that does not answer here leaves them
-  # all to the next run
-  local role ids id name pid
+  # gone), removed, once a run (egress_up has them from its own listing): dead_removed; Docker that does not answer here
+  # leaves them all to the next run
+  local listed
   install_token
   [ -z "$SWEPT" ] || return 0
   SWEPT=1
-  for role in egress clone refresh disk opened; do
-    ids=$(docker_said ps -aq --no-trunc --filter "name=^/hive-$role-[0-9]+-[0-9]+\$" --filter "label=hive.role=$role" \
-      --filter "label=hive.install=$INSTALL_TOKEN") || return 0
-    for id in $ids; do
-      [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
-      name=$(docker_said inspect --type container --format '{{.Name}}' "$id") || continue
-      [[ $name =~ ^/hive-$role-([0-9]+)-[0-9]+$ ]] || continue
-      pid="${BASH_REMATCH[1]}"
-      [ "$pid" != "$$" ] && ! alive "$pid" || continue
-      docker_said rm -f "$id" >/dev/null
+  listed=$(docker_said ps -a --no-trunc --filter "label=hive.install=$INSTALL_TOKEN" --format "$LISTED_AS") || return 0
+  dead_removed "$listed"
+}
+dead_removed() {  # <LISTED_AS lines>: of those containers, the ones a killed launcher of this install left, removed in one
+  # command: its gate, its clone's, its state's, its watcher of Docker's disk, its opening of the clone and its two
+  # probes, each held to its labels (its role, this install's token) and its name, hive-<role>-<pid>-<n>; one whose
+  # launcher still runs, this project's or another's, this account's or another's (alive), is left
+  local networks id name ports role install dead=()
+  while IFS='|' read -r networks id name ports role install; do
+    [ "$install" = "\"$INSTALL_TOKEN\"" ] && [[ $id =~ ^[0-9a-f]{64}$ ]] || continue
+    [[ $name =~ ^hive-(egress|clone|refresh|disk|opened|probe|dns)-([0-9]+)-[0-9]+$ ]] || continue
+    [ "$role" = "\"${BASH_REMATCH[1]}\"" ] && [ "${BASH_REMATCH[2]}" != "$$" ] && ! alive "${BASH_REMATCH[2]}" || continue
+    dead+=("$id")
+  done <<< "$1"
+  [ ${#dead[@]} -eq 0 ] || docker_said rm -f "${dead[@]}" >/dev/null
+}
+gate_run() {  # the gate, on the default bridge alone
+  "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
+    --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
+    "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT"
+}
+gate_listens() {  # the gate listens: asked of it until it does, twenty times at most
+  local tries=0
+  until "$DOCKER" exec "$EGRESS" python3 -I -c "import socket; socket.create_connection(('127.0.0.1', $EGRESS_PORT), 2)"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 20 ] || return 1
+    sleep 0.5
+  done
+}
+aliases_of() {  # <containers' ids…>: for each, on a line, its name, then those Docker's resolver answers for it on hive-inner
+  local id field on="{{range \$k, \$v := .NetworkSettings.Networks}}{{if eq \$k \"$INNER\"}}"
+  # All of them in one question. (DNSNames: Docker 25 and later. Where that question does not end well, asked of an older
+  # Docker or of a container gone meanwhile, each container is asked by itself, for the one, then for the other.)
+  "$DOCKER" inspect --type container -f "{{.Name}}${on}{{range \$v.Aliases}} {{.}}{{end}}{{range \$v.DNSNames}} {{.}}{{end}}{{end}}{{end}}" "$@" && return 0
+  for id in "$@"; do
+    for field in Aliases DNSNames; do
+      "$DOCKER" inspect --type container -f "{{.Name}}${on}{{range \$v.$field}} {{.}}{{end}}{{end}}{{end}}" "$id"
     done
   done
 }
-egress_up() {
-  if ! "$DOCKER" network inspect "$INNER" >/dev/null 2>&1; then
-    "$DOCKER" network create --internal "$INNER" >/dev/null 2>&1 || die "Docker could not make the network $INNER"
-  fi
-  [ "$("$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null)" = true ] \
-    || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
-  sweep_left
+egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop. With the folder the tool works in, the
+  # probe of its owner and of Docker's clock runs beside them, whose answer watch_clock_and_owner takes, for that very folder
+  # What waits for nothing of another's runs beside it. While the network is looked at: the gate's own start, on the
+  # default bridge alone, where it serves nobody, and the folder's probe, which has no network. Once that network is held to
+  # have no route out: the probe of its names. While the gate is put on it: the question whether the gate listens. Each
+  # verdict is read below, in one order whatever ended first; a stop ends them all, their containers removed by their
+  # names (leave).
+  local internal listed networks id name ports role install gate="" others=() names="" container aliases alias low
+  install_token
   GATE_UP=1
-  "$DOCKER" run -d --init --rm --name "$EGRESS" --label hive.role=egress --label "hive.install=$INSTALL_TOKEN" --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 \
-    --cpus 1 --memory 256m --memory-swap 256m --pull never --user 65534:65534 --network bridge -w /tmp "${PROTOCOL_MOUNT[@]}" \
-    "$IMAGE" python3 -I /hive/protocol/tools/hive/egress.py --listen 0.0.0.0 --port "$EGRESS_PORT" >/dev/null 2>&1 \
-    && "$DOCKER" network connect "$INNER" "$EGRESS" >/dev/null 2>&1 || die "Docker could not start the hive's gate ($EGRESS)"
-  [ -z "$("$DOCKER" port "$EGRESS" 2>/dev/null)" ] || die "the hive's gate has a port published on this machine: nothing is run through it"
-  # No container on the network answers to github.com: the gate's own resolver would find it before GitHub.
-  local names
-  names=$("$DOCKER" network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$INNER" 2>/dev/null) || die "Docker could not list the network $INNER"
-  local container aliases field
-  for container in $names; do
-    aliases=""
-    for field in Aliases DNSNames; do  # (DNSNames: Docker 25 and later)
-      aliases="$aliases $("$DOCKER" inspect -f "{{range \$k, \$v := .NetworkSettings.Networks}}{{if eq \$k \"$INNER\"}}{{join \$v.$field \" \"}}{{end}}{{end}}" "$container" 2>/dev/null)"
-    done
-    for alias in $container $aliases; do
-      case "$(lower "${alias%.}")" in
-        github.com|*.github.com) die "a container on the network $INNER answers to $alias: nothing is run there while it does (docker rm -f $container)" ;;
-      esac
-    done
-  done
-  # From the network, no name outside the machine resolves: a resolver that forwarded would be a way out.
-  if "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=dns -w /tmp "$IMAGE" sh -c 'getent hosts github.com || getent hosts example.com' >/dev/null 2>&1; then
-    die "a name outside this machine resolves from the network $INNER: Docker's resolver forwards there, and the gate would not be the only way out. Remove that network (docker network rm $INNER), then run the command again; if this line comes again, stop and tell the user: their Docker forwards names out of a network that has no route out (a newer Docker may not)"
+  beside gate gate_run 2>/dev/null
+  if [ $# -gt 0 ]; then PROBER="hive-probe-$$-$RANDOM"; beside probe probe "$1" 3>&2 2>/dev/null; PROBED="$1"; fi
+  beside network exec "$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null
+  if beside_end network; then internal="$BESIDE_SAID"
+  else
+    "$DOCKER" network create --internal "$INNER" >/dev/null 2>&1 || die "Docker could not make the network $INNER"
+    internal=$("$DOCKER" network inspect -f '{{.Internal}}' "$INNER" 2>/dev/null)
   fi
+  [ "$internal" = true ] || die "the network $INNER has a route out: remove it (docker network rm $INNER) and run the command again"
+  RESOLVER="hive-dns-$$-$RANDOM"
+  beside dns exec "$DOCKER" run "${LIMITS[@]}" --name "$RESOLVER" --network "$INNER" --label hive.role=dns --label "hive.install=$INSTALL_TOKEN" -w /tmp \
+    "$IMAGE" sh -c 'getent hosts github.com || getent hosts example.com' 2>/dev/null
+  beside_end gate || die "Docker could not start the hive's gate ($EGRESS)"
+  beside listens gate_listens 2>/dev/null
+  beside connect exec "$DOCKER" network connect "$INNER" "$EGRESS" 2>/dev/null
+  beside_end connect || die "Docker could not start the hive's gate ($EGRESS)"
+  # Every container there is, running or not, in one listing: the gate's own ports, those on the network, and what a killed
+  # launcher left. The gate must be in it, on that network, and with no port, published or not (the tool's image names none).
+  beside listing exec "$DOCKER" ps -a --no-trunc --format "$LISTED_AS" 2>/dev/null
+  beside_end listing || die "Docker could not list the network $INNER"
+  listed="$BESIDE_SAID"
+  while IFS='|' read -r networks id name ports role install; do
+    [[ $id =~ ^[0-9a-f]{64}$ ]] || die "Docker could not list the network $INNER"  # (a line that does not read as one: never passed over)
+    case ",$networks," in *",$INNER,"*) ;; *) continue ;; esac
+    case "$name" in
+      "$EGRESS")
+        gate=1
+        [ -z "$ports" ] || die "the hive's gate has a port published on this machine: nothing is run through it" ;;
+      "$RESOLVER") ;;
+      *) others+=("$id") names="$names${name//,/ }"$'\n' ;;
+    esac
+  done <<< "$listed"
+  [ -n "$gate" ] || die "the hive's gate does not answer: run the command again; if it fails again, tell the user"
+  # No container on the network answers to github.com: the gate's own resolver would find it before GitHub. (This run's own
+  # two were just made, with no name but theirs: only another's is asked for its other names, beside its own.)
+  if [ ${#others[@]} -gt 0 ]; then
+    # (What Docker printed is read, not its code: an older one refuses the second question, one gone meanwhile both.)
+    names="$names$(aliases_of "${others[@]}" 2>/dev/null)"
+    while read -r container aliases; do
+      container="${container#/}"
+      for alias in $container $aliases; do
+        lowered low "${alias%.}"
+        case "$low" in
+          github.com|*.github.com) die "a container on the network $INNER answers to $alias: nothing is run there while it does (docker rm -f $container)" ;;
+        esac
+      done
+    done <<< "${names//$'\r'/}"
+  fi
+  # (Gone before anything of this run writes where they may have been writing.)
+  if [ -z "$SWEPT" ]; then SWEPT=1; dead_removed "$listed"; fi
+  # From the network, no name outside the machine resolves: a resolver that forwarded would be a way out. (getent says 2 of
+  # a name it does not find; any other answer is a probe that did not run, and says nothing of that network.)
+  beside_end dns
+  case $? in
+    2) RESOLVER="" ;;  # (ended well: --rm removed it)
+    0) die "a name outside this machine resolves from the network $INNER: Docker's resolver forwards there, and the gate would not be the only way out. Remove that network (docker network rm $INNER), then run the command again; if this line comes again, stop and tell the user: their Docker forwards names out of a network that has no route out (a newer Docker may not)" ;;
+    *) die "Docker could not run the tool's image: run the command again; if it fails again, tell the user" ;;
+  esac
   # The gate listens before anything is sent through it.
-  local tries=0
-  until "$DOCKER" exec "$EGRESS" python3 -I -c "import socket; socket.create_connection(('127.0.0.1', $EGRESS_PORT), 2)" >/dev/null 2>&1; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 20 ] || die "the hive's gate does not answer: run the command again; if it fails again, tell the user"
-    sleep 0.5
-  done
+  beside_end listens || die "the hive's gate does not answer: run the command again; if it fails again, tell the user"
 }
 
 # The project's state, taken afresh from its own address, through the gate, into ~/.hive/state/<PROJECT> (refresh, status).
@@ -2028,7 +2189,7 @@ print(removed)'
 take_state() {
   local said code
   mkdir -p "$STATE" || die "no room under $HIVE"
-  egress_up
+  egress_up "$STATE"
   watch_clock_and_owner "$STATE"  # (with no network, reading an owner and a clock: the places are checked after it)
   STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
   # (Bounded in time, GIT_SECONDS, and on the disk that holds the state, as a command in the sandbox is on the clone's:
@@ -3029,13 +3190,15 @@ pending_aside() {  # a launcher killed with no trap run (a tool's time limit, on
 # and hive.install=<this launcher's token>, made once in ~/.hive/install-token (a project's Dockerfile may give its image
 # the first two, and so a container the user runs from it; never the third).
 INSTALL_TOKEN=""
-install_token() {  # INSTALL_TOKEN, read, or made once (16 random bytes, written aside and renamed into place)
+install_token() {  # INSTALL_TOKEN, read (once a run), or made once (16 random bytes, written aside and renamed into place)
   local file="$HIVE/install-token" written
+  [ -z "$INSTALL_TOKEN" ] || return 0
   if [ ! -f "$file" ] || [ -L "$file" ]; then
     written=$(mktemp "$HIVE/.token.XXXXXX") || die "no room under $HIVE"
     head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$written" && mv -f "$written" "$file" || { rm -f "$written"; die "no room under $HIVE"; }
   fi
-  INSTALL_TOKEN=$(head -c 64 "$file" | tr -d '\r\n')
+  { IFS= read -r -d '' -n 65 INSTALL_TOKEN < "$file"; } 2>/dev/null
+  INSTALL_TOKEN="${INSTALL_TOKEN//[$'\r\n']/}"
   [[ $INSTALL_TOKEN =~ ^[0-9a-f]{32}$ ]] || die "$file is not a token this launcher writes: remove it, then run the command again"
 }
 docker_said() {  # <docker's words…>: what Docker answers, within 30 seconds, carriage returns dropped; 1 if it does not
@@ -3286,7 +3449,6 @@ stop_disk_watch() {  # the watcher stopped, and waited for a few seconds at most
   wait "$SANDBOX_DISK" 2>/dev/null
   SANDBOX_DISK=""
 }
-STOP_SECONDS=5
 # What a command in the sandbox prints, on either stream, is the project's text, which the assistant reads: each line is
 # shown after « | », between « === OUTPUT … === » and « === END OF OUTPUT === », with no byte of control (a carriage
 # return, an escape, a NUL are taken out; a tab stays) and every byte beyond ASCII shown as « ? », a line longer than
@@ -3672,8 +3834,8 @@ case "$COMMAND" in
     say "LOCAL tool-image $IMAGE"
     say "LOCAL login $LOGIN"
     mkdir -p "$HIVE/work" || die "no room under $HIVE"
-    egress_up
     WORK=$(below_hive "$HIVE/work" "the clones' folder") || exit 2
+    egress_up "$WORK"
     watch_clock_and_owner "$WORK"
     said=$("$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=names --user 65534:65534 --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
       "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py names --project "$PROJECT" --system "$SYSTEM" --login "$LOGIN" --fork "$FORK") || exit $?
@@ -3714,7 +3876,7 @@ case "$COMMAND" in
       die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
     fi
     CLONING="$cloning"
-    egress_up
+    egress_up "$CLONING"
     watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
     CLONING_SOURCE=$(below_hive "$CLONING" "the clone's folder as it is made") || exit 2
     CLONER="hive-clone-$$-$RANDOM"
@@ -3774,7 +3936,9 @@ case "$COMMAND" in
     # made under a umask of 077 is the owner's alone). Root on Docker Desktop, unlike the sandbox: it runs the hive's own
     # tool, never a project's code, with no network, no capability and nothing it can write but its /tmp.
     STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
-    STATUS_OUT=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
+    STATUS_OUT=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"  # (removed as the launcher leaves, too)
+    # (The gate has served: it is removed beside this run, which has no network; as the launcher leaves if that did not do.)
+    beside gate-gone exec "$DOCKER" rm -f "$EGRESS" 2>/dev/null
     "$DOCKER" run "${LIMITS[@]}" --network none --label hive.role=status --user "$OWNER_IDS" --tmpfs /tmp:rw,size=64m -e HOME=/tmp -e LANG=C.UTF-8 \
       -e TZ=UTC -w /tmp "${PROTOCOL_MOUNT[@]}" --mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state,readonly" "$IMAGE" \
       python3 -I /hive/protocol/tools/hive/hive.py status --project "$PROJECT" --login "$LOGIN" --state /hive/state | head -c 4194304 > "$STATUS_OUT"
@@ -3782,6 +3946,7 @@ case "$COMMAND" in
     cat "$STATUS_OUT"
     deadline_said "$STATUS_OUT"
     rm -f "$STATUS_OUT"
+    ! beside_end gate-gone || GATE_UP=""
     exit "$code"
     ;;
   hive)
@@ -3812,7 +3977,7 @@ case "$COMMAND" in
         PASS+=(--hand-over /hive/outbox) ;;
     esac
     if [ "$SUB" = start ]; then rm -f "$STARTED"; ASIDE_OFF=""; fi
-    egress_up
+    egress_up "$CLONE"
     [ -n "$PUSHING" ] && EMPTY_ON_EXIT=1
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     if [ -n "$NEEDS_ACCEPTED" ] && [ "$SUB" = next ]; then

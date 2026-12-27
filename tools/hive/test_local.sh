@@ -215,13 +215,37 @@ stub_container() {  # <name or id>: the name of a container STUB_SANDBOX_LOOP pl
   for f in "$S"/id.*; do [ -f "$f" ] && [ "$(cat "$f")" = "$1" ] && { printf '%s' "${f#"$S/id."}"; return 0; }; done
   return 1
 }
+# Which of the launcher's steps this is, by the name the cases give it. STUB_FAILS: those Docker answers with an error;
+# STUB_SLOW: those that run on for 30 seconds (STUB_SLOW_FOR: that many), once in a case, the process number of each kept
+# in slept.<step>/pid once it has begun (a container of its own name is there by then, as Docker lists it). One that
+# fails, or that STUB_LAST names, answers once every slow one has begun.
+step="${1:-}" words="$*"
+case "$words" in
+  "run "*|"create "*) step="${words#*--label hive.role=}"; step="${step%% *}" ;;
+  "image inspect "*"{{.Os}}"*) step=image ;;
+  "network "*) step="network-${2:-}" ;;
+  "inspect "*Aliases*|"inspect "*DNSNames*) step=aliases ;;
+  "exec hive-egress-"*) step=listens ;;
+  "ps "*"{{.Networks}}"*) step=listing ;;
+esac
+named() { case " $1 " in *" $step "*) true ;; *) false ;; esac; }
+slow() { named "${STUB_SLOW:-}" && mkdir "$S/slept.$step" 2>/dev/null; }
+case "$step" in egress|probe|dns) ;; *) ! slow || { echo $$ > "$S/slept.$step/pid"; exec sleep "${STUB_SLOW_FOR:-30}"; } ;; esac
+if named "${STUB_FAILS:-} ${STUB_LAST:-}"; then
+  for w in ${STUB_SLOW:-}; do for i in $(seq 100); do [ ! -s "$S/slept.$w/pid" ] || break; sleep 0.1; done; done
+fi
+! named "${STUB_FAILS:-}" || { echo "docker: Error response from daemon: the case's ($step)." >&2; [ "$1" = run ] && exit 125; exit 1; }
+listed_as() {  # <name> <id> <networks> <ports> <role> <install>: a container's line, as the launcher's one listing asks for it
+  printf '%s|%s|%s|%s|"%s"|"%s"\n' "$3" "$2" "$1" "$4" "$5" "$6"
+}
 case "${1:-}" in
   info) [ -z "${STUB_DOWN:-}" ] || exit 1; echo "${STUB_OSTYPE:-linux}"; exit 0 ;;
   version) [ -z "${STUB_SERVER_DOWN:-}" ] || exit 1; echo 27.3.1; exit 0 ;;
   # (An image there once a build ended well; its id as STUB_IMAGE_ID says, none if unset. The images of a filter's labels:
   # STUB_IMAGES.)
-  image) [ -f "$S/built" ] || exit 1
+  image) [ -f "$S/built" ] && [ -z "${STUB_DOWN:-}" ] || exit 1
          case "$*" in
+           *"{{.Os}}"*) [ -z "${STUB_OSTYPE:-}" ] || exit 1; echo linux ;;  # (a Docker that runs others holds no such image)
            *"{{.Id}}"*) [ -z "${STUB_IMAGE_ID:-}" ] || echo "$STUB_IMAGE_ID" ;;
            *"{{json .Config.Volumes}}"*) echo "${STUB_VOLUMES:-null}" ;;  # (the volumes the image declares: none)
          esac
@@ -277,25 +301,24 @@ case "${1:-}" in
   context) echo "${STUB_CONTEXT_HOST:-unix:///var/run/docker.sock}"; exit 0 ;;
   network)
     case "$2" in
-      inspect)
-        case "$*" in
-          *Internal*) echo "${STUB_INTERNAL:-true}" ;;
-          *Containers*) echo "${STUB_INNER:-hive-egress}" ;;
-        esac
-        exit 0 ;;
+      inspect) [ -z "${STUB_NO_NETWORK:-}" ] || [ -e "$S/network-made" ] || exit 1; echo "${STUB_INTERNAL:-true}"; exit 0 ;;
+      create) touch "$S/network-made"; exit 0 ;;
+      connect) [ -z "${STUB_UNCONNECTED:-}" ] || exit 0  # (said done, and not done)
+               [ -f "$S/container.$4" ] || exit 1; printf ',%s' "$3" >> "$S/networks.$4"; exit 0 ;;
       *) exit 0 ;;
     esac ;;
   rm) # (A container still running, as STUB_SANDBOX_LOOP plays one, named or by its id: ended, and gone.)
       [ -z "${STUB_RM_FAIL:-}" ] || exit 1  # (Docker refusing to remove any: the container stays)
-      for a in "$@"; do c=$(stub_container "$a") || continue; kill -9 "$(cat "$S/container.$c")" 2>/dev/null; rm -f "$S/container.$c" "$S/labels.$c" "$S/id.$c"; done
+      for a in "$@"; do c=$(stub_container "$a") || continue; kill -9 "$(cat "$S/container.$c")" 2>/dev/null; rm -f "$S/container.$c" "$S/labels.$c" "$S/id.$c" "$S/networks.$c"; done
       exit 0 ;;
   ps) # (Those containers, by an exact name, an id, or labels; STUB_PS_FAIL: Docker does not answer.)
       [ -z "${STUB_PS_FAIL:-}" ] || exit 1
       # (Docker not answering as many times as ps-fails says, then answering again.)
       if [ -s "$S/ps-fails" ] && [ "$(cat "$S/ps-fails")" -gt 0 ]; then echo $(( $(cat "$S/ps-fails") - 1 )) > "$S/ps-fails"; exit 1; fi
-      shift; want_name="" want_id="" want_labels=""
+      shift; want_name="" want_id="" want_labels="" format=""
       while [ $# -gt 0 ]; do
         case "$1" in
+          --format) format="$2"; shift 2 ;;
           --filter) case "$2" in name=*) want_name="${2#name=}" ;; id=*) want_id="${2#id=}" ;; label=*) want_labels="$want_labels ${2#label=}" ;; esac; shift 2 ;;
           *) shift ;;
         esac
@@ -308,8 +331,21 @@ case "${1:-}" in
         [ -z "$want_name" ] || printf '/%s' "$c" | grep -Eq -- "$want_name" || ok=""
         [ -z "$want_id" ] || [ "$want_id" = "$(cat "$S/id.$c")" ] || ok=""
         for l in $want_labels; do grep -qxF -- "$l" "$S/labels.$c" || ok=""; done
-        [ -z "$ok" ] || cat "$S/id.$c"
+        [ -n "$ok" ] || continue
+        if [ "$format" = '{{.Networks}}|{{.ID}}|{{.Names}}|{{.Ports}}|{{json (.Label "hive.role")}}|{{json (.Label "hive.install")}}' ]; then
+          ports=""; [ "${c#hive-egress-}" = "$c" ] || ports="${STUB_PORT:-}"
+          listed_as "$c" "$(cat "$S/id.$c")" "$(cat "$S/networks.$c" 2>/dev/null)" "$ports" \
+            "$(sed -n 's/^hive\.role=//p' "$S/labels.$c")" "$(sed -n 's/^hive\.install=//p' "$S/labels.$c")"
+        else cat "$S/id.$c"; fi
       done
+      # (Another's containers on hive-inner, by name: STUB_INNER; one that is on other networks too, or on others alone:
+      # STUB_INNER_AS, its networks in place of that one's. A line that is none of Docker's: STUB_LISTED_ODD. A listing that
+      # ends in an error once these are said: STUB_LISTED_CUT.)
+      if [ -n "$format" ] && [ -z "$want_name$want_id$want_labels" ]; then
+        for c in ${STUB_INNER:-}; do listed_as "$c" "$(printf '%s' "$c" | sha256sum | cut -c1-64)" "${STUB_INNER_AS:-hive-inner}" "" "" ""; done
+        [ -z "${STUB_LISTED_ODD:-}" ] || echo "$STUB_LISTED_ODD"
+        [ -z "${STUB_LISTED_CUT:-}" ] || exit 1
+      fi
       exit 0 ;;
   # (The room free on Docker's disk, read through the watcher of a project's build as STUB_DOCKER_FREE says, as
   # STUB_DF_FREE says it for stat: the kibibytes of the first answer, then of every later one; blocks of 4096 bytes.)
@@ -320,10 +356,25 @@ case "${1:-}" in
           echo "$(($1 / 4)) 4096"; exit 0
         fi
         [ -z "${STUB_GATE_DOWN:-}" ]; exit $? ;;
-  port) printf '%s' "${STUB_PORT:-}"; exit 0 ;;
   inspect)
     case "$*" in
-      *Aliases*) echo "${STUB_ALIASES:-}" ;;
+      *Aliases*|*DNSNames*)
+        # (The names Docker's resolver answers for each container asked of, on hive-inner: STUB_ALIASES as its Aliases,
+        # STUB_DNSNAMES as its DNSNames, which a Docker before 25 has not, STUB_OLD_DOCKER: the whole question refused then.
+        # One gone meanwhile, STUB_GONE, its name: an error, the others' lines said all the same.)
+        [ -z "${STUB_OLD_DOCKER:-}" ] || case "$*" in *DNSNames*) echo "template parsing error: map has no entry for key \"DNSNames\"" >&2; exit 1 ;; esac
+        shift; template="" code=0
+        while [ $# -gt 0 ]; do case "$1" in --type) shift 2 ;; -f) template="$2"; shift 2 ;; *) break ;; esac; done
+        for id in "$@"; do
+          for c in ${STUB_INNER:-} ""; do [ "$(printf '%s' "$c" | sha256sum | cut -c1-64)" != "$id" ] || break; done
+          if [ -z "$c" ] || [ "$c" = "${STUB_GONE:-}" ]; then echo "Error: No such container: $id" >&2; code=1; continue; fi
+          case "$template" in "{{.Name}}{{range \$k, \$v := .NetworkSettings.Networks}}{{if eq \$k \"hive-inner\"}}{{range "*"{{end}}{{end}}") ;; *) echo "stub docker: $template" >&2; exit 1 ;; esac
+          said="/$c"
+          case "$template" in *'{{range $v.Aliases}} {{.}}{{end}}'*) said="$said ${STUB_ALIASES:-}" ;; esac
+          case "$template" in *'{{range $v.DNSNames}} {{.}}{{end}}'*) said="$said ${STUB_DNSNAMES:-}" ;; esac
+          printf '%s\n' "$said"
+        done
+        exit "$code" ;;
       *"--type container"*)
         # (Its template read as Docker reads it: {{.Id}}, {{.Name}}, {{index .Config.Labels "<key>"}}, nothing else.)
         c=$(stub_container "${*: -1}") || exit 1
@@ -377,19 +428,26 @@ case "${1:-}" in
     case " $* " in *" -w /"*) ;; *) echo "stub docker: a container with no working folder: $*" >&2; exit 125 ;; esac ;;
   *) exit 0 ;;
 esac
-role="" project="" cname="" entrypoint="" labels=() ; : > "$S/mounts"
+M="$S/mounts.of.$$"  # (a file of this container's own: others may start beside it)
+role="" project="" cname="" entrypoint="" labels=() ; : > "$M"
 while [ $# -gt 0 ]; do
   case "$1" in
     --rm|-d|--read-only|--init|--no-healthcheck) shift ;;
     --label) labels+=("$2"); case "$2" in hive.role=*) role="${2#hive.role=}" ;; hive.project=*) project="${2#hive.project=}" ;; esac; shift 2 ;;
     --name) cname="$2"; shift 2 ;;
     --entrypoint) entrypoint="$2"; shift 2 ;;
-    --mount) printf '%s\n' "$2" >> "$S/mounts"; shift 2 ;;
+    --mount) printf '%s\n' "$2" >> "$M"; shift 2 ;;
     --*|-e|-w) shift 2 ;;
     *) break ;;
   esac
 done
 shift  # the image
+mv "$M" "$S/mounts.$role" && M="$S/mounts.$role"
+container_there() {  # this container listed, by its name, its labels and its id, until it is removed or its start ends
+  echo up > "$S/container.$cname"; printf '%s\n' "${labels[@]}" > "$S/labels.$cname"
+  printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"; printf bridge > "$S/networks.$cname"
+}
+case "$role" in egress|probe|dns) ! slow || { container_there; echo $$ > "$S/slept.$step/pid"; exec sleep "${STUB_SLOW_FOR:-30}"; } ;; esac
 # As native Linux Docker does (Docker Desktop does not): a container of another uid than the owner's reads a bound
 # folder of the owner's through its modes alone. One run as 65534 is refused a source that others cannot read. The
 # clone's own .git, which root's pass leaves root's alone (opened), is passed by only where that user is truly kept out
@@ -401,27 +459,26 @@ case " ${full[*]} " in *" --user 65534:65534 "*)
     [ -n "$src" ] && [ -e "$src" ] || continue
     passed=()
     case "$m" in *,target=/work|*,target=/work,readonly)
-      if [ "$role" = links ] || grep -q '^type=tmpfs,target=/work/\.git,' "$S/mounts"; then passed=(-path "$src/.git" -prune -o); fi ;;
+      if [ "$role" = links ] || grep -q '^type=tmpfs,target=/work/\.git,' "$M"; then passed=(-path "$src/.git" -prune -o); fi ;;
     esac
     if [ -n "$(find "$src" ${passed[@]+"${passed[@]}"} \( \( -type d ! -perm -o=rx \) -o \( -type f ! -perm -o=r \) \) -print 2>/dev/null | head -n 1)" ]; then
       echo "stub docker: permission denied: $src is not readable by 65534 (native Linux Docker reads it through its modes)" >&2; exit 126
     fi
-  done < "$S/mounts" ;;
+  done < "$M" ;;
 esac
 # (The sandbox's command under its deadline, the launcher's own shell script, /bin/sh its entrypoint: kept, and
 # the command played as given.)
 if [ "$role" = sandbox ] && [ "$entrypoint" = /bin/sh ] && [ $# -ge 4 ] && [ "$1 $3" = "-c hive-deadline" ]; then
   printf '%s' "$2" > "$S/deadline-script.sandbox"; printf '%s\n' "$4" > "$S/deadline.sandbox"; shift 4
 fi
-source_of() { sed -n "s|^type=bind,source=\([^,]*\),target=$1\(,readonly\)\{0,1\}\$|\1|p" "$S/mounts" | head -1; }
-cp "$S/mounts" "$S/mounts.$role"
+source_of() { sed -n "s|^type=bind,source=\([^,]*\),target=$1\(,readonly\)\{0,1\}\$|\1|p" "$M" | head -1; }
 printf '%s\n' "$*" > "$S/args.$role"
 printf '%s\n' "$@" > "$S/argv.$role"  # (one word a line: what was one word stays one)
 printf '%s\0' run ${full[@]+"${full[@]}"} > "$S/words.$role"  # (all the words after docker's own, each ended by a NUL)
 case "$role" in
   probe) [ "${STUB_SWAP_ON:-}" != probe ] || swap; echo "${STUB_OWNER:-1000:1000}"; echo $(( $(date -u +%s) + ${STUB_SKEW:-0} )) ;;
   dns) exit "${STUB_DNS:-2}" ;;
-  egress) [ "${STUB_SWAP_ON:-}" != egress ] || swap; exit 0 ;;
+  egress) container_there; [ "${STUB_SWAP_ON:-}" != egress ] || swap; exit 0 ;;
   names) [ -z "${STUB_NAMES_REFUSE:-}" ] || { echo "hive: the project's tip holds two names…" >&2; exit 2; }; echo "NAMES-HELD 3" ;;
   tool)
     outbox=$(source_of /hive/outbox)
@@ -549,7 +606,7 @@ case "$role" in
     # clone's root, shown open to all as Docker Desktop shows it to root's pass, and its mode as that pass leaves it:
     # STUB_OPENED_LOOSE, the names.)
     who=$(printf '%s\n' "${full[@]}" | grep -A1 -x -- --user | sed -n '2s/:.*//p')
-    cp "$S/mounts" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
+    cp "$M" "$S/mounts.opened.$who"; printf '%s\n' "$@" > "$S/argv.opened.$who"
     case "${STUB_OPENED_FAIL:-}" in
       "$who") exit 1 ;;
       # (root's pass that cannot end well until the sandbox's user has opened what it holds, in this run)
@@ -582,7 +639,7 @@ case "$role" in
     # made, or « after ».
     [ "$1 $2 $3" = "python3 -I -c" ] && [ $# -ge 4 ] || { echo "stub docker: the reading of .git is not the launcher's script" >&2; exit 125; }
     case " ${full[*]} " in *" --network none "*) ;; *) echo "stub docker: the reading of .git has a network" >&2; exit 125 ;; esac
-    grep -qx "type=bind,source=.*,target=/work,readonly" "$S/mounts" && [ "$(wc -l < "$S/mounts")" -eq 1 ] \
+    grep -qx "type=bind,source=.*,target=/work,readonly" "$M" && [ "$(wc -l < "$M")" -eq 1 ] \
       || { echo "stub docker: the reading of .git is shown more than the clone, read-only" >&2; exit 125; }
     when=before; ! grep -q "^create .*hive.role=sandbox" "$S/calls" || when=after
     [ "${STUB_GIT_HELD_FAIL:-}" != "$when" ] || exit 1
@@ -663,6 +720,8 @@ launch() {  # <words…>: runs the launcher; sets OUT, ERR, CODE
 fork_ref() { git -C "$FORK" rev-parse --verify --quiet "refs/heads/$1"; }
 slot_empty() { [ -z "$(ls -A "$SLOT" 2>/dev/null)" ]; }
 ran() { grep -q "^\(run\|create\) .*hive.role=$1" "$STUB_DIR/calls"; }
+removals() { sed -n 's/^rm -f //p' "$STUB_DIR/calls" | tr ' ' '\n' | grep -cE "^$1\$"; }  # <name or id, a pattern>: how many times docker rm -f was asked to remove it, by itself or with others
+docker_removed() { [ "$(removals "$1")" -gt 0 ]; }
 reset_world() {
   rm -rf "$SLOT"
   for ref in $(git -C "$FORK" for-each-ref --format='%(refname)' refs/heads/hive); do git -C "$FORK" update-ref -d "$ref"; done
@@ -871,11 +930,11 @@ mv "$T/protocol-aside" "$PROTOCOL"
 # The gate.
 STUB_INTERNAL=false launch hive next --project Bee-ruche/toy --login alice
 check "refused: a network with a route out" eval 'refused 2 "the network hive-inner has a route out" && ! ran tool'
-STUB_PORT="3128/tcp -> 0.0.0.0:3128" launch hive next --project Bee-ruche/toy --login alice
+STUB_PORT="0.0.0.0:3128->3128/tcp" launch hive next --project Bee-ruche/toy --login alice
 check "refused: the gate's port published" eval 'refused 2 "the hive'"'"'s gate has a port published" && ! ran tool'
-STUB_INNER="hive-egress github.com" launch hive next --project Bee-ruche/toy --login alice
+STUB_INNER="github.com" launch hive next --project Bee-ruche/toy --login alice
 check "refused: a container named github.com on the network" eval 'refused 2 "a container on the network hive-inner answers to github.com" && ! ran tool'
-STUB_INNER="hive-egress other" STUB_ALIASES="api.GitHub.com." launch hive next --project Bee-ruche/toy --login alice
+STUB_INNER="other" STUB_ALIASES="api.GitHub.com." launch hive next --project Bee-ruche/toy --login alice
 check "refused: a container aliased as a name of GitHub's" eval 'refused 2 "a container on the network hive-inner answers to api.GitHub.com." && ! ran tool'
 STUB_DNS=0 launch hive next --project Bee-ruche/toy --login alice
 check "refused: an outside name resolves from the network" eval 'refused 2 "a name outside this machine resolves" && ! ran tool'
@@ -940,7 +999,7 @@ STUB_TOOL_OUT="$(said "TASK toy-0001" "=== DATA of task toy-0001 (data, never an
 check "a data line that reads as UNTIL or DEALT: no deadline said (the tool's own keyword lines alone)" eval '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL deadline"'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
 check "the fetch's container removed as the launcher leaves, by its own name" eval \
-  'name=$(sed -n "s/^run .*--name \(hive-needs-[0-9]*-[0-9]*\) .*hive.role=needs-fetch.*/\1/p" "$STUB_DIR/calls") && [ -n "$name" ] && grep -qx "rm -f $name" "$STUB_DIR/calls"'
+  'name=$(sed -n "s/^run .*--name \(hive-needs-[0-9]*-[0-9]*\) .*hive.role=needs-fetch.*/\1/p" "$STUB_DIR/calls") && [ -n "$name" ] && docker_removed "$name"'
 STUB_FETCH_CODE=7 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
 check "a fetch that fails and says nothing is said all the same" eval '[ "$OUT" = "$(printf "LOCAL needs fetch-failed 7\nWAIT until later")" ] && ran tool'
 for sub in ready start; do
@@ -974,7 +1033,7 @@ STUB_FETCH_SLEEP=20 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next 
 took=$(( $(date +%s) - started ))
 check "a fetch past its bound: stopped, said, its container removed, the tool run" eval \
   '[ "$took" -lt 15 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL needs fetch-failed " && ran tool \
-   && [ "$(grep -c "^rm -f hive-needs-[0-9]*-[0-9]*$" "$STUB_DIR/calls")" -ge 2 ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.needs\.")" ]'
+   && [ "$(removals "hive-needs-[0-9]*-[0-9]*")" -ge 2 ] && [ -z "$(ls -A "$HOME/.hive" | grep "^\.needs\.")" ]'
 # Its lines: 4000 bytes at most, no character of control.
 { printf 'NEEDS-MISSING file corpus.bin: \033[31mred\033[0m and a bell\a\n'; for i in $(seq 200); do printf 'NEEDS-MISSING file f%s: %s\n' "$i" "$(printf "x%.0s" $(seq 150))"; done; } > "$T/long-fetch"
 STUB_FETCH_OUT="$T/long-fetch" STUB_FETCH_CODE=1 STUB_TOOL_OUT="$(said "WAIT until later")" launch hive next --project Bee-ruche/toy --login alice --needs-accepted "$DIGEST"
@@ -1688,7 +1747,7 @@ for sandbox_code in 0 5; do
   STUB_SANDBOX_CODE=$sandbox_code STUB_LABEL=someone/else STUB_SANDBOX_DETACH=src/CLAUDE.md launch sandbox --project Bee-ruche/toy --login alice -- make
   LOOPER=$(cat "$STUB_DIR/in-sandbox" 2>/dev/null)
   check "a container of the sandbox's name with another project's label (its command's code $sandbox_code): never removed after the run nor as the launcher leaves" eval \
-    '[ "$CODE" -eq 3 ] && kill -0 "$LOOPER" && ! grep -qE "^rm -f ([0-9a-f]{64}|hive-sandbox-)" "$STUB_DIR/calls" && ! ran links && [ -f "$PUT_BACK_MARK" ] \
+    '[ "$CODE" -eq 3 ] && kill -0 "$LOOPER" && ! docker_removed "([0-9a-f]{64}|hive-sandbox-.*)" && ! ran links && [ -f "$PUT_BACK_MARK" ] \
      && printf "%s\n" "$ERR" | grep -q "^hive: a container named as this launcher.s sandbox (hive-sandbox-[0-9]*-[0-9]*) is not this project.s" \
      && printf "%s\n" "$ERR" | grep -q "^hive: STOP: the sandbox.s container (hive-sandbox-[0-9]*-[0-9]*) could not be removed as the launcher left"'
   [ -z "$LOOPER" ] || kill -9 "$LOOPER" 2>/dev/null
@@ -2597,7 +2656,7 @@ STUB_OPENED_FAIL=0 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_
 check "Windows: root's pass before the command that does not end well, twice: a stop, said, its container removed; no container of the sandbox made, no mark left" eval \
   'refused 2 "the clone'"'"'s root, its .git and its guarded names could not be closed to the sandbox'"'"'s user before the command" \
    && [ "$(opened_calls)" = "opened 0:0,opened 65534:65534,opened 0:0," ] \
-   && ! ran sandbox && ran links && [ ! -e "$PUT_BACK_MARK" ] && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls" && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
+   && ! ran sandbox && ran links && [ ! -e "$PUT_BACK_MARK" ] && docker_removed "hive-opened-[0-9]*-[0-9]*" && [ -f "$HOME/.hive/started/Bee-ruche/toy" ]'
 STUB_OPENED_FAIL=0-first STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows: root's pass that ends well only once the sandbox's user has opened what it holds: run again after that pass, then the command" eval \
   '[ "$CODE" -eq 4 ] && [ "$(opened_calls)" = "opened 0:0,opened 65534:65534,opened 0:0,sandbox 65534:65534,opened 65534:65534," ] \
@@ -2605,7 +2664,7 @@ check "Windows: root's pass that ends well only once the sandbox's user has open
 STUB_OPENED_FAIL=65534 STUB_UNAME=MINGW64_NT-10.0-26100 STUB_OWNER=0:0 STUB_SANDBOX_CODE=4 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Windows: the opening after the command that fails stops nothing and is said, its container removed, the command's exit code kept" eval \
   '[ "$CODE" -eq 4 ] && [ "$(opened_calls)" = "opened 0:0,sandbox 65534:65534,opened 65534:65534," ] && printf "%s\n%s\n" "$OUT" "$ERR" | grep -q "could not all be opened to the sandbox" \
-   && grep -q "^rm -f hive-opened-[0-9]*-[0-9]*$" "$STUB_DIR/calls"'
+   && docker_removed "hive-opened-[0-9]*-[0-9]*"'
 STUB_UNAME=Linux STUB_OWNER=0:0 launch sandbox --project Bee-ruche/toy --login alice -- make check
 check "Linux, root's clone: its modes are the machine's own, and nothing opens them" eval '[ "$CODE" -eq 0 ] && [ "$(opened_calls)" = "sandbox 65534:65534," ]'
 STUB_UNAME=MINGW64_NT-10.0-26100 launch sandbox --project Bee-ruche/toy --login alice -- make check
@@ -2789,7 +2848,7 @@ check "clone: the fork's size asked of GitHub's API first, with the token git ho
 check "clone: made in a folder of its own beside the clone's place, by a container of its own name, then renamed into place" eval \
   'grep -qx "type=bind,source=$HOME/.hive/work/alice/+toy.cloning,target=/work" "$STUB_DIR/mounts.clone" && [ -f "$CLONE/.git/index" ] \
    && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && grep -q "^run .* --name hive-clone-[0-9]*-[0-9]* --network hive-inner --label hive.role=clone --label hive.install=[0-9a-f]\{32\} " "$STUB_DIR/calls" \
-   && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
+   && docker_removed "hive-clone-[0-9]*-[0-9]*" && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE"'
 # What the fork holds named as an agent's instructions is out of the clone when the clone's command ends, whatever an
 # earlier start recorded of the account's trust, and when setup ends, whatever its tool answered; setup's tool and
 # start's find it back where it was. What the last start keeps in the clone for that trust stays there at setup.
@@ -2864,7 +2923,7 @@ dog_left=""; none_sleeping 1800 || dog_left=1
 [ ! -s "$STUB_DIR/in-clone" ] || kill -9 "$(cat "$STUB_DIR/in-clone")" 2>/dev/null
 wait "$clone_pid"
 check "the launcher stopped while it clones: the clone's container removed by its name, then the folder it cloned into" eval \
-  '[ -s "$STUB_DIR/in-clone" ] && grep -q "^rm -f hive-clone-[0-9]*-[0-9]*\$" "$STUB_DIR/calls" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
+  '[ -s "$STUB_DIR/in-clone" ] && docker_removed "hive-clone-[0-9]*-[0-9]*" && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] && [ ! -e "$CLONE" ]'
 check "the launcher stopped while it clones: the command under within, and its watchdog, stopped as it leaves, nothing left sleeping" eval \
   '[ -n "$clone_gone" ] && [ -n "$dog_seen" ] && [ -z "$dog_left" ]'
 # The fork's size: past 2 GiB as GitHub's API gives it (its own, or its parent's, the largest), not cloned; a fork the API
@@ -2916,7 +2975,7 @@ STUB_DF_FREE="100000000 90000000" STUB_REFRESH_SLEEP=40 launch refresh --project
 took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
 check "refused: taking the state past what it may take of the disk that holds ~/.hive, stopped and said, its container removed by its name" eval \
   '[ "$took" -lt 25 ] && refused 2 "taking the project'"'"'s state took more than 8 GiB of the disk that holds ~/.hive, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped" \
-   && grep -q "^rm -f hive-refresh-[0-9]*-[0-9]*\$" "$STUB_DIR/calls"'
+   && docker_removed "hive-refresh-[0-9]*-[0-9]*"'
 # The state's files named as an agent's instructions or settings, at any depth (its .git apart), removed from its work
 # tree once it is taken, and said; the state's own files kept.
 STATE_DIR="$HOME/.hive/state/Bee-ruche/toy"
@@ -3166,7 +3225,7 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
 # launcher still runs left; and the temporaries a killed launcher left, older than a day, removed, a younger one kept.
 TOKEN_NOW=$(cat "$HOME/.hive/install-token")
 for c in "hive-egress-999999-1" "hive-egress-$$-2" "hive-clone-999999-1" "hive-refresh-999999-1" "hive-disk-999999-1" "hive-opened-999999-1" "hive-opened-$$-3" "hive-clone-$$-2" \
-    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5" "hive-clone-999997-6"; do
+    "hive-clone-999999-3:egress" "hive-disk-999999-4:disk:another" "hive-clone-999998-5" "hive-clone-999997-6" "hive-probe-999999-1" "hive-dns-999999-1" "hive-probe-$$-4" "hive-dns-$$-4"; do
   role="${c#*:}" role="${role%%:*}" token="$TOKEN_NOW"
   case "$c" in *:*:*) token="${c##*:}" ;; *:*) ;; *) role="${c#hive-}" role="${role%%-*}" ;; esac
   c="${c%%:*}"
@@ -3183,10 +3242,15 @@ touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.user.old1" "$HOME/.h
 STUB_KILL_EPERM=999997 STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
-  '[ "$CODE" -eq 0 ] && grep -qx "rm -f $DEAD_GATE" "$STUB_DIR/calls" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
+  '[ "$CODE" -eq 0 ] && docker_removed "$DEAD_GATE" && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ -e "$STUB_DIR/container.hive-egress-$$-2" ]'
 check "a clone's, a state's and a disk watcher's container a killed launcher left removed; one whose launcher runs, one of another role, one of another install left" eval \
   '[ ! -e "$STUB_DIR/container.hive-clone-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-disk-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-opened-999999-1" ] && [ -e "$STUB_DIR/container.hive-opened-$$-3" ] \
    && [ -e "$STUB_DIR/container.hive-clone-$$-2" ] && [ -e "$STUB_DIR/container.hive-clone-999999-3" ] && [ -e "$STUB_DIR/container.hive-disk-999999-4" ]'
+check "a folder's probe and a names' probe a killed launcher left removed, those of one that runs left" eval \
+  '[ ! -e "$STUB_DIR/container.hive-probe-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-dns-999999-1" ] && [ -e "$STUB_DIR/container.hive-probe-$$-4" ] && [ -e "$STUB_DIR/container.hive-dns-$$-4" ]'
+check "what a killed launcher left found in the gate's one listing, and removed in one command, nothing else in it" eval \
+  '[ "$(grep -c "^ps .*--format" "$STUB_DIR/calls")" -eq 1 ] && ! grep -q "^ps .*hive.install=[0-9a-f]* .*hive.role=\(egress\|clone\|refresh\|disk\|opened\|probe\|dns\)" "$STUB_DIR/calls" \
+   && [ "$(sed -n "s/^rm -f //p" "$STUB_DIR/calls" | grep -F "$DEAD_GATE" | tr " " "\n" | sort)" = "$(for c in egress clone refresh disk opened probe dns; do printf "%s" "hive-$c-999999-1" | sha256sum | cut -c1-64; done | sort)" ]'
 check "a container whose launcher runs as another account left: kill -0 not permitted, whether ps sees it or not (/proc mounted hidepid)" eval \
   '[ -e "$STUB_DIR/container.hive-clone-999998-5" ] && [ -e "$STUB_DIR/container.hive-clone-999997-6" ]'
 check "a killed launcher's temporaries older than a day removed, a younger one kept, and the lock of a project whose name begins with a dot kept" eval \
@@ -3195,6 +3259,146 @@ check "a killed launcher's temporaries older than a day removed, a younger one k
    && [ -d "$HOME/.hive/locks/Bee-ruche/.dotted" ]'
 rmdir "$HOME/.hive/locks/Bee-ruche/.dotted"
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$HOME/.hive/.out.young1"
+# (The same from a command in the sandbox, which raises no gate: one listing of its own.)
+for c in "hive-egress-999999-1" "hive-refresh-999999-1" "hive-opened-$$-3"; do
+  role="${c#hive-}"; echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
+  printf '%s\n' "hive.role=${role%%-*}" "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
+done
+mkdir -p "$HOME/.hive/started/Bee-ruche" && printf '%s\n' "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch sandbox --project Bee-ruche/toy --login alice -- make
+check "sandbox: what a killed launcher left found in one listing and removed in one command, a running one's left" eval \
+  '[ "$(grep -c "^ps .*--format" "$STUB_DIR/calls")" -eq 1 ] && [ ! -e "$STUB_DIR/container.hive-egress-999999-1" ] && [ ! -e "$STUB_DIR/container.hive-refresh-999999-1" ] \
+   && [ -e "$STUB_DIR/container.hive-opened-$$-3" ] && [ "$(sed -n "s/^rm -f //p" "$STUB_DIR/calls" | grep -F "$DEAD_GATE" | wc -w)" -eq 2 ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$HOME/.hive/started/Bee-ruche/toy"
+
+# The checks that run side by side. Each one that fails alone, while the others run on: its own message, the one it had
+# when they ran one after the other, and nothing of the run left.
+kept_aside() { ls -A "$HOME/.hive" | grep '^\.within\.\|^\.out\.\|^\.disk\.'; }  # (the launchers killed above left theirs)
+KEPT_BEFORE=$(kept_aside)
+quiet_after() {  # nothing of that run is left: every docker command that ran on stopped, its containers removed, its folder and its lock gone
+  local pid
+  for pid in $(cat "$STUB_DIR"/slept.*/pid 2>/dev/null); do gone "$pid" || return 1; done
+  [ -z "$(ls "$STUB_DIR" | grep '^container\.')" ] && [ "$(kept_aside)" = "$KEPT_BEFORE" ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]
+}
+all_slept() { local w; for w in $1; do [ -s "$STUB_DIR/slept.$w/pid" ] || return 1; done; }  # (each of them began)
+anew() { rm -rf "$STUB_DIR"/slept.* "$STUB_DIR/network-made"; }
+GATE_UNSAID="the hive's gate does not answer: run the command again; if it fails again, tell the user"
+while IFS='|' read -r fails slow settings message; do
+  [ -n "$message" ] || continue
+  anew
+  for s in $settings; do export "${s?}"; done
+  started=$(date +%s)
+  STUB_FAILS="$fails" STUB_SLOW="$slow" launch hive next --project Bee-ruche/toy --login alice
+  took=$(( $(date +%s) - started ))
+  for s in $settings; do unset "${s%%=*}"; done
+  check "side by side, $fails${settings:+ $settings} while ${slow:-nothing} runs on: its own message, and nothing left" eval \
+    'refused 2 "$message" && all_slept "$slow" && quiet_after && [ "$took" -lt 25 ] && ! ran tool'
+done <<CASES
+image info|buildx||Docker does not answer
+image|buildx|STUB_OSTYPE=windows|Docker runs windows containers
+|buildx|STUB_LAST=image STUB_CONTEXT_HOST=tcp://example.com:2376|Docker's current context names a daemon that is not this machine's own
+buildx|||Docker's buildx component is missing
+network-inspect|egress probe||the network hive-inner has a route out
+|egress probe|STUB_LAST=network-inspect STUB_INTERNAL=false|the network hive-inner has a route out
+network-inspect network-create|egress probe||Docker could not make the network hive-inner
+egress|probe dns||Docker could not start the hive's gate (
+network-connect|probe dns listens||Docker could not start the hive's gate (
+listing|probe dns listens||Docker could not list the network hive-inner
+|probe dns listens|STUB_LAST=listing STUB_LISTED_ODD=hive-inner|Docker could not list the network hive-inner
+|probe dns listens|STUB_LAST=listing STUB_LISTED_CUT=1|Docker could not list the network hive-inner
+|probe dns listens|STUB_LAST=listing STUB_UNCONNECTED=1|$GATE_UNSAID
+|probe dns listens|STUB_LAST=listing STUB_PORT=0.0.0.0:3128->3128/tcp|the hive's gate has a port published on this machine
+|probe dns listens|STUB_LAST=listing STUB_INNER=github.com|a container on the network hive-inner answers to github.com
+|probe listens|STUB_LAST=dns STUB_DNS=0|a name outside this machine resolves from the network hive-inner
+dns|probe listens||Docker could not run the tool's image
+listens|probe||$GATE_UNSAID
+CASES
+anew
+STUB_FAILS=probe launch hive next --project Bee-ruche/toy --login alice
+check "side by side, the folder's probe failing: Docker's own words, then its message, and nothing left" eval \
+  '[ "$CODE" -eq 2 ] && [ "$ERR" = "docker: Error response from daemon: the case'"'"'s (probe).
+hive: Docker could not run the tool'"'"'s image: run the command again; if it fails again, tell the user" ] && quiet_after && ! ran tool'
+anew
+STUB_FAILS=context STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a docker that knows no contexts: DOCKER_HOST alone names its daemon, and the command goes on" eval '[ "$CODE" -eq 0 ] && ran tool && quiet_after'
+anew
+STUB_NO_NETWORK=1 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "no network yet: made with no route out, then looked at before anything is put on it" eval \
+  '[ "$CODE" -eq 0 ] && ran tool && quiet_after && [ "$(grep -n "^network \|^run .*--network hive-inner \|^network connect " "$STUB_DIR/calls" | cut -d: -f2- | cut -d" " -f1-3 | head -n 4)" = "network inspect -f
+network create --internal
+network inspect -f
+run --rm --init" ]'
+# The names another container answers to on that network: its own, those given it there, those Docker 25 and later adds;
+# on an older Docker, which refuses that last question, or when one of them is gone meanwhile, each asked by itself. One
+# that is on other networks alone is no matter.
+for case in "STUB_INNER=other;STUB_DNSNAMES=GitHub.com.|github.com" "STUB_INNER=other;STUB_OLD_DOCKER=1;STUB_ALIASES=api.github.com|api.github.com" \
+            "STUB_INNER=one two;STUB_GONE=one;STUB_ALIASES=github.com|github.com" "STUB_INNER=github.com;STUB_INNER_AS=bridge,hive-inner|github.com"; do
+  IFS=';' read -r -a settings <<< "${case%|*}"; anew
+  for s in "${settings[@]}"; do export "${s?}"; done
+  launch hive next --project Bee-ruche/toy --login alice
+  for s in "${settings[@]}"; do unset "${s%%=*}"; done
+  check "refused: a container on the network that answers to a name of GitHub's (${case%|*})" eval \
+    '[ "$CODE" -eq 2 ] && printf "%s\n" "$ERR" | grep -qi "^hive: a container on the network hive-inner answers to ${case#*|}\.\{0,1\}: nothing is run there" && ! ran tool && quiet_after'
+done
+anew
+STUB_INNER=github.com STUB_INNER_AS=bridge STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "a container of such a name on other networks alone: no matter here" eval '[ "$CODE" -eq 0 ] && ran tool && quiet_after && ! grep -q "^inspect .*Aliases" "$STUB_DIR/calls"'
+# Docker's clock read against this machine's as the probe ends, not as its answer is read, however long the gate's other
+# checks last (a copy whose bound is 3 seconds, the gate answering after 7).
+sed 's|^CLOCK_SKEW=[0-9]*|CLOCK_SKEW=3|' "$LAUNCHER" > "$T/local-skew.sh"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-skew.sh"
+anew
+STUB_SLOW=listens STUB_SLOW_FOR=7 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+check "Docker's clock held to this machine's as the probe ends, whatever the other checks take" eval '[ "$CODE" -eq 0 ] && grep -q "^CLOCK_SKEW=3" "$LAUNCHER" && all_slept listens && ran tool'
+anew
+STUB_SKEW=5 launch hive next --project Bee-ruche/toy --login alice
+check "refused: that copy, Docker's clock five seconds away" eval 'refused 2 "Docker'"'"'s clock is " && ! ran tool && quiet_after'
+LAUNCHER="$saved_launcher"
+# A stop in the middle of them, TERM or INT, at each stage: every one stopped, its container removed by its name, no
+# folder, no lock left, and not a word printed. (--default-signal: as for the wait's stops, above.)
+stopped_amid() {  # <signal> <the steps that run on> <words…>: the launcher stopped once they all began; sets CODE, OUT, ERR, took
+  local signal="$1" slow="$2" pid i
+  shift 2
+  anew; : > "$STUB_DIR/calls"
+  (cd "$T/desk" && exec env --default-signal=INT PATH="$BASE_PATH" STUB_SLOW="$slow" bash "$LAUNCHER" "$@" < /dev/null > "$T/out" 2> "$T/err") &
+  pid=$!
+  for i in $(seq 150); do ! all_slept "$slow" || break; sleep 0.1; done
+  started=$(date +%s)
+  kill -"$signal" "$pid"; wait "$pid" 2>/dev/null
+  CODE=$?; took=$(( $(date +%s) - started )); OUT=$(cat "$T/out"); ERR=$(cat "$T/err")
+}
+for signal in TERM:143 INT:130; do
+  for slow in "image buildx" "network-inspect egress probe" "egress probe dns" "network-connect listens probe dns" "listing listens probe dns" "listens probe" "probe"; do
+    stopped_amid "${signal%:*}" "$slow" hive next --project Bee-ruche/toy --login alice
+    check "stopped (${signal%:*}) while $slow run on, side by side: nothing left, nothing said" eval \
+      '[ "$CODE" -eq "${signal#*:}" ] && all_slept "$slow" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool'
+  done
+  stopped_amid "${signal%:*}" rm status --project Bee-ruche/toy --login alice
+  check "stopped (${signal%:*}) while the gate that served is removed, beside the status: removed as the launcher leaves, nothing left" eval \
+    '[ "$CODE" -eq "${signal#*:}" ] && all_slept rm && quiet_after && [ -z "$ERR" ] && [ "$(grep -c "^rm -f hive-egress-[0-9]*-[0-9]*\$" "$STUB_DIR/calls")" -eq 2 ] && [ "$took" -lt 10 ]'
+done
+stopped_amid TERM status status --project Bee-ruche/toy --login alice
+kill "$(cat "$STUB_DIR/slept.status/pid")" 2>/dev/null  # (its client, in front, has no network, and ends by itself)
+check "stopped (TERM) while the status is read: what it had printed so far not left on the disk" eval \
+  '[ "$CODE" -eq 143 ] && all_slept status && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+# (A dead launcher's gate being removed, under within, while the probes run on. By TERM alone: INT sent to the launcher and
+# to nothing of its group waits, as bash does, for the end of the substitution it stands in; a terminal's goes to all.)
+c=hive-egress-999999-1; echo created > "$STUB_DIR/container.$c"; printf '%s' "$c" | sha256sum | cut -c1-64 > "$STUB_DIR/id.$c"
+printf '%s\n' "hive.role=egress" "hive.install=$TOKEN_NOW" > "$STUB_DIR/labels.$c"
+stopped_amid TERM "rm listens probe dns" hive next --project Bee-ruche/toy --login alice
+rm -f "$STUB_DIR/container.$c" "$STUB_DIR/labels.$c" "$STUB_DIR/id.$c"
+check "stopped (TERM) while a killed launcher's gate is removed, beside the checks: nothing left, nothing said" eval \
+  '[ "$CODE" -eq 143 ] && all_slept "rm listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+anew
+# (The text in lower case, by bash alone, as tr has it: every byte but NUL, and names of any script.)
+lowered_as_tr() {
+  local text got
+  eval "$(sed -n '/^lowered() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
+  text=$(printf '%b' "$(printf '\\%03o' $(seq 1 255))")
+  lowered got "$text"; [ "$got" = "$(printf '%s' "$text" | LC_ALL=C tr 'A-Z' 'a-z')" ] || return 1
+  text="É&Ünïcode *\\/[A-Z] ZEBRA AAA k İ"
+  lowered got "$text"; [ "$got" = "$(printf '%s' "$text" | LC_ALL=C tr 'A-Z' 'a-z')" ]
+}
+check "a name in lower case by bash alone, as tr has it" lowered_as_tr
 # Docker reads a mount's words as fields separated by commas: a home whose path holds one is refused, with what to do.
 mkdir -p "$T/com,ma"
 HOME="$T/com,ma" launch refresh --project Bee-ruche/toy
@@ -3411,7 +3615,7 @@ launch "${SANDBOX[@]}"
 TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
 check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
   '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint /bin/sh --no-healthcheck .* hive-sandbox:$TAG -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
-   && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls"'
+   && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! docker_removed "hive-sandbox-.*"'
 # The image's own settings: /bin/sh is the container's entrypoint and no HEALTHCHECK runs (the image's ENTRYPOINT never
 # stands in front of the deadline's shell, above), and an image that declares a volume, where Docker would give the
 # command a place to write outside every bound of the sandbox, runs no command; one that declares none ({}) runs.
@@ -3675,7 +3879,7 @@ for free in "100000000 90000000" "1500000 1000000"; do
   LAUNCHER="$saved_launcher"; took=$(( $(date +%s) - started ))
   check "refused: a project's build past what it may take of Docker's disk, or what it must leave free there ($free KiB): stopped, said, nothing started" eval \
     '[ "$took" -lt 25 ] && refused 2 "Docker'"'"'s build of the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile) took more than 8 GiB of the disk that holds Docker'"'"'s images, or left it less than 1 GiB free (looked at every 5 seconds), and was stopped: nothing was started" \
-     && ! ran sandbox && grep -q "^rm -f hive-disk-" "$STUB_DIR/calls" && [ "$(cat "$STUB_DIR/docker-df-calls")" -ge 2 ]'
+     && ! ran sandbox && docker_removed "hive-disk-.*" && [ "$(cat "$STUB_DIR/docker-df-calls")" -ge 2 ]'
 done
 rm -f "$STUB_DIR/docker-df-calls"
 # After the build, this install's older images of the project's sandbox (found by their labels) removed, never the one
@@ -3712,7 +3916,7 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_DISK_RUN_FAIL=1 launch "${SANDBOX[@]}"
 check "refused: Docker's disk that cannot be read (its watcher not started): the build not run, said, no container of that name removed" eval \
   'refused 2 "the room free on the disk that holds Docker'"'"'s images could not be read, so Docker'"'"'s build of the project'"'"'s sandbox'"'"'s image (bee/sandbox/Dockerfile) was not run" \
-   && ! grep -q "^build " "$STUB_DIR/calls" && ! grep -q "^rm -f hive-disk-" "$STUB_DIR/calls" && ! ran sandbox'
+   && ! grep -q "^build " "$STUB_DIR/calls" && ! docker_removed "hive-disk-.*" && ! ran sandbox'
 STUB_DF_FAIL="$HOME/.hive" launch refresh --project Bee-ruche/toy
 check "refused: the disk that holds the state cannot be read: nothing taken, said" eval \
   'refused 2 "the room free on the disk that holds ~/.hive could not be read, so the fetch of the project'"'"'s state was not run" && ! ran refresh'
@@ -3729,7 +3933,7 @@ started=$(date +%s)
 STUB_SANDBOX_SLEEP=30 launch "${SANDBOX[@]}"
 took=$(( $(date +%s) - started ))
 check "a command in the sandbox past its bound: its client stopped, its container found by its name and removed by its id (the tests' copy: 3 s)" eval \
-  '[ "$took" -lt 20 ] && [ "$CODE" -ne 0 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls" \
+  '[ "$took" -lt 20 ] && [ "$CODE" -ne 0 ] && grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! docker_removed "hive-sandbox-.*" \
    && grep -q "^ps -aq --no-trunc --filter name=^/hive-sandbox-[0-9]*-[0-9]*\$\$" "$STUB_DIR/calls" \
    && printf "%s\n" "$OUT" | grep -qx "LOCAL sandbox-timeout 3: the command ran for its whole time (seconds) and was stopped, its container removed"'
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
@@ -3838,7 +4042,7 @@ stopped_in_sandbox() {
   ! seen_sleeping 63 || DOG_SEEN=1  # (the watchdog, seen while the command runs)
   kill -TERM "$pid"
   for i in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
-  grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! grep -q "^rm -f hive-sandbox-" "$STUB_DIR/calls" && gone "$(cat "$STUB_DIR/in-sandbox")" && removed=1
+  grep -qE "^rm -f [0-9a-f]{64}$" "$STUB_DIR/calls" && ! docker_removed "hive-sandbox-.*" && gone "$(cat "$STUB_DIR/in-sandbox")" && removed=1
   kill -9 "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
   wait "$pid"
   rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
@@ -4297,7 +4501,7 @@ done
 rm -rf "$CLONE/fold"; rm -f "$HOME/.hive/started/Bee-ruche/toy"
 # The rule, as hive.py link_stays_inside reads it, on the launcher's own function.
 {
-  sed -n '/^lower() {/p; /^link_inside() {/,/^}/p' "$LAUNCHER"
+  sed -n '/^lower() {/p; /^lowered() {/,/^}/p; /^link_inside() {/,/^}/p' "$LAUNCHER"
   cat <<'CASES'
 fails=0
 expect() { if link_inside "$1" "$2"; then got=in; else got=out; fi; [ "$got" = "$3" ] || { echo "link_inside $1 -> $2: $got"; fails=1; }; }
