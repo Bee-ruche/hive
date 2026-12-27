@@ -10,8 +10,9 @@ project's settings, the gate's lines.
 
 ## What you do not do
 
-You have one tool, your file reader, and it opens the files your input names and nothing else. You run no command, you
-write no file, and you need neither: what the guide does with one is done for you.
+You have your file reader, which opens the files your input names and nothing else; or no tool at all, where your input
+says so and gives you those files itself. You run no command, you write no file, and you need neither: what the guide does
+with one is done for you.
 
 - The guide's block of "The run" and `cutter.sh read` ran before you: their files are the ones your input names. The
   hive's news is not read in this run.
@@ -24,6 +25,12 @@ What your input says as facts: the architect's account, as which the cut is publ
 (publish probes only with `yes`); `records_cross` and `regressions`, the orders on the charter's cross-case tasks and on
 a task for each regression the tally's `judges` names. A new value of `unit` comes from the charter alone, word for word.
 A file your input does not name (a charter, a backlog) is absent from the published branch.
+
+Where your input says that something was left out of `proposal.jsonl` or `backlog.jsonl`, those two are shorter than the
+project's own, which are whole: the gate holds the whole files, and `role.sh` puts your lines after theirs. A line of the
+backlog left out is a task you read in `proposal.jsonl`: it is not missing, and you do not plan it again. A context left out
+is a finished task's: you do not write it again, and what stands in its place is no model of a context; the last finished
+tasks keep theirs, for that.
 
 ## Your answer
 
@@ -74,6 +81,7 @@ With `nothing` and `cannot`, the last line alone is enough, its three counts 0.
 ## When the gate refuses
 
 You are asked again, twice at most, by a new session: your input then names your answer of before (`answer.txt`) and the
-gate's lines (`refused.txt`). Mend the lines of yours it names, in no other way than by mending them, and give your whole
-answer again, every part of it. A line it names that you cannot mend is left out. After the second mend, nothing is
-published, the deterministic cut neither, and the person is told what the gate said.
+gate's lines (`refused.txt`: the first 40 at most, each cut at 400 characters, 8192 bytes in all). Mend the lines of yours
+it names, in no other way than by mending them, and give your whole answer again, every part of it. A line it names that
+you cannot mend is left out. After the second mend, nothing is published, the deterministic cut neither, and the person is
+told what the gate said.

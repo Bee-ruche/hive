@@ -14,6 +14,9 @@
 CODEX_PROVEN="linux:0.179.0"  # the systems and versions codex_tools.py was run on, and held: any other is waited for
 CODEX_INPUT_BYTES=400000      # the guide and the files, together: past them the role is not asked. (Its context is 272000 tokens: prose and code, at
                               # two bytes and more to one, fit; a dense table of figures may not, and the turn then ends in error, as a failure of the AI's)
+CODEX_ANSWER_BYTES=65536      # the cutter's answer of before, given back to it for another try: a longer one gets no other try (never given cut short)
+CODEX_WHOLE_TASKS=3           # the finished tasks whose context the cutter is given all the same, the last ones: how one is written here
+CODEX_LEFT_OUT="(left out: this task is finished)"
 CODEX_OFF="shell_tool unified_exec apps plugins image_generation view_image multi_agent goals sleep_tool computer_use browser_use hooks tool_suggest"
 
 codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (as the system names itself: bash keeps an
@@ -80,17 +83,99 @@ codex_input() {
   done
 }
 
-# codex_result FILE TEXT: Codex's events (--json: one object of JSON a line), read with awk alone, into what role.sh reads of
+# codex_mark: a mark drawn for one asking, on standard output (status 1: none could be)
+codex_mark() {
+  local mark
+  mark="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  [[ "$mark" =~ ^[0-9a-f]{32}$ ]] && printf '%s' "$mark"
+}
+
+# codex_cut_files FROM INTO ITEM: what cutter.sh read wrote (FROM), put in INTO for the cutter's one input. Each file as it is, but two
+# that grow with the project for ever, made shorter:
+#   backlog.jsonl   without the lines whose id is a task of proposal.jsonl, where the same line is;
+#   proposal.jsonl  every task, the context of the finished ones (done or closed, by the tally) given as CODEX_LEFT_OUT, but for the last
+#                   CODEX_WHOLE_TASKS, and for those there is work on: ITEM, and each one that cut.json, or the tally out of its table of
+#                   the tasks, names (one closed as stuck that the cutter is to cut again, above all). A probe is never finished here:
+#                   its answers are read with what it asked to try, and it may be done when they are. The rest of a line is kept.
+# On standard output, how many: contexts=<left out> lines=<left out of the backlog> of=<its lines>. Status 1: a file could not be put
+# there. For the AI's eyes alone: what is published is made from FROM (role.sh, cut_files). Where the tally does not read, nothing is
+# finished, and every context is given.
+codex_cut_files() {
+  local from="$1" into="$2" item="$3" file from_=()
+  for file in "$from"/*; do
+    [ -f "$file" ] && [ ! -L "$file" ] && [[ "${file##*/}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || continue
+    case "${file##*/}" in proposal.jsonl|backlog.jsonl) ;; *) cat "$file" > "$into/${file##*/}" || return 1 ;; esac
+  done
+  [ -f "$from/proposal.jsonl" ] && [ ! -L "$from/proposal.jsonl" ] && : > "$into/proposal.jsonl" || return 1
+  for file in tally.json cut.json; do
+    [ ! -f "$from/$file" ] || [ -L "$from/$file" ] || from_+=("from_=$file" "$from/$file")
+  done
+  from_+=(from_=count "$from/proposal.jsonl" from_=proposal "$from/proposal.jsonl")
+  if [ -f "$from/backlog.jsonl" ] && [ ! -L "$from/backlog.jsonl" ]; then
+    : > "$into/backlog.jsonl" || return 1
+    from_+=(from_=backlog "$from/backlog.jsonl")
+  fi
+  LC_ALL=C awk -v BINMODE=3 -v tasks="$into/proposal.jsonl" -v plans="$into/backlog.jsonl" -v item="$item" -v whole="$CODEX_WHOLE_TASKS" -v left="$CODEX_LEFT_OUT" '
+    function names(s) {
+      while (match(s, /"[a-z0-9][a-z0-9-]*-[0-9][0-9][0-9][0-9]+"/)) { named[substr(s, RSTART + 1, RLENGTH - 2)]; s = substr(s, RSTART + RLENGTH) }
+    }
+    # (a line of JSON by its structure alone, every escaped backslash and quote set aside first: id, and at, the piece that holds its context)
+    function parse(s,   i, j, c, depth, key, after) {
+      gsub(/\\\\/, "\001", s); gsub(/\\"/, "\002", s)
+      pieces = split(s, piece, "\""); id = ""; at = 0
+      for (i = 1; i <= pieces; i++) {
+        if (i % 2 == 1) {
+          for (j = 1; j <= length(piece[i]); j++) { c = substr(piece[i], j, 1); if (c == "{" || c == "[") depth++; else if (c == "}" || c == "]") depth-- }
+          continue
+        }
+        if (depth != 1) continue
+        after = piece[i + 1]; sub(/^[ \t]+/, "", after)
+        if (substr(after, 1, 1) == ":") key = piece[i]
+        else if (key == "id") id = piece[i]
+        else if (key == "context") at = i
+      }
+    }
+    function put_back(s, set_aside, was,   n, i, part, out) {
+      n = split(s, part, set_aside); out = part[1]
+      for (i = 2; i <= n; i++) out = out was part[i]
+      return out
+    }
+    from_ == "tally.json" {
+      if ($0 ~ /^ "tasks": \{/) rows = 1
+      else if (rows && $0 ~ /^ \}/) rows = 0
+      else if (!rows) names($0)
+      else if ($0 ~ /^  "[^"]*": \{/) { split($0, piece, "\""); row = piece[2] }
+      else if ($0 ~ /^   "kind": "probe"/) probe = row  # (before its status: the keys are in order)
+      else if ($0 ~ /^   "status": "(done|closed)"/ && row != probe) finished[row]
+      next
+    }
+    from_ == "cut.json" { names($0); next }
+    from_ == "count" { parse($0); if (at && id in finished && !(id in named) && id != item) { turn[FNR] = ++over }; next }
+    from_ == "proposal" {
+      parse($0); published[id]
+      if (!(FNR in turn) || turn[FNR] > over - whole || length(piece[at]) <= length(left)) { print > tasks; next }
+      piece[at] = left; out = piece[1]
+      for (i = 2; i <= pieces; i++) out = out "\"" piece[i]
+      print put_back(put_back(out, "\002", "\\\""), "\001", "\\\\") > tasks
+      contexts++; next
+    }
+    { lines++; parse($0); if (id != "" && id in published) dropped++; else print > plans }
+    END { printf "contexts=%d lines=%d of=%d\n", contexts, dropped, lines }' "${from_[@]}"
+}
+
+# codex_result FILE TEXT [whole]: Codex's events (--json: one object of JSON a line), read with awk alone, into what role.sh reads of
 # Claude Code's result: the text of its last message written to TEXT (where the turn failed, what it said of it), and on
 # standard output json=1, is_error=true|false, denials=<how many events are no message, no reasoning and no warning (an
 # item « error »: a connection taken up another way): a tool called, or anything this script does not know>, and for the first four, denied=<its kind> <its tool>. An answer counts only where the
-# turn completed. Read by structure alone: every escaped backslash and quote set aside first.
+# turn completed. Read by structure alone: every escaped backslash and quote set aside first. An escaped backslash comes out as « ? »,
+# and so does a character written by its number; with « whole », for an answer whose very bytes count (the cutter's), a backslash comes
+# out as itself, and numbered=<how many> says the characters of the answer written by their number, which are not read (as claude_result).
 codex_result() {
-  LC_ALL=C awk -v text="$2" '
+  LC_ALL=C awk -v text="$2" -v whole_="${3:-}" '
     function plain(s) { gsub(/[^A-Za-z0-9_.-]/, "?", s); return substr(s, 1, 40) }
     function said(s) {
       gsub(/\\n/, "\n", s); gsub(/\\t/, "\t", s); gsub(/\\r/, "", s); gsub(/\\\//, "/", s); gsub(/\\[bf]/, " ", s)
-      gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub("\002", "\"", s); gsub("\001", "?", s)
+      by_number = gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, "?", s); gsub("\002", "\"", s); gsub("\001", whole_ == "" ? "?" : "\\", s)
       return s
     }
     { sub(/\r$/, "") }
@@ -124,7 +209,7 @@ codex_result() {
       if (kind == "error" || kind == "turn.failed") { why = said(error); if (kind == "turn.failed") failed = 1; next }
       if (kind ~ /^item\./) {
         if (item == "reasoning" || item == "error") next
-        if (item == "agent_message") { if (kind == "item.completed") answer = said(message); next }
+        if (item == "agent_message") { if (kind == "item.completed") { answer = said(message); numbered = by_number }; next }
         if (id != "" && id in seen) next  # (counted once, whether it began, went on or ended)
         seen[id] = 1
       }
@@ -134,6 +219,7 @@ codex_result() {
     END {
       bad = (failed || completed != 1 || strange)
       printf "%s\n", (bad ? (why == "" ? answer : why) : answer) > text
+      if (whole_ != "") print "numbered=" numbered + 0
       print "json=1"; print "is_error=" (bad ? "true" : "false"); print "denials=" (calls > 999999 ? 999999 : calls + 0)
       for (i = 1; i <= calls && i <= 4; i++) print "denied=" what[i]
     }' "$1"

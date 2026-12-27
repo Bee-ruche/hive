@@ -18,6 +18,7 @@ import json
 import os
 import importlib.util
 import inspect
+import random
 import re
 import shlex
 import shutil
@@ -42968,7 +42969,10 @@ mkdir -p "$HOME/.hive/cutter/$p/read" && printf '{\n "project": "toy",\n "publis
 echo "the charter" > "$HOME/.hive/cutter/$p/read/charter.md"
 printf 'tally 0\noutline 0\ncut %s\ndoctor 1\n' "${FAKE_CUT_CODE:-0}" > "$HOME/.hive/cutter/$p/read/codes.txt"
 printf '%s\n' "${FAKE_PROBES:-no}" > "$HOME/.hive/cutter/$p/read/probes.txt"
-[ -z "${FAKE_PROPOSAL:-}" ] || printf '%s' "$FAKE_PROPOSAL" > "$HOME/.hive/cutter/$p/read/proposal.jsonl"
+[ -n "${FAKE_PROPOSAL+x}" ] || FAKE_PROPOSAL='{"id": "toy-0001"}'  # (one task unless the test says; given empty, no proposal at all)
+[ -z "$FAKE_PROPOSAL" ] || printf '%s' "$FAKE_PROPOSAL" > "$HOME/.hive/cutter/$p/read/proposal.jsonl"
+[ -z "${FAKE_CUT:-}" ] || printf '%s' "$FAKE_CUT" > "$HOME/.hive/cutter/$p/read/cut.json"
+[ -z "${FAKE_TALLY:-}" ] || printf '%s' "$FAKE_TALLY" > "$HOME/.hive/cutter/$p/read/tally.json"
 [ -z "${FAKE_BACKLOG:-}" ] || printf '%s' "$FAKE_BACKLOG" > "$HOME/.hive/cutter/$p/read/backlog.jsonl"
 [ -z "${FAKE_LINK:-}" ] || { mv "$HOME/.hive/cutter/$p/read/$FAKE_LINK" "$FAKE/linked" && ln -s "$FAKE/linked" "$HOME/.hive/cutter/$p/read/$FAKE_LINK"; }
 echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
@@ -43048,8 +43052,8 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                       "what cutter.sh read wrote, ~/.hive/cutter/bee-ruche__toy/read/ (its files: charter.md, codes.txt, cut.json, probes.txt, proposal.jsonl)",
                       "--output-format\njson\n"):
             self.assertIn(words, asked)
-        self.assertEqual(self.role(said, *self.CUT)[0], 0)
-        self.assertIn("(its files: charter.md, codes.txt, cut.json, probes.txt)", (self.tmp / "asked").read_text())
+        self.assertEqual(self.role(said, *self.CUT, more={"FAKE_BACKLOG": '{"id": "toy-0030"}\n'})[0], 0)
+        self.assertIn("(its files: backlog.jsonl, charter.md, codes.txt, cut.json, probes.txt, proposal.jsonl)", (self.tmp / "asked").read_text())
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
         asked = (self.tmp / "asked").read_text()
@@ -43447,15 +43451,38 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             with self.subTest(link=name):
                 self.fresh()
                 code, told = self.role(self.answer(), *self.CUT, more={**more, "FAKE_LINK": name})
-                self.assertEqual((code, self.calls()), (2, []), told)
+                self.assertEqual((code, self.calls(), list(self.tmp.glob("asked-*"))), (2, [], []), told)
                 self.assertRegex(told, rf"^CANNOT role cutter: \S+/read/{name} is a link: not a file of cutter\.sh's$")
-        # (a cut that rests on no proposal of the deterministic cut's: none is made)
+        # (a cut that rests on no proposal of the deterministic cut's: none is made, and no AI is asked for one)
         for broken in ({"FAKE_CUT_CODE": "2"}, {"FAKE_PROPOSAL": ""}):
             with self.subTest(broken=broken):
                 self.fresh()
                 code, told = self.role(self.answer(), *self.CUT, more={**more, **broken})
-                self.assertEqual((code, self.calls()), (2, []), told)
-                self.assertIn("the deterministic cut (hive.py cut) made no proposal", told)
+                self.assertEqual((code, self.calls(), list(self.tmp.glob("asked-*"))), (2, [], []), told)
+                self.assertIn("the deterministic cut (hive.py cut) made no proposal, on which every cut rests: its AI is not asked", told)
+
+    def test_the_cutter_under_claude_code_is_given_every_file_whole(self):
+        """What is made shorter for Codex's one input (TestTheRolesUnderCodex) is for Codex alone: Claude Code's cutter is pointed at
+        the files cutter.sh read wrote, as they are, and told of nothing left out."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        shutil.copy(REGISTRY / "tools/hive/codex-role.sh", self.hive_dir / "tools/hive/codex-role.sh")  # (there to be used by mistake)
+        tasks = "".join('{"id": "toy-%04d", "title": "t", "context": "%s"}\n' % (n, "the context of a finished task " * 4) for n in range(1, 9))
+        tally = json.dumps({"tasks": {f"toy-{n:04d}": {"status": "done"} for n in range(1, 9)}}, indent=1, sort_keys=True)
+        more = {"FAKE_PROPOSAL": tasks, "FAKE_BACKLOG": '{"id": "toy-0001"}\n{"id": "toy-0030"}\n', "FAKE_TALLY": tally}
+        self.assertEqual(self.role(self.answer(), *self.CUT, more=more)[0], 0)
+        asked = (self.tmp / "asked-1/ARGS").read_text()
+        self.assertIn("~/.hive/cutter/bee-ruche__toy/read/ (its files: backlog.jsonl, charter.md, codes.txt, cut.json, probes.txt, proposal.jsonl, tally.json)", asked)
+        self.assertNotIn("left out", asked)
+        self.assertEqual({path.name for path in (self.tmp / "asked-1").iterdir()}, {"ARGS", "SETTINGS", "guide.md", "cutter.md", "cutter-read.out"}, "no copy of them")
+        read = self.home / ".hive/cutter/bee-ruche__toy/read"
+        self.assertEqual([(read / name).read_text() for name in ("proposal.jsonl", "backlog.jsonl")], [tasks, more["FAKE_BACKLOG"]])
+        # (and its answer of before is given back to it at any length an answer may have)
+        self.fresh()
+        said = self.answer(['{"id": "toy-0050", "title": "%s"}' % ("x" * 70000)])
+        (self.tmp / "say-1").write_text(said)
+        (self.tmp / "check-1").write_text("1\nREFUSED toy-0050: its title\n")
+        self.assertEqual(self.role(self.answer(), *self.CUT, more=more), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        self.assertEqual((self.tmp / "asked-2/answer.txt").read_text(), said + "\n")
 
     def test_an_answer_of_the_cutters_cut_short_publishes_nothing(self):
         """An answer is taken whole or not at all: each line it may stop after, its counts, its parts, its size, the number of its
@@ -43978,7 +44005,8 @@ class TestTheRolesUnderCodex(unittest.TestCase):
     """tools/hive/codex-role.sh (docs/controller.md, "The roles under Codex"): a role under Codex CLI is given no tool; its
     guide and its files are on its input, whole; one tool called, and its answer is none; and the door is shut."""
 
-    P, F, T, CUTTER = TestTheRoles.P, TestTheRoles.F, TestTheRoles.T, TestTheRoles.CUTTER
+    P, F, T, CUTTER, CUT = TestTheRoles.P, TestTheRoles.F, TestTheRoles.T, TestTheRoles.CUTTER, TestTheRoles.CUT
+    answer, calls = staticmethod(TestTheRoles.answer), TestTheRoles.calls
     CODEX = r"""#!/usr/bin/env python3
 # A stand-in for « codex »: --version, and « exec --json » as version 0.179.0 writes its events (one object of JSON a line).
 # What the test asks of it is in a file: role.sh gives Codex little of the environment.
@@ -43993,8 +44021,14 @@ if sys.argv[1:] == ["--version"]:
 json.dump(given, open(os.path.join(fake, "given-env"), "w"))
 open(os.path.join(fake, "asked"), "w").write("\n".join(sys.argv[1:]) + "\n")
 open(os.path.join(fake, "where"), "w").write(os.getcwd())
-open(os.path.join(fake, "input"), "wb").write(sys.stdin.buffer.read())
-say = lambda event: print(json.dumps(event, separators=(",", ":")))
+given = sys.stdin.buffer.read()
+n = 1 + len([name for name in os.listdir(fake) if name.startswith("input-")])
+for name in ("input", f"input-{n}"):  # (the last one, and each)
+    open(os.path.join(fake, name), "wb").write(given)
+if os.path.exists(os.path.join(fake, f"say-{n}")):  # (its n-th answer, where the test gives one)
+    os.environ["FAKE_SAID"] = open(os.path.join(fake, f"say-{n}"), encoding="utf-8", newline="").read()
+sys.stdout.reconfigure(encoding="utf-8")
+say = lambda event: print(json.dumps(event, separators=(",", ":"), ensure_ascii=bool(os.environ.get("FAKE_ASCII"))))  # (UTF-8 as it is, as Codex writes it)
 say({"type": "thread.started", "thread_id": "0-1"})
 say({"type": "turn.started"})
 sys.stdout.write(os.environ.get("FAKE_EVENTS", "") + "{}\n" * int(os.environ.get("FAKE_MANY", "0")))
@@ -44229,8 +44263,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         for conf, argv, why in (("ai=codex\nai_kind=codex\nmodel_reviewer=claude-opus-5-5\n", (), "is not a model of the hive's codex-models.json"),
                                 ("ai=codex\nai_kind=codex\nmodel_reviewer=gpt-6.3\n", (), "is not a model of the hive's codex-models.json"),
                                 ("ai=codex\nai_kind=gemini\n", (), "ai_kind is neither claude nor codex"), ("ai_kind=codex\n", (), "ai_kind=codex needs its ai"),
-                                ("ai=codex\nai_kind=codex\n", ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "yes"),
-                                 "it runs with Claude Code alone")):
+                                ("ai=codex\nai_kind=codex\nmodel_cutter=claude-opus-5-5\n", self.CUT, "is not a model of the hive's codex-models.json")):
             with self.subTest(why=why):
                 code, said = self.role(self.pass_, *argv, conf=conf)
                 self.assertEqual(code, 2)
@@ -44290,7 +44323,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
     def test_the_probe_is_the_fixed_question_alone(self):
         """role.sh probe under Codex: the readers' command, model and bars, the question alone on its input; a tool called is no answer."""
         ask = ("probe", "--project", self.P, "--as")
-        for role in ("reviewer", "pin-reader"):
+        for role in ("reviewer", "pin-reader", "cutter"):
             self.assertEqual(self.role("anything at all", *ask, role), (0, "ROLE probe answered"))
             self.assertEqual((self.tmp / "input").read_bytes(), b"Answer with the one word: ready. Use no tool.\n\n")
             asked = (self.tmp / "asked").read_text().splitlines()
@@ -44301,9 +44334,214 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual(self.role("ready", *ask, "reviewer", more={"FAKE_EVENTS": called}), (2, "CANNOT role probe: its AI called a tool, and under Codex it has none"))
         code, said = self.role("ready", *ask, "reviewer", more={"FAKE_VERSION": "codex-cli 0.180.0"})
         self.assertEqual((code, self.asked()), (11, False), said)
-        code, said = self.role("ready", *ask, "cutter")
-        self.assertEqual((code, self.asked()), (2, False), said)
         self.assertEqual(self.errors(), "")
+
+    # The cutter: its files on its input, two of them made shorter for it.
+
+    LEFT = "(left out: this task is finished)"
+
+    def fresh(self):
+        TestTheRoles.fresh(self)
+        for path in self.tmp.glob("input*"):
+            path.unlink()
+
+    def parts(self, n=1):
+        """What it was asked the n-th time: the prompt, its mark, {file: its text}, and what follows the files."""
+        given = (self.tmp / f"input-{n}").read_text(encoding="utf-8")
+        (mark,) = set(re.findall(r"(?m)^=== ([0-9a-f]{32}) (?:begins|ends) ", given))
+        files = re.findall(rf"(?ms)^=== {mark} begins (\S+) \(\d+ lines\)\n(.*?)\n=== {mark} ends \1$", given)
+        self.assertEqual(len(dict(files)), len(files), "each file once")
+        return given.split(f"\n=== {mark} begins ")[0], mark, dict(files), given.rsplit(f"=== {mark} ends ", 1)[1].split("\n", 1)[1]
+
+    @staticmethod
+    def tallied(tasks, **lists):
+        """tally.json, as hive.py prints it: its keys in order, one space in. A task's status, « probe <status> » for a probe's."""
+        row = lambda said: {"best": {"status": "x"}, "kind": "probe" if said.startswith("probe ") else "work", "size": "M", "status": said.split()[-1], "tier": 1}
+        return json.dumps({"left": 1, **lists, "tasks": {task: row(status) for task, status in tasks.items()}},
+                          indent=1, sort_keys=True) + "\n"
+
+    def test_the_cutter_is_given_its_files_on_its_input_two_of_them_shorter_and_its_cut_is_made_of_the_whole_ones(self):
+        long = 'the context of a task, « said » in \\"quotes\\", with a C:\\\\path, a \\"brace\\" { and an end\\n' + "x" * 40
+        line = lambda n, more="": '{"id": "toy-%04d", "title": "t %d", "files": ["src/"], "goal": {"kind": "metric", "context": "no context", "id": "toy-0001"}, "context": "%s"%s}' % (
+            n, n, long, more)
+        whole = [line(n) for n in range(1, 8)] + [line(8, ', "closed": true'), line(9), line(10)]
+        short = [text.replace(long, self.LEFT) for text in whole]
+        # (finished: 1 to 8. 2 is named by cut.json, 3 by the tally: read whole. Of the six left, the last three too: 6, 7, 8)
+        tally = self.tallied({**{f"toy-{n:04d}": "done" for n in range(1, 8)}, "toy-0008": "closed", "toy-0009": "open"}, signalled=["toy-0003"])
+        cut = json.dumps({"for_the_cutter": [{"because": "no_rule", "id": "toy-0002"}], "published": "unread"}, indent=1)
+        backlog = ['{"id": "toy-0009", "title": "a task already"}', '{"title": "its needs", "needs": ["toy-0009"], "id":"toy-0030"}', '{"id": "toy-0001"}', '{"id": "toy-0031", "title": "« planned »"}']
+        more = {"FAKE_PROPOSAL": "\n".join(whole) + "\n", "FAKE_BACKLOG": "\n".join(backlog) + "\n", "FAKE_TALLY": tally, "FAKE_CUT": cut}
+        new = '{"id": "toy-0011", "title": "café \\"quoted\\" \\\\ end", "context": "a line\\nanother \\u00e9"}'
+        plan = '{"id": "toy-0032", "title": "later"}'
+        self.assertEqual(self.role(self.answer([new], ["toy-0009"], [plan], ["toy-0011 (new): x"], codes='"starving"'), *self.CUT, more=more),
+                         (0, "ROLE cutter outcome=opened pr=41 codes=starving"))
+        prompt, mark, files, after = self.parts()
+        self.assertEqual(list(files), ["guide.md", "backlog.jsonl", "charter.md", "codes.txt", "cut.json", "cutter.md", "probes.txt", "proposal.jsonl", "tally.json"])
+        self.assertEqual(files["guide.md"], (REGISTRY / ".claude/skills/bee-cutter/SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual(files["cutter.md"], (REGISTRY / "docs/roles/cutter.md").read_text(encoding="utf-8"))
+        self.assertEqual((files["tally.json"], files["cut.json"], files["charter.md"]), (tally, cut, "the charter\n"), "each other file as it is")
+        self.assertEqual(files["proposal.jsonl"].splitlines(), [short[0], whole[1], whole[2], *short[3:5], *whole[5:]])
+        self.assertEqual(files["backlog.jsonl"].splitlines(), [backlog[1], backlog[3]])
+        for words in ("You have no tool of any kind", f"two lines that begin with === {mark}", f"the context of 3 finished ones is given as « {self.LEFT} »;",
+                      "backlog.jsonl is given without 2 of its 4 lines", "nothing of it is missing from the project", "The gate holds the whole files",
+                      "never report it as missing", "« === add », « === close »", "is given another try only where it is of 65536 bytes at most"):
+            self.assertIn(words, prompt)
+        self.assertNotIn("Your tool: Read", prompt)
+        self.assertEqual(after, "\nNow your answer: whole, in the form your sheet gives: its five lines and its parts, then the one object of JSON, on one line.\n")
+        # (what is published: the whole files, the closed marked, and its lines byte for byte after them)
+        calls = self.calls()
+        self.assertEqual([command for command, _, _ in calls], ["check", "publish"])
+        for _, _, made in calls:
+            self.assertEqual(made["proposal.jsonl"].decode().splitlines(), [*whole[:8], whole[8][:-1] + ', "closed": true}', whole[9], new])
+            self.assertEqual(made["backlog.jsonl"].decode().splitlines(), [*backlog, plan])
+        # (the task it is asked for is read whole)
+        self.fresh()
+        self.role(self.answer(), "cutter", "--project", self.P, "--item", "toy-0004", *self.CUT[5:], more=more)
+        self.assertEqual(self.parts()[2]["proposal.jsonl"].splitlines(), [short[0], *whole[1:4], short[4], *whole[5:]])
+        # (nothing to leave out, no backlog, no tally: all of it, and said so)
+        self.fresh()
+        self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": more["FAKE_PROPOSAL"]})
+        prompt, _, files, _ = self.parts()
+        self.assertEqual((files["proposal.jsonl"].splitlines(), "backlog.jsonl" in files), (whole, False))
+        self.assertIn("Each is whole. Where your guide", prompt)
+        self.assertNotIn("left out", prompt)
+        sheet = " ".join((REGISTRY / "docs/roles/cutter.md").read_text(encoding="utf-8").split())
+        self.assertIn("Where your input says that something was left out of `proposal.jsonl` or `backlog.jsonl`", sheet)
+        self.assertIn("the gate holds the whole files", sheet)
+
+    def test_a_task_is_read_by_its_structure_and_only_a_finished_ones_context_is_left_out(self):
+        """codex_cut_files against the same rule written with json, on lines drawn: quotes, backslashes, braces and keys within texts,
+        any order of the keys, either form of spaces, contexts short, empty or absent, and texts of every alphabet."""
+        draw = random.Random(20261227)
+        text = lambda most: "".join(draw.choice(['"', "\\", "{", "}", "[", "]", ",", ":", " ", "\n", "\t", "é", "日", "\u2028", "a", "id", '"context": "', '"id": "toy-0003"', "toy-0004", "%s", "&"])
+                                    for _ in range(draw.randrange(most)))
+        for turn in range(12):
+            with self.subTest(turn=turn):
+                ids = [f"toy-{n:04d}" for n in range(1, 41)] + ["toy-10000", "toy-bis-0001"]
+                status = {task: draw.choice(["done", "done", "done", "closed", "closed", "open", "dealt", "probe done", "probe closed"]) for task in ids if draw.random() < 0.9}
+                named = set(draw.sample(ids, 4))
+                item, listed, cut = draw.choice([*ids, "backlog"]), sorted(named)[:2], sorted(named)[2:]
+                def written(task, context):
+                    pairs = [("id", task), ("title", text(12)), ("files", [text(5), "src/"]), ("goal", {"id": "toy-0002", "context": text(6), "and": [{"id": text(3)}]})]
+                    if context is not None:
+                        pairs.append(("context", context))
+                    draw.shuffle(pairs)
+                    return pairs
+                tasks = [written(task, draw.choice([None, "", text(8), text(200), text(200), text(200)])) for task in ids]
+                draw.shuffle(tasks)
+                spaced = [draw.choice([(", ", ": "), (",", ":")]) for _ in tasks]
+                line = lambda pairs, how, given=None: json.dumps({key: given if given is not None and key == "context" else value for key, value in pairs}, ensure_ascii=False, separators=how)
+                over = [at for at, pairs in enumerate(tasks) if "context" in dict(pairs) and status.get(dict(pairs)["id"]) in ("done", "closed") and dict(pairs)["id"] not in {*named, item}]
+                size = lambda at: len(json.dumps(dict(tasks[at])["context"], ensure_ascii=False).replace("\\\\", "1").replace('\\"', "2").encode()) - 2
+                left = {at for at in over[:-3] if size(at) > len(self.LEFT)}
+                want = [line(pairs, how, self.LEFT if at in left else None) for at, (pairs, how) in enumerate(zip(tasks, spaced))]
+                plans = [written(task, text(9)) for task in draw.sample(ids, 9)] + [written(f"toy-{n:04d}", text(9)) for n in range(50, 60)]
+                draw.shuffle(plans)
+                place, into = self.tmp / f"from-{turn}", self.tmp / f"into-{turn}"
+                place.mkdir()
+                into.mkdir()
+                for name, said in (("proposal.jsonl", "".join(line(pairs, how) + "\n" for pairs, how in zip(tasks, spaced))), ("backlog.jsonl", "".join(line(pairs, (", ", ": ")) + "\n" for pairs in plans)),
+                                   ("tally.json", self.tallied(status, stuck=[{"id": task} for task in listed])), ("cut.json", json.dumps({"added": [{"id": task} for task in cut]}, indent=1)),
+                                   ("outline.jsonl", '{"id": "toy-0001"}\n'), ("a name", "x")):
+                    (place / name).write_text(said, encoding="utf-8", newline="")
+                (place / "linked.txt").symlink_to(place / "outline.jsonl")
+                ran = subprocess.run([shutil.which("bash"), "-uc", '. "$1/tools/hive/codex-role.sh"; codex_cut_files "$2" "$3" "$4"', "bash", str(self.hive_dir), str(place), str(into), item],
+                                     capture_output=True, text=True, timeout=30)
+                self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+                self.assertEqual((into / "proposal.jsonl").read_bytes().decode().split("\n"), [*want, ""])
+                self.assertEqual((into / "backlog.jsonl").read_bytes().decode().split("\n"), [*(line(pairs, (", ", ": ")) for pairs in plans if dict(pairs)["id"] not in ids), ""])
+                self.assertEqual(ran.stdout, f"contexts={len(left)} lines=9 of=19\n")
+                self.assertGreater(len(left), 3)
+                self.assertEqual({path.name for path in into.iterdir()}, {"proposal.jsonl", "backlog.jsonl", "tally.json", "cut.json", "outline.jsonl"})
+
+    def test_a_cutters_answer_is_given_back_whole_with_a_mark_of_its_own_or_not_at_all(self):
+        """What the gate refuses goes back, on another input: the answer whole, under another mark. One too long for that, or an input that
+        would be, gets no other try: nothing is published, and the person reads why."""
+        more = {"FAKE_PROPOSAL": '{"id": "toy-0001"}\n'}
+        refused = "1\nREFUSED toy-0008: its id is taken\nREFUSED cut: the gate refuses the proposal\n"
+        first = self.answer(['{"id": "toy-0008", "title": "café \\\\ \\"t\\""}'])
+        (self.tmp / "say-1").write_text(first, encoding="utf-8")
+        (self.tmp / "check-1").write_text(refused)
+        self.assertEqual(self.role(self.answer(['{"id": "toy-0018", "title": "t"}']), *self.CUT, more=more), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        self.assertIn(b"toy-0018", self.calls()[-1][2]["proposal.jsonl"])
+        (_, mark, files, _), (prompt, other, again, after) = self.parts(1), self.parts(2)
+        self.assertFalse({"answer.txt", "refused.txt"} & set(files))
+        self.assertEqual({name: again[name] for name in set(again) - set(files)}, {"answer.txt": first + "\n", "refused.txt": refused[2:]})
+        self.assertEqual({name: again[name] for name in files}, files)
+        self.assertNotIn(mark, (self.tmp / "input-2").read_text(encoding="utf-8"), "no line of its answer of before could pass for this script's")
+        self.assertIn(f"two lines that begin with === {other}", prompt)
+        self.assertIn("This is try 2 of 3: the gate refused your answer of before.", prompt)
+        self.assertIn("answer.txt is whole; refused.txt may not be: it is the first 40 lines of what the gate said at most, a line cut at 400 characters, and 8192 bytes in all.", prompt)
+        self.assertIn("in the form your sheet gives", after)
+        self.assertEqual(self.errors(), "")
+        # (a third time as the second)
+        self.fresh()
+        (self.tmp / "say-1").write_text(first, encoding="utf-8")
+        for n in (1, 2):
+            (self.tmp / f"check-{n}").write_text(refused)
+        self.assertEqual(self.role(self.answer(), *self.CUT, more=more), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        marks = []
+        for n in (1, 2, 3):
+            prompt, mark, files, _ = self.parts(n)
+            self.assertEqual(re.findall(r"=== ([0-9a-f]{32})", prompt), [mark], "the mark its prompt names is its files' own")
+            marks.append(mark)
+        self.assertEqual((len(set(marks)), files["answer.txt"]), (3, self.answer() + "\n"))
+        self.assertIn("This is try 3 of 3", prompt)
+        # (an answer too long to be given back: published where the gate passes it, and where it does not, no other try and no part of it)
+        long = lambda size: self.answer(['{"id": "toy-0008", "title": "%s"}' % ("x" * (size - len(self.answer(['{"id": "toy-0008", "title": ""}']))))])
+        for size, gate, tries, outcome in ((65537, "", 1, "opened"), (65537, refused, 1, "refused"), (65536, refused, 2, "opened")):
+            with self.subTest(size=size, refused=bool(gate)):
+                self.fresh()
+                (self.tmp / "say-1").write_text(long(size))
+                if gate:
+                    (self.tmp / "check-1").write_text(gate)
+                code, told = self.role(self.answer(), *self.CUT, more=more)
+                self.assertEqual((code, told, len(list(self.tmp.glob("input-*")))), (0, f"ROLE cutter outcome={outcome} pr={'41' if outcome == 'opened' else 'null'} codes={'none' if outcome == 'opened' else 'gate'}", tries))
+                if outcome == "refused":
+                    self.assertEqual([command for command, _, _ in self.calls()], ["check"], "nothing published")
+                    self.assertIn("the gate refused its cut after 1 tries, its last answer (65537 bytes) more than another one is given under Codex (65536), and nothing was published", self.errors())
+                if tries == 2:
+                    self.assertEqual(self.parts(2)[2]["answer.txt"], long(size) + "\n")
+        # (an input that its answer of before would make too long)
+        self.fresh()
+        self.role(self.answer(), *self.CUT, more=more)
+        script = self.hive_dir / "tools/hive/codex-role.sh"
+        text, count = re.subn(r"(?m)^CODEX_INPUT_BYTES=\d+", f"CODEX_INPUT_BYTES={(self.tmp / 'input-1').stat().st_size + 1000}", script.read_text())
+        self.assertEqual(count, 1)
+        script.write_text(text)
+        self.fresh()
+        (self.tmp / "say-1").write_text(long(2000))
+        (self.tmp / "check-1").write_text(refused)
+        self.assertEqual(self.role(self.answer(), *self.CUT, more=more), (0, "ROLE cutter outcome=refused pr=null codes=gate"))
+        self.assertEqual((len(list(self.tmp.glob("input-*"))), [command for command, _, _ in self.calls()]), (1, ["check"]))
+        self.assertRegex(self.errors(), r"refused its cut after 1 tries, as what another one is to read is \d+ bytes, more than a role is given under Codex \(\d+\), and nothing was published")
+
+    def test_a_cutter_that_cannot_be_given_all_it_reads_is_not_asked(self):
+        """Too much for one input, bytes that are no UTF-8, or no proposal of the deterministic cut's: no AI is asked, nothing is checked
+        or published, and the person is told; the item failed, under the controller too, never a wait that comes back at each tick."""
+        script = self.hive_dir / "tools/hive/codex-role.sh"
+        was = script.read_text()
+        for more, small, why in (({}, True, r"what it is to read is \d+ bytes, more than a role is given under Codex \(9000\): its AI is not asked, and a person makes this cut"),
+                                 ({"FAKE_BACKLOG": "caf\udce9\n"}, False, "what it is to read holds bytes that are no UTF-8, which Codex does not take: its AI is not asked"),
+                                 ({"FAKE_CUT_CODE": "2"}, False, r"the deterministic cut \(hive.py cut\) made no proposal, on which every cut rests: its AI is not asked"),
+                                 ({"FAKE_PROPOSAL": ""}, False, r"the deterministic cut \(hive.py cut\) made no proposal, on which every cut rests: its AI is not asked"),
+                                 ({"FAKE_LINK": "backlog.jsonl", "FAKE_BACKLOG": "{}\n"}, False, "backlog.jsonl is a link")):
+            for under in ({}, {"HIVE_CONTROLLER_PROJECT": self.P}):
+                with self.subTest(why=why, under=under):
+                    self.fresh()
+                    script.write_text(was.replace("CODEX_INPUT_BYTES=400000", "CODEX_INPUT_BYTES=9000") if small else was)
+                    code, told = self.role(self.answer(), *self.CUT, more={**more, **under})
+                    self.assertEqual((code, self.asked(), self.calls()), (2, False, []), told)
+                    self.assertRegex(told, "^CANNOT role cutter: .*" + why)
+                    self.assertRegex(self.errors(), r"(?m)^\S+Z role cutter CANNOT: .*" + why)
+
+    def test_a_character_of_a_cutters_answer_written_by_its_number_is_never_published_as_another(self):
+        code, told = self.role(self.answer(['{"id": "toy-0008", "title": "café"}']), *self.CUT, more={"FAKE_ASCII": "1"})
+        self.assertEqual((code, self.calls()), (2, []), told)
+        self.assertIn("characters written by their number", told)
+        called = '{"type":"item.completed","item":{"id":"i","type":"command_execution","command":"cat x"}}\n'
+        self.assertEqual(self.role(self.answer(), *self.CUT, more={"FAKE_EVENTS": called}), (2, "CANNOT role cutter: its AI called a tool, and under Codex it has none"))
+        self.assertEqual(self.calls(), [])
 
     def test_a_file_that_cannot_be_read_is_no_shorter_input(self):
         folder = self.tmp / "read"
@@ -44744,6 +44982,9 @@ sys.exit(code)
             with self.subTest(name=name):
                 code, ran, said, _ = self.step(line, orders, role_cutter=role)
                 self.assertEqual((code, ran, said), (0, calls, journal), self.err)
+        # (a role that could not be: told so, whether its AI was asked or not, never as an answer of its AI's)
+        *_, told = self.step(self.fixture("backlog.out"), {}, role_cutter=("CANNOT role cutter: what it is to read is 400001 bytes", 2))
+        self.assertIn("no cut was made: the cutter could not be asked, or its answer could not be read (role.sh CANNOT; controller.sh show says which).", told)
         released = self.fixture("released.out")
         self.assertEqual(self.step(released, {"recut_released": "yes"}, role_cutter=self.cutter())[1:3], ([[*backlog[:5], "toy-0005", *backlog[6:]]], "released:toy-0005 cut"))
 
