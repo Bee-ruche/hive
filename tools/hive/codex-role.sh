@@ -95,7 +95,8 @@ codex_mark() {
 #   backlog.jsonl   without the lines whose id is a task of proposal.jsonl, where the same line is;
 #   proposal.jsonl  every task, the context of the finished ones (done or closed, by the tally) given as CODEX_LEFT_OUT, but for the last
 #                   CODEX_WHOLE_TASKS, and for those there is work on: ITEM, and each one that cut.json, or the tally out of its table of
-#                   the tasks, names (one closed as stuck that the cutter is to cut again, above all). The rest of a line is kept.
+#                   the tasks, names (one closed as stuck that the cutter is to cut again, above all). A probe is never finished here:
+#                   its answers are read with what it asked to try, and it may be done when they are. The rest of a line is kept.
 # On standard output, how many: contexts=<left out> lines=<left out of the backlog> of=<its lines>. Status 1: a file could not be put
 # there. For the AI's eyes alone: what is published is made from FROM (role.sh, cut_files). Where the tally does not read, nothing is
 # finished, and every context is given.
@@ -144,7 +145,8 @@ codex_cut_files() {
       else if (rows && $0 ~ /^ \}/) rows = 0
       else if (!rows) names($0)
       else if ($0 ~ /^  "[^"]*": \{/) { split($0, piece, "\""); row = piece[2] }
-      else if ($0 ~ /^   "status": "(done|closed)"/) finished[row]
+      else if ($0 ~ /^   "kind": "probe"/) probe = row  # (before its status: the keys are in order)
+      else if ($0 ~ /^   "status": "(done|closed)"/ && row != probe) finished[row]
       next
     }
     from_ == "cut.json" { names($0); next }

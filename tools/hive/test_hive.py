@@ -44355,8 +44355,9 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
 
     @staticmethod
     def tallied(tasks, **lists):
-        """tally.json, as hive.py prints it: its keys in order, one space in."""
-        return json.dumps({"left": 1, **lists, "tasks": {task: {"best": {"status": "x"}, "size": "M", "status": status, "tier": 1} for task, status in tasks.items()}},
+        """tally.json, as hive.py prints it: its keys in order, one space in. A task's status, « probe <status> » for a probe's."""
+        row = lambda said: {"best": {"status": "x"}, "kind": "probe" if said.startswith("probe ") else "work", "size": "M", "status": said.split()[-1], "tier": 1}
+        return json.dumps({"left": 1, **lists, "tasks": {task: row(status) for task, status in tasks.items()}},
                           indent=1, sort_keys=True) + "\n"
 
     def test_the_cutter_is_given_its_files_on_its_input_two_of_them_shorter_and_its_cut_is_made_of_the_whole_ones(self):
@@ -44417,7 +44418,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         for turn in range(12):
             with self.subTest(turn=turn):
                 ids = [f"toy-{n:04d}" for n in range(1, 41)] + ["toy-10000", "toy-bis-0001"]
-                status = {task: draw.choice(["done", "done", "closed", "open", "dealt"]) for task in ids if draw.random() < 0.9}
+                status = {task: draw.choice(["done", "done", "done", "closed", "closed", "open", "dealt", "probe done", "probe closed"]) for task in ids if draw.random() < 0.9}
                 named = set(draw.sample(ids, 4))
                 item, listed, cut = draw.choice([*ids, "backlog"]), sorted(named)[:2], sorted(named)[2:]
                 def written(task, context):
@@ -44470,6 +44471,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertNotIn(mark, (self.tmp / "input-2").read_text(encoding="utf-8"), "no line of its answer of before could pass for this script's")
         self.assertIn(f"two lines that begin with === {other}", prompt)
         self.assertIn("This is try 2 of 3: the gate refused your answer of before.", prompt)
+        self.assertIn("answer.txt is whole; refused.txt may not be: it is the first 40 lines of what the gate said at most, a line cut at 400 characters, and 8192 bytes in all.", prompt)
         self.assertIn("in the form your sheet gives", after)
         self.assertEqual(self.errors(), "")
         # (a third time as the second)
@@ -44486,7 +44488,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual((len(set(marks)), files["answer.txt"]), (3, self.answer() + "\n"))
         self.assertIn("This is try 3 of 3", prompt)
         # (an answer too long to be given back: published where the gate passes it, and where it does not, no other try and no part of it)
-        long = lambda size: self.answer(['{"id": "toy-0008", "title": "%s"}' % ("x" * (size - 1 - len(self.answer(['{"id": "toy-0008", "title": ""}']))))])
+        long = lambda size: self.answer(['{"id": "toy-0008", "title": "%s"}' % ("x" * (size - len(self.answer(['{"id": "toy-0008", "title": ""}']))))])
         for size, gate, tries, outcome in ((65537, "", 1, "opened"), (65537, refused, 1, "refused"), (65536, refused, 2, "opened")):
             with self.subTest(size=size, refused=bool(gate)):
                 self.fresh()
@@ -44980,6 +44982,9 @@ sys.exit(code)
             with self.subTest(name=name):
                 code, ran, said, _ = self.step(line, orders, role_cutter=role)
                 self.assertEqual((code, ran, said), (0, calls, journal), self.err)
+        # (a role that could not be: told so, whether its AI was asked or not, never as an answer of its AI's)
+        *_, told = self.step(self.fixture("backlog.out"), {}, role_cutter=("CANNOT role cutter: what it is to read is 400001 bytes", 2))
+        self.assertIn("no cut was made: the cutter could not be asked, or its answer could not be read (role.sh CANNOT; controller.sh show says which).", told)
         released = self.fixture("released.out")
         self.assertEqual(self.step(released, {"recut_released": "yes"}, role_cutter=self.cutter())[1:3], ([[*backlog[:5], "toy-0005", *backlog[6:]]], "released:toy-0005 cut"))
 

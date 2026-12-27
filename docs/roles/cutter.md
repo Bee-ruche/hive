@@ -81,6 +81,7 @@ With `nothing` and `cannot`, the last line alone is enough, its three counts 0.
 ## When the gate refuses
 
 You are asked again, twice at most, by a new session: your input then names your answer of before (`answer.txt`) and the
-gate's lines (`refused.txt`). Mend the lines of yours it names, in no other way than by mending them, and give your whole
-answer again, every part of it. A line it names that you cannot mend is left out. After the second mend, nothing is
-published, the deterministic cut neither, and the person is told what the gate said.
+gate's lines (`refused.txt`: the first 40 at most, each cut at 400 characters, 8192 bytes in all). Mend the lines of yours
+it names, in no other way than by mending them, and give your whole answer again, every part of it. A line it names that
+you cannot mend is left out. After the second mend, nothing is published, the deterministic cut neither, and the person is
+told what the gate said.

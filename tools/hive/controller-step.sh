@@ -230,7 +230,7 @@ cutter_item() {  # backlog, stuck, released
       *) tell "$WHAT: the cutter opened no cut: ${BASH_REMATCH[1]} (${BASH_REMATCH[3]})."; word told ;;
     esac
   else
-    case "$ROLE" in WAIT|LATER) ;; *) tell "$WHAT: the cutter's answer could not be read (role.sh CANNOT)."; word failed ;; esac
+    case "$ROLE" in WAIT|LATER) ;; *) tell "$WHAT: no cut was made: the cutter could not be asked, or its answer could not be read (role.sh CANNOT; controller.sh show says which)."; word failed ;; esac
   fi
 }
 

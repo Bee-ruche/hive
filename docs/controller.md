@@ -879,7 +879,7 @@ never reads a role's words), given its fixed guide (the reviewer's `docs/roles/r
 the role's last line, one object of JSON with exactly the keys below, and takes it only when it reads whole: its
 `commit`, `from` and `to` the item's own, each field of its kind (a code of the list, at most eight codes, a number of 1
 to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=value…>`, which is all the session reads;
-any other answer is `CANNOT role`: the person is told that the role's answer could not be read. A machine with no
+any other answer is `CANNOT role`: the person is told that the role's answer could not be read (for the cutter, that it could not be asked, or its answer not read). A machine with no
 headless AI runs no role: what a role decides waits for the person. No text crosses from the reviewer, who reads
 strangers' work, to anything that briefs the cutter.
 Whether the reviewer's notes were read is `role.sh`'s to say, never the AI's: read when the container ended well and
@@ -1020,7 +1020,7 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
   without the lines that are tasks already, which it reads in `proposal.jsonl`; and `proposal.jsonl` with every task, but
   "(left out: this task is finished)" for the context of those done or closed, by the tally. The last three of these keep
   theirs, as models, and so does any task there is work on: the item, and each one that `cut.json` or the tally's lists
-  name (one closed as stuck that it is to cut again, above all). Its input says how many of each were left out, and its sheet
+  name (one closed as stuck that it is to cut again, above all), and any probe, whose answers it reads with what it asked to try. Its input says how many of each were left out, and its sheet
   what that means. Nothing else is shortened, and the files `role.sh` makes of its answer, which the gate holds and which are
   published, are made from the whole ones. (On 27 December 2026 a first try's input was 27 % of the 400000 bytes
   for jsonTestsBee's cutter, 64 % for tcpdumpRustBee's and 63 % for lieroBee's; shortened, 26 %, 55 % and 48 %.)

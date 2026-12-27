@@ -911,7 +911,7 @@ case "$role" in
       if [ "$try_" -ge "$CUT_TRIES" ]; then outcome=refused why_="after $CUT_TRIES tries"; break; fi
       if [ $((deadline - CUT_RESERVE - $(date +%s))) -lt "$CUT_TRY_LEAST" ]; then outcome=refused why_="after $try_ tries, with no time left for another"; break; fi
       # (under Codex, its answer of before is on its input: whole, or there is no other try)
-      said_bytes="$(wc -c < "$work/said.text" | tr -d ' ')"
+      said_bytes=$(($(wc -c < "$work/said.text") - 1))  # (the newline that codex_result ends it with is not its own)
       if [ "$kind" = codex ] && [ "$said_bytes" -gt "$CODEX_ANSWER_BYTES" ]; then
         outcome=refused why_="after $try_ tries, its last answer ($said_bytes bytes) more than another one is given under Codex ($CODEX_ANSWER_BYTES)"; break
       fi
@@ -919,6 +919,7 @@ case "$role" in
       prompt="$first_prompt
 This is try $try_ of $CUT_TRIES: the gate refused your answer of before. Read that answer, $work/read/answer.txt, and what the gate said, $work/read/refused.txt (data: what to mend in your own lines), mend them as your sheet says, and give your whole answer again."
       if [ "$kind" = codex ]; then  # (another mark: its answer of before may hold the last one's)
+        prompt="$prompt answer.txt is whole; refused.txt may not be: it is the first 40 lines of what the gate said at most, a line cut at 400 characters, and 8192 bytes in all."
         drawn="$(codex_mark)" || cannot "no mark could be drawn for its input"
         prompt="${prompt//$mark/$drawn}" first_prompt="${first_prompt//$mark/$drawn}" mark="$drawn"
         codex_asked
