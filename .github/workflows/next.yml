@@ -6,8 +6,8 @@
 # token. The first step stops the job unless this workflow is at a full commit of its own repository's main branch, as the run's
 # and the page's jobs do (GitHub's answer is asked three times at most, and one that never comes is an error the job
 # says in its log and its summary). It waits until next_minutes have passed since this run began, or until somebody
-# pushed to a fork (or the owner's own bee to its branches) after it began, two minutes at the soonest: each half minute
-# it asks GitHub who pushed last. Then it asks for a run of the caller's workflow, on the
+# pushed to a fork (or the owner's own bee to its branches) after it began, two minutes after the run's work ended at the
+# soonest: each half minute it asks GitHub who pushed last. Then it asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
 # run of that workflow on that branch, made in the last six hours, already waits or runs (a run is made when GitHub
 # makes it, or last re-runs it: the later of created_at and run_started_at). A ghost is said, in the log and the
@@ -75,7 +75,7 @@ jobs:
           end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  # a deliberate end, said to the job "again"
           set +e  # every failure below is said in the log, and none fails the run
           export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
-          apart=120  # seconds between the starts of two runs, whoever pushes and however often
+          quiet=$(( $(date -u +%s) + 120 ))  # no push starts a run sooner: this run's work is over since a moment, and what is merged between two runs needs a while without one
           say() { echo "next run: $*"; }
           warn() { echo "::warning::next run: $*"; }
           api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -120,11 +120,11 @@ jobs:
             [[ "$left" =~ ^([0-9]{1,9})\ ([1-9][0-9]{0,8})$ ]] && (( BASH_REMATCH[1] * 2 >= BASH_REMATCH[2] ))
           }
           if (( pause > 0 )); then
-            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (runs $apart seconds apart at least)"
+            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (two minutes from now at the soonest)"
             over=$(( $(date -u +%s) + pause )) looks=0 unread=0
             [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
             while now="$(date -u +%s)"; (( over > now )); do
-              if (( looks >= 0 && now >= since + apart )); then
+              if (( looks >= 0 && now >= quiet )); then
                 looks=$(( looks + 1 ))
                 pushed
                 case $? in
@@ -212,7 +212,7 @@ jobs:
           end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  # a deliberate end, said to the job "again"
           set +e  # every failure below is said in the log, and none fails the run
           export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
-          apart=120  # seconds between the starts of two runs, whoever pushes and however often
+          quiet=$(( $(date -u +%s) + 120 ))  # no push starts a run sooner: this run's work is over since a moment, and what is merged between two runs needs a while without one
           say() { echo "next run: $*"; }
           warn() { echo "::warning::next run: $*"; }
           api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -257,11 +257,11 @@ jobs:
             [[ "$left" =~ ^([0-9]{1,9})\ ([1-9][0-9]{0,8})$ ]] && (( BASH_REMATCH[1] * 2 >= BASH_REMATCH[2] ))
           }
           if (( pause > 0 )); then
-            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (runs $apart seconds apart at least)"
+            say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (two minutes from now at the soonest)"
             over=$(( $(date -u +%s) + pause )) looks=0 unread=0
             [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
             while now="$(date -u +%s)"; (( over > now )); do
-              if (( looks >= 0 && now >= since + apart )); then
+              if (( looks >= 0 && now >= quiet )); then
                 looks=$(( looks + 1 ))
                 pushed
                 case $? in

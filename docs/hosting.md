@@ -1266,8 +1266,10 @@ The second:
    - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
      reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
      alone: the hive pushes to `hive-state` at every run, which is no news;
-   - **two runs start 120 seconds apart at least**, whoever pushes and however often: any account may push to its own
-     fork each second, and gets one run every two minutes at most;
+   - **two minutes pass at least between the end of a run's work and the next run**, whoever pushes and however often.
+     What is merged into the project is merged there, while no run works (the merge window: `publish.sh`, the
+     controller, a person), and any account may push to its own fork each second: it gets fifteen runs an hour or so,
+     and never closes that window;
    - **half of the hour's questions stay free.** GitHub answers a repository's runs so many questions an hour (1,000 by
      its documentation; 5,000 in the job that asked it, below),
      and a run asks some thirty. With less than half of them left (`rate_limit`, a question that is free), or when

@@ -12702,7 +12702,7 @@ class TestTheNextRunWorkflow(unittest.TestCase):
     STEP = END + r"""
 set +e  # every failure below is said in the log, and none fails the run
 export LC_ALL=C  # the patterns below are ASCII, whatever the runner's language
-apart=120  # seconds between the starts of two runs, whoever pushes and however often
+quiet=$(( $(date -u +%s) + 120 ))  # no push starts a run sooner: this run's work is over since a moment, and what is merged between two runs needs a while without one
 say() { echo "next run: $*"; }
 warn() { echo "::warning::next run: $*"; }
 api() {  # one question to GitHub's API, asked once more after 30 seconds if it fails
@@ -12747,11 +12747,11 @@ room() {  # 0: half at least of the questions GitHub answers this repository's r
   [[ "$left" =~ ^([0-9]{1,9})\ ([1-9][0-9]{0,8})$ ]] && (( BASH_REMATCH[1] * 2 >= BASH_REMATCH[2] ))
 }
 if (( pause > 0 )); then
-  say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (runs $apart seconds apart at least)"
+  say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed after this one began (two minutes from now at the soonest)"
   over=$(( $(date -u +%s) + pause )) looks=0 unread=0
   [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
   while now="$(date -u +%s)"; (( over > now )); do
-    if (( looks >= 0 && now >= since + apart )); then
+    if (( looks >= 0 && now >= quiet )); then
       looks=$(( looks + 1 ))
       pushed
       case $? in
@@ -13172,8 +13172,8 @@ else:
         self.assertEqual((code, asked), (0, [self.JOBS, *self.RUNS, self.DISPATCH]), said)
         (pause,) = slept
         self.assertTrue(890 <= pause <= 900, pause)
-        self.assertIn(f"waits {pause}s, so that a run starts every 20 minutes, or as soon as somebody pushed after this one began (runs 120 seconds apart at least)", said)
-        self.assertEqual(self.looked, [self.LOOK] * 30, "a look at each half minute of the wait")
+        self.assertIn(f"waits {pause}s, so that a run starts every 20 minutes, or as soon as somebody pushed after this one began (two minutes from now at the soonest)", said)
+        self.assertEqual(self.looked, [self.LOOK] * 26, "a look at each half minute of the wait, but for its first two minutes")
         self.assertIn("next run: asked for the next run of hive.yml on master", said)
         self.assertNotIn("::warning::", said)
         code, said, asked, slept = self.step(started_ago=3600)
@@ -13187,25 +13187,29 @@ else:
     def test_a_push_after_the_run_began_starts_the_next_run_at_once(self):
         """A bee's ask or its candidate waits for no clock: while the job waits it looks each half minute at the fork
         pushed to last, and a push after this run began (it may have been read already: one run too many, never one
-        too few) starts the next run. The first look is made at once; one before the run began is no news."""
+        too few) starts the next run. The first look is made then; one before the run began is no news. (« At once »: two minutes after the job began to wait.)"""
         code, said, asked, slept = self.step(pushes=[self.look(200)])
-        self.assertEqual((code, asked, slept, self.looked), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [], [self.LOOK, self.ROOM_ASKED]), said)
+        self.assertEqual((code, asked, slept, self.looked), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [120], [self.LOOK, self.ROOM_ASKED]), said)
         self.assertIn("next run: somebody pushed after this run began: the next run does not wait", said)
         self.assertNotIn("::warning::", said)
         code, said, asked, slept = self.step(pushes=[self.look(301), self.look(400), self.look(None), self.look(10)])
-        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [90], [self.LOOK] * 4 + [self.ROOM_ASKED]), said)
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [210], [self.LOOK] * 4 + [self.ROOM_ASKED]), said)
         code, said, asked, slept = self.step(pushes=[self.look(400)])
-        self.assertEqual((code, asked[-1], slept, len(self.looked)), (0, self.DISPATCH, [900], 30), said)
+        self.assertEqual((code, asked[-1], slept, len(self.looked)), (0, self.DISPATCH, [900], 26), said)
         # Another run waits already (a person's, the schedule's): the job ends sooner, and asks for none.
         code, said, asked, slept = self.step(pushes=[self.look(10)], runs=[(124, "pending", "master", 60)] + self.OWN)
-        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS], []), said)
+        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS], [120]), said)
         self.assertIn("a run of hive.yml already waits or runs (124 pending): no run is asked", said)
 
-    def test_two_runs_start_two_minutes_apart_at_least_whoever_pushes(self):
-        """Any account may push to its own fork as often as it likes: the next run starts 120 seconds after this one at
-        the soonest, and no question is asked before."""
-        code, said, asked, slept = self.step(started_ago=20, pushes=[self.look(1)])
-        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [120], [self.LOOK, self.ROOM_ASKED]), said)
+    def test_two_minutes_pass_without_a_run_whoever_pushes(self):
+        """Any account may push to its own fork as often as it likes, and what is merged into a project waits for a
+        moment without a run (publish.sh, window): the next run starts 120 seconds after this one's work at the
+        soonest, however long that work was, and no question is asked before. A run whose time is up asks at once, as
+        it always did, and one with less than that left keeps its time."""
+        for started_ago, waited in ((20, [120]), (1000, [120]), (1140, [60]), (1300, [])):
+            with self.subTest(started_ago=started_ago):
+                code, said, asked, slept = self.step(started_ago=started_ago, pushes=[self.look(1)])
+                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, waited, [self.LOOK, self.ROOM_ASKED] if waited == [120] else []), said)
 
     def test_the_owners_own_bee_starts_it_too(self):
         """The owner's bee pushes to the project's own repository, under hive-own/: where such a branch is, GitHub's
@@ -13215,12 +13219,12 @@ else:
         hives = [line("refs/heads/hive-state", 5), line("refs/heads/hive", 6), line("refs/heads/x/hive-own/y", 7)]
         code, said, asked, slept = self.step(pushes=[self.look(None, own=2)], own_pushes=[hives + [line("refs/heads/hive-own/hive/ready", 400)], hives +
                                                                                           [line("refs/heads/hive-own/hive/ready", 8)]])
-        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [30], [self.LOOK, self.PUSHES_ASKED] * 2 + [self.ROOM_ASKED]), said)
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [150], [self.LOOK, self.PUSHES_ASKED] * 2 + [self.ROOM_ASKED]), said)
         code, said, asked, slept = self.step(pushes=[self.look(400, own=1)], own_pushes=[hives])
-        self.assertEqual((code, slept, self.looked), (0, [900], [self.LOOK, self.PUSHES_ASKED] * 30), said)
+        self.assertEqual((code, slept, self.looked), (0, [900], [self.LOOK, self.PUSHES_ASKED] * 26), said)
         # A fork's push is enough: the activity is not asked.
         code, said, asked, slept = self.step(pushes=[self.look(3, own=1)], own_pushes=["refused"])
-        self.assertEqual((code, slept, self.looked), (0, [], [self.LOOK, self.ROOM_ASKED]), said)
+        self.assertEqual((code, slept, self.looked), (0, [120], [self.LOOK, self.ROOM_ASKED]), said)
 
     def test_a_look_that_is_not_answered_changes_nothing(self):
         """GitHub that refuses a look, or answers with something else than it was asked, leaves the run's pace as it was,
@@ -13231,9 +13235,9 @@ else:
             with self.subTest(pushes=pushes, own_pushes=own_pushes):
                 code, said, asked, slept = self.step(pushes=pushes, own_pushes=own_pushes)
                 self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [900]), said)
-                self.assertEqual(said.count("::warning::next run: GitHub did not say who pushed 30 time(s) of 30: "), 1, said)
+                self.assertEqual(said.count("::warning::next run: GitHub did not say who pushed 26 time(s) of 26: "), 1, said)
         code, said, asked, slept = self.step(pushes=["refused", "refused", self.look(3)])
-        self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [60]), said)
+        self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [180]), said)
         self.assertIn("GitHub did not say who pushed 2 time(s) of 3", said)
         # A run whose start GitHub does not say: nothing to compare a push with, and no look.
         code, said, asked, slept = self.step(started_ago=None, pushes=[self.look(3)])
@@ -13245,7 +13249,7 @@ else:
         for room, taken in (((500, 1000), True), ((499, 1000), False), ((0, 1000), False), ((0, 0), False), ("refused", False), ("{}", False)):
             with self.subTest(room=room):
                 code, said, asked, slept = self.step(pushes=[self.look(3)], room=room)
-                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [] if taken else [900], [self.LOOK, self.ROOM_ASKED]), said)
+                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [120] if taken else [900], [self.LOOK, self.ROOM_ASKED]), said)
                 self.assertEqual("less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time" in said, not taken)
 
     def test_it_never_waits_more_than_next_minutes_and_never_less(self):
@@ -13454,7 +13458,7 @@ else:
         section = hosting.split("\n## The next run, asked for by the run\n", 1)[1].split("\n## ", 1)[0]
         for words in ("[`.github/workflows/next.yml`](../.github/workflows/next.yml)", "`actions: write`", "`next_minutes`", "from 10 to 180",
                       "`workflow_dispatch`", "startup failure", "checks nothing out", "holds the concurrency group", "**A push ends the wait**", "every 30 seconds it asks GitHub",
-                      "**two runs start 120 seconds apart at least**", "**half of the hour's questions stay free.**", "`hive-own/`", "`rate_limit`",
+                      "**two minutes pass at least between the end of a run's work and the next run**", "**half of the hour's questions stay free.**", "`hive-own/`", "`rate_limit`",
                       "`continue-on-error`", "`needs: hive`", "must be one of main that holds `next.yml`", "without a word",
                       "**Is the chain alive?**", "`gh workflow run hive.yml`", "`gh run cancel <id>`", "made in the last six hours",
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
