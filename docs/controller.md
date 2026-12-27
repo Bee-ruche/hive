@@ -951,15 +951,22 @@ lines it plans, why) and a last line that counts them. `role.sh` does the rest:
   `cutter.sh read` made it, the closed tasks marked, the new ones after it; the published backlog, the planned lines after
   it. No word of the answer is run, or names a file. Where the deterministic cut failed, no cut is published;
 - it holds them to the gate (`cutter.sh check`). What the gate refuses goes back to the AI, in a new session, with its
-  answer: the gate's lines alone, plain characters, 40 of them and 8192 bytes at most; twice at most, and only where time is
-  left: its AI, the checks and the publication have the role's 30 minutes together, the last 10 kept from its AI. After that nothing is published, the deterministic cut neither: `outcome=refused`, and the person
-  reads in `controller.sh show` what the gate said first;
+  answer: the gate's lines alone (or `role.sh`'s own, on a line that is no task), plain characters, 40 of them and 8192
+  bytes at most; twice at most, and only where time is left: its AI, the checks and the publication have the role's 30
+  minutes together, the last 10 kept from its AI. After that nothing is published, the deterministic cut neither:
+  `outcome=refused`, and the person reads in `controller.sh show` what the gate said first;
 - it publishes what passes (`cutter.sh publish`, which holds it to the gate twice more), under a title made of the gate's
   own counts. Of the AI's words, only the lines `<id> (new|closed|backlog): <why>` go in the pull request, each of 300
-  plain characters at most, with nothing GitHub reads as an account, an issue, an address or a tag.
+  plain characters at most, with nothing GitHub reads as an account, an issue, an address or a tag, nor an entity that
+  spells one.
 
-A cut that could not be published now (another cut's pull request open, the published branch or the state moved, GitHub
-not answering) is `WAIT role cutter`: the item is given no word, and a later tick takes it up again.
+A cut that could not be checked or published now (another call of `cutter.sh`, another cut's pull request open, the
+published branch or the state moved, GitHub giving no clone or no answer) is `WAIT role cutter`: the item is given no word,
+and a later tick takes it up again. So is a cut the gate refuses for what its AI cannot mend, which is not asked again: the
+published branch has moved from the commit it was cut from (`cut.json`'s `published`, held to what GitHub lists), or a task
+the deterministic cut closes was dealt since. After two sessions in a row that ended so and queued no key, the next waits an
+hour (`.unjournaled`, above). A call of `cutter.sh` stopped by force may leave its lock, two hours at most: `role.sh` then
+waits before any AI is asked.
 
 ```json
 {"role": "cutter", "outcome": "cut|nothing|cannot", "add": 0, "close": 0, "plan": 0, "codes": ["starving"]}

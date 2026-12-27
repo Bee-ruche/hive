@@ -436,6 +436,10 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
     bounded 1200 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
     head -c 262144 "$work/cutter-read.out" > "$work/read/cutter-read.out" 2> /dev/null  # (kept with the role's inputs on a cannot)
+    if [ "$read_code" = 11 ]; then  # (its lock held: by another call, or left by one that was stopped, two hours at most. No AI was asked)
+      printf 'WAIT role cutter: cutter.sh read waits (another call of cutter.sh goes, or one that was stopped left its lock): a later tick takes its item up again\n'
+      exit 11
+    fi
     if [ "$read_code" != 0 ] || [ "${read_said%% *}" != READ ]; then
       head -c 262144 "$work/cutter-read.err" > "$work/read/cutter-read.err" 2> /dev/null
       printf '%s role cutter: cutter.sh read did not read (code %s): %s; its errors end: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$read_code" \
@@ -749,14 +753,16 @@ cut_files() {  # cut_files: the two files from cutter.sh read's own and the answ
     LC_ALL=C awk '!/^[a-z0-9][a-z0-9-]*-[0-9][0-9][0-9][0-9]$/ { print "REFUSED answer: line " NR " of close is no id of a task, alone on its line" }' "$work/cut/close"
   } > "$work/cut/refused"
   [ ! -s "$work/cut/refused" ] || return 1
-  LC_ALL=C awk -v refused="$work/cut/refused" '
+  # (BINMODE: Git Bash's awk drops a line's CR otherwise, and a published line is kept byte for byte)
+  LC_ALL=C awk -v BINMODE=3 -v refused="$work/cut/refused" '
     FILENAME == ARGV[1] { if (!($0 in want)) { want[$0] = "open"; id[++n] = $0 }; next }
     # (its id, wherever the line holds it: a quote of a text of its own has a backslash before it, so none of them reads as a key)
     { this = ""
       if (match($0, /[{,] *"id" *: *"[a-z0-9-]+"/)) { this = substr($0, RSTART, RLENGTH - 1); sub(/^.*"/, "", this) }
       if (this != "" && this in want) {
         if ($0 ~ /[{,] *"closed" *: *true/) want[this] = "closed already, by the deterministic cut or before it"
-        else { sub(/\}$/, ", \"closed\": true}"); want[this] = "" }
+        else if (!match($0, /\}[ \t\r]*$/)) want[this] = "its published line does not end as a task\047s"
+        else { $0 = substr($0, 1, RSTART - 1) ", \"closed\": true" substr($0, RSTART); want[this] = "" }
       }
       print }
     END { for (i = 1; i <= n; i++) if (want[id[i]] != "") {
@@ -765,7 +771,7 @@ cut_files() {  # cut_files: the two files from cutter.sh read's own and the answ
   cat "$work/cut/add" >> "$work/cut/proposal.jsonl" || cannot "no room for the role's files"
   given_=(--proposal "$work/cut/proposal.jsonl")
   if [ "$planned_" != 0 ]; then
-    { [ ! -f "$read_/backlog.jsonl" ] || LC_ALL=C awk 1 "$read_/backlog.jsonl"; cat "$work/cut/plan"; } > "$work/cut/backlog.jsonl" || cannot "no room for the role's files"
+    { [ ! -f "$read_/backlog.jsonl" ] || LC_ALL=C awk -v BINMODE=3 1 "$read_/backlog.jsonl"; cat "$work/cut/plan"; } > "$work/cut/backlog.jsonl" || cannot "no room for the role's files"
     given_+=(--backlog "$work/cut/backlog.jsonl")
   fi
 }
@@ -778,14 +784,28 @@ cutter_sh() {  # cutter_sh SECONDS COMMAND ARG…: cutter.sh with the role's wor
     > "$work/cut/out" 2> "$work/cut/err"; ran=$?
   told_="$(tail -n 1 "$work/cut/out" | LC_ALL=C tr -c '\n\40-\176' '?' | cut -c1-300)"
 }
-refusals() {  # refusals: the gate's lines, plain and bounded, to $work/cut/refused
-  grep -a -E '^(REFUSED|hive:) ' "$work/cut/out" | LC_ALL=C tr -c '\n\40-\176' '?' | cut -c1-400 | head -n 40 | head -c 8192 > "$work/cut/refused"
-}
 later() {  # later WHY: nothing published and nothing at fault: no word for the item, which a later tick takes up again. (Its AI
   # answered: the mark that says so, as below, and none of an AI that failed)
   [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || [ -L "$base.role-ai-failed" ] || printf 'ok %s\n' "$(item_mark)" >> "$base.role-ai-failed"
   printf 'WAIT role cutter: %s: nothing is published, and no word for its item: a later tick takes it up again\n' "$1"
   exit 11
+}
+refusals() {  # refusals: the gate's lines to $work/cut/refused. Those its AI cannot mend make the cut wait, to be made again on what is
+  # there then: a cut made on a published branch that has moved since, and a task the deterministic cut closes, dealt since
+  grep -a -E '^(REFUSED|hive:) ' "$work/cut/out" > "$work/cut/refused"
+  ! moved || later "the published branch moved while it was cut, and the gate refuses what was cut before"
+  ! LC_ALL=C awk 'FILENAME == ARGV[1] { own[$0]; next } /^REFUSED [a-z0-9-]+: it is dealt now/ { sub(/:$/, "", $2); if (!($2 in own)) dealt = 1 }
+    END { exit dealt ? 0 : 1 }' "$work/cut/close" "$work/cut/refused" || later "a task the deterministic cut closes was dealt while it was cut"
+}
+moved() {  # moved: the published branch, as GitHub lists it now, is at another commit than the one the deterministic cut names as read
+  # (cut.json, « published »). 1 where it is at that one, and where either does not read: the refusals then go back as they are
+  local was_ now_
+  was_="$(sed -n 's/^ "published": "\([0-9a-f]\{40\}\)".*$/\1/p' "$cut_dir/read/cut.json" 2> /dev/null | head -n 1)"
+  [ -n "$was_" ] || return 1
+  bounded 60 env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -c credential.helper= ls-remote \
+    "https://github.com/$project" HEAD > "$work/cut/tip" 2> /dev/null || return 1
+  now_="$(sed -n 's/^\([0-9a-f]\{40\}\)[[:space:]]*HEAD$/\1/p' "$work/cut/tip" | head -n 1)"
+  [ -n "$now_" ] && [ "$now_" != "$was_" ]
 }
 cut_gate() {  # cut_gate: the cut held to the gate (cutter.sh check). 0: passed, title_ made of its counts; 1: refused, $work/cut/refused
   local counts_
@@ -797,15 +817,16 @@ cut_gate() {  # cut_gate: the cut held to the gate (cutter.sh check). 0: passed,
        [[ ! "$counts_" =~ \;\ backlog:\ ([0-9]+)\ planned, ]] || [ "${BASH_REMATCH[1]}" = 0 ] || title_="$title_; backlog: ${BASH_REMATCH[1]} planned"
        return 0 ;;
     1) refusals; return 1 ;;
+    3) later "cutter.sh check waits (GitHub gave no clone)" ;;
     11) later "cutter.sh check waits (another call of cutter.sh goes)" ;;
     124) cannot "its cut was not held to the gate within the role's time: nothing is published" ;;
     *) cannot "cutter.sh check could not hold its cut to the gate, and nothing is published: $told_" ;;
   esac
 }
 cut_publish() {  # cut_publish: cutter.sh publish, its message made here: the title of the gate's counts, then the answer's « why » lines of
-  # their form, plain ASCII, with nothing GitHub reads as an account, an issue, an address or a tag; sets outcome and pr. 1: refused by the gate
+  # their form, plain ASCII, with nothing GitHub reads as an account, an issue, an address or a tag, nor an entity that spells one (&#64;); sets outcome and pr. 1: refused by the gate
   { printf '%s\n\n' "$title_"
-    LC_ALL=C tr -c '\n\40-\176' '?' < "$work/cut/why" | tr -s '?' | sed -E 's/@/(at)/g; s/#([0-9])/no. \1/g; s/([Gg][Hh])-([0-9])/\1 \2/g; s|://|: |g; s/([Ww][Ww][Ww])\./\1 /g; s/</< /g; s/]\(/] (/g' \
+    LC_ALL=C tr -c '\n\40-\176' '?' < "$work/cut/why" | tr -s '?' | sed -E 's/ *& */ and /g; s/@/(at)/g; s/#([0-9])/no. \1/g; s/([Gg][Hh])-([0-9])/\1 \2/g; s|://|: |g; s/([Ww][Ww][Ww])\./\1 /g; s/</< /g; s/]\(/] (/g' \
       | grep -E '^[a-z0-9][a-z0-9-]*-[0-9]{4} \((new|closed|backlog)\): ' | cut -c1-300 \
       | awk '{ all += length($0) + 1 } all <= 7900'
   } > "$work/cut/message.txt"
@@ -816,6 +837,8 @@ cut_publish() {  # cut_publish: cutter.sh publish, its message made here: the ti
     "0:DONE cut"*) outcome=nothing ;;  # (it changes nothing that is published)
     1:*) refusals; return 1 ;;
     11:*) later "cutter.sh publish waits ($(printf '%s' "$told_" | grep -o -E 'state=[a-z-]{1,20}' | head -n 1))" ;;
+    3:*|"2:CANNOT cut: git could not fetch the published branch"*) later "cutter.sh publish waits (GitHub gave no clone)" ;;
+    "2:REFUSED cut: --message: its title says other counts than the gate's"*) later "the gate counts it otherwise than a moment before (what is published, or dealt, moved)" ;;
     124:*) cannot "cutter.sh publish was stopped at the end of the role's time: look at the project's pull requests; controller.sh retry asks for the cut again" ;;
     *) cannot "cutter.sh publish did not publish its cut: $told_" ;;
   esac
@@ -855,7 +878,8 @@ case "$role" in
       [ "$outcome" = cut ] || break
       if cut_files && cut_gate && cut_publish; then break; fi
       # (refused: what the gate said, and its answer, among its files for the next try, and for the person after the last)
-      cp "$work/cut/refused" "$work/read/refused.txt" && head -c "$CUT_BYTES" "$work/said.text" > "$work/read/answer.txt" || cannot "no room for the role's files"
+      LC_ALL=C tr -c '\n\40-\176' '?' < "$work/cut/refused" | cut -c1-400 | head -n 40 | head -c 8192 > "$work/read/refused.txt" \
+        && head -c "$CUT_BYTES" "$work/said.text" > "$work/read/answer.txt" || cannot "no room for the role's files"
       if [ "$try_" -ge "$CUT_TRIES" ]; then outcome=refused why_="after $CUT_TRIES tries"; break; fi
       if [ $((deadline - CUT_RESERVE - $(date +%s))) -lt "$CUT_TRY_LEAST" ]; then outcome=refused why_="after $try_ tries, with no time left for another"; break; fi
       try_=$((try_ + 1))
@@ -867,7 +891,7 @@ This is try $try_ of $CUT_TRIES: the gate refused your answer of before. Read th
     printf 'ROLE cutter outcome=%s pr=%s codes=%s\n' "$outcome" "$pr" "${codes:-none}"
     case "$outcome" in
       cannot) failed_line FAILED "it answered cannot (codes: ${codes:-none}); its AI was refused $denials call(s) its rights do not allow; what it was given and the end of what it said: $base.roles/last-cutter/" ;;
-      refused) failed_line FAILED "the gate refused its cut $why_, and nothing was published; it said last: $(head -n 1 "$work/cut/refused" | scrub | cut -c1-300) (all of it: $base.roles/last-cutter/refused.txt)" ;;
+      refused) failed_line FAILED "the gate refused its cut $why_, and nothing was published; it said last: $(head -n 1 "$work/read/refused.txt" | scrub | cut -c1-300) (all of it: $base.roles/last-cutter/refused.txt)" ;;
     esac ;;
 esac
 # (an answer of the AI's read whole under the controller's session: its item's count of failures is forgotten there)

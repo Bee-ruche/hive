@@ -42591,7 +42591,8 @@ if [ "$1" != read ]; then
   mkdir "$FAKE/call-$n" && printf '%s\n' "$@" > "$FAKE/call-$n/argv"
   printf '%s\n' "$HIVE_ROLE_PROJECT" "$HIVE_ROLE_WORK" "${HIVE_IN_WSL:-unset}" "$(cat "$HOME/.hive/cutter/$p/role-running")" > "$FAKE/call-$n/words"
   cp "$HIVE_ROLE_WORK"/*.jsonl "$HIVE_ROLE_WORK"/message.txt "$FAKE/call-$n/" 2> /dev/null
-  if [ -n "${FAKE_HANGS:-}" ]; then trap 'echo stopped > "$FAKE/cutter-stopped"; exit 4' TERM; echo "$$" > "$FAKE/cutter-pid"; sleep 60 & wait; fi
+  find "$HOME/.hive/cutter/$p/role-running" -mmin +60 > "$FAKE/call-$n/old-mark"
+  if [ "${FAKE_HANGS:-}" = "$1" ]; then trap 'echo stopped > "$FAKE/cutter-stopped"; exit 4' TERM; echo "$$" > "$FAKE/cutter-pid"; sleep 60 & wait; fi
   says="$FAKE/$1"; [ -f "$says" ] || says="$FAKE/$1-$n"
   if [ -f "$says" ]; then tail -n +2 "$says"; exit "$(head -n 1 "$says")"; fi
   case "$1" in
@@ -42604,13 +42605,15 @@ fi
 [ "$2" = --project ] || exit 9
 printf '%s\n' "${HIVE_IN_WSL:-unset}" > "$FAKE/cutter-read-wsl"
 [ -z "${FAKE_READ_FAILS:-}" ] || { echo "CANNOT cut: Docker does not answer"; exit 2; }
+[ -z "${FAKE_READ_WAITS:-}" ] || { echo "WAIT cut state=busy: another call of cutter.sh for this project goes"; exit 11; }
 rm -rf "$HOME/.hive/cutter/$p/read"  # (made whole again, as cutter.sh read makes it)
-mkdir -p "$HOME/.hive/cutter/$p/read" && echo '{}' > "$HOME/.hive/cutter/$p/read/cut.json"
+mkdir -p "$HOME/.hive/cutter/$p/read" && printf '{\n "project": "toy",\n "published": "%s"\n}\n' "${FAKE_PUBLISHED:-unread}" > "$HOME/.hive/cutter/$p/read/cut.json"
 echo "the charter" > "$HOME/.hive/cutter/$p/read/charter.md"
 printf 'tally 0\noutline 0\ncut %s\ndoctor 1\n' "${FAKE_CUT_CODE:-0}" > "$HOME/.hive/cutter/$p/read/codes.txt"
 printf '%s\n' "${FAKE_PROBES:-no}" > "$HOME/.hive/cutter/$p/read/probes.txt"
 [ -z "${FAKE_PROPOSAL:-}" ] || printf '%s' "$FAKE_PROPOSAL" > "$HOME/.hive/cutter/$p/read/proposal.jsonl"
 [ -z "${FAKE_BACKLOG:-}" ] || printf '%s' "$FAKE_BACKLOG" > "$HOME/.hive/cutter/$p/read/backlog.jsonl"
+[ -z "${FAKE_LINK:-}" ] || { mv "$HOME/.hive/cutter/$p/read/$FAKE_LINK" "$FAKE/linked" && ln -s "$FAKE/linked" "$HOME/.hive/cutter/$p/read/$FAKE_LINK"; }
 echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
 """
     ANSWERS = r"""#!/usr/bin/env python3
@@ -42624,6 +42627,8 @@ shutil.copytree(os.path.dirname(re.search(r"your guide, (\S+/guide\.md)", args[a
 open(os.path.join(place, "ARGS"), "w").write("\n".join(args) + "\n")
 shutil.copy(args[args.index("--settings") + 1], os.path.join(place, "SETTINGS"))
 time.sleep(float(os.environ.get("FAKE_THINKS", "0")))
+if os.environ.get("FAKE_OLD_MARK"):  # (the role's mark as after hours of this session's)
+    os.utime(os.path.join(os.environ["HOME"], ".hive/cutter/bee-ruche__toy/role-running"), (1, 1))
 say = os.path.join(fake, f"say-{n}")
 text = open(say, encoding="utf-8", newline="").read() if os.path.exists(say) else os.environ["FAKE_SAID"]
 if text == "OUT":
@@ -42805,6 +42810,13 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual(code, 2, told)
         self.assertIn("cutter.sh read did not read", told)
         self.assertIn("CANNOT cut: Docker does not answer", roles.read_text(), "what it said kept for the person")
+        # (its lock held, by another call or by one that was stopped: a wait before any AI is asked, nothing for the person)
+        roles.unlink()
+        (self.tmp / "claude-env").unlink()
+        code, told = self.role(said, *cut, more={"FAKE_READ_WAITS": "1", "WSL_DISTRO_NAME": ""})
+        self.assertEqual((code, told), (11, "WAIT role cutter: cutter.sh read waits (another call of cutter.sh goes, or one that was stopped left its lock): "
+                                            "a later tick takes its item up again"))
+        self.assertFalse(roles.exists() or (self.tmp / "claude-env").exists() or (roles.parent / "bee-ruche__toy.role-ai-failed").exists())
 
     def test_run_by_the_controllers_session_it_takes_the_sessions_project_alone(self):
         """controller-run.sh exports HIVE_CONTROLLER_PROJECT for its session, whose rules let it neither set nor change it:
@@ -42903,7 +42915,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.fresh()
                 for name in ("cutter-pid", "cutter-stopped"):
                     (self.tmp / name).unlink(missing_ok=True)
-                ran = start(self.CUT, more={"FAKE_HANGS": "1", "FAKE_SAID": self.answer(), "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
+                ran = start(self.CUT, more={"FAKE_HANGS": "check", "FAKE_SAID": self.answer(), "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
                 self.assertTrue(until(lambda: (self.tmp / "cutter-pid").exists() and (self.tmp / "cutter-pid").read_text().strip()), "cutter.sh check started")
                 self.assertEqual(stop(ran, how).strip(), said.format("cutter"))
                 self.assertTrue(until(lambda: (self.tmp / "cutter-stopped").exists(), within=20), "cutter.sh was sent TERM")
@@ -43068,6 +43080,21 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             last = '{"role": "cutter", "outcome": "%s", "add": 0, "close": 0, "plan": 0, "codes": ["no-charter"]}' % outcome
             self.assertEqual(self.role(last, *self.CUT, more=more), (0, f"ROLE cutter outcome={outcome} pr=null codes=no-charter"))
             self.assertEqual(self.calls(), [])
+        # (a last line with no end, spaces and a CR after a task's last brace, a mark as after hours: the bytes kept, the mark made new for cutter.sh)
+        self.fresh()
+        code, told = self.role(self.answer((), ["toy-0007"], [plan]), *self.CUT,
+                               more={"FAKE_PROPOSAL": '{"id": "toy-0007"} \t\r\n{"id": "toy-0001"}', "FAKE_BACKLOG": backlog.rstrip("\n"), "FAKE_OLD_MARK": "1"})
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        self.assertEqual(self.calls()[0][2]["proposal.jsonl"].decode(), '{"id": "toy-0007", "closed": true} \t\r\n{"id": "toy-0001"}\n')
+        self.assertEqual(self.calls()[0][2]["backlog.jsonl"].decode(), backlog + plan + "\n")
+        self.assertEqual([(self.tmp / f"call-{n}/old-mark").read_text() for n in (1, 2)], ["", ""])
+        # (a file of cutter.sh read's that is a link: not one it wrote)
+        for name in ("proposal.jsonl", "backlog.jsonl", "codes.txt"):
+            with self.subTest(link=name):
+                self.fresh()
+                code, told = self.role(self.answer(), *self.CUT, more={**more, "FAKE_LINK": name})
+                self.assertEqual((code, self.calls()), (2, []), told)
+                self.assertRegex(told, rf"^CANNOT role cutter: \S+/read/{name} is a link: not a file of cutter\.sh's$")
         # (a cut that rests on no proposal of the deterministic cut's: none is made)
         for broken in ({"FAKE_CUT_CODE": "2"}, {"FAKE_PROPOSAL": ""}):
             with self.subTest(broken=broken):
@@ -43170,6 +43197,23 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 code, told = self.role(self.answer(), *self.CUT, more=more)
                 self.assertEqual((code, [c for c, _, _ in self.calls()]), (0, ["check", "publish"]), told)
                 self.assertTrue((self.tmp / "asked-2/refused.txt").read_text().startswith(why), (self.tmp / "asked-2/refused.txt").read_text())
+        # (each bound: the lines, their length, the bytes; role.sh's own refusals held to them as the gate's)
+        for said, lines in ((self.answer(), 40), (self.answer(["x"] * 100), 40), (self.answer((), ["x" * 30000 + "-0001"]), 1),
+                            (self.answer((), [f"{'y' * 500}-{n:04d}" for n in range(60)]), 21)):
+            with self.subTest(said=said[:40]):
+                self.fresh()
+                (self.tmp / "check-1").write_text("1\n" + "".join(f"REFUSED toy-0008: {n}\n" for n in range(60)))
+                (self.tmp / "say-1").write_text(said)
+                self.role(self.answer(), *self.CUT, more=more)
+                back = (self.tmp / "asked-2/refused.txt").read_text()
+                self.assertEqual(len(back.splitlines()), lines)
+                self.assertLessEqual(max(map(len, back.splitlines())), 400)
+                self.assertLessEqual(len(back), 8192)
+        # (a published line this script cannot close: said, never left open in silence)
+        self.fresh()
+        (self.tmp / "say-1").write_text(self.answer((), ["toy-0007"]))
+        self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0007"} x\n'})
+        self.assertEqual((self.tmp / "asked-2/refused.txt").read_text(), "REFUSED answer: close: toy-0007: its published line does not end as a task's\n")
         # (an AI that fails at a later try: its failure, as at the first)
         self.fresh()
         (self.tmp / "check-1").write_text("1\nREFUSED toy-0008: its id is taken\n")
@@ -43177,6 +43221,47 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, told = self.role(self.answer(), *self.CUT, more=more)
         self.assertEqual((code, [c for c, _, _ in self.calls()]), (2, ["check"]), told)
         self.assertIn("its AI ended in error", errors.read_text())
+
+    def test_a_cut_the_gate_refuses_once_the_published_branch_moved_waits_and_its_ai_is_not_asked_again(self):
+        """The commit the deterministic cut read (cut.json) against the published branch as GitHub lists it now: another, and the gate's
+        refusal may be of the move: WAIT, after one session of the AI's. The same, or one of the two unread: asked again."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        base = self.home / ".hive/controller"
+        now = sh("git", "rev-parse", "refs/heads/stable", cwd=self.tmp / "toy.git").stdout.strip()
+        self.assertNotEqual(now, self.C, "the published branch, not the hive's")
+        refused, unread = "1\nREFUSED toy-0001: a published task is never removed: close it\n", {"GIT_CONFIG_KEY_0": f"url.{self.tmp / 'nowhere'}.insteadOf"}
+        waits = (11, "WAIT role cutter: the published branch moved while it was cut, and the gate refuses what was cut before: nothing is published, "
+                     "and no word for its item: a later tick takes it up again")
+        told = (0, "ROLE cutter outcome=refused pr=null codes=gate")
+        for name, was, command, more, want, asked in (("moved", "9" * 40, "check", {}, waits, 1), ("moved, refused as it is published", "9" * 40, "publish", {}, waits, 1),
+                                                      ("still there", now, "check", {}, told, 3), ("GitHub does not answer", "9" * 40, "check", unread, told, 3),
+                                                      ("the commit read not named", "", "check", {}, told, 3)):
+            with self.subTest(name):
+                self.fresh()
+                (self.tmp / command).write_text(refused)
+                self.assertEqual(self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_PUBLISHED": was, **more}), want)
+                self.assertEqual(len(list(self.tmp.glob("asked-*"))), asked)
+                self.assertEqual((base / "bee-ruche__toy.role-errors").exists(), want == told, "nothing to tell of a cut that waits")
+                (self.tmp / command).unlink()
+        # (the published branch where it was, and a task closed that was dealt since: by the deterministic cut, no line of the AI's; by the
+        # AI, its own to take back)
+        self.assertIn('f"{task_id}: it is dealt now: a task is never closed', (REGISTRY / "tools/hive/hive.py").read_text())
+        self.assertTrue(waits[1].startswith("WAIT role cutter: the published branch moved"))
+        dealt = (11, "WAIT role cutter: a task the deterministic cut closes was dealt while it was cut: nothing is published, and no word for its item: "
+                     "a later tick takes it up again")
+        for close, want, asked in (((), dealt, 1), (("toy-0009",), dealt, 1), (("toy-0001",), told, 3)):
+            with self.subTest(close=close):
+                self.fresh()
+                (self.tmp / "check").write_text("1\nREFUSED toy-0001: it is dealt now: a task is never closed under its holder\nREFUSED cut: the gate refuses the proposal\n")
+                self.assertEqual(self.role(self.answer((), close), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n{"id": "toy-0009"}\n', "FAKE_PUBLISHED": now}), want)
+                self.assertEqual(len(list(self.tmp.glob("asked-*"))), asked)
+                (self.tmp / "check").unlink()
+        # (one the gate passes is published on what is there now; and a line of the AI's own fault is the AI's, moved or not)
+        self.fresh()
+        (self.tmp / "say-1").write_text(self.answer(["not a task"]))
+        self.assertEqual(self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_PUBLISHED": "9" * 40}),
+                         (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        self.assertEqual(len(list(self.tmp.glob("asked-*"))), 2)
 
     def test_the_cutters_tries_and_their_checks_are_held_to_one_time(self):
         """Its tries, the gate's checks of them and the publication are the role's thirty minutes together: no other try is begun with too
@@ -43199,9 +43284,22 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.fresh()
         self.assertIn("CUT_PUBLISH=300 ", text)
         quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=724 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=720 "))
-        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "1"}, script=quick)
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "check"}, script=quick)
         self.assertEqual((code, told, [c for c, _, _ in self.calls()]),
                          (2, "CANNOT role cutter: its cut was not held to the gate within the role's time: nothing is published", ["check"]))
+        # (none left for the check: not begun)
+        self.fresh()
+        quick.write_text(text.replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=1900 "))
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n'}, script=quick)
+        self.assertEqual((code, told, self.calls()), (2, "CANNOT role cutter: its cut ran out of the role's time before cutter.sh check: nothing is published", []))
+        # (a publication that does not end: stopped, and the person told to look, as it may have gone through)
+        self.fresh()
+        self.assertIn("CUT_RESERVE=600 ", text)
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=14 ").replace("CUT_RESERVE=600 ", "CUT_RESERVE=7 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=4 "))
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "publish"}, script=quick)
+        self.assertEqual((code, told, [c for c, _, _ in self.calls()]),
+                         (2, "CANNOT role cutter: cutter.sh publish was stopped at the end of the role's time: look at the project's pull requests; "
+                             "controller.sh retry asks for the cut again", ["check", "publish"]))
 
     def test_what_cutter_sh_answers_is_the_cutters_outcome(self):
         """The outcome and the pull request's number are cutter.sh's, never the AI's. A cut that waits its turn is a WAIT, no failure
@@ -43212,12 +43310,24 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         (base / "bee-ruche__toy.seen/conf").write_text("ai=ai\naccount=toy-architect\n")
         mark, under = base / "bee-ruche__toy.role-ai-failed", {"HIVE_CONTROLLER_PROJECT": self.P, "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'}
         c40 = "c" * 40
+        clone = "WAIT role cutter: cutter.sh publish waits (GitHub gave no clone): nothing is published, and no word for its item: a later tick takes it up again"
+        words = "git could not fetch the published branch", "--message: its title says other counts than the gate's"
+        for said in (*(f'"{one}' for one in words), '13) line CANNOT "" "a clone in the container failed (what it said: $err)" 3 ;;'):
+            self.assertIn(said, (REGISTRY / "tools/hive/cutter.sh").read_text(), "its own words, by which role.sh knows them")
         for command, says, want, marked in (
                 ("publish", f"0\nDONE cut commit={c40}: the proposal changes nothing that is published", (0, "ROLE cutter outcome=nothing pr=null codes=none"), "ok cutter:backlog\n"),
                 ("publish", f"11\nWAIT cut commit={c40} state=moved: the published branch moved", (11, "WAIT role cutter: cutter.sh publish waits (state=moved): nothing is published, "
                                                                                                 "and no word for its item: a later tick takes it up again"), "ok cutter:backlog\n"),
                 ("check-1", "11\nWAIT cut state=busy: another call goes", (11, "WAIT role cutter: cutter.sh check waits (another call of cutter.sh goes): nothing is published, "
                                                                             "and no word for its item: a later tick takes it up again"), "ok cutter:backlog\n"),
+                ("check-1", "3\nCANNOT cut: a clone in the container failed (what it said: x)", (11, clone.replace("sh publish", "sh check")), "ok cutter:backlog\n"),
+                ("publish", "3\nCANNOT cut: a clone in the container failed (what it said: x)", (11, clone), "ok cutter:backlog\n"),
+                ("publish", f"2\nCANNOT cut: {words[0]} (in ten minutes)", (11, clone), "ok cutter:backlog\n"),
+                ("publish", f"2\nREFUSED cut: {words[1]} (\u00ab Tasks: 0 new, 0 closed \u00bb: PASSED 0 new)",
+                 (11, "WAIT role cutter: the gate counts it otherwise than a moment before (what is published, or dealt, moved): nothing is published, and no word for its "
+                      "item: a later tick takes it up again"), "ok cutter:backlog\n"),
+                ("publish", "2\nREFUSED cut: --message: its second line is empty (the title is one line)",
+                 (2, "CANNOT role cutter: cutter.sh publish did not publish its cut: REFUSED cut: --message: its second line is empty (the title is one line)"), None),
                 ("publish", "2\nCANNOT cut: gh is not on this PATH\x1b[2J", (2, "CANNOT role cutter: cutter.sh publish did not publish its cut: CANNOT cut: gh is not on this PATH?[2J"), None),
                 ("check-1", "4\nCANNOT cut: the container ran out of its 900 seconds and was killed",
                  (2, "CANNOT role cutter: cutter.sh check could not hold its cut to the gate, and nothing is published: CANNOT cut: the container ran out of its 900 seconds and was killed"), None),
@@ -43226,26 +43336,28 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
             with self.subTest(says=says):
                 self.fresh()
                 mark.unlink(missing_ok=True)
-                (self.tmp / command).write_text(says + "\n")
+                (self.tmp / command).write_text(says + "\n", encoding="utf-8")
                 self.assertEqual(self.role(self.answer(), *self.CUT, more=under), want)
                 self.assertEqual(mark.read_text() if mark.exists() else None, marked)
                 self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists())
-        # (refused by the gate at its second reading, as the state moved: the cutter mends it as any refusal)
+        # (refused by the gate at its second reading: the cutter mends it as any refusal)
         self.fresh()
-        (self.tmp / "publish").write_text("1\nREFUSED toy-0001: a task that a live deal holds is closed\n")
+        (self.tmp / "publish").write_text("1\nREFUSED toy-0008: its id is taken\n")
         code, told = self.role(self.answer(), *self.CUT, more=under)
         self.assertEqual((code, told, [c for c, _, _ in self.calls()]), (0, "ROLE cutter outcome=refused pr=null codes=gate", ["check", "publish"] * 3))
 
     def test_the_cuts_message_holds_no_word_that_reaches_an_account_or_an_issue(self):
         (self.bin / "ai").write_text(self.ANSWERS)
-        why = ["toy-0008 (new): ask @someone about #12 and GH-13, see https://example.org/x www.example.org [a](/b) <a href=/b>", "Hive-Action: submit", "a line of no task", "toy-0009 (new)no", "toy-0008 (new): " + "z" * 900,
+        why = ["toy-0008 (new): &#64;someone &#x40;someone &commat;someone &num;12, a & b", "toy-0008 (new): ask @someone about #12 and GH-13, see https://example.org/x www.example.org [a](/b) <a href=/b>", "Hive-Action: submit", "a line of no task", "toy-0009 (new)no", "toy-0008 (new): " + "z" * 900,
                *(f"toy-{n:04d} (backlog): " + "w" * 250 for n in range(2000, 2060))]
         code, told = self.role(self.answer(['{"title": "t", "id":"toy-0008"}'], why=why), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
         self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
         message = self.calls()[1][2]["message.txt"].decode()
-        self.assertEqual(message.splitlines()[:4], ["Tasks: 1 new, 1 closed", "", "toy-0008 (new): ask (at)someone about no. 12 and GH 13, see https: example.org/x www example.org [a] (/b) < a href=/b>",
+        self.assertEqual(message.splitlines()[:5], ["Tasks: 1 new, 1 closed", "", "toy-0008 (new): and no. 64;someone and #x40;someone and commat;someone and num;12, a and b",
+                                                        "toy-0008 (new): ask (at)someone about no. 12 and GH 13, see https: example.org/x www example.org [a] (/b) < a href=/b>",
                                                         ("toy-0008 (new): " + "z" * 900)[:300]])
-        self.assertEqual({line.split(" ")[1] for line in message.splitlines()[4:]}, {"(backlog):"})
+        self.assertEqual({line.split(" ")[1] for line in message.splitlines()[5:]}, {"(backlog):"})
+        self.assertNotRegex(message, "[&@]|<[^ ]|#[0-9]|://", "nothing that a page shows as one of them either")
         self.assertLessEqual(len(message), 8192, "what cutter.sh publish takes")
 
     def test_the_pin_reader_reads_from_the_projects_pin_up_to_a_commit_of_the_hives_main(self):
@@ -46048,6 +46160,25 @@ esac
         session("")
         self.assertEqual((self.tmp / "ai-asked").read_text().count("asked"), 5)
         self.assertRegex(self.file("journal").splitlines()[-1], r"(stuck:toy-0007|backlog:[0-9:]+) cut\b")
+
+    def test_a_cut_that_waits_twice_in_a_row_is_no_session_of_its_ai_at_every_tick(self):
+        """Two sessions in plain code whose one item is a cut that waits (role.sh's own WAIT, its AI asked each time): counted as
+        sessions that queued no key, and the third, woken for the same item, waits an hour: its AI is not asked."""
+        self.step_sessions(dues=["DUE stuck key=stuck:toy-0007 task=toy-0007: cut it"])
+        self.real_roles()
+        (self.bin / "claude").write_text("#!/bin/sh\necho asked >> \"$FAKE/ai-asked\"\ncat \"$FAKE/cut-said\"\n")
+        (self.tmp / "cut-said").write_text(TestTheRoles.answer() + "\n")
+        (self.tmp / "publish").write_text(f"11\nWAIT cut commit={'c' * 40} state=moved: the published branch moved\n")
+        self.more.update({"FAKE_ACCEPT": "", "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
+        misses, asked = self.dir / "bee-ruche__toy.unjournaled", self.tmp / "ai-asked"
+        for number in (1, 2):
+            code, _, err = self.go(self.P, "--digest", self.the_digest, misses=True, more=self.more)
+            self.assertEqual((code, asked.read_text().count("asked")), (0, number), err)
+            self.assertTrue(misses.read_text().startswith(f"{number} "), misses.read_text())
+        code, _, err = self.go(self.P, "--digest", self.the_digest, misses=True, more=self.more)
+        self.assertEqual((code, asked.read_text().count("asked")), (11, 2), err)
+        self.assertRegex(self.file("journal").splitlines()[-1], r" run \(not woken: the last 2 sessions, woken for these items, queued no key; it waits 3600 seconds")
+        self.assertFalse((self.dir / "bee-ruche__toy.signedout").exists(), "never a wait of an AI that failed")
 
     def test_a_session_stopped_or_with_no_shell_neither_adds_to_a_spell_nor_ends_it(self):
         digest = self.digest()

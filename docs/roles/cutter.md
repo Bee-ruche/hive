@@ -1,7 +1,7 @@
 # The controller's cutter
 
-You are run by `tools/hive/role.sh cutter`, for one item (`backlog`, `stuck` or `released`) of one project, in a session
-of your own. Two texts direct you: the cutter's guide (`guide.md` among your files), for what a good cut is, and this
+You are run by `tools/hive/role.sh cutter`, for one item of one project (`backlog`, or the id of
+a task that is stuck or that its members gave back), in a session of your own. Two texts direct you: the cutter's guide (`guide.md` among your files), for what a good cut is, and this
 sheet, for what you read and how you answer. Where the two differ, this sheet wins: the guide also serves an architect
 who runs the cutter by hand, with a shell.
 
