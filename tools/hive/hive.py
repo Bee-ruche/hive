@@ -16908,9 +16908,9 @@ def doctor_judge_tasks(out, seen, kind, manifest, module):
     held = tree_entries(seen.repo, seen.tip) if kind == "tests" and seen.tip is not None else {}
     bugs = manifest.get("bugs") if kind == "tests" else None
     known = len(tests_bug_files(held, manifest, module)) if bugs else 0
-    problems, hunts = [], 0
+    problems, hunts, rows = [], 0, tally_of(seen)["tasks"]
     for task_id, task in seen.tasks.items():
-        if task.get("closed"):
+        if task.get("closed") or rows[task_id]["status"] == "done":  # (done: the case it asked for is in the tip, by its own acceptance)
             continue
         files = task.get("files") or []
         if kind == "reference":

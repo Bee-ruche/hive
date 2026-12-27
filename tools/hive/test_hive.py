@@ -26773,6 +26773,15 @@ class TestTheDoctor(Base):
                 code, lines = self.doctor()
                 self.assertEqual((code, self.word(lines, "judge-tasks")), (1, "WRONG"), lines)
                 self.assertIn(said, self.text(lines, "judge-tasks"))
+        # A task whose case the tip holds by the task's own acceptance is done: nothing more is judged under it.
+        self.tests_project(tasks=[held, {"id": "toy-0005", "title": "New", "files": ["cases/new.case"], "creates": ["cases/new.case"]}])
+        self.state_branch(json.dumps({"type": "verdict", "task": "toy-0002", "candidate": "101-hive-submit-toy-0002", "member_id": 101, "repo_id": 1101,
+                                      "sha": "a" * 40, "result": "accepted", "judged": True, "model": None, "member": "alice", "commit": "b" * 40,
+                                      "at": "2026-11-12T10:00:00Z"}) + "\n")
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "judge-tasks")), (0, [("OK", "each open task is one the judge takes: one new case file, its goal \"correct\"")]))
+        self.state_branch("")
+        self.assertEqual(self.word(self.doctor()[1], "judge-tasks"), "WRONG", "the same task, not accepted")
         self.tests_project(protected=("tests/**", "bee/**", "lib/**", "cases/**"))
         code, lines = self.doctor()
         self.assertEqual((code, self.word(lines, "judge")), (1, "WRONG"), lines)

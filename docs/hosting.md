@@ -232,7 +232,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
     refused.
 
   The plugin or the manifest is itself protected from contributions (item 6 below).
-- `judge-tasks`, for a reference, relay or proof judge: each open task is one the judge takes. A reference task names a
+- `judge-tasks`, for a reference, relay, proof or tests judge: each task still to do is one the judge takes. A reference task names a
   unit of the manifest (`options.unit`), with exactly that unit's files; a relay task's files lie under the program; a
   proof task's files are exactly one, `Proofs/<statement>.lean`, for a statement of the manifest.
 - `judge-sources`, for a common judge: each file a task still to do or a line of the backlog names is one its

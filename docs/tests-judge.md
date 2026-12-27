@@ -488,7 +488,7 @@ report, the bugs level's among them). The tip never holds a new task's case, so 
 tip fails the task: the kind answers no question about the tip as a candidate, and a new task rests on the architect's word (`hive cut-check
 --failing`, `docs/cutter.md`, "The proof at the tip"). `hive doctor` reads the manifest (its library, driver and include
 folders in the tip, the folder of the cases not protected, its worst case within the time a judgement is given) and
-each open task (one case file the tip does not hold yet, its goal « correct »); `hive measure` judges the tip against
+each task still to do (one case file the tip does not hold yet, its goal « correct »); `hive measure` judges the tip against
 itself and proposes `build_seconds` and `play_seconds` from what the build and the play of the tip's cases took, held
 with the rest to the time a judgement is given (180 to 3,600 s, less the hive's 120). At the bugs level, `hive doctor`
 also reads the references (their files and folders in the tip) and the folder of the bugs (not protected), and says where
