@@ -8780,8 +8780,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"person starts one, which nobody can foresee|the feed names no instant of the run that wrote it: its next run cannot be foreseen|a run "
     rf"may be judging candidates: the next starts once it ends, which nobody can foresee|the project's next run was due by {INSTANT} and no "
     rf"run has written its feed since {INSTANT}: a run may be judging, or its runs have stopped)",
-    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and the project's runs come about "
-    rf"every [1-9][0-9]* minutes: the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
+    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and (a push starts the project's "
+    rf"next run|the project's runs come about every [1-9][0-9]* minutes): the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
     r"its own order",
     rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but the first run an ask made now can reach is due by {INSTANT} "
     r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, or "
@@ -8793,9 +8793,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     # Weighed against the waits the ledger measured (measured_estimate), and what the estimate rests on (next --within).
     r"ESTIMATE unlikely: at least two thirds of the [1-9][0-9]* member\(s\) whose ask was dealt in the last 7 days waited [0-9]+ minutes or more "
     r"for their deal, past the bound of [1-9][0-9]* minutes; and [a-z0-9].*",
-    rf"NEXT-RUN {INSTANT}: the hive's next run is due by then at the latest \(the project's runs come about every [1-9][0-9]* minutes, or a "
-    r"minute or two after a push where its hive looks for one\); what it deals and judges is in the state about 15 minutes after it starts, or "
+    rf"NEXT-RUN {INSTANT}: the hive's next run is due by then at the latest \(the project's runs come about every [1-9][0-9]* minutes, or "
+    r"two or three minutes after a push where its hive looks for one\); what it deals and judges is in the state about 15 minutes after it starts, or "
     r"later when it judges",
+    rf"NEXT-RUN {INSTANT}: the hive's next run is due by then \(a push starts it, within 5 minutes most often; with none, the project's runs "
+    r"come about every [1-9][0-9]* minutes\); what it deals and judges is in the state about 5 minutes after it starts, or later when it judges",
     r"LOOK after (0|[1-9][0-9]*) seconds: (the project's state moved|the project's state did not move|whether the project's state moved could not "
     r"be seen): take it afresh, then run next",
     r"NEXT-RUN unknown: (the project's workflows could not be read here: its next run cannot be foreseen|no job of the project's caller asks "
@@ -10884,15 +10886,17 @@ class TestVolunteerSide(Volunteer):
     def test_wait_ends_as_soon_as_the_projects_state_moved_from_the_copy_taken(self):
         """hive wait, between two looks of a worker that waits with its user: over at the first question where the
         project's branch hive-state is at another commit than the copy the worker took, a run that ended between that
-        copy and the wait included (no pause at all); five minutes at most where it did not move, whatever each question
+        copy and the wait included, and 90 seconds at least, for a busy project moves its state for others too; five minutes at most where it did not move, whatever each question
         takes, the last pause and the last question cut to what is left."""
         self.state_moves()
         self.state_taken()
         moved, still = ("LOOK after {} seconds: the project's state " + end + ": take it afresh, then run next\n" for end in ("moved", "did not move"))
         said, pauses, asked = self.waits()
         self.assertEqual((said, pauses, asked), (still.format(300), [20] * 15, [15] * 15))
-        self.assertEqual(self.waits(moves=(4,))[:2], (moved.format(60), [20] * 3))
-        self.assertEqual(self.waits(), (moved.format(0), [], [15]), "the state moved since it was taken, before the wait began")
+        self.assertEqual(self.waits(moves=(4,))[:2], (moved.format(90), [20] * 3 + [30]))
+        self.state_taken()
+        self.assertEqual(self.waits(moves=(9,))[:2], (moved.format(160), [20] * 8 + [0]))
+        self.assertEqual(self.waits(), (moved.format(90), [90], [15]), "the state moved since it was taken, before the wait began")
         self.state_taken()
         said, pauses, asked = self.waits(takes=9)
         self.assertEqual((said, sum(pauses) + 9 * len(asked)), (still.format(300), 300))
@@ -10917,7 +10921,7 @@ class TestVolunteerSide(Volunteer):
         def once(*words, **named):
             tries.append(words)
             return fails() if len(tries) == 1 else real(*words, **named)
-        self.assertEqual(self.waits(looks=once)[:2], ("LOOK after 20 seconds: the project's state moved: take it afresh, then run next\n", [20]))
+        self.assertEqual(self.waits(looks=once)[:2], ("LOOK after 90 seconds: the project's state moved: take it afresh, then run next\n", [20, 70]))
         sh("git", "update-ref", "-d", "refs/heads/hive-state", cwd=self.w.upstream)
         self.assertEqual(self.waits()[0], unseen, "no such branch any more")
         self.one_line(self.run_cli("wait", "--project", "not a project", "--state", str(self.held)), "--project", begins=True)
@@ -12812,6 +12816,7 @@ else
   pause=$(( MINUTES * 60 ))
 fi
 (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+(( pause >= 120 )) || pause=120  # after a long run too: the two minutes without a run
 asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say
@@ -12981,9 +12986,9 @@ fi
 
     def test_where_next_asked_and_was_then_lost_again_asks_for_no_second_run(self):
         """The run "next" asked for waits behind this one, in the caller's concurrency group: it is not over, it was made
-        after this one, and "again", which runs the same step, sees it: no wait left, and no second request."""
+        after this one, and "again", which runs the same step, sees it: two minutes, and no second request."""
         code, said, asked, slept = self.step(started_ago=1500, runs=[(124, "pending", "master", 300), (123, "in_progress", "master", 1500)])
-        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS], []), said)
+        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS], [120]), said)
         self.assertIn("a run of hive.yml already waits or runs (124 pending): no run is asked", said)
 
     def test_it_asks_for_nothing_unless_it_is_at_a_commit_of_its_own_repositorys_main(self):
@@ -13251,7 +13256,7 @@ else:
     def test_it_waits_until_next_minutes_after_the_runs_start_and_then_asks_for_a_run_on_the_same_branch(self):
         """A run whose first job began five minutes ago, every 20 minutes: it waits the fifteen left, finds no other
         run that is not over (its own is in progress, and is not counted), and asks for a run of the caller's workflow
-        on the branch this run ran on. A run that began longer ago than that asks at once."""
+        on the branch this run ran on. A run that began longer ago than that asks two minutes later."""
         code, said, asked, slept = self.step()
         self.assertEqual((code, asked), (0, [self.JOBS, *self.RUNS, self.DISPATCH]), said)
         (pause,) = slept
@@ -13261,7 +13266,7 @@ else:
         self.assertIn("next run: asked for the next run of hive.yml on master", said)
         self.assertNotIn("::warning::", said)
         code, said, asked, slept = self.step(started_ago=3600)
-        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS, self.DISPATCH], []), said)
+        self.assertEqual((code, asked, slept), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [120]), said)
         code, said, asked, slept = self.step(minutes="180", started_ago=60, ref="Bee-ruche/toyBee/.github/workflows/hive-run.yaml@refs/heads/feature/x",
                                              runs=[(123, "in_progress", "feature/x", 60)])
         self.assertEqual((code, asked[-1]), (0, "api --method POST repos/Bee-ruche/toyBee/actions/workflows/hive-run.yaml/dispatches -f ref=feature/x"),
@@ -13288,12 +13293,12 @@ else:
     def test_two_minutes_pass_without_a_run_whoever_pushes(self):
         """Any account may push to its own fork as often as it likes, and what is merged into a project waits for a
         moment without a run (publish.sh, window): the next run starts 120 seconds after this one's work at the
-        soonest, however long that work was, and no question is asked before. A run whose time is up asks at once, as
-        it always did, and one with less than that left keeps its time."""
-        for started_ago, waited in ((20, [120]), (1000, [120]), (1140, [60]), (1300, [])):
+        soonest, however long that work was, and no question is asked before. So too a run whose time is up, or nearly:
+        a judge busy without a stop would leave no such moment otherwise."""
+        for started_ago in (20, 1000, 1140, 1300, 9000):
             with self.subTest(started_ago=started_ago):
                 code, said, asked, slept = self.step(started_ago=started_ago, pushes=[self.look(1)])
-                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, waited, [self.LOOK, self.ROOM_ASKED] if waited == [120] else []), said)
+                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [120], [self.LOOK, self.ROOM_ASKED] if started_ago <= 1000 else []), said)
 
     def test_the_owners_own_bee_starts_it_too(self):
         """The owner's bee pushes to the project's own repository, under hive-own/: where such a branch is, GitHub's
@@ -13542,7 +13547,7 @@ else:
         section = hosting.split("\n## The next run, asked for by the run\n", 1)[1].split("\n## ", 1)[0]
         for words in ("[`.github/workflows/next.yml`](../.github/workflows/next.yml)", "`actions: write`", "`next_minutes`", "from 10 to 180",
                       "`workflow_dispatch`", "startup failure", "checks nothing out", "holds the concurrency group", "**A push ends the wait**", "every 30 seconds it asks GitHub",
-                      "**two minutes pass at least between the end of a run's work and the next run**", "**half of the hour's questions stay free.**", "`hive-own/`", "`rate_limit`",
+                      "**two minutes pass at least between the end of a run's work and the next run this job asks for**", "**half of the hour's questions stay free.**", "`hive-own/`", "`rate_limit`",
                       "`continue-on-error`", "`needs: hive`", "must be one of main that holds `next.yml`", "without a word",
                       "**Is the chain alive?**", "`gh workflow run hive.yml`", "`gh run cancel <id>`", "made in the last six hours",
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
@@ -37001,6 +37006,37 @@ class TestTheEstimate(unittest.TestCase):
                 self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
         self.assertTrue(self.said(feed, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "a worker's own tier and below")
 
+    def test_where_a_push_starts_the_next_run_the_time_is_minutes_away(self):
+        """The feed's « woken_by_pushes », true, which the run at the commit of its own next.yml writes: the run an ask made now
+        reaches starts soon after its push. Any other value, a run that may be judging, or a caller that asks for no next
+        run: as if the feed said nothing of it."""
+        feed = {**self.feed(self.entry("toy-0001")), "woken_by_pushes": True}
+        self.assertEqual(self.said(feed), ("likely within 10 minutes", "1 task(s) of tier 3 or below look free, and a push starts the project's next "
+                                           "run: the first an ask made now can reach is due by 2026-11-12T12:05:00Z; other members may ask too, "
+                                           "and the hive deals in its own order"))
+        for written, minutes in (("2026-11-12T11:59:30Z", 10), ("2026-11-12T11:41:00Z", 10), ("2026-11-12T11:42:00Z", 10)):
+            with self.subTest(written=written):
+                self.assertEqual(self.said({**feed, "generated_at": written})[0], f"likely within {minutes} minutes")
+        self.assertEqual(self.said(feed, cadence={"next_minutes": 180, "schedule": False})[0], "likely within 10 minutes", "however slow the pace is")
+        line = hive.run_line(feed, self.CHAIN)
+        self.assertTrue(line.startswith("2026-11-12T12:05:00Z: the hive's next run is due by then (a push starts it"), line)
+        self.assertTrue(any(known.match(f"NEXT-RUN {line}") for known in WORKER_LINES), line)
+        plain = self.said(self.feed(self.entry("toy-0001")))
+        for odd in ("true", 1, None, False, {}):
+            with self.subTest(odd=odd):
+                self.assertEqual(self.said({**feed, "woken_by_pushes": odd}), plain)
+        judged = {**feed, "deals": {"x": {"task": "toy-0009", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": True}}}
+        self.assertEqual(self.said(judged)[0], "unknown")
+        self.assertTrue(hive.run_line(judged, self.CHAIN, "x").startswith("2026-11-12T12:15:00Z: the hive's next run is due by then at the latest"),
+                        "its own candidate is with a run: the next is not a push away")
+        self.assertEqual(self.said(feed, cadence={"next_minutes": None, "schedule": True})[0], "unknown")
+        self.assertEqual(self.said({**feed, "generated_at": "2026-11-12T11:00:00Z"})[0], "unknown", "its runs may have stopped")
+        with tempfile.TemporaryDirectory() as folder:
+            written = hive.build_feed({**hive.DEFAULTS, "project": "toy", "repo": "Bee-ruche/toy"}, {}, hive.Ledger(folder), "0" * 40)
+        self.assertIs(written["woken_by_pushes"], True)
+        self.assertIn("GitHub who pushed last", (REGISTRY / ".github/workflows/next.yml").read_text(encoding="utf-8"), "what the feed says is there")
+        self.assertIn("`woken_by_pushes`", (REGISTRY / "docs/protocol.md").read_text(encoding="utf-8"))
+
     def test_an_ask_made_once_the_next_run_is_due_waits_for_the_one_after(self):
         """The next run is due by the feed's instant and next_minutes: once that instant is past, the run may be under
         way, its plan having read the asks already. An ask made then reaches the run after it (review M2: the feed of
@@ -37220,14 +37256,23 @@ class TestTheEstimateLine(Volunteer):
         example = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
         self.caller(example.replace("0" * 40, "a" * 40).replace("refs/heads/main", f"refs/heads/{self.w.published_branch}"))
         code, said = self.within()
-        self.assertEqual((code, self.spoken(said)[1]), (0, f"ESTIMATE likely within 35 minutes: {every} task(s) of tier 3 or below look free, and "
-                                                           "the project's runs come about every 20 minutes: the first an ask made now can reach is "
-                                                           "due by 2026-11-12T12:20:00Z; other members may ask too, and the hive deals in its own "
+        self.assertEqual((code, self.spoken(said)[1]), (0, f"ESTIMATE likely within 10 minutes: {every} task(s) of tier 3 or below look free, and "
+                                                           "a push starts the project's next run: the first an ask made now can reach is "
+                                                           "due by 2026-11-12T12:05:00Z; other members may ask too, and the hive deals in its own "
                                                            "order"), self.err)
-        self.assertEqual(self.spoken(said)[2], "NEXT-RUN 2026-11-12T12:20:00Z: the hive's next run is due by then at the latest (the project's runs come about "
-                                               "every 20 minutes, or a minute or two after a push where its hive looks for one); what it deals and judges is in the "
-                                               "state about 15 minutes after it starts, or later when it judges")
-        self.assertTrue(self.within("--tier", "1")[1].splitlines()[1].startswith(f"ESTIMATE likely within 35 minutes: {first} task(s) of tier 1 "))
+        self.assertEqual(self.spoken(said)[2], "NEXT-RUN 2026-11-12T12:05:00Z: the hive's next run is due by then (a push starts it, within 5 minutes most often; "
+                                               "with none, the project's runs come about every 20 minutes); what it deals and judges is in the state about 5 minutes "
+                                               "after it starts, or later when it judges")
+        self.assertTrue(self.within("--tier", "1")[1].splitlines()[1].startswith(f"ESTIMATE likely within 10 minutes: {first} task(s) of tier 1 "))
+        # A feed that a hive with no such look wrote: its runs' own pace, as before.
+        feed = Path(self.state_root) / "feed.json"
+        feed.write_text(json.dumps({key: value for key, value in json.loads(feed.read_text(encoding="utf-8")).items() if key != "woken_by_pushes"}), encoding="utf-8")
+        said = self.spoken(self.within()[1])
+        self.assertTrue(said[1].startswith(f"ESTIMATE likely within 35 minutes: {every} task(s) of tier 3 or below look free, and the project's runs come about "
+                                           "every 20 minutes: the first an ask made now can reach is due by 2026-11-12T12:20:00Z; "), said[1])
+        self.assertEqual(said[2], "NEXT-RUN 2026-11-12T12:20:00Z: the hive's next run is due by then at the latest (the project's runs come about "
+                                  "every 20 minutes, or two or three minutes after a push where its hive looks for one); what it deals and judges is in the "
+                                  "state about 15 minutes after it starts, or later when it judges")
         self.assertEqual(self.next(), (0, ASK), "and without it, still the same")
         for wrong in (("--tier", "4"), ("--tier", "0")):
             self.assertEqual((self.within(*wrong), self.err.strip()), ((2, ""), "hive: --tier: 1, 2 or 3"), wrong)
@@ -37243,7 +37288,7 @@ class TestTheEstimateLine(Volunteer):
         self.caller(pinned + "#" * hive.WORKFLOW_BYTES)
         self.assertIn("but no job of the project's caller asks for its next run", self.within()[1], self.err)
         self.caller(pinned)
-        self.assertIn("\nESTIMATE likely within 35 minutes: ", self.within()[1], self.err)
+        self.assertIn("\nESTIMATE likely within 10 minutes: ", self.within()[1], self.err)
 
     def test_workflows_heavier_than_the_tool_reads_in_all_give_no_time(self):
         """The workflows are read up to CADENCE_BYTES together: past it, how the runs come is not known here, and the
@@ -37349,7 +37394,7 @@ class TestTheWaitForetold(Volunteer):
         with mock.patch.dict(os.environ, {"HIVE_NOW": NOW}):
             chain, feed = {"next_minutes": 20}, {"generated_at": "2026-11-12T11:55:00Z", "deals": {}}
             self.assertEqual(hive.run_line(feed, chain), "2026-11-12T12:15:00Z: the hive's next run is due by then at the latest (the project's runs come "
-                             "about every 20 minutes, or a minute or two after a push where its hive looks for one); what it deals and judges is in the state "
+                             "about every 20 minutes, or two or three minutes after a push where its hive looks for one); what it deals and judges is in the state "
                              "about 15 minutes after it starts, or later when it judges")
             self.assertTrue(hive.run_line({**feed, "generated_at": "2026-11-12T11:30:00Z"}, chain).startswith("2026-11-12T12:10:00Z: "), "due: the next")
             self.assertTrue(hive.run_line({**feed, "deals": {"x": {"candidate": True}}}, chain).startswith("unknown: a run may be judging"))
@@ -52746,6 +52791,23 @@ class TestTheShards(unittest.TestCase):
         workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
         self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
+
+    def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):
+        """tests.yml's job « already »: on main alone, and every job either saves the judges' images there, and never waits on
+        it, or is left out where it says yes. A job with neither would be run twice; one that saves and is left out, never save."""
+        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow.split("\njobs:\n", 1)[1], re.M))
+        self.assertIn("    if: github.event_name == 'push'\n", jobs.pop("already"))
+        self.assertGreater(len(jobs), 9)
+        left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
+        for name, job in jobs.items():
+            with self.subTest(job=name):
+                if "actions/cache/save@" in job:
+                    self.assertNotIn("needs:", job)
+                elif name == "archives-taken":
+                    self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
+                else:
+                    self.assertIn(f"    needs: already\n    {left_out}", job)
 
     def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
         """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a

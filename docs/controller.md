@@ -235,8 +235,8 @@ trusted not to do that, as the person's own tools are.
 ## The pace
 
 `pace_minutes` is 5 for most projects. Each step of a publication waits for the next tick (its pull request opened, then
-merged once its check is green, then the hive's branch brought up to date), and a bee's push starts a run within a
-minute or two, so that at a pace of 20 a publication waited most of an hour for ticks alone. The tick asks
+merged once its check is green, then the hive's branch brought up to date), and a bee's push starts a run two or
+three minutes later, so that at a pace of 20 a publication waited most of an hour for ticks alone. The tick asks
 GitHub with the account's own `gh` (5,000 questions an hour), ten questions a tick for a quiet project (the account's
 name, then `hive.py due`'s nine), one for a tick its orders pause, and a few more while a run goes and for each
 publication open, so some 130 an hour at that pace: GitHub does not bound it. The session is woken only on
@@ -329,8 +329,8 @@ GitHub notifies.
   `hive.yml` began (one page of GitHub's list, a hundred at most), takes those minutes on this machine's clock, and
   writes the entry's minutes half-way across the widest stretch between them (6 minutes at least), saying so in one
   line; fewer than three starts read, or no such stretch, it keeps the minutes from 0. The runs come a little later
-  each day (each asks for the next once its own 20 minutes are past, and GitHub starts it some seconds after): when
-  `controller.sh show` often says `WAIT window`, `controller.sh digest` gives new minutes.
+  each day (each asks for the next once its own 20 minutes are past, or sooner after a bee's push,
+  and GitHub starts it some seconds after): when `controller.sh show` often says `WAIT window`, `controller.sh digest` gives new minutes.
 - **launchd** (macOS): a LaunchAgent in `~/Library/LaunchAgents/`, `StartInterval` the pace in seconds, and
   `ProgramArguments` the words of the command one by one, each its own string (`/bin/bash`, the script's whole path,
   the project, `--digest`, the digest, `--path`, a folder…): no quoting at all.
@@ -394,7 +394,8 @@ thus delays the others 30 minutes, then an hour, before it is failed. The third 
 item, another digest, `controller.sh retry` or, for the acceptances, `controller.sh release` forgets its count
 (`.role-failures`).
 
-In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace: its prompt is the session's below,
+In the `ai-scheduler` mode the AI's own scheduler runs a short session at each pace (so a slower one there,
+`pace_minutes=20` or more: each tick spends quota, even one with nothing to do): its prompt is the session's below,
 step 0 included, with the project and the digest written in, a change of the scheduled task the app asks the person for.
 
 **The session's rights.** The hive's own settings file, [`tools/hive/controller-settings.json`](../tools/hive/controller-settings.json),

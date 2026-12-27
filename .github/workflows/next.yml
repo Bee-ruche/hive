@@ -101,6 +101,7 @@ jobs:
             pause=$(( MINUTES * 60 ))
           fi
           (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+          (( pause >= 120 )) || pause=120  # after a long run too: the two minutes without a run
           asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
           time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
           pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say
@@ -238,6 +239,7 @@ jobs:
             pause=$(( MINUTES * 60 ))
           fi
           (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
+          (( pause >= 120 )) || pause=120  # after a long run too: the two minutes without a run
           asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
           time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
           pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say

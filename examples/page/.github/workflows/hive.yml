@@ -40,7 +40,7 @@ jobs:
       site_url: ""
   next:
     # The project's next run, asked for by this one once it ends, whatever it did, unless a person cancelled it: every
-    # next_minutes (10 to 180) counted from this run's start, or within a minute or two of a push to a fork, and none
+    # next_minutes (10 to 180) counted from this run's start, or two or three minutes after a push to a fork, and none
     # while another run waits or runs; on the same branch alone, at the same commit of Bee-ruche/hive as the run. The schedule above stays, to
     # start the chain again if it breaks. It alone may start a run (actions: write); it reads no file and runs nothing
     # but GitHub's API (docs/hosting.md in Bee-ruche/hive, "The next run, asked for by the run"). next_minutes 0, or

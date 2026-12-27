@@ -35,29 +35,61 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The hive protocol's suite, split in four jobs side by side (97 minutes in one at 9c289b2; 41 in a test container at
-  # bdc526c, once each bounded wait polled its first second in tenths): each class of tools/hive/test_hive.py in exactly
+  # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
+  # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
+  # 2026 these held fifteen of them while the projects' own runs waited behind. Where this very commit has a pull request's
+  # run that passed whole, from a branch of this repository, main's run keeps the judges' jobs alone, which save the images;
+  # a merge that makes a commit of its own finds none, and runs everything, as does a question GitHub does not answer.
+  already:
+    name: Whether this very commit has passed already
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.asked.outputs.passed }}
+    steps:
+      - name: A pull request's run of these tests on this commit, passed whole
+        id: asked
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          own="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)" || own=""  # (this workflow, by its number)
+          export own
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select((.workflow_id | tostring) == env.own and .head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")] | length')" || passed=""
+          if [[ "$passed" =~ ^[1-9][0-9]*$ ]]; then echo "passed=yes" >> "$GITHUB_OUTPUT"; echo "this commit passed as a pull request's: only the judges' jobs run again"
+          else echo "no such run: everything runs"; fi
+
+  # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
+  # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at
+  # 6fb536e): each class of tools/hive/test_hive.py in exactly
   # one shard, by its measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}  # (on a pull request « already » is not run, and says nothing)
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Hive protocol tests (standard library only), one part
         env:
-          HIVE_TEST_SHARD: ${{ matrix.shard }}/4
+          HIVE_TEST_SHARD: ${{ matrix.shard }}/2
           HIVE_TEST_JOBS: "4"  # (the runner's processors: this part's tests in processes side by side)
         run: python3 tools/hive/test_hive.py
 
   hive:
     name: The hive's tool, its other suites
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -81,6 +113,8 @@ jobs:
   # step with network.
   launcher:
     name: The local bee's launcher (test_local.sh)
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -100,6 +134,8 @@ jobs:
   # of a hand-over, then reads it once local.sh's own open_to_others has run on it.
   bound-folders:
     name: The local bee's bound folders, on Docker for Linux itself
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -145,6 +181,8 @@ jobs:
   # shapes the run uploads (JSON, a binary bundle, JSON); nothing of a pull request's runs but the hive's own tool.
   archives-written:
     name: The run's archives, written by the upload action
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -186,6 +224,7 @@ jobs:
   archives-taken:
     name: The run's archives, taken as the run takes them
     needs: archives-written
+    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}  # (said: a job left out before it, « already », would have it left out too)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -233,7 +272,7 @@ jobs:
   judges:
     name: The judges
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -259,6 +298,46 @@ jobs:
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/test_reference.py
+      - name: What the machine was doing, where a judge's tests failed
+        if: failure() || cancelled()
+        run: uptime; free -m; df -h /tmp; ps -eo comm= | sort | uniq -c | sort -rn | head -n 8; ps -eo pid,ppid,user,etimes,time,pcpu,rss,args --sort=-time | cut -c1-160 | head -n 25; docker ps
+      - name: The images this run built, kept for the next runs (on main only, once per key, the tests passed)
+        id: kept
+        if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
+        run: |
+          images=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^bee-(common-judge|proof-judge):[0-9a-f]{16}$' || true)
+          if [ -n "$images" ]; then
+            mkdir -p "$RUNNER_TEMP/images"
+            docker save --output "$RUNNER_TEMP/images/images.tar" $images
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.kept.outputs.saved == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: ${{ steps.images.outputs.cache-primary-key }}
+
+  judge-tests:
+    name: The judge's fifth kind (tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The month, in the images' key (each month's first run on main builds them again, from the network)
+        id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: The judges' images, as an earlier run on main built them from the same files (never a pull request's own)
+        id: images
+        if: ${{ !inputs.fresh_images }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+      - name: Loaded where found; the judge builds only an image whose label (its Dockerfile's fingerprint) the machine lacks
+        if: steps.images.outputs.cache-hit == 'true'
+        run: docker load --input "$RUNNER_TEMP/images/images.tar"
       - name: The fifth kind (tests), its unit tests and whole judgements on its own toy project
         env:
           BEE_JUDGE_INTEGRATION: "1"
@@ -399,6 +478,8 @@ jobs:
   # Python cannot: no terminal of its own, Windows paths on PATH, CR LF in what its stand-ins write).
   machines:
     name: The person's machine (${{ matrix.os }}${{ matrix.part }})
+    needs: already
+    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     strategy:
       fail-fast: false
       matrix:
@@ -410,18 +491,19 @@ jobs:
             classes: >-
               TestTheControllerRun TestTheLaunch TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable
               TestTheBound TestTheRolesUnderCodex TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
-          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes)
+          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes,
+          # by the seconds each run prints: 5,500 and 4,500 at 31df0c3, four at a time)
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 1"
-            classes: TestTheControllerRun TestTheLaunch TestTheRoles
+            classes: TestTheControllerRun TestTheLaunch
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 2"
             classes: >-
-              TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
+              TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
               TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120

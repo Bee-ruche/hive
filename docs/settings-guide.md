@@ -630,7 +630,7 @@ off cron no command writes a first config yet ([controller.md](controller.md), "
 | `git_home` | A HOME holding that account's git credentials | None | Where pushes must use that account's credentials |
 | `docker_cpus`, `docker_memory` | The container's bounds | Asked: 2 and 2g proposed; 1500m at least | Lower on a busy machine: slower ticks; too low, out of memory |
 | `docker_max_containers` | The most containers the machine runs | Asked: 3 proposed | Too low: ticks wait (`WAIT docker`); too high: a slow machine |
-| `pace_minutes` | How often the tick runs | 5 | Faster: more questions and wakes; slower: items wait longer |
+| `pace_minutes` | How often the tick runs | 5 (20 or more with `mode=ai-scheduler`, where each tick is an AI session) | Faster: more questions and wakes; slower: items wait longer |
 | `mode` | `os-scheduler` or `ai-scheduler` | The cheapest the machine offers (a headless AI: the first) | — |
 | `session` | Who takes the session's items: `ai`, the headless AI, or `code`, the hive's script, with no model called (docs/controller.md, "The session in plain code"; `os-scheduler` alone) | `ai`, where the config names none | `code` calls the `ai` for the roles alone; tried on fixtures only, on no real project yet |
 | `ai` | The headless AI's command: Claude Code's, whatever AI the architect works with (`controller.sh set` refuses one that does not run as `claude -p`; Codex's with `ai_kind=codex`, not offered yet) | `claude`, where the config names none (a first config names none); where `ai=<name>` is given to `controller.sh install` or `set`, they keep the whole path they find | Another AI's command line; nothing on a command line chooses another |
