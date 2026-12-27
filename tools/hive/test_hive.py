@@ -6154,6 +6154,30 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         self.assertIn(honest, read, "the honest holder is read within three runs")
         self.assertTrue(len(state["tried"]) >= 2 * runs - 1, state["tried"])
 
+    def test_what_the_holders_found_slow_leave_of_their_part_goes_to_the_others_of_tier_0(self):
+        """Sixteen deal holders whose forks take 30 seconds each, and one last found failing, whose fork takes one: the
+        sixteen have their own part first (0.3 of the time), then she has her turn, then those that waited have what she
+        left of tier 0's half, and no more; the fork of an account that holds nothing comes after them all."""
+        self.assertEqual((hive.TIER_SHARES[0], hive.STRUGGLED_FIRST_SHARE), (0.5, 0.2))
+        clock, cost, order, real = [5000.0], {str(self.alice.bare): 1}, [], hive.fetch_bounded
+        self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
+        for number in range(17):
+            fork = self.w.fork(f"holder{number}", 200 + number)
+            fork.write(f"src/h{number}.c", f"int h{number};\n").commit().marker("toy-0002", deal=False).push()
+            cost[str(fork.bare)] = 30
+        first = {101: 0, **{200 + number: 0 for number in range(16)}}  # (the seventeenth holds no deal)
+        state = {**hive.empty_forks(), "costly": {"1101": {"heads": "a" * 64, "why": "failed", "times": 1, "next": NOW, "strikes": []}}}
+
+        def fetching(repo, url, *args):
+            order.append(Path(url).stem)
+            clock[0] += cost[url]
+            return real(repo, url, *args)
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
+            entries, reads = self.discovered(state, first=first)  # (900 seconds in all: 270 for the sixteen, 180 kept for her, 450 the tier's)
+        self.assertEqual((order.index("alice"), order.index("holder16"), len(order)), (9, 16, 17), order)
+        self.assertEqual((len(entries), sorted(reads.values()).count(False)), (16, 1), "one of the sixteen waits: the tier's half is used")
+
     def test_the_part_of_tier_0_kept_for_the_holders_found_slow_is_theirs_whatever_the_others_take(self):
         """Fifteen deal holders whose forks take 30 seconds each would fill tier 0: STRUGGLED_FIRST_SHARE of the time is
         kept for the holders last found slow, failing or too long to read, and an honest one of them is begun and read

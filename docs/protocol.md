@@ -256,9 +256,9 @@ fetch ended badly and another fork's listing ended well (a quiet project). A for
 waited: an incident of GitHub's, where every fetch fails, counts against nobody however long it lasts.
 A fork whose account holds a live deal or duty is never read last nor kept waiting so: when what was last found of it
 was a fetch that failed or ran out of time, or tips too long to read, its account is read after the others that hold
-one, in turn (the one tried least lately first), with a fifth of the reading's time kept for them in that tier
-(and the account's other fork is begun only within half its three minutes at each such run, 40 seconds at
-least); the fork itself has its 90 seconds to be fetched all the same. Every other fork last found so takes, with
+one, in turn (the one tried least lately first), with a fifth of the reading's time kept for them in that tier (what
+they leave of it then goes to those of the others that waited; and the account's other fork is begun only within half
+its three minutes at each such run, 40 seconds at least); the fork itself has its 90 seconds to be fetched all the same. Every other fork last found so takes, with
 the others, a quarter of the reading's time at most. A fork so waiting holds nothing
 for the hive when what was last found of it was its owner's doing (heavy, too many branches), and is not read, at no
 cost, when it was a fetch that failed or ran out of time. The state keeps 5000 such forks and 5000 such accounts at
