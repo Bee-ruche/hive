@@ -3639,6 +3639,7 @@ ACCOUNT_FIRST_LEAST = FORK_SECONDS + READ_LEAST  # ... halved after each run in 
 TROUBLED_SHARE = 0.25  # the most of the discovery's time the forks of tiers 3 and 4 last found slow or failing take together
 STRUGGLED_FIRST_SHARE = 0.2  # the part of it kept in tier 0 for the forks last found so: one more of them is begun while they took less
 TRIED_KEPT_MOST = 2000  # the most such forks of tier 0 the state remembers the last attempt at, for STALE_DAYS (read in turn: discover)
+BEGUN_KEPT_MOST = 5000  # the most accounts the state remembers the last turn of in tier 3, for STALE_DAYS (read in turn: discover)
 FORKS_PER_ACCOUNT = 2  # the forks of one account read in a run: a member's commands push to one, under the project's name or another (--fork)
 COSTLY = ("heavy", "many", "failed", "doubt", "slow", "cut", "ok")  # what the state remembers of a fork (costly_entry)
 COSTLY_TIMES_MOST = 64  # the count of runs a fork was found costly in a row stops there
@@ -3825,7 +3826,7 @@ def first_allowance(entry):
 
 
 def empty_forks():
-    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}, "pending": {}, "read": {}, "tried": {}}
+    return {"costly": {}, "asking": {}, "unread": {}, "owners": {}, "asked": {}, "pending": {}, "read": {}, "tried": {}, "begun": {}}
 
 
 def costly_ok(entry):
@@ -3843,7 +3844,8 @@ def forks_ok(data):
     number, "why": the last finding, "at": the instants of the findings that wait for a run that tells them from
     GitHub's doing}}, "read": {fork's number: {"id": its account's number, "pushed": GitHub's instant of its last push
     when it was last read whole, "at": that run's instant, "quiet": whether that read found nothing}}, "tried": {fork's
-    number: when a fork of tier 0 last found slow, failing or too long to read was last begun}}, each within its bound."""
+    number: when a fork of tier 0 last found slow, failing or too long to read was last begun}, "begun": {account's number:
+    when a fork of it was last begun in tier 3}}, each within its bound."""
     def numbered(part, most, ok):
         return isinstance(data[part], dict) and len(data[part]) <= most and all(isinstance(k, str) and bool(FORK_ID.match(k)) and ok(v)
                                                                              for k, v in data[part].items())
@@ -3858,7 +3860,7 @@ def forks_ok(data):
                          and v["why"] in STRUGGLED and isinstance(v["at"], list) and 1 <= len(v["at"]) <= STRIKES_KEPT and all(dated(at) for at in v["at"]))
             and numbered("read", READ_KEPT_MOST, lambda v: isinstance(v, dict) and set(v) == {"id", "pushed", "at", "quiet"} and type(v["id"]) is int
                          and dated(v["pushed"]) and dated(v["at"]) and type(v["quiet"]) is bool)
-            and numbered("tried", TRIED_KEPT_MOST, dated))
+            and numbered("tried", TRIED_KEPT_MOST, dated) and numbered("begun", BEGUN_KEPT_MOST, dated))
 
 
 def forks_pruned(state, instant):
@@ -3868,9 +3870,10 @@ def forks_pruned(state, instant):
     first asks ASKED_DAYS after the ask was last found standing, the ASKING_KEPT_MOST most recent of each; the accounts
     whose answer could not be read today, UNREAD_KEPT_MOST at most; the findings that wait for a run that tells them
     from GitHub's doing within STRIKES_HOURS, PENDING_KEPT_MOST forks at most; the forks read whole within STALE_DAYS,
-    READ_KEPT_MOST at most. A fork GitHub's list did
-    not hold keeps its entries (a list may be cut short): they go only as they grow old, or when the bound needs their
-    room. What has grown old goes first, and the bound takes the most recent of what is left."""
+    READ_KEPT_MOST at most; the last turns within STALE_DAYS, TRIED_KEPT_MOST forks of tier 0 and BEGUN_KEPT_MOST accounts
+    of tier 3 at most. A fork GitHub's list did not hold keeps its entries (a list may be cut short): they go only as they
+    grow old, or when the bound needs their room. What has grown old goes first, and the bound takes the most recent of
+    what is left."""
     stale = instant - dt.timedelta(days=STALE_DAYS)
 
     def latest(entry):
@@ -3892,7 +3895,8 @@ def forks_pruned(state, instant):
                               if recent_strikes({"strikes": v["at"]}, instant)}, lambda v: max(map(parse_iso, v["at"])),
                               instant - dt.timedelta(hours=STRIKES_HOURS), PENDING_KEPT_MOST),
             "read": recent(state["read"], lambda v: parse_iso(v["at"]), stale, READ_KEPT_MOST),
-            "tried": recent(state["tried"], parse_iso, stale, TRIED_KEPT_MOST)}
+            "tried": recent(state["tried"], parse_iso, stale, TRIED_KEPT_MOST),
+            "begun": recent(state["begun"], parse_iso, stale, BEGUN_KEPT_MOST)}
 
 
 def read_forks(folder):
@@ -3900,11 +3904,12 @@ def read_forks(folder):
     accounts whose forks were (owner_struck), those whose ask was left standing and their accounts' first asks
     (fork_tier), the accounts GitHub's answer about could not be read today (eligible), the findings that wait for a run
     that tells them from GitHub's doing, and the forks read whole with GitHub's instant of their last push (discover). A
-    file the runs wrote with fewer parts (its first three at least) is read with the others empty. A file that is not
-    as the hive writes it is nothing: every fork is read as if found for the first time."""
+    file the runs wrote with fewer parts (its first three at least) is read with the others empty, and one a later hive
+    wrote with more parts, without those. A file that is not as the hive writes it is nothing: every fork is read as if
+    found for the first time."""
     data = read_state(folder, FORKS_FILE, empty_forks())
-    if isinstance(data, dict) and {"costly", "asking", "unread"} <= set(data) <= set(empty_forks()):
-        data = {**empty_forks(), **data}
+    if isinstance(data, dict) and {"costly", "asking", "unread"} <= set(data):
+        data = {part: data.get(part, empty) for part, empty in empty_forks().items()}
     return data if forks_ok(data) else empty_forks()
 
 
@@ -3963,7 +3968,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     those of active accounts (an acceptance within members.active_days), the guardians' and the trusted accounts', then
     those whose ask stood, then every other, then those found costly too often; within a tier, in an order drawn at
     each run from the system's secret source (as the plan's key is), which no fork can shift nor compute in advance: a
-    fork cannot place itself before another of its tier. Each of the first three tiers takes at most its share of the
+    fork cannot place itself before another of its tier. While the runs leave forks waiting for want of time, the accounts
+    of tier 3 come in turn before that draw: those none of whose forks was begun there lately, then the one begun least
+    lately first (« begun »). Each of the first three tiers takes at most its share of the
     time (TIER_SHARES), counted as its forks really took it, and the three end by TIERS_ABOVE_MOST of it: each of their
     forks is read within the bound its tier gives it (tier_bound), and what one takes beyond that bound is its tier's,
     never the other accounts', who always have the rest. The forks of one account take ACCOUNT_FIRST_SECONDS of tier 0
@@ -4192,9 +4199,9 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         # Within tier 0, an account whose fork was last found slow, failing or too long to read comes after the others
         # (first_allowance), and among those the one begun least lately first (« tried »: each in its turn, whatever
         # the draw); within tier 3, the forks that changed since they were last read whole come first, but for those whose
-        # account is asked about last.
+        # account is asked about last, and among each the accounts in turn (« begun »), whatever became of the fork begun.
         if levels[fork["repo_id"]] != 0:
-            return unchanged(fork) or asked_last(fork), ""
+            return unchanged(fork) or asked_last(fork), state["begun"].get(str(fork["id"]), "") if levels[fork["repo_id"]] == 3 else ""
         behind_ = struggled(costly.get(str(fork["repo_id"]))) > 0
         return behind_, state["tried"].get(str(fork["repo_id"]), "") if behind_ else ""
     forks = sorted(chosen, key=lambda fork: (levels[fork["repo_id"]], *behind(fork), drawn(fork["repo_id"])))
@@ -4273,6 +4280,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         yield from forks[len(firsts):]
         idle = True
         yield from waiting
+        if "troubled" not in passed:  # (every fork had its turn, within the time: none is owed one)
+            state["begun"] = {}
     for fork in turns():
         now_ = time.monotonic()
         if now_ >= until:
@@ -4367,6 +4376,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
                 if last is not None and last["why"] in ("heavy", "many"):
                     read_as(fork, member, holds, True)
                 continue
+            if level == 3:
+                state["begun"][account] = iso(instant)
             url = fork_url(api, fork["full_name"], allow_local)
             begun = time.monotonic()  # (fetch_seconds: what this fork's listing and fetch may take together)
             try:

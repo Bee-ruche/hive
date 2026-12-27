@@ -295,8 +295,11 @@ so that what one takes beyond (a slow answer of GitHub's) is taken from its own 
 forks of every other account, which always have the rest. The forks of one account take three minutes of the first
 tier at most. Once every fork had its turn, those that their tier's share left waiting are read in the time that is
 left, if any: such a share is there for the others, and holds nobody back once they had their turn. Within a tier the
-order is drawn from the system's secret source, as the draws of the deals are, and
-from each fork's number: nobody can compute it before the run, and adding forks to the list moves no other fork. When
+order is drawn from the system's secret source, as the draws of the deals are, and from each fork's number: nobody can
+compute it before the run, and adding forks to the list moves no other fork. While the runs leave forks waiting for
+want of time, the accounts of the fourth tier (every other fork) come in turn before that draw: first those none of
+whose forks took reading time there lately, then the one that took some least lately (`forks.json` keeps when, for a
+week and 5000 accounts at most, and lets go of it all once a run reaches every fork). When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other
 accounts' at least), those left wait for the next run, at no cost to their members. An account the hive has not asked
@@ -1433,8 +1436,9 @@ hours and a worker starts on one only if an hour of it is left.
 
 Each fork is read with one listing and one fetch, both limited in time. When the time allowed to read all the
 forks runs out, what is left waits for the next run; the forks are read in tiers (a live deal first), and within a
-tier in an order drawn at each run from the system's secret source and the fork's own number, which nobody can compute
-before the run and adding forks to the list does not shift ("Whose forks are read").
+tier (among those of accounts that hold nothing, after whose turn it is) in an order drawn at each run from the
+system's secret source and the fork's own number, which nobody can compute before the run and adding forks to the list
+does not shift ("Whose forks are read").
 
 ## What a worker's machine needs
 
