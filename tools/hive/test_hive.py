@@ -5259,15 +5259,16 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             order.clear()
             self.discovered({**hive.empty_forks(), "asking": {"1104": "2026-11-10T11:59:59Z"}}, first={103: 0, 102: 1})
             self.assertEqual((order[:2], sorted(order[2:4])), (["carol", "bob"], ["alice", "dave"]), "an ask older than ASKING_DAYS: as any other")
-            # Tiers 0 to 2 with no share of the time: the forks of every other account are read all the same.
+            # Tiers 0 to 2 with no share of the time: the forks of every other account are read all the same, and theirs
+            # after them, in the time that is left.
             order.clear()
             with mock.patch.object(hive, "TIER_SHARES", (0.0, 0.0, 0.0)):
                 self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
-            self.assertEqual(order, ["alice"])
+            self.assertEqual(order, ["alice", "carol", "bob", "dave"])
             order.clear()
             with mock.patch.object(hive, "TIERS_ABOVE_MOST", 0.0):
                 self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
-            self.assertEqual(order, ["alice"])
+            self.assertEqual(order, ["alice", "carol", "bob", "dave"])
         self.assertEqual([hive.fork_tier({"id": i, "repo_id": i + 1000}, {1: 0, 2: 1}, {3}, {4: {"cut"}}, {"1005", "1001"}) for i in range(1, 7)],
                          [0, 1, 1, 1, 2, 3])
         # Three forks of one account: two are read, the one under the project's name and the newest of the others (a
@@ -5872,6 +5873,126 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         with mock.patch.object(hive.subprocess, "run", side_effect=lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=pages.pop(0), stderr="")):
             self.assertEqual((len(api.forks("Bee-ruche/toy")), pages), (1, []), "the list ends on a page that holds none")
 
+    def reading(self, numbers, seconds=0.0, broken=(), newest=3):
+        """GitHub's list of forks of these numbers (a list the test may change between two runs), four a page, and a run's
+        reading of it: `newest` pages, then eight in all. A function of the place kept, which gives the numbers read, the
+        place the next run has, whether the list was read whole, and the pages asked for."""
+        clock, asked = [5000.0], []
+
+        def page(path, *args, timeout, **options):
+            asked.append(int(path.rsplit("&page=", 1)[1]))
+            clock[0] += min(seconds, timeout)
+            if seconds > timeout or asked[-1] in broken:
+                raise hive.HiveError("gh api failed: HTTP 502")
+            return [{"full_name": f"u{n}/toy", "repo_id": n, "login": f"u{n}", "id": n, "type": "User"}
+                    for n in sorted(numbers, reverse=True)[4 * asked[-1] - 4:4 * asked[-1]]]
+
+        def run(place):
+            asked.clear()
+            with mock.patch.multiple(hive, FORKS_PAGE=4, FORKS_PAGES_NEWEST=newest, FORKS_PAGES_MOST=8), mock.patch.object(hive.GhApi, "_json_lines", side_effect=page), \
+                    mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]):
+                try:
+                    listed, place, whole = hive.GhApi().forks("Bee-ruche/toy", **({"place": place} if place else {})), None, True
+                except hive.ListCut as cut:
+                    listed, place, whole = cut.listed, cut.place, False
+            self.assertTrue(hive.place_ok(place or {}), place)
+            self.assertEqual(len(asked), len(set(asked)), "no page is asked for twice in a run")
+            return {fork["repo_id"] for fork in listed}, place, whole, list(asked)
+        return run
+
+    def test_a_list_longer_than_a_run_reads_is_read_on_from_where_the_last_run_stopped(self):
+        """The newest pages at every run, then the page the last run stopped at, once more, and those after it; from the
+        end, those after the newest again. Every fork is so listed in its turn. A list a run reads whole keeps no place,
+        and is read page after page until one holds none, as ever."""
+        numbers = list(range(1, 81))  # (twenty pages)
+        run, place, pages, seen = self.reading(numbers), None, [], []
+        for _ in range(6):
+            listed, place, whole, asked = run(place)
+            pages.append(asked)
+            seen.append(listed)
+            self.assertFalse(whole)
+        self.assertEqual(pages, [[1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 8, 9, 10, 11, 12], [1, 2, 3, 12, 13, 14, 15, 16], [1, 2, 3, 16, 17, 18, 19, 20],
+                                 [1, 2, 3, 20, 21, 4, 5, 6], [1, 2, 3, 6, 7, 8, 9, 10]])
+        self.assertEqual((set().union(*seen[:4]), place), (set(numbers), {"page": 10, "number": 41}))
+        # The list grew short enough for one run: read whole, from the place too, and the place let go.
+        del numbers[:-16]
+        self.assertEqual(run(place), (set(numbers), None, True, [1, 2, 3, 10, 9, 7, 4, 5]), "a step back, two, four, to a page read already")
+        self.assertEqual(run(None), (set(numbers), None, True, [1, 2, 3, 4, 5]))
+
+    def test_no_fork_of_a_long_list_goes_past_unread_whatever_forks_are_made_and_deleted_between_two_runs(self):
+        """The place is public. Before each run that would list a fork, its neighbours delete as many forks as bring it
+        before the page that run reads on from, and make others later: it is listed all the same, turn after turn. Many
+        forks made between two runs push the older ones on: some are read twice, none is missed."""
+        target, numbers, top = 1000, [*range(900, 1061)], 1060
+        run, place, seen, struck = self.reading(numbers), None, [], 0
+        for n in range(60):
+            before, first = sum(number > target for number in numbers), 4 * (place["page"] - 1) if place else 0
+            if place and place["page"] > 3 and first <= before < first + 20:
+                nearest = sorted(number for number in numbers if number > target)[:before - first + 1]
+                numbers[:] = [number for number in numbers if number not in nearest]
+                struck += 1
+            else:
+                made = max(0, 60 - before)
+                numbers.extend(range(top + 1, top + 1 + made))
+                top += made
+            listed, place, _, _ = run(place)
+            if target in listed:
+                seen.append(n)
+        gaps = [after - at for at, after in zip([-1, *seen], [*seen, 60])]
+        self.assertTrue(struck >= 5 and seen and max(gaps) <= 12, (struck, seen))
+        still = list(range(1, 81))
+        run, place, found = self.reading(still), None, set()
+        for n in range(13):  # (three pages of new forks before each run, of the five it reads beyond the newest: one further at each)
+            listed, place, _, _ = run(place)
+            found |= listed
+            still.extend(range(1000 + 12 * n, 1012 + 12 * n))
+        self.assertLessEqual(set(range(1, 81)), found)
+
+    def test_a_long_list_is_read_on_while_github_is_slow_or_never_gives_a_page_and_whatever_the_state_says(self):
+        """The newest pages take half the time or so, so that the place moves on; a run that got no further than its
+        place lets go of it, so that the pages before one GitHub never gives are read again, but one that failed before
+        it came there keeps it; and a place no list has costs some steps back, no more."""
+        numbers = list(range(1, 81))
+        run, place, seen = self.reading(numbers, seconds=20, newest=8), None, set()  # (six questions in the 120 seconds, not eight: four of the newest, the place, and one)
+        for _ in range(16):
+            listed, place, _, asked = run(place)
+            self.assertLessEqual(len(asked), 6)
+            seen |= listed
+        self.assertEqual(seen, set(numbers))
+        run, place, runs = self.reading(numbers, broken={7}), None, []
+        for _ in range(4):
+            listed, place, whole, asked = run(place)
+            self.assertFalse(whole)
+            runs.append(asked)
+        self.assertEqual(runs, [[1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 6, 7]] * 2)
+        for broken, asked, after in ((2, [1, 2], [1, 2, 3, 10, 11, 12, 13, 14]), (10, [1, 2, 3, 10], [1, 2, 3, 4, 5, 6, 7, 8])):
+            _, place, _, first = self.reading(numbers, broken={broken})({"page": 10, "number": 41})
+            self.assertEqual((first, self.reading(numbers)(place)[3]), (asked, after), broken)
+        run = self.reading(numbers)
+        for page in (4, 100, hive.FORKS_PAGE_FURTHEST):
+            listed, place, whole, asked = run({"page": page, "number": 10 ** 18})
+            self.assertTrue(len(asked) <= 8 and listed >= set(range(69, 81)), (page, asked))
+        config, listing, every, state = self.w.load()[0], [], self.w.api.forks, hive.empty_forks()
+
+        def forks(repo, **options):
+            listing.append(options)
+            raise hive.ListCut("cut", every(repo), *([{"page": 40, "number": 7}] if len(listing) == 1 else []))
+
+        with mock.patch.object(self.w.api, "forks", side_effect=forks):
+            for kept in ({"page": 40, "number": 7}, {}, {}):
+                self.assertEqual(self.discovered(state, config)[1], {101: True})
+                self.assertEqual((state["place"], hive.forks_ok(state)), (kept, True))
+        self.assertEqual(listing, [{}, {"place": {"page": 40, "number": 7}}, {}], "the place kept is the next run's, once")
+        state["place"] = {"page": 40, "number": 7}
+        with mock.patch.object(self.w.api, "forks", side_effect=lambda repo, place: every(repo)):
+            self.discovered(state, config)
+        self.assertEqual(state["place"], {}, "a list read whole keeps none")
+        empty = hive.empty_forks()
+        for wrong in (None, [], {"page": 40}, {"page": 0, "number": 7}, {"page": 40, "number": 0}, {"page": True, "number": 7}, {"page": 40.0, "number": 7},
+                      {"page": "40", "number": 7}, {"page": 40, "number": 7, "more": 1}, {"page": hive.FORKS_PAGE_FURTHEST + 1, "number": 7},
+                      {"page": 40, "number": 10 ** 19}):
+            self.assertFalse(hive.forks_ok({**empty, "place": wrong}), wrong)
+
     def test_the_forks_the_hive_knows_by_their_number_are_read_whatever_the_list_holds(self):
         """GitHub's list is newest first and bounded: forks made in their thousands push the older ones out of it. The
         fork a live deal was dealt in, and those the state remembers of guardians, trusted and active accounts, and of
@@ -6218,7 +6339,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     def test_what_the_holders_found_slow_leave_of_their_part_goes_to_the_others_of_tier_0(self):
         """Sixteen deal holders whose forks take 30 seconds each, and one last found failing, whose fork takes one: the
         sixteen have their own part first (0.3 of the time), then she has her turn, then those that waited have what she
-        left of tier 0's half, and no more; the fork of an account that holds nothing comes after them all."""
+        left of tier 0's half, and no more; the fork of an account that holds nothing comes after them all, and the one of
+        the sixteen that half left waiting after it, in the time nobody else takes."""
         self.assertEqual((hive.TIER_SHARES[0], hive.STRUGGLED_FIRST_SHARE), (0.5, 0.2))
         clock, cost, order, real = [5000.0], {str(self.alice.bare): 1}, [], hive.fetch_bounded
         self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
@@ -6236,8 +6358,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
 
         with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
             entries, reads = self.discovered(state, first=first)  # (900 seconds in all: 270 for the sixteen, 180 kept for her, 450 the tier's)
-        self.assertEqual((order.index("alice"), order.index("holder16"), len(order)), (9, 16, 17), order)
-        self.assertEqual((len(entries), sorted(reads.values()).count(False)), (16, 1), "one of the sixteen waits: the tier's half is used")
+        self.assertEqual((order.index("alice"), order.index("holder16"), len(order)), (9, 16, 18), order)
+        self.assertEqual((len(entries), sorted(reads.values()).count(False)), (17, 0), "one of the sixteen waited: the tier's half was used")
 
     def test_the_part_of_tier_0_kept_for_the_holders_found_slow_is_theirs_whatever_the_others_take(self):
         """Fifteen deal holders whose forks take 30 seconds each would fill tier 0: STRUGGLED_FIRST_SHARE of the time is
@@ -6270,6 +6392,156 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         old = {**made, "forks": {**hive.empty_forks(), "asking": {"1101": NOW}}}
         del old["forks"]["tried"]
         self.assertEqual(hive.read_plan(old, self.w.load()[0])[1]["forks"]["tried"], {})
+
+    def test_the_forks_their_tiers_share_left_waiting_are_read_in_the_time_nobody_else_takes_as_forks_of_their_tier(self):
+        """No share of the time for tier 0: every other fork has its turn first, one read last included; then the deal
+        holders have theirs, and are still deal holders: the fetch has the whole of FETCH_SECONDS, and neither an account's
+        strikes nor its fork's hold it back (its candidate is taken, where a fork of no deal would be said read, holding
+        nothing). The part of the time of the other forks last found failing stays what it is. Once the time is up, what
+        still waits is not read."""
+        bob, carol, dave, erin = (self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104), ("erin", 105)))
+        candidate, asks = self.alice.submit("toy-0001"), {fork.login: fork.ready() for fork in (bob, carol, dave, erin)}
+        strikes = ["2026-11-12T09:00:00Z", "2026-11-12T10:00:00Z", "2026-11-12T11:00:00Z"]
+        found = lambda why, strikes: {"heads": "a" * 64, "why": why, "times": 1, "next": NOW, "strikes": strikes}  # noqa: E731
+        costly = {"1101": found("heavy", strikes), "1102": found("slow", []), "1103": found("failed", []),
+                  "1105": found("heavy", ["2026-11-12T03:00:00Z", *strikes[:2]])}
+        order, seconds, clock, real_list, real_fetch = [], {}, [5000.0], hive.listed_heads, hive.fetch_bounded
+
+        def listing(repo, url, *args, **options):
+            order.append(Path(url).stem)
+            clock[0] += 5
+            return real_list(repo, url, *args, **options)
+
+        def fetching(repo, url, *args):
+            seconds[Path(url).stem] = args[5]
+            return real_fetch(repo, url, *args)
+
+        at = {"HIVE_NOW": "2026-11-12T16:00:01Z"}  # (erin's fork, read last, waits no more; alice's would for an hour yet)
+        with mock.patch.multiple(hive, TIER_SHARES=(0.0, 0.0, 0.0), TROUBLED_SHARE=0.0), mock.patch.dict(os.environ, at), \
+                mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "listed_heads", side_effect=listing), \
+                mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
+            for limit, logins in ((900, ["dave", "erin", "alice", "bob"]), (12, ["dave", "erin", "alice"])):
+                order.clear()
+                state = {**hive.empty_forks(), "costly": dict(costly), "owners": {"101": {"why": "heavy", "strikes": strikes}}}
+                self.w.set_config({"limits": {"discovery_seconds": limit}})
+                entries, reads = self.discovered(state, first={101: 0, 102: 0})
+                self.assertEqual((order, sorted(entries)), (logins, sorted([candidate, *(asks[login] for login in logins if login != "alice")])), limit)
+                self.assertEqual(reads, {101: True, 102: "bob" in logins, 103: False, 104: True, 105: True}, "what still waits is not read, at no cost")
+                self.assertEqual(state["tried"], {"1102": hive.iso(hive.now())} if "bob" in logins else {}, "last found slow: its turn is taken there too")
+        self.assertEqual((seconds["alice"], seconds["bob"]), (hive.FETCH_SECONDS, hive.FETCH_SECONDS))
+
+    def test_while_the_time_runs_out_the_accounts_that_hold_nothing_are_read_in_turn(self):
+        """Seven accounts, forty seconds a fork, a hundred seconds a run: three are begun at each. The first are always
+        those none of whose forks was begun lately, then those begun least lately, a fork deleted and made again included,
+        whatever is drawn; so each is begun within three runs, and an account that comes later at its first. A run that reaches every fork lets go of the turns: none is owed one."""
+        forks = {"alice": self.alice, **{f"u{n}": self.w.fork(f"u{n}", 200 + n) for n in range(6)}}
+        numbers = {login: str(fork.id) for login, fork in forks.items()}
+        clock, order, state, made, real_list, real_forks = [5000.0], [], hive.empty_forks(), [0], hive.listed_heads, self.w.api.forks
+        self.w.set_config({"limits": {"discovery_seconds": 100}})
+
+        def listing(repo, url, *args, **options):
+            order.append(Path(url).stem)
+            clock[0] += 40
+            return real_list(repo, url, *args, **options)
+
+        def listed(repo):  # (alice's fork is another at each run)
+            made[0] += 1
+            return [{**fork, "repo_id": 9000 + made[0]} if fork["login"] == "alice" else fork for fork in real_forks(repo)]
+
+        def run(minutes, **options):
+            before = dict(state["begun"])
+            order.clear()
+            with mock.patch.dict(os.environ, {"HIVE_NOW": hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(minutes=minutes))}):
+                self.discovered(state, **options)
+                turns = {login: before.get(numbers[login], "") for login in numbers}
+                self.assertEqual({numbers[login] for login in order}, {number for number, at in state["begun"].items() if at == hive.iso(hive.now())})
+            waited = [turns[login] for login in turns if login not in order]
+            self.assertTrue(len(order) == 3 and max(turns[login] for login in order) <= min(waited), (order, turns))
+            return set(order)
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "listed_heads", side_effect=listing), \
+                mock.patch.object(self.w.api, "forks", side_effect=listed):
+            self.assertEqual(set().union(*(run(20 * n) for n in range(3))), set(forks), "each within three runs")
+            for n in range(3, 9):
+                run(20 * n)
+            numbers["late"] = str(self.w.fork("late", 300).id)
+            self.assertIn("late", run(200), "the first turn of an account that comes later is at once")
+            # One last found failing, with no part of the time left for it: its turn is owed to it, and the others' stay said.
+            self.w.set_config({"limits": {"discovery_seconds": 900}})
+            before = dict(state["begun"])
+            state["costly"]["1201"] = {"heads": "a" * 64, "why": "failed", "times": 1, "next": NOW, "strikes": []}
+            with mock.patch.object(hive, "TROUBLED_SHARE", 0.0):
+                self.discovered(state)
+            self.assertEqual((len(state["begun"]), state["begun"]["201"]), (8, before["201"]))
+            self.discovered(state)
+            self.assertEqual(state["begun"], {}, "every fork reached: the next draw is even")
+
+    def test_the_accounts_of_each_tier_are_read_in_turn_and_a_holder_first_once_as_its_time_ends_and_once_it_is_up(self):
+        """Seven accounts of one tier, three begun at each run: those begun least lately, in tiers 0, 1 and 2 as in the
+        fourth. The holder begun last of all comes first all the same once its deal's last hour has begun, and once its
+        time is up, unless its turn came since: what it pushed after its turn is read in time. Of two that it holds (a
+        deal, a duty), each end counts. Before that hour, turns alone."""
+        logins = {str(self.w.fork(f"u{n}", 200 + n).id): f"u{n}" for n in range(6)} | {"101": "alice"}
+        clock, order, state, real = [5000.0], [], hive.empty_forks(), hive.listed_heads
+        self.w.set_config({"limits": {"discovery_seconds": 100}})
+
+        def listing(repo, url, *args, **options):
+            order.append(Path(url).stem)
+            clock[0] += 40
+            return real(repo, url, *args, **options)
+
+        def at(minutes):
+            return hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(minutes=minutes))
+
+        def run(minutes, tier, **options):
+            order.clear()
+            before = {login: state["begun"].get(number, "") for number, login in logins.items()}
+            state["asking"] = {str(int(number) + 1000): NOW for number in logins} if tier == 2 else {}
+            with mock.patch.dict(os.environ, {"HIVE_NOW": at(minutes)}):
+                self.discovered(state, first={int(number): tier for number in logins} if tier < 2 else {}, **options)
+            self.assertEqual(len(order), 3)
+            return list(order), max(before[login] for login in order) <= min(before[login] for login in before if login not in order)
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "listed_heads", side_effect=listing):
+            for tier in (1, 2, 0):
+                state["begun"] = {}
+                for n in range(7):
+                    self.assertTrue(run(20 * n, tier)[1], (tier, n, order))
+            number = next(number for number, login in logins.items() if login == order[-1])
+            # (The holder was begun at 120, the six others at 100: by turns alone, three of these are read at 140, and three at 160.)
+            for ends, first in (([195], (True, False)), ([200], (True, False)), ([201], (False, True)), ([175], (False, False)), ([135], (True, False)), ([120], (False, False)),
+                                ([500, 135], (True, False)), ([500, 100], (False, False)), ([], (False, False))):
+                state["begun"] = {other: at(100) for other in logins} | {number: at(120)}
+                read = [run(minutes, 0, ends={int(number): [at(end) for end in ends]})[0] for minutes in (140, 160)]
+                self.assertEqual([order_[0] == logins[number] for order_ in read], list(first), (ends, read))
+                self.assertEqual([logins[number] in order_ for order_ in read], list(first), (ends, read))
+
+    def test_a_plan_tells_the_reading_when_each_live_deal_ends(self):
+        bob, told, real = self.w.fork("bob", 102), [], hive.discover
+        self.w.deal(self.alice, "toy-0001")
+        self.w.deal(self.alice, "toy-0002", hours=2)
+        self.w.deal(bob, "toy-0003")
+        with mock.patch.object(hive, "discover", side_effect=lambda *args, **options: told.append(options["ends"]) or real(*args, **options)):
+            self.w.plan()
+        self.assertEqual(told, [{101: ["2026-11-12T14:00:01Z", "2026-11-12T13:00:02Z"], 102: ["2026-11-12T14:00:03Z"]}])
+
+    def test_the_turns_the_state_keeps_are_bounded_and_read_from_an_older_file_and_from_a_later_one(self):
+        empty, at = hive.empty_forks(), "2026-11-0{}T12:00:00Z".format
+        state = {**empty, "begun": {"1": at(5), "2": at(6), "3": at(7), "4": at(8)}}
+        self.assertEqual(hive.forks_pruned(state, hive.parse_iso(NOW))["begun"], {"2": at(6), "3": at(7), "4": at(8)}, "a week")
+        with mock.patch.object(hive, "BEGUN_KEPT_MOST", 2):
+            self.assertEqual(hive.forks_pruned(state, hive.parse_iso(NOW))["begun"], {"3": at(7), "4": at(8)}, "the most recent")
+            self.assertFalse(hive.forks_ok(state), "beyond its bound")
+        self.assertTrue(hive.forks_ok(state))
+        for wrong in ({"alice": NOW}, {"101": "2026-02-30T00:00:00Z"}, {"101": 7}, ["101"], None):
+            self.assertFalse(hive.forks_ok({**empty, "begun": wrong}), wrong)
+        self.w.state.mkdir(exist_ok=True)
+        older = {part: kept for part, kept in empty.items() if part != "begun"}
+        for written, read in (({**older, "asking": {"1101": NOW}}, {**empty, "asking": {"1101": NOW}}), ({**state, "later": [7]}, state),
+                              ({**state, "begun": {"101": "soon"}}, empty)):
+            (self.w.state / hive.FORKS_FILE).write_text(json.dumps(written))
+            self.assertEqual(hive.read_forks(self.w.state), read)
+            self.w.plan()
 
 
 class TestDealing(Base):
@@ -8254,6 +8526,67 @@ class TestIgnoreList(Base):
         self.assertEqual(hive.read_ignored(self.w.root), {}, "no file")
         (self.w.state / "ignored.json").write_text(json.dumps(["a" * 40]))
         self.assertEqual(hive.read_ignored(self.w.state), {}, "a list of another shape is read as empty")
+
+    def test_what_a_list_cut_short_leaves_out_is_kept_a_week_and_within_a_bound_the_longest_left_out_let_go_first(self):
+        def at(days):
+            return hive.parse_iso(NOW) + hive.dt.timedelta(days=days)
+
+        def tips(count, letter="a"):
+            return [f"{n:039x}{letter}" for n in range(count)]
+        known = {"1": tips(2), "2": tips(1), "3": tips(2), "10": tips(2), "20": tips(1)}
+        away = {"1": hive.iso(at(-6.9)), "2": hive.iso(at(-7)), "3": hive.iso(at(-1)), "20": hive.iso(at(-3)), "77": hive.iso(at(-1))}
+        kept, since = hive.ignored_kept(known, {"20", "30"}, away, at(0))
+        self.assertEqual((kept, since), ({fork: known[fork] for fork in ("1", "3", "10", "20")}, {"1": away["1"], "3": away["3"], "10": NOW}),
+                         "a week after the first run that missed it, a fork's are let go; one found again starts anew; a new one is said left out now")
+        # (Within the bound: the one listed, then the one left out last, 10, then 3, then 1.)
+        for most, forks in ((7, "20 10 3 1"), (6, "20 10 3"), (5, "20 10 3"), (4, "20 10"), (3, "20 10"), (2, "20"), (0, "")):
+            with mock.patch.object(hive, "IGNORED_KEPT_MOST", most):
+                kept, since = hive.ignored_kept(known, {"20", "30"}, away, at(0))
+                self.assertEqual((set(kept), set(since)), (set(forks.split()), set(forks.split()) - {"20"}), most)
+        with mock.patch.object(hive, "IGNORED_KEPT_MOST", 3):
+            self.assertEqual(set(hive.ignored_kept(known, set(known), {}, at(0))[0]), {"2", "20"}, "of those listed, the ones that hold most go first")
+            self.assertEqual(set(hive.ignored_kept(known, set(), {}, at(0))[0]), {"20", "10"}, "of one instant, the oldest forks go first")
+        self.assertEqual(hive.ignored_kept({"1": tips(1)}, set(), {"1": "9999-01-01T00:00:00Z"}, at(0))[1], {"1": NOW}, "never an instant to come")
+        self.assertEqual(hive.ignored_kept({"1": [], "2": []}, {"2"}, {}, at(0)), ({"2": []}, {}), "a fork left out of which nothing is known takes no entry")
+        empty = hive.empty_forks()
+        for wrong in (None, [], {"alice": NOW}, {"1101": "soon"}, {"1101": 7}):
+            self.assertFalse(hive.forks_ok({**empty, "away": wrong}), wrong)
+
+    def test_a_fork_github_leaves_out_of_a_list_cut_short_is_let_go_after_a_week_and_read_once_more_if_it_comes_back(self):
+        bob, real, tips = self.w.fork("bob", 102), self.w.api.forks, {}
+        for fork in (self.alice, bob):
+            fork.fresh("notes").write("lib.c", LIB + f"int {fork.login};\n").commit(f"plain work of {fork.login}'s").push()
+            tips[sh("git", "rev-parse", "HEAD", cwd=fork.work).stdout.strip()] = fork.login
+        cut = lambda repo: (_ for _ in ()).throw(hive.ListCut("cut", [fork for fork in real(repo) if fork["login"] != "bob"]))
+
+        def run(days, listing=None):
+            read, message = set(), hive.commit_message
+            with mock.patch.dict(os.environ, {"HIVE_NOW": hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(days=days))}), \
+                    mock.patch.object(self.w.api, "forks", side_effect=listing or real), \
+                    mock.patch.object(hive, "commit_message", side_effect=lambda repo, sha, *args, **options: read.add(tips.get(sha)) or message(repo, sha, *args, **options)):
+                self.w.run()
+            return sorted(read), sorted(hive.read_ignored(self.w.state)), hive.read_forks(self.w.state)["away"]
+        self.assertEqual(run(0), (["alice", "bob"], ["1101", "1102"], {}))
+        self.assertEqual(run(1, cut), ([], ["1101", "1102"], {"1102": "2026-11-13T12:00:00Z"}), "kept, and since when it is left out")
+        self.assertEqual(run(7.9, cut), ([], ["1101", "1102"], {"1102": "2026-11-13T12:00:00Z"}))
+        self.assertEqual(run(7.95), ([], ["1101", "1102"], {}), "listed again: nothing of it is read again, and the week starts anew")
+        self.assertEqual(run(8, cut)[2], {"1102": "2026-11-20T12:00:00Z"})
+        self.assertEqual(run(15, cut), ([], ["1101"], {}), "a week later, let go")
+        self.assertEqual(run(15.1), (["bob"], ["1101", "1102"], {}), "still there: read once more, and put aside again")
+        self.assertEqual(run(15.2), ([], ["1101", "1102"], {}))
+        del self.w.forks["bob"]
+        self.assertEqual(run(15.3), ([], ["1101"], {}), "gone from a whole list: let go at once")
+
+    def test_a_file_larger_than_the_bound_is_cut_by_the_next_run_and_never_taken_as_damaged(self):
+        self.alice.fresh("notes").write("lib.c", LIB + "int n;\n").commit("plain work").push()
+        self.w.run()
+        mine, real = hive.read_ignored(self.w.state), self.w.api.forks
+        hive.write_ignored(self.w.state, {**mine, **{str(5000 + n): [f"{n:040x}"] for n in range(9)}})
+        with mock.patch.object(hive, "IGNORED_KEPT_MOST", 4), mock.patch.object(hive, "fetch_heads", side_effect=AssertionError("fetched")), \
+                mock.patch.object(self.w.api, "forks", side_effect=lambda repo: (_ for _ in ()).throw(hive.ListCut("cut", real(repo)))):
+            self.assertEqual(len(hive.read_ignored(self.w.state)), 10)
+            self.w.run()
+            self.assertEqual(hive.read_ignored(self.w.state), {**mine, **{str(5000 + n): [f"{n:040x}"] for n in (6, 7, 8)}})
 
     def test_a_fork_with_more_branches_than_the_hive_lists_is_not_read(self):
         self.alice.submit("toy-0001")
