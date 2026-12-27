@@ -134,6 +134,7 @@ case "${kind:=claude}" in
     [ "$role" != cutter ] && [ "$role:$as" != probe:cutter ] || cannot "the cutter runs its own commands, which Codex cannot be held to: it runs with Claude Code alone"
     # (the one door, controller-tick.sh's word: shut, no role runs under Codex, by hand either)
     grep -q '^CODEX_OFFERED=yes ' "$hive_dir/tools/hive/controller-tick.sh" 2> /dev/null || cannot "the config's ai_kind: codex is not offered yet"
+    [ -n "$said_ai" ] || cannot "the config's ai_kind=codex needs its ai, Codex's command (unless given, the ai is claude)"
     . "$hive_dir/tools/hive/codex-role.sh" 2> /dev/null && declare -F codex_args > /dev/null && [ -f "$hive_dir/tools/hive/codex-models.json" ] \
       || cannot "the hive's clone holds no tools/hive/codex-role.sh, or no codex-models.json beside it"
     [ -n "$model" ] || model="$(sed -n 's/^ *"slug": "\([A-Za-z0-9._-]*\)",$/\1/p' "$hive_dir/tools/hive/codex-models.json" | head -n 1)"
@@ -263,7 +264,7 @@ if [ "$kind" = codex ]; then
   # (the machine's doing, never the item's, a Codex that updated itself above all: waited for)
   settings_="$(codex_settings)" && ai_failed "this machine has settings of Codex's ($settings_) that could give a role tools, or change what it is given: no role runs with them"
   codex_env
-  held_group 30 env -i "${CODEX_ENV[@]}" "$ai" --version < /dev/null > "$work/version" 2> /dev/null
+  held_group 30 codex_run "$ai" --version < /dev/null > "$work/version" 2> /dev/null
   version="$(head -c 200 "$work/version" | tr -d '\r' | sed -n 's/^codex-cli \([0-9A-Za-z.-]*\)$/\1/p' | head -n 1)"
   codex_proven "$version" || ai_failed "Codex CLI ${version:-(no version said)} on this system is not one whose tools the hive has read (those read: $CODEX_PROVEN). To have it read: python3 \"$hive_dir/tools/hive/codex_tools.py\" \"$ai\", which calls no model; what it says goes to the hive, which adds the version (docs/controller.md, \"The roles under Codex\")"
 fi
@@ -625,7 +626,10 @@ run_the_ai() {  # the AI's output to $said (fd 3), its errors kept to their firs
   cd "$work/session" || exit 1
   # (the reader a program of its own, sh, not a bash of role.sh's: a bash subshell would keep the copies bash saves of
   # role.sh's own output, and its caller would wait on them)
-  [ "$kind" != codex ] || exec env -i "${CODEX_ENV[@]}" "$ai" "${CODEX_ARGS[@]}" --model "$model" - < "$work/asked" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
+  if [ "$kind" = codex ]; then
+    exec < "$work/asked" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
+    codex_run "$ai" "${CODEX_ARGS[@]}" --model "$model" -
+  fi
   exec "$ai" -p "$prompt" "${extra[@]}" 2> >(exec sh -c 'head -c 1000000 > "$1"; exec cat > /dev/null' drain "$work/err" 3>&-) 1>&3 3>&-
 }
 # (bounded as what it runs: its process group, and on Windows its tree, killed past ROLE_SECONDS, the probe's past its own)
@@ -638,9 +642,12 @@ held_group "$ROLE_SECONDS" run_the_ai < /dev/null 3> "$said" > /dev/null 2>&1; r
 meta="$("${kind}_result" "$said" "$work/said.text")" && [ -f "$work/said.text" ] || cannot "its output could not be read"
 is_error="$(printf '%s\n' "$meta" | sed -n 's/^is_error=//p' | head -n 1)"
 denials="$(printf '%s\n' "$meta" | sed -n 's/^denials=\([0-9]\{1,6\}\)$/\1/p' | head -n 1)"
-[ -n "$denials" ] || denials=0
+# (a count that cannot be read is none under Claude Code, whose rules refused each call; under Codex a call may have run)
+[ -n "$denials" ] || { [ "$kind" != codex ] || cannot "its output could not be read"; denials=0; }
 if [ "$denials" != 0 ]; then
-  printf '%s role %s: its AI was refused %s call(s) its rights do not allow (%s): docs/controller.md, "The roles", says what each role may run\n' \
+  refused_='%s role %s: its AI was refused %s call(s) its rights do not allow (%s): docs/controller.md, "The roles", says what each role may run\n'
+  [ "$kind" != codex ] || refused_='%s role %s: under Codex it has no tool, and its AI made %s call(s) of one, or of what this script does not know (%s): each may have run (docs/controller.md, "The roles under Codex")\n'
+  printf "$refused_" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$role" "$denials" "$(printf '%s\n' "$meta" | sed -n 's/^denied=//p' | head -n 4 | tr '\n' ';' | sed 's/;$//; s/;/; /g')" \
     > "$work/role-refused"
   keep_for_the_person "$work/role-refused"

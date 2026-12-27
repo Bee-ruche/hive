@@ -145,8 +145,8 @@ def run(codex, folder, answers, prompt, model, *more):
         f'[mcp_servers.probe]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n')
     server = StandIn(answers)
     address = f"http://127.0.0.1:{server.server_address[1]}"
-    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/work" && env -i "${CODEX_ENV[@]}" "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
-              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression "${@:6}" --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
+    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/work" && (codex_run "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
+              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression "${@:6}" --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"); '
               'echo "exit=$?"; codex_result "$2/said" "$2/text"')
     (folder / "asked").write_text(prompt, encoding="utf-8")
     shut = "http://127.0.0.1:9"
