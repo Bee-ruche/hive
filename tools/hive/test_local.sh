@@ -2183,7 +2183,7 @@ for NEXT_CASE in dealt others fails never cut; do
   FIRST=$(printf '%s\n' "$OUT" | head -n 1)
   case "$NEXT_CASE" in
     dealt) check "go --wait, no answer to this bee at two moves, a task at the third: that look alone is printed" eval \
-      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 3 ] && [[ $FIRST == "LOCAL waited "*" seconds: $MOVED (2 move(s) before brought this bee no answer)" ]] && [ "$(waited_for)" -lt 90 ] \
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 3 ] && [ "$(looks)" -eq 3 ] && [[ $FIRST == "LOCAL waited "*" seconds: $MOVED (2 move(s) before brought this bee no answer)" ]] && [ "$(waited_for)" -lt 90 ] \
        && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL waited \|^LOCAL login ")" -eq 2 ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0001" && ! printf "%s\n" "$OUT" | grep -q "your candidate\|^FREE"' ;;
     others) check "go --wait, no answer at the first move, another line of next at the second: the wait ends there" eval \
       '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "ASK: you hold no task\." && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
@@ -2192,7 +2192,7 @@ for NEXT_CASE in dealt others fails never cut; do
     never) check "go --wait, no answer until its time is up: the last look says so, and no other is made" eval \
       '[ "$CODE" -eq 0 ] && [ "$(nexts)" -ge 1 ] && [ "$(waited_for)" -le 30 ] && [ "$(printf "%s\n" "$OUT" | grep -cxF "$UNANSWERED")" -eq 1 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qxF "$UNANSWERED"' ;;
     cut) check "go --wait after a look cut short before it said anything (its mark): it looks at once, though the state moved no more" eval \
-      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 1 ] && [ "$(looks)" -eq 0 ] && [ "$(waited_for)" -le 5 ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0002"' ;;
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 1 ] && [ "$(looks)" -eq 0 ] && [ "$FIRST" = "LOCAL waited 0 seconds: the look before this one was cut short" ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0002"' ;;
   esac
   check "go --wait ($NEXT_CASE): each look marked while it lasts, and no mark once its lines are said" eval \
     '[ "$(grep -c . "$STUB_DIR/marked")" -eq "$(nexts)" ] && [ ! -e "$HOME/.hive/looking/Bee-ruche/toy" ]'

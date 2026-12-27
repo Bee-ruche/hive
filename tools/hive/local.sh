@@ -539,9 +539,12 @@ go_until() {  # go --wait: waits, then looks (go_once), and again while the look
   # bee's ask or its candidate yet, until GO_WAIT_SECONDS have passed; what the last look alone printed is printed. So a
   # wait lasts those seconds and one look at most, as it always did. A look cut short before it said anything (the time
   # limit of the assistant's tool) has taken the state all the same: the mark it leaves has the next one look at once.
-  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited mark="$HIVE/looking/$OWNER/$NAME"
+  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" mark="$HIVE/looking/$OWNER/$NAME"
+  [ ! -f "$mark" ] || cut=1
   while :; do
-    if [ -f "$mark" ]; then GO_ENDED=$GO_MOVED; else go_wait "$left"; fi
+    over=""
+    if [ -n "$cut" ]; then cut="" GO_ENDED="the look before this one was cut short"
+    else go_wait "$left"; [ "$GO_ENDED" = "$GO_MOVED" ] || over=1; fi
     waited=$((SECONDS - began))
     { mkdir -p "${mark%/*}" && : > "$mark"; } 2>/dev/null
     said=$(go_once)
@@ -549,7 +552,7 @@ go_until() {  # go --wait: waits, then looks (go_once), and again while the look
     left=$((GO_WAIT_SECONDS - (SECONDS - began)))
     # (A wait that ended otherwise than by a move took its whole time. More left than the whole wait: this machine's clock
     # was set back meanwhile, and the wait ends there.)
-    if [ "$code" -ne 0 ] || [ "$GO_ENDED" != "$GO_MOVED" ] || [ "$left" -le 0 ] || [ "$left" -gt "$GO_WAIT_SECONDS" ] || ! printf '%s\n' "$said" | go_unanswered; then break; fi
+    if [ "$code" -ne 0 ] || [ -n "$over" ] || [ "$left" -le 0 ] || [ "$left" -gt "$GO_WAIT_SECONDS" ] || ! printf '%s\n' "$said" | go_unanswered; then break; fi
     looked=$((looked + 1))
     rm -f "$mark"
   done
