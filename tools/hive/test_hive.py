@@ -39584,6 +39584,69 @@ sys.exit(int(mode("code", "0")))
         code, said = self.cut("publish", "--project", self.P, "--proposal", str(self.proposal), "--message", str(self.message))
         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=open"), "one cut at a time")
 
+    def the_roles(self, answer):
+        """role.sh beside this cutter.sh, the controller's config, what « read » gives, and an AI that says ANSWER; the published tasks."""
+        for name in ("tools/hive/role.sh", "docs/roles/cutter.md", ".claude/skills/bee-cutter/SKILL.md"):
+            (self.hive / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REGISTRY / name, self.hive / name)
+        sh("git", "add", "-A", cwd=self.hive)
+        sh("git", "commit", "--quiet", "-m", "the roles", cwd=self.hive)
+        (self.home / ".hive/controller").mkdir()
+        (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\naccount=architect\n")
+        published = '{"id": "toy-0001"}\n'
+        for name, text in (("tally.json", "{}\n"), ("outline.jsonl", ""), ("cut.json", "{}\n"), ("proposal.jsonl", published), ("backlog.jsonl", ""),
+                           ("doctor.txt", ""), ("codes.txt", "tally 0\noutline 0\ncut 0\ndoctor 0\n"), ("probes.txt", "no\n")):
+            (self.tmp / "read" / name).write_text(text)
+        (self.tmp / "said").write_text(json.dumps({"type": "result", "is_error": False, "result": answer}, ensure_ascii=False), encoding="utf-8")
+        (self.bin / "ai").write_text('#!/bin/sh\necho asked >> "$FAKE/ai.log"\ncat "$FAKE/said"\n')
+        os.chmod(self.bin / "ai", 0o755)
+        self.world()
+        return published
+
+    def role_cutter(self):
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        ran = subprocess.run([shutil.which("bash"), str(self.hive / "tools/hive/role.sh"), "cutter", "--project", self.P, "--item", "backlog", "--records-cross", "no",
+                              "--regressions", "no"], env=env, capture_output=True, text=True, timeout=120)
+        return ran.returncode, ran.stdout.strip()
+
+    def test_role_sh_reads_checks_and_publishes_a_cut_its_ai_only_answers(self):
+        """tools/hive/role.sh with this very cutter.sh, from the read to the pull request: the AI, a stand-in that says its answer
+        and does nothing else; the files the gate is given are role.sh's, and the bytes published are those the gate passed."""
+        new, plan = '{"id": "toy-0002", "title": "caf\u00e9 \\"q\\" \\\\"}', '{"id": "toy-0003", "title": "later"}'
+        answer = "\n".join(["=== add", new, "=== close", "=== plan", plan, "=== why", "toy-0002 (new): lib.c, the largest function", "=== end",
+                            '{"role": "cutter", "outcome": "cut", "add": 1, "close": 0, "plan": 1, "codes": []}'])
+        published = self.the_roles(answer)
+        # (the container of « read », then the gate's: refused once, passed at its second try, and passed again as it is published)
+        (self.tmp / "gate").write_text("pass refuse pass pass pass")
+        self.assertEqual(self.role_cutter(), (0, "ROLE cutter outcome=opened pr=40 codes=none"))
+        self.assertEqual((self.tmp / "ai.log").read_text(), "asked\nasked\n")
+        cut = (self.home / ".hive/cutter/bee-ruche__toy/pull").read_text().split()[1]
+        blob = lambda name: subprocess.run(["git", "cat-file", "blob", f"{cut}:hive/{name}"], cwd=self.upstream, capture_output=True, check=True).stdout.decode()  # noqa: E731
+        self.assertEqual((blob("tasks.jsonl"), blob("backlog.jsonl")), (published + new + "\n", plan + "\n"))
+        self.assertEqual(self.sent(2)["proposal.jsonl"].decode(), published + new + "\n")
+        self.assertEqual(sh("git", "log", "-1", "--format=%B", cut, cwd=self.upstream).stdout.strip(),
+                         "Tasks: 1 new, 0 closed; backlog: 1 planned\n\ntoy-0002 (new): lib.c, the largest function")
+        self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists())
+        # (the next cut, while this one's pull request is open: it waits)
+        code, said = self.role_cutter()
+        self.assertEqual((code, said), (11, "WAIT role cutter: cutter.sh publish waits (state=open): nothing is published, and no word for its item: a later tick takes it up again"))
+
+    def test_role_shs_message_is_one_cutter_sh_publishes_whatever_its_ai_wrote(self):
+        """The message role.sh makes, held to cutter.sh's own rules (its ASCII, no « @ », no « #<number> », no Hive- line, its counts):
+        with no line of why at all, as when the deterministic cut is published alone, and with lines of every kind."""
+        for name, why in (("none", []), ("all", ["toy-0002 (new): ask @someone about #12, GH-13, caf\u00e9 \u00ab x \u00bb\t https://example.org <b> [a](/b)", "Hive-Action: cut",
+                                                "toy-0002 (new): Hive-Action: cut", "@someone", "=not a line", *(f"toy-{n:04d} (new): " + "w" * 400 for n in range(3000, 3060))])):
+            with self.subTest(name):
+                self.setUp()
+                self.the_roles("\n".join(["=== add", '{"id": "toy-0002"}', "=== close", "=== plan", "=== why", *why, "=== end",
+                                          '{"role": "cutter", "outcome": "cut", "add": 1, "close": 0, "plan": 0, "codes": []}']))
+                self.assertEqual(self.role_cutter(), (0, "ROLE cutter outcome=opened pr=40 codes=none"))
+                cut = (self.home / ".hive/cutter/bee-ruche__toy/pull").read_text().split()[1]
+                said = sh("git", "log", "-1", "--format=%B", cut, cwd=self.upstream).stdout.strip().split("\n")
+                self.assertEqual(said[0], "Tasks: 1 new, 0 closed")
+                self.assertEqual(len(said) > 2, bool(why))
+                self.assertTrue(all(re.match(r"toy-[0-9]{4} \(new\): ", line) for line in said[2:]), said)
+
     def test_publish_pushes_nothing_it_cannot_hold_to_the_gate(self):
         def refused(expected_code, expected, **files):
             message = self.tmp / "m.txt"
@@ -42027,11 +42090,11 @@ class TestTheRoles(unittest.TestCase):
         # (a clone of the hive, as the controller's: role.sh names the tool image by its own commit's Dockerfile; and a docker
         # that holds that image and prints the volunteers' notes as hive.py notes does, or fails as the test says)
         self.hive_dir = self.tmp / "hive"
-        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/address", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md",
-                     ".claude/skills/bee-cutter/SKILL.md", "docs/controller.md"):
+        for name in ("tools/hive/role.sh", "tools/hive/bounded.sh", "tools/hive/address", "tools/hive/Dockerfile", "docs/roles/reviewer.md", "docs/roles/pin-reader.md", "docs/roles/cutter.md",
+                     ".claude/skills/bee-cutter/SKILL.md"):
             (self.hive_dir / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive_dir / name)
-        (self.hive_dir / "tools/hive/cutter.sh").write_text(self.CUTTER)  # (cutter.sh read, stood in for: its own tests are TestTheCutterSteps)
+        (self.hive_dir / "tools/hive/cutter.sh").write_text(self.CUTTER)  # (stood in for: its own tests are TestTheCutterSteps, and one with role.sh)
         sh("git", "init", "--quiet", "-b", "main", str(self.hive_dir), cwd=self.tmp)
         sh("git", "add", "-A", cwd=self.hive_dir)
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=self.hive_dir)
@@ -42491,9 +42554,9 @@ def allowed(tool, target):
 refused = []
 work = re.search(r"your guide, (\S+)/guide\.md", prompt).group(1)
 needed = [f"{work}/guide.md"]
-brief = re.search(r"the controller's brief, (\S+controller\.md)", prompt)
-if brief:
-    needed.append(brief.group(1))
+sheet = re.search(r"your sheet, (\S+cutter\.md), which says", prompt)
+if sheet:
+    needed.append(sheet.group(1))
 cutter = re.search(r"what cutter\.sh read wrote, (\S+)/read/", prompt)
 if cutter:
     needed.append(cutter.group(1).replace("~", home, 1) + "/read/cut.json")
@@ -42504,13 +42567,13 @@ for path in needed:
     elif not os.path.isfile(path):
         refused.append(f"absent {path}")
 if cutter:
-    command = re.search(r"run word for word as (bash \S+cutter\.sh check)", prompt).group(1) + " --project x --proposal p"
-    if not allowed("Bash", command):
-        refused.append(f"Bash {command}")
-    if not allowed("Bash", command.replace("~", home, 1)):  # (the same command, written with the home's whole path)
-        refused.append(f"Bash {command.replace('~', home, 1)}")
-    if not allowed("Edit", cutter.group(1).replace("~", home, 1) + "/work/proposal.jsonl"):
-        refused.append("Edit work")
+    # (no shell, no tool that writes, and none of cutter.sh's own files but those it wrote for the role)
+    given = args[args.index("--tools") + 1]
+    if given != "Read" or [rule for rule in settings if not rule.startswith("Read(")]:
+        refused.append(f"more than its reader: {given} {settings}")
+    for path in ("/pull", "/work/proposal.jsonl", "/role-running"):
+        if allowed("Read", cutter.group(1).replace("~", home, 1) + path):
+            refused.append(f"allowed {path}")
     open(os.path.join(os.environ["FAKE"], "claude-env"), "w").write(os.environ.get("HIVE_IN_WSL", "unset"))
 if refused:
     print("blocked: " + "; ".join(refused))
@@ -42519,28 +42582,86 @@ else:
     print(os.environ["FAKE_SAID"])
 """
     CUTTER = r"""#!/bin/bash
-# cutter.sh read, as role.sh runs it: its files written, its READ line, its exit code
-[ "$1" = read ] && [ "$2" = --project ] || exit 9
+# cutter.sh, as role.sh runs it. read: its files written, its READ line, its exit code. check and publish: what each call was
+# given kept in $FAKE/call-<n>, and what $FAKE/check-<n> or $FAKE/publish says answered, its first line the exit code; with
+# none, a cut that passes the gate and is opened.
 p="$(printf '%s' "$3" | tr 'A-Z' 'a-z' | sed 's#/#__#')"
+if [ "$1" != read ]; then
+  n=1; while [ -e "$FAKE/call-$n" ]; do n=$((n + 1)); done
+  mkdir "$FAKE/call-$n" && printf '%s\n' "$@" > "$FAKE/call-$n/argv"
+  printf '%s\n' "$HIVE_ROLE_PROJECT" "$HIVE_ROLE_WORK" "${HIVE_IN_WSL:-unset}" "$(cat "$HOME/.hive/cutter/$p/role-running")" > "$FAKE/call-$n/words"
+  cp "$HIVE_ROLE_WORK"/*.jsonl "$HIVE_ROLE_WORK"/message.txt "$FAKE/call-$n/" 2> /dev/null
+  if [ -n "${FAKE_HANGS:-}" ]; then trap 'echo stopped > "$FAKE/cutter-stopped"; exit 4' TERM; echo "$$" > "$FAKE/cutter-pid"; sleep 60 & wait; fi
+  says="$FAKE/$1"; [ -f "$says" ] || says="$FAKE/$1-$n"
+  if [ -f "$says" ]; then tail -n +2 "$says"; exit "$(head -n 1 "$says")"; fi
+  case "$1" in
+    check) echo "PASSED ${FAKE_PASSED:-1 new, 1 closed; 3 left to do, the project aims at 4 open (cutter.open)}"; echo "CHECKED x"; echo "PASSED cut: the gate passes the proposal" ;;
+    publish) echo "OPENED cut pr=41 commit=$(printf 'c%.0s' $(seq 1 40)): cutter.sh merge merges it once its checks are green" ;;
+    *) exit 9 ;;
+  esac
+  exit 0
+fi
+[ "$2" = --project ] || exit 9
 printf '%s\n' "${HIVE_IN_WSL:-unset}" > "$FAKE/cutter-read-wsl"
 [ -z "${FAKE_READ_FAILS:-}" ] || { echo "CANNOT cut: Docker does not answer"; exit 2; }
 rm -rf "$HOME/.hive/cutter/$p/read"  # (made whole again, as cutter.sh read makes it)
 mkdir -p "$HOME/.hive/cutter/$p/read" && echo '{}' > "$HOME/.hive/cutter/$p/read/cut.json"
 echo "the charter" > "$HOME/.hive/cutter/$p/read/charter.md"
+printf 'tally 0\noutline 0\ncut %s\ndoctor 1\n' "${FAKE_CUT_CODE:-0}" > "$HOME/.hive/cutter/$p/read/codes.txt"
 printf '%s\n' "${FAKE_PROBES:-no}" > "$HOME/.hive/cutter/$p/read/probes.txt"
 [ -z "${FAKE_PROPOSAL:-}" ] || printf '%s' "$FAKE_PROPOSAL" > "$HOME/.hive/cutter/$p/read/proposal.jsonl"
+[ -z "${FAKE_BACKLOG:-}" ] || printf '%s' "$FAKE_BACKLOG" > "$HOME/.hive/cutter/$p/read/backlog.jsonl"
 echo "READ cut tally=1: written to ~/.hive/cutter/$p/read/"
 """
+    ANSWERS = r"""#!/usr/bin/env python3
+# A stand-in for Claude Code asked several times: its n-th answer is $FAKE/say-<n>, else FAKE_SAID, given as Claude Code's
+# result; what it was asked, and the files it could read beside its guide, kept in $FAKE/asked-<n>.
+import json, os, re, shutil, sys, time
+fake, args = os.environ["FAKE"], sys.argv[1:]
+n = 1 + len([name for name in os.listdir(fake) if name.startswith("asked-")])
+place = os.path.join(fake, f"asked-{n}")
+shutil.copytree(os.path.dirname(re.search(r"your guide, (\S+/guide\.md)", args[args.index("-p") + 1]).group(1)), place)
+open(os.path.join(place, "ARGS"), "w").write("\n".join(args) + "\n")
+shutil.copy(args[args.index("--settings") + 1], os.path.join(place, "SETTINGS"))
+time.sleep(float(os.environ.get("FAKE_THINKS", "0")))
+say = os.path.join(fake, f"say-{n}")
+text = open(say, encoding="utf-8", newline="").read() if os.path.exists(say) else os.environ["FAKE_SAID"]
+if text == "OUT":
+    print("quota out", file=sys.stderr)
+    sys.exit(1)
+print(json.dumps({"type": "result", "is_error": False, "result": text}, ensure_ascii=bool(os.environ.get("FAKE_ASCII"))))
+"""
+    CUT = ("cutter", "--project", P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
+
+    @staticmethod
+    def answer(add=(), close=(), plan=(), why=(), outcome="cut", codes="", counts=None):
+        """The cutter's answer, as docs/roles/cutter.md gives its form."""
+        parts = "".join(f"=== {name}\n" + "".join(line + "\n" for line in lines) for name, lines in (("add", add), ("close", close), ("plan", plan), ("why", why)))
+        n = counts or (len(add), len(close), len(plan))
+        return parts + '=== end\n{"role": "cutter", "outcome": "%s", "add": %d, "close": %d, "plan": %d, "codes": [%s]}' % (outcome, *n, codes)
+
+    def calls(self):
+        """Each call of cutter.sh check and publish: (its command, its options, {file: bytes})."""
+        made = []
+        for n in range(1, 1 + len(list(self.tmp.glob("call-*")))):
+            place = self.tmp / f"call-{n}"
+            argv = (place / "argv").read_text().splitlines()
+            made.append((argv[0], argv[1:], {path.name: path.read_bytes() for path in place.iterdir() if path.suffix in (".jsonl", ".txt")}))
+        return made
+
+    def fresh(self):
+        for path in [*self.tmp.glob("call-*"), *self.tmp.glob("asked-*")]:
+            shutil.rmtree(path)
+        for path in [*self.tmp.glob("say-*"), *self.tmp.glob("check-*"), self.tmp / "publish"]:
+            path.unlink(missing_ok=True)
+        (self.home / ".hive/controller/bee-ruche__toy.role-errors").unlink(missing_ok=True)
     CLAUDE_JSON = r"""#!/usr/bin/env python3
 # A stand-in for Claude Code's headless result (claude -p --output-format json): one object of JSON on one line, its keys in
 # an order of its own (FAKE_SPACED: with spaces after its commas and colons), the answer's text in « result », the calls its
-# rules refused in permission_denials, each its tool and what it was given, and is_error as the test says. The role's
-# commands, run (FAKE_CALLS), are counted as cutter.sh counts the calls it takes as the role's.
+# rules refused in permission_denials, each its tool and what it was given, and is_error as the test says.
 import json, os, sys
 args = sys.argv[1:]
 open(os.path.join(os.environ["FAKE"], "asked"), "w").write("\n".join(args) + "\n")
-if os.environ.get("FAKE_CALLS"):
-    open(os.environ["HIVE_ROLE_CALLS"], "a").write(os.environ["FAKE_CALLS"])
 denied = [{"tool_name": tool, "tool_use_id": "toolu_0%d" % n, "tool_input": given}
           for n, (tool, given) in enumerate(json.loads(os.environ.get("FAKE_DENIED", "[]")))]
 result = {"duration_api_ms": 12, "stop_reason": "end_turn", "permission_denials": denied, "is_error": os.environ.get("FAKE_IS_ERROR") == "1",
@@ -42553,75 +42674,55 @@ print(json.dumps(result, ensure_ascii=False, separators=(", ", ": ") if spaced e
 sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
 """
 
-    def test_each_role_is_told_its_tools_and_the_cutter_its_two_commands_alone(self):
-        """(a simulated trial of 18 December 2026: the cutter's first command, « cd …; ls; cat … », was refused by its rules;
-        its AI took the refusal for its whole shell's and never ran cutter.sh check.) Each role's prompt names its tools; the
-        cutter's, its two commands, each written so and alone, no VAR= before them, HIVE_IN_WSL in their environment already;
-        the files cutter.sh read wrote, named one by one; its work folder emptied of an earlier run's files, the deterministic
-        cut's proposal copied there. Every role's AI is asked for Claude Code's result as JSON."""
-        cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
-        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["starving"]}'
-        work = self.home / ".hive/cutter/bee-ruche__toy/work"
-        work.mkdir(parents=True)
-        (work / "an-earlier-runs.jsonl").write_text("{}\n")
-        code, told = self.role(said, *cut, more={"FAKE_PROPOSAL": '{"id": "toy-0009"}\n'})
+    def test_each_role_is_told_its_one_tool(self):
+        """(a simulated trial of 18 December 2026: the cutter, which had a shell for two commands then, took one refusal for its
+        whole shell's.) Each role's prompt names its file reader alone, and the cutter's the files cutter.sh read wrote, one by
+        one. Every role's AI is asked for Claude Code's result as JSON."""
+        said = self.answer(outcome="nothing", codes='"starving"')
+        code, told = self.role(said, *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0009"}\n'})
         self.assertEqual((code, told), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
         asked = (self.tmp / "asked").read_text()
-        for words in ("and your shell, for two commands alone: bash ~/.hive/controller/hive/tools/hive/cutter.sh check … and bash "
-                      "~/.hive/controller/hive/tools/hive/cutter.sh publish …, each written so, the ~ included, and alone: nothing before or after it "
-                      "(no cd, ;, &&, |, redirection, VAR= or echo $?)",
-                      "HIVE_IN_WSL, where the controller runs in WSL, is in their environment already: never write it before them",
-                      "Your shell runs no other command (no ls, cat, cd or python): another command refused is no refusal of these two",
-                      "what cutter.sh read wrote, ~/.hive/cutter/bee-ruche__toy/read/ (its files: charter.md, cut.json, probes.txt, proposal.jsonl)",
-                      "copied for you to ~/.hive/cutter/bee-ruche__toy/work/proposal.jsonl, your tasks file to complete there",
+        for words in ("Your tool: Read, for the files your input names, each by its whole path. You have no shell, you write no file",
+                      "what cutter.sh read wrote, ~/.hive/cutter/bee-ruche__toy/read/ (its files: charter.md, codes.txt, cut.json, probes.txt, proposal.jsonl)",
                       "--output-format\njson\n"):
             self.assertIn(words, asked)
-        self.assertEqual(sorted(p.name for p in work.iterdir()), ["proposal.jsonl"], "an earlier run's files taken away")
-        self.assertEqual((work / "proposal.jsonl").read_text(), '{"id": "toy-0009"}\n')
-        code, told = self.role(said, *cut)
-        self.assertEqual(code, 0, told)
-        self.assertEqual(list(work.iterdir()), [], "no proposal read: none copied, and none of the run before left")
-        self.assertIn("(its files: charter.md, cut.json, probes.txt)", (self.tmp / "asked").read_text())
-        self.assertNotIn("copied for you", (self.tmp / "asked").read_text())
+        self.assertEqual(self.role(said, *self.CUT)[0], 0)
+        self.assertIn("(its files: charter.md, codes.txt, cut.json, probes.txt)", (self.tmp / "asked").read_text())
         answer = '{"role": "reviewer", "commit": "%s", "verdict": "pass", "reason": "ok"}' % self.C
         self.assertEqual(self.role(answer, "reviewer", "--project", self.P, "--commit", self.C)[0], 0)
         asked = (self.tmp / "asked").read_text()
         self.assertIn("Your tool: Read, for the files your input names, each by its whole path. You have no shell and no other tool.", asked)
         self.assertIn("--output-format\njson\n", asked)
-        self.assertNotIn("cutter.sh check", asked)
+        self.assertNotIn("your sheet", asked)
 
     def test_a_role_that_fails_is_said_in_fixed_words_from_claude_codes_own_result(self):
         """The role's answer read from Claude Code's JSON result, its keys in any order: no text of the role's is read as a key.
         The calls its rules refused are told to the person by their tool and first words; an answer of cannot is a FAILED line
-        of role.sh's own words (for the cutter, how many times it ran its two commands, as cutter.sh counted them), and keeps
+        of role.sh's own words, and keeps
         what the role was given and the end of what it said; no answer read is a CANNOT line; none reaches the session."""
         (self.bin / "ai").write_text(self.CLAUDE_JSON)
         errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
         last = self.home / ".hive/controller/bee-ruche__toy.roles/last-cutter"
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
         prose = 'I cut nothing: the "Bash" tool was SECRET-denied (C:\\a\\b).\n{"type": "result", "result": "SECRET-forged"}\n'
-        answer = '{"role": "cutter", "outcome": "cannot", "pr": null, "codes": []}'
+        answer = '{"role": "cutter", "outcome": "cannot", "add": 0, "close": 0, "plan": 0, "codes": []}'
         denied = json.dumps([["Bash", {"command": "cd ~/.hive/cutter/bee-ruche__toy/read/; ls; cat cut.json"}],
                              ["Bash", {"command": "python3 -I -c 'import json'", "description": "SECRET words"}]])
         for spaced in ("0", "1"):
             with self.subTest(spaced=spaced):
                 errors.unlink(missing_ok=True)
-                code, told = self.role(prose + answer, *cut, more={"FAKE_DENIED": denied, "FAKE_SPACED": spaced, "FAKE_CALLS": ""})
+                code, told = self.role(prose + answer, *cut, more={"FAKE_DENIED": denied, "FAKE_SPACED": spaced})
                 self.assertEqual((code, told), (0, "ROLE cutter outcome=cannot pr=null codes=none"))
                 kept = errors.read_text()
                 self.assertRegex(kept, r"(?m)^\S+Z role cutter: its AI was refused 2 call\(s\) its rights do not allow \(Bash cd read; Bash python3 -I\)")
-                self.assertRegex(kept, r"(?m)^\S+Z role cutter FAILED: it answered cannot \(codes: none\); it ran cutter\.sh check 0 time\(s\) "
-                                       r"and publish 0 time\(s\); its AI was refused 2 call\(s\) its rights do not allow; what it was given and the end "
+                self.assertRegex(kept, r"(?m)^\S+Z role cutter FAILED: it answered cannot \(codes: none\); "
+                                       r"its AI was refused 2 call\(s\) its rights do not allow; what it was given and the end "
                                        r"of what it said: \S+/bee-ruche__toy\.roles/last-cutter/$")
                 self.assertNotIn("SECRET", kept, "role.sh's own words alone")
                 self.assertIn('the "Bash" tool was SECRET-denied', (last / "said.end").read_text(), "the end of what it said, kept with its inputs")
                 self.assertTrue((last / "guide.md").is_file())
         errors.unlink()
-        code, told = self.role(answer, *cut, more={"FAKE_CALLS": "check\ncheck\npublish\n"})
-        self.assertEqual(code, 0, told)
-        self.assertIn("it ran cutter.sh check 2 time(s) and publish 1 time(s); its AI was refused 0 call(s)", errors.read_text())
-        errors.unlink()
-        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["no-rule"]}'
+        said = '{"role": "cutter", "outcome": "nothing", "add": 0, "close": 0, "plan": 0, "codes": ["no-rule"]}'
         self.assertEqual(self.role(said, *cut), (0, "ROLE cutter outcome=nothing pr=null codes=no-rule"))
         self.assertFalse(errors.exists(), "an answer that is no failure, with no call refused: nothing to tell")
         # (what an AI that ended in error said, kept for the person, each of its lines set off: a line of its shaped as one of
@@ -42660,20 +42761,18 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
     def test_the_cutter_reads_its_inputs_and_answers_under_claude_codes_own_rules(self):
         """(the clean-room trial's first controller tick: the cutter answered « blocked »: cutter.sh read had not run, its shell
         and the controller's brief were refused, a Write(path) rule matched nothing, and no answer's shape was given it)
-        role.sh runs cutter.sh read before the session, hands it the brief among its files, gives an Edit rule for its work
-        folder and Bash rules for check and publish, and says the answer's shape: under a stand-in that checks as Claude
-        Code does, the session reads all it needs and answers; in WSL, cutter.sh is told the controller works there."""
+        role.sh runs cutter.sh read before the session, hands it its sheet among its files and says the answer's shape: under a
+        stand-in that checks as Claude Code does, the session reads all it needs, may do nothing else, and answers; in WSL,
+        cutter.sh is told the controller works there."""
         (self.bin / "ai").write_text(self.CLAUDE)
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
-        said = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": ["starving"]}'
+        said = '{"role": "cutter", "outcome": "nothing", "add": 0, "close": 0, "plan": 0, "codes": ["starving"]}'
         code, told = self.role(said, *cut)
         self.assertEqual((code, told), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
         self.assertEqual((self.tmp / "cutter-read-wsl").read_text().strip(), "unset")
         roles = self.home / ".hive/controller/bee-ruche__toy.role-errors"
         rules = json.loads((self.tmp / "claude-rules").read_text())
-        self.assertEqual([rule for rule in rules if rule.startswith("Write(")], [], "Claude Code matches no Write(path) rule: an Edit rule instead")
-        self.assertIn("Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh check:*)", rules)
-        self.assertNotIn("Bash(bash ~/.hive/controller/hive/tools/hive/cutter.sh read:*)", rules, "read is role.sh's, before the session")
+        self.assertEqual([rule for rule in rules if not rule.startswith("Read(")], [], "its file reader alone")
         # (what the cutter's guide takes from the architect's prompt, in its input: the config's account, that it merges
         # nothing, whether the project's pin holds probes as cutter.sh read found it, and the charter among its files)
         for more, probes in (({}, "probes=no"), ({"FAKE_PROBES": "yes"}, "probes=yes"), ({"FAKE_PROBES": "maybe"}, "probes=no")):
@@ -42683,7 +42782,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.assertEqual(self.role(said, *cut, more=more), (0, "ROLE cutter outcome=nothing pr=null codes=starving"))
                 asked = (self.tmp / "asked").read_text()
                 self.assertIn(probes + " (yes: the commit of the hive", asked)
-                self.assertIn("the architect's account, toy-architect, as which cutter.sh publish pushes", asked)
+                self.assertIn("the architect's account, toy-architect, as which your cut is published", asked)
                 self.assertIn("you do not merge your own cuts", asked)
                 self.assertIn("with the published branch's charter.md, backlog.jsonl and project.json", asked)
         (self.bin / "ai").write_text(self.CLAUDE)
@@ -42697,10 +42796,10 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertEqual(code, 0, told)
         self.assertEqual((self.tmp / "cutter-read-wsl").read_text().strip(), "unset", "WSL's marks alone tell cutter.sh nothing: never guessed")
-        code, told = self.role(said, *cut, more={"WSL_DISTRO_NAME": "Ubuntu", "HIVE_IN_WSL": "yes"})
+        code, told = self.role(self.answer(), *cut, more={"WSL_DISTRO_NAME": "Ubuntu", "HIVE_IN_WSL": "yes", "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
         self.assertEqual(code, 0, told)
-        self.assertEqual(((self.tmp / "cutter-read-wsl").read_text().strip(), (self.tmp / "claude-env").read_text()), ("yes", "yes"),
-                         "the person's entry says it works in WSL: cutter.sh, run by role.sh and by the session, is told")
+        self.assertEqual([(self.tmp / "cutter-read-wsl").read_text().strip(), *((self.tmp / f"call-{n}/words").read_text().splitlines()[2] for n in (1, 2))],
+                         ["yes"] * 3, "the person's entry says it works in WSL: each call of cutter.sh is told")
         self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists(), "the role's mark taken away")
         code, told = self.role(said, *cut, more={"FAKE_READ_FAILS": "1", "WSL_DISTRO_NAME": ""})
         self.assertEqual(code, 2, told)
@@ -42797,6 +42896,19 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.assertIn(["kill", name], self.docker_calls())
                 self.assertFalse((self.tmp / "asked").exists(), "no AI run")
                 self.assertTrue((roles / "last-reviewer").is_dir(), "what it was given, kept for the person")
+        # (the cutter's cut at the gate: cutter.sh sent TERM, on which it kills its container; nothing published after it)
+        (self.bin / "ai").write_text(self.ANSWERS)
+        for how in ("group", signal.SIGTERM):
+            with self.subTest(cutter=how):
+                self.fresh()
+                for name in ("cutter-pid", "cutter-stopped"):
+                    (self.tmp / name).unlink(missing_ok=True)
+                ran = start(self.CUT, more={"FAKE_HANGS": "1", "FAKE_SAID": self.answer(), "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
+                self.assertTrue(until(lambda: (self.tmp / "cutter-pid").exists() and (self.tmp / "cutter-pid").read_text().strip()), "cutter.sh check started")
+                self.assertEqual(stop(ran, how).strip(), said.format("cutter"))
+                self.assertTrue(until(lambda: (self.tmp / "cutter-stopped").exists(), within=20), "cutter.sh was sent TERM")
+                self.assertEqual([c for c, _, _ in self.calls()], ["check"])
+                self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists(), "its mark taken away")
 
     def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
         """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses
@@ -42892,15 +43004,249 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                       "no other start than the project's own pin: never the hive's first commit, to cap the diff")
 
         cut = ("cutter", "--project", self.P, "--item", "backlog", "--records-cross", "yes", "--regressions", "no")
-        said = '{"role": "cutter", "outcome": "%s", "pr": %s, "codes": [%s]}'
-        self.assertEqual(self.role(said % ("opened", "41", ""), *cut), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
-        self.assertEqual(self.role(said % ("nothing", "null", '"starving", "gate"'), *cut), (0, "ROLE cutter outcome=nothing pr=null codes=starving,gate"))
-        for bad in (said % ("opened", "null", ""), said % ("nothing", "41", ""), said % ("nothing", "null", '"SECRET"')):
+        said = '{"role": "cutter", "outcome": "%s", "add": %s, "close": 0, "plan": 0, "codes": [%s]}'
+        self.assertEqual(self.role(said % ("nothing", "0", '"starving", "gate"'), *cut), (0, "ROLE cutter outcome=nothing pr=null codes=starving,gate"))
+        for bad in (said % ("opened", "0", ""), said % ("refused", "0", ""), said % ("nothing", "1", ""), said % ("nothing", "0", '"SECRET"'),
+                    said % ("nothing", "0", ", ".join(['"gate"'] * 9)), '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": []}'):
             with self.subTest(bad=bad):
                 self.assertEqual(self.role(bad, *cut)[0], 2)
         self.assertEqual(self.role("", "cutter", "--project", self.P, "--item", "toy-0007; rm", "--records-cross", "yes", "--regressions", "no")[0], 2,
                          "an item that is not a task's id")
 
+
+    def test_the_cutter_reads_alone_and_role_sh_writes_checks_and_publishes_its_cut(self):
+        """The cutter's AI has its file reader and nothing else. Its answer's lines reach the two files byte for byte, after the
+        deterministic cut's own, the tasks it closes marked; role.sh names every file, and makes the message's title from the
+        gate's counts. Nothing of the answer is run, whatever it holds."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        shutil.copy(REGISTRY / "docs/controller.md", self.hive_dir / "docs/controller.md")  # (there to be given by mistake)
+        proposal = ('{"id": "toy-0001", "title": "one"}\n{"id": "toy-0007", "title": "seven {\\"a\\": 1}"}\n{"title": "seventy, \\"id\\": \\"toy-0007\\"", "id":"toy-0070"}\n'
+                    '{"id": "toy-0008", "title": "the cut\'s", "closed": true}\n')
+        backlog = '{"id": "toy-0030", "title": "planned"}\n'
+        new = ('{"id": "toy-0031", "title": "caf\u00e9 \\"quoted\\" \\\\ $(touch %s/ran) `touch %s/ran` & 100%%", "context": "a line\\nanother\\ttab \\u00e9 \u2014 end"}' % (self.tmp, self.tmp))
+        plan = '{"id": "toy-0032", "title": "later; touch ran", "needs": ["toy-0031"]}'
+        said = "Here is my cut.\n\n" + self.answer([new], ["toy-0007"], [plan], ["toy-0031 (new): the largest \u2014 function", "toy-0007 (closed): cut again"], codes='"starving"')
+        more = {"FAKE_PROPOSAL": proposal, "FAKE_BACKLOG": backlog, "FAKE_PASSED": "1 new, 1 closed; 3 left to do, the project aims at 4 open (cutter.open); backlog: 1 planned, 10 at most (cutter.changes)"}
+        work = self.home / ".hive/cutter/bee-ruche__toy/work"
+        code, told = self.role(said, *self.CUT, more=more)
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=starving"))
+        calls = self.calls()
+        self.assertEqual([command for command, _, _ in calls], ["check", "publish"])
+        for command, options, files in calls:
+            place = options[options.index("--proposal") + 1].rsplit("/", 1)[0]
+            want = ["--project", self.P, "--proposal", f"{place}/proposal.jsonl", "--backlog", f"{place}/backlog.jsonl"]
+            self.assertEqual(options, want + (["--message", f"{place}/message.txt"] if command == "publish" else []), "no name of the answer's")
+            self.assertRegex(place, r"/bee-ruche__toy\.roles/cutter\.[A-Za-z0-9]+/cut$")
+            self.assertEqual(files["proposal.jsonl"].decode(), proposal.replace('{\\"a\\": 1}"}', '{\\"a\\": 1}", "closed": true}') + new + "\n")
+            self.assertEqual(files["backlog.jsonl"].decode(), backlog + plan + "\n")
+        self.assertEqual(calls[1][2]["message.txt"].decode(), "Tasks: 1 new, 1 closed; backlog: 1 planned\n\n"
+                         "toy-0031 (new): the largest ? function\ntoy-0007 (closed): cut again\n")
+        self.assertFalse((self.tmp / "ran").exists(), "nothing of the answer is run")
+        self.assertFalse(work.exists(), "no folder the role would write in")
+        self.assertFalse((work.parent / "role-running").exists(), "the role's mark taken away")
+        for n in (1, 2):  # (cutter.sh run with the role's words, its mark standing)
+            words = (self.tmp / f"call-{n}/words").read_text().splitlines()
+            self.assertEqual((words[0], words[2]), (self.P, "unset"))
+            self.assertRegex(words[3], r"^[0-9]+$")
+        # (its rights: its file reader, for the two folders of files made for it)
+        asked = (self.tmp / "asked-1/ARGS").read_text()
+        rules = json.loads((self.tmp / "asked-1/SETTINGS").read_text())["permissions"]["allow"]
+        self.assertEqual(rules[1:], ["Read(~/.hive/cutter/bee-ruche__toy/read/**)"])
+        self.assertRegex(rules[0], r"^Read\(~/\.hive/controller/bee-ruche__toy\.roles/cutter\.[A-Za-z0-9]+/read/\*\*\)$")
+        self.assertIn("--tools\nRead\n--allowedTools\n" + "\n".join(rules) + "\n", asked)
+        self.assertIn("You have no shell, you write no file, and you have no other tool", asked)
+        self.assertEqual((self.tmp / "asked-1/cutter.md").read_bytes(), (REGISTRY / "docs/roles/cutter.md").read_bytes())
+        self.assertFalse((self.tmp / "asked-1/controller.md").exists(), "the controller's whole document is no file of its")
+        # (nothing of its own: the deterministic cut alone goes to the gate; no backlog where it plans none)
+        self.fresh()
+        self.assertEqual(self.role(self.answer(), *self.CUT, more=more), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        self.assertEqual([(c, sorted(f), f["proposal.jsonl"].decode()) for c, _, f in self.calls()],
+                         [("check", ["proposal.jsonl"], proposal), ("publish", ["message.txt", "proposal.jsonl"], proposal)])
+        # (nothing, or cannot: nothing checked, nothing published)
+        for outcome in ("nothing", "cannot"):
+            self.fresh()
+            last = '{"role": "cutter", "outcome": "%s", "add": 0, "close": 0, "plan": 0, "codes": ["no-charter"]}' % outcome
+            self.assertEqual(self.role(last, *self.CUT, more=more), (0, f"ROLE cutter outcome={outcome} pr=null codes=no-charter"))
+            self.assertEqual(self.calls(), [])
+        # (a cut that rests on no proposal of the deterministic cut's: none is made)
+        for broken in ({"FAKE_CUT_CODE": "2"}, {"FAKE_PROPOSAL": ""}):
+            with self.subTest(broken=broken):
+                self.fresh()
+                code, told = self.role(self.answer(), *self.CUT, more={**more, **broken})
+                self.assertEqual((code, self.calls()), (2, []), told)
+                self.assertIn("the deterministic cut (hive.py cut) made no proposal", told)
+
+    def test_an_answer_of_the_cutters_cut_short_publishes_nothing(self):
+        """An answer is taken whole or not at all: each line it may stop after, its counts, its parts, its size, the number of its
+        lines, and a character written by its number: CANNOT, no line of it held to the gate and none published."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        more = {"FAKE_PROPOSAL": '{"id": "toy-0001"}\n{"id": "toy-0007"}\n'}
+        task = '{"id": "toy-%04d", "title": "t"}'
+        whole = self.answer([task % 8, task % 9], ["toy-0007"], [], ["toy-0008 (new): x"])
+        lines = whole.split("\n")
+        self.assertEqual(self.role(whole, *self.CUT, more=more)[0], 0)
+        wrong = {f"cut after {n} lines": "\n".join(lines[:n]) for n in range(1, len(lines))}
+        wrong.update({f"without its line {n}": "\n".join(lines[:n] + lines[n + 1:]) for n in range(len(lines) - 1) if n != 7})  # (7: a « why », not counted)
+        wrong["in the middle of a line"] = whole[:len(whole) // 2]
+        wrong["a part twice"] = whole.replace("=== close\n", "=== add\n=== close\n")
+        wrong["a part out of its order"] = self.answer([], [], []).replace("=== close\n=== plan\n", "=== plan\n=== close\n")
+        wrong["more after its end"] = whole.replace("=== end\n", "=== end\nmore\n")
+        wrong["a count of another"] = self.answer([task % 8], ["toy-0007"], [], counts=(1, 0, 0))
+        wrong["counts with nothing"] = self.answer([task % 8], outcome="nothing")
+        wrong["an earlier schema"] = '{"role": "cutter", "outcome": "opened", "pr": 41, "codes": []}'
+        wrong["a code of no list"] = self.answer(codes='"SECRET"')
+        wrong["101 lines of tasks"] = self.answer([task % n for n in range(1000, 1101)])
+        wrong["too large"] = self.answer(['{"id": "toy-0008", "title": "%s"}' % ("x" * 262144)])
+        for name, said in wrong.items():
+            with self.subTest(name):
+                self.fresh()
+                (self.tmp / "say-1").write_text(said, encoding="utf-8", newline="")
+                code, told = self.role("", *self.CUT, more=more)
+                self.assertEqual((code, self.calls(), told.startswith("CANNOT role cutter: its answer ")), (2, [], True), told)
+                self.assertRegex((self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text(), r"(?m)^\S+Z role cutter CANNOT: its answer ")
+        self.fresh()
+        code, told = self.role(self.answer(['{"id": "toy-0008", "title": "caf\u00e9"}']), *self.CUT, more={**more, "FAKE_ASCII": "1"})
+        self.assertEqual((code, self.calls()), (2, []), told)
+        self.assertIn("characters written by their number", told, "never published as another")
+        self.fresh()  # (100 lines are taken; and what it says before its first part, or in a block of code, is no part of it)
+        said = "Thinking.\n=== notes\n```\n" + self.answer([task % n for n in range(1000, 1100)]).replace("=== end", "```\n\n=== end")
+        self.assertEqual(self.role(said, *self.CUT, more=more)[0], 0)
+        self.assertEqual(self.calls()[0][2]["proposal.jsonl"].decode().count("\n"), 102)
+        self.fresh()  # (or all of it in one)
+        self.assertEqual(self.role("```\n" + whole + "\n```", *self.CUT, more=more), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+
+    def test_what_the_gate_refuses_goes_back_to_the_cutter_twice_at_most_and_then_nothing_is_published(self):
+        """The gate's lines go back plain and bounded, with the answer they are of, to a new session, twice at most. After the third
+        refusal nothing is published, the deterministic cut neither, and the person is told in one line what the gate said."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
+        more = {"FAKE_PROPOSAL": '{"id": "toy-0001"}\n{"id": "toy-0007"}\n{"id": "toy-0009", "closed": true}\n{"closed":true, "id" : "toy-0010"}\n'}
+        first, second, third = (self.answer(['{"id": "toy-%04d", "title": "t"}' % n]) for n in (8, 18, 19))
+        for n, said in enumerate((first, second, third), 1):
+            (self.tmp / f"say-{n}").write_text(said)
+        loud = "REFUSED toy-0008: \x1b[2J\x1b]0;title\x07 \u202e its title\r\n" + "".join(f"REFUSED toy-0008: reason {n} {'y' * 1000}\n" for n in range(100))
+        (self.tmp / "check-1").write_text("1\nan aside of the container's\n" + loud + "REFUSED cut: the gate refuses the proposal: mend the lines it names\n", encoding="utf-8")
+        (self.tmp / "check-2").write_text("1\nhive: the proposal:4: files: a non-empty list\nREFUSED cut: the gate cannot read the proposal: mend it\n")
+        code, told = self.role("", *self.CUT, more=more)
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=none"), "mended twice, it is published")
+        self.assertEqual([c for c, _, _ in self.calls()], ["check", "check", "check", "publish"])
+        self.assertIn(b"toy-0019", self.calls()[3][2]["proposal.jsonl"])
+        self.assertNotIn(b"toy-0008", self.calls()[3][2]["proposal.jsonl"], "each answer taken whole, none added to the one before")
+        self.assertFalse((self.tmp / "asked-1/refused.txt").exists() or (self.tmp / "asked-1/answer.txt").exists())
+        back = (self.tmp / "asked-2/refused.txt").read_bytes()
+        self.assertTrue(all(byte == 10 or 32 <= byte <= 126 for byte in back), "no control character")
+        self.assertTrue(back.startswith(b"REFUSED toy-0008: ?[2J?]0;title? "), back[:80])
+        self.assertLessEqual(len(back), 8192)
+        self.assertLessEqual(max(map(len, back.splitlines())), 400)
+        self.assertNotIn(b"aside", back)
+        self.assertEqual((self.tmp / "asked-2/answer.txt").read_text().strip(), first)
+        self.assertIn("This is try 2 of 3: the gate refused your answer of before.", (self.tmp / "asked-2/ARGS").read_text())
+        self.assertEqual((self.tmp / "asked-3/refused.txt").read_text(), "hive: the proposal:4: files: a non-empty list\nREFUSED cut: the gate cannot read the proposal: mend it\n")
+        self.assertEqual((self.tmp / "asked-3/answer.txt").read_text().strip(), second)
+        self.assertIn("This is try 3 of 3", (self.tmp / "asked-3/ARGS").read_text())
+        self.assertNotIn("try 2 of 3", (self.tmp / "asked-3/ARGS").read_text())
+        self.assertFalse(errors.exists(), "nothing to tell of a cut mended")
+        # (refused to the end)
+        self.fresh()
+        for n in (1, 2, 3):
+            (self.tmp / f"check-{n}").write_text(f"1\nREFUSED toy-0008: try {n}: its id is taken\nREFUSED cut: the gate refuses the proposal\n")
+        code, told = self.role(self.answer(['{"id": "toy-0008", "title": "t"}'], codes='"starving"'), *self.CUT, more=more)
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=refused pr=null codes=gate,starving"))
+        self.assertEqual([c for c, _, _ in self.calls()], ["check"] * 3, "nothing published")
+        self.assertEqual(len(list(self.tmp.glob("asked-*"))), 3)
+        (line,) = errors.read_text().splitlines()
+        self.assertRegex(line, r"^\S+Z role cutter FAILED: the gate refused its cut after 3 tries, and nothing was published; it said last: REFUSED toy-0008: try 3: its id is taken "
+                               r"\(all of it: \S+/bee-ruche__toy\.roles/last-cutter/refused\.txt\)$")
+        kept = self.home / ".hive/controller/bee-ruche__toy.roles/last-cutter"
+        self.assertIn("try 3", (kept / "refused.txt").read_text())
+        self.assertIn("toy-0008", (kept / "answer.txt").read_text())
+        # (a line of no use to the gate is said by role.sh itself, the gate not run; no id of the answer's names a file)
+        for said, why in ((self.answer(["not a task"]), "REFUSED answer: line 1 of add is no task"), (self.answer((), (), ['{"title": "t"}']), "REFUSED answer: line 1 of plan is no task"),
+                          (self.answer((), ["../../x"]), "REFUSED answer: line 1 of close is no id of a task"), (self.answer((), ["toy-0404"]), "REFUSED answer: close: toy-0404: no task of the project"),
+                          (self.answer((), ["toy-0009", "toy-0010"]), "REFUSED answer: close: toy-0009: closed already, by the deterministic cut or before it\nREFUSED answer: close: toy-0010: closed already")):
+            with self.subTest(why):
+                self.fresh()
+                (self.tmp / "say-1").write_text(said)
+                code, told = self.role(self.answer(), *self.CUT, more=more)
+                self.assertEqual((code, [c for c, _, _ in self.calls()]), (0, ["check", "publish"]), told)
+                self.assertTrue((self.tmp / "asked-2/refused.txt").read_text().startswith(why), (self.tmp / "asked-2/refused.txt").read_text())
+        # (an AI that fails at a later try: its failure, as at the first)
+        self.fresh()
+        (self.tmp / "check-1").write_text("1\nREFUSED toy-0008: its id is taken\n")
+        (self.tmp / "say-2").write_text("OUT")
+        code, told = self.role(self.answer(), *self.CUT, more=more)
+        self.assertEqual((code, [c for c, _, _ in self.calls()]), (2, ["check"]), told)
+        self.assertIn("its AI ended in error", errors.read_text())
+
+    def test_the_cutters_tries_and_their_checks_are_held_to_one_time(self):
+        """Its tries, the gate's checks of them and the publication are the role's thirty minutes together: no other try is begun with too
+        little left for its AI, a check and a publication, and nothing is published then."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        text = (self.hive_dir / "tools/hive/role.sh").read_text()
+        self.assertIn("ROLE_SECONDS=1800 ", text)
+        quick = self.hive_dir / "tools/hive/quick-role.sh"
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=724 "))  # (120 for its AI and 600 kept, 4 to lose)
+        (self.tmp / "check-1").write_text("1\nREFUSED toy-0008: its id is taken\n")
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_THINKS": "6"}, script=quick)
+        self.assertEqual((code, told, len(list(self.tmp.glob("asked-*")))), (0, "ROLE cutter outcome=refused pr=null codes=gate", 1))
+        self.assertIn("the gate refused its cut after 1 tries, with no time left for another, and nothing was published; it said last: REFUSED toy-0008",
+                      (self.home / ".hive/controller/bee-ruche__toy.role-errors").read_text())
+        self.fresh()
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=603 "))  # (its AI past its part of them)
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_THINKS": "30"}, script=quick)
+        self.assertEqual((code, told, self.calls()), (2, "CANNOT role cutter: the role's session ran out of its time", []))
+        # (a check that does not end: stopped with the publication's part of the time still whole, and nothing published)
+        self.fresh()
+        self.assertIn("CUT_PUBLISH=300 ", text)
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=724 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=720 "))
+        code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "1"}, script=quick)
+        self.assertEqual((code, told, [c for c, _, _ in self.calls()]),
+                         (2, "CANNOT role cutter: its cut was not held to the gate within the role's time: nothing is published", ["check"]))
+
+    def test_what_cutter_sh_answers_is_the_cutters_outcome(self):
+        """The outcome and the pull request's number are cutter.sh's, never the AI's. A cut that waits its turn is a WAIT, no failure
+        of its AI's; one cutter.sh could not check or publish, a CANNOT with its own words."""
+        (self.bin / "ai").write_text(self.ANSWERS)
+        base = self.home / ".hive/controller"
+        (base / "bee-ruche__toy.seen").mkdir()
+        (base / "bee-ruche__toy.seen/conf").write_text("ai=ai\naccount=toy-architect\n")
+        mark, under = base / "bee-ruche__toy.role-ai-failed", {"HIVE_CONTROLLER_PROJECT": self.P, "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'}
+        c40 = "c" * 40
+        for command, says, want, marked in (
+                ("publish", f"0\nDONE cut commit={c40}: the proposal changes nothing that is published", (0, "ROLE cutter outcome=nothing pr=null codes=none"), "ok cutter:backlog\n"),
+                ("publish", f"11\nWAIT cut commit={c40} state=moved: the published branch moved", (11, "WAIT role cutter: cutter.sh publish waits (state=moved): nothing is published, "
+                                                                                                "and no word for its item: a later tick takes it up again"), "ok cutter:backlog\n"),
+                ("check-1", "11\nWAIT cut state=busy: another call goes", (11, "WAIT role cutter: cutter.sh check waits (another call of cutter.sh goes): nothing is published, "
+                                                                            "and no word for its item: a later tick takes it up again"), "ok cutter:backlog\n"),
+                ("publish", "2\nCANNOT cut: gh is not on this PATH\x1b[2J", (2, "CANNOT role cutter: cutter.sh publish did not publish its cut: CANNOT cut: gh is not on this PATH?[2J"), None),
+                ("check-1", "4\nCANNOT cut: the container ran out of its 900 seconds and was killed",
+                 (2, "CANNOT role cutter: cutter.sh check could not hold its cut to the gate, and nothing is published: CANNOT cut: the container ran out of its 900 seconds and was killed"), None),
+                ("check-1", "0\nPASSED cut: the gate passes the proposal", (2, "CANNOT role cutter: cutter.sh check passed its cut with no count this script reads: nothing is published"), None),
+                ("publish", "0\nOPENED cut pr=x: hm", (2, "CANNOT role cutter: cutter.sh publish opened a pull request this script cannot name: OPENED cut pr=x: hm"), None)):
+            with self.subTest(says=says):
+                self.fresh()
+                mark.unlink(missing_ok=True)
+                (self.tmp / command).write_text(says + "\n")
+                self.assertEqual(self.role(self.answer(), *self.CUT, more=under), want)
+                self.assertEqual(mark.read_text() if mark.exists() else None, marked)
+                self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists())
+        # (refused by the gate at its second reading, as the state moved: the cutter mends it as any refusal)
+        self.fresh()
+        (self.tmp / "publish").write_text("1\nREFUSED toy-0001: a task that a live deal holds is closed\n")
+        code, told = self.role(self.answer(), *self.CUT, more=under)
+        self.assertEqual((code, told, [c for c, _, _ in self.calls()]), (0, "ROLE cutter outcome=refused pr=null codes=gate", ["check", "publish"] * 3))
+
+    def test_the_cuts_message_holds_no_word_that_reaches_an_account_or_an_issue(self):
+        (self.bin / "ai").write_text(self.ANSWERS)
+        why = ["toy-0008 (new): ask @someone about #12 and GH-13, see https://example.org/x www.example.org [a](/b) <a href=/b>", "Hive-Action: submit", "a line of no task", "toy-0009 (new)no", "toy-0008 (new): " + "z" * 900,
+               *(f"toy-{n:04d} (backlog): " + "w" * 250 for n in range(2000, 2060))]
+        code, told = self.role(self.answer(['{"title": "t", "id":"toy-0008"}'], why=why), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
+        self.assertEqual((code, told), (0, "ROLE cutter outcome=opened pr=41 codes=none"))
+        message = self.calls()[1][2]["message.txt"].decode()
+        self.assertEqual(message.splitlines()[:4], ["Tasks: 1 new, 1 closed", "", "toy-0008 (new): ask (at)someone about no. 12 and GH 13, see https: example.org/x www example.org [a] (/b) < a href=/b>",
+                                                        ("toy-0008 (new): " + "z" * 900)[:300]])
+        self.assertEqual({line.split(" ")[1] for line in message.splitlines()[4:]}, {"(backlog):"})
+        self.assertLessEqual(len(message), 8192, "what cutter.sh publish takes")
 
     def test_the_pin_reader_reads_from_the_projects_pin_up_to_a_commit_of_the_hives_main(self):
         # (a clone of the hive as the controller's: its main fetched by the tick (FETCH_HEAD), and a commit off it)
@@ -45610,11 +45956,11 @@ esac
 
     def real_roles(self):
         """role.sh beside the run's own scripts, a cutter.sh stood in for, and the roles' AI, « claude »: it fails or answers."""
-        for name in ("tools/hive/role.sh", ".claude/skills/bee-cutter/SKILL.md"):
+        for name in ("tools/hive/role.sh", ".claude/skills/bee-cutter/SKILL.md", "docs/roles/cutter.md"):
             (self.hive / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(REGISTRY / name, self.hive / name)
         (self.hive / "tools/hive/cutter.sh").write_text(TestTheRoles.CUTTER)
-        answer = '{"role": "cutter", "outcome": "nothing", "pr": null, "codes": []}'
+        answer = '{"role": "cutter", "outcome": "nothing", "add": 0, "close": 0, "plan": 0, "codes": []}'
         (self.bin / "claude").write_text(f"#!/bin/sh\n[ \"$FAKE_ROLE_EXIT\" = 0 ] || exit 1\nprintf '%s\\n' '{answer}'\n")
         os.chmod(self.bin / "claude", 0o755)
 
@@ -45675,6 +46021,33 @@ esac
         self.assertEqual(session("")[0], ["failed stuck:toy-0007"])
         self.assertFalse(kept.exists() or spell.exists(), "the third strike spent, and no wait for the others")
         self.assertIn("(the item stuck:toy-0007 is FAILED: its role's AI failed three times in a row", self.file("replies"))
+
+    def test_a_cut_that_waits_its_turn_is_no_failure_and_holds_nothing_else(self):
+        """role.sh's WAIT of a cut (the published branch moved) under the session in plain code: the other roles do their work in that
+        very session, no wait of an AI's begins, no strike is counted, nothing is told, and its item is due again."""
+        session = self.step_sessions()
+        self.real_roles()
+        (self.hive / "tools/hive/role.sh").rename(self.hive / "tools/hive/the-role.sh")
+        (self.hive / "tools/hive/role.sh").write_text('[ "$1" != cutter ] || exec bash "$(dirname "$0")/the-role.sh" "$@"\n' + self.STEP_ROLE)
+        (self.bin / "claude").write_text("#!/bin/sh\necho asked >> \"$FAKE/ai-asked\"\ncat \"$FAKE/cut-said\"\n")
+        (self.tmp / "cut-said").write_text(TestTheRoles.answer() + "\n")
+        self.more["FAKE_PROPOSAL"] = '{"id": "toy-0001"}\n'
+        (self.tmp / "publish").write_text(f"11\nWAIT cut commit={'c' * 40} state=moved: the published branch moved\n")
+        for number in (1, 2):
+            (self.tmp / "published").unlink(missing_ok=True)
+            told, asked = session("")
+            self.assertEqual(asked, ["accept", "pin"], "the other roles, in the same session")
+            self.assertTrue((self.tmp / "published").exists(), "the acceptance goes on")
+            self.assertEqual([line for line in told if "stuck:" in line or "backlog:" in line], [], "no word for either item of the cutter's: due again")
+            self.assertEqual((self.tmp / "ai-asked").read_text().count("asked"), 2 * number)
+            for name in ("signedout", "role-failures"):
+                self.assertFalse((self.dir / f"bee-ruche__toy.{name}").exists(), name)
+            self.assertEqual({line.split()[0] for line in self.file("role-ai-failed").splitlines()}, {"ok"}, "role.sh's marks: every AI answered")
+            self.assertNotRegex(self.file("journal") + self.file("replies"), r"role's AI|runs? again|cutter (CANNOT|FAILED)|could not")
+        (self.tmp / "publish").unlink()  # (its turn come: opened, and the second item of the cutter's waits for it)
+        session("")
+        self.assertEqual((self.tmp / "ai-asked").read_text().count("asked"), 5)
+        self.assertRegex(self.file("journal").splitlines()[-1], r"(stuck:toy-0007|backlog:[0-9:]+) cut\b")
 
     def test_a_session_stopped_or_with_no_shell_neither_adds_to_a_spell_nor_ends_it(self):
         digest = self.digest()
@@ -50415,13 +50788,13 @@ SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_
     "TestSignallingCommands": 2, "TestSignalsHeldByTheSteps": 4, "TestSignalsInTheRun": 5, "TestStructure": 64, "TestTheAgreementCore": 2,
     "TestTheBaseCoversAMemberThatGaveItsDealBack": 1, "TestTheBaseCoversItsMembers": 35, "TestTheBootstrap": 1, "TestTheBound": 13,
     "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 185, "TestTheControllerStep": 4, "TestTheControllerTick": 236, "TestTheControllerTool": 25, "TestTheCutCommand": 2,
-    "TestTheCutterSteps": 48, "TestTheCuttersGuideProposal": 2, "TestTheCuttersState": 2, "TestTheDiskThatKeepsNamesTogether": 1,
+    "TestTheCutterSteps": 52, "TestTheCuttersGuideProposal": 2, "TestTheCuttersState": 2, "TestTheDiskThatKeepsNamesTogether": 1,
     "TestTheDoctor": 228, "TestTheDoctorAndTheMembers": 73, "TestTheDoctorAndTheNeeds": 3, "TestTheDutyCommand": 2, "TestTheDutyHandOver": 1,
     "TestTheHandOver": 6, "TestTheHandOverCheck": 9, "TestTheHealthCommand": 9, "TestTheHiveThatJudged": 4, "TestTheHivesBranchIsNotTheDefaultOne": 3,
     "TestTheLaunch": 70, "TestTheMachineCheck": 1, "TestTheMeasure": 32, "TestTheNamesADiskHolds": 4, "TestTheNeedsCommand": 1,
     "TestTheNeedsFetch": 1, "TestTheNeedsInTheLocalBee": 3, "TestTheNeedsInTheWorkerCommands": 4, "TestTheNextDealAfterAProbesAnswer": 22,
     "TestTheNextRunWorkflow": 3, "TestTheNextRunWorkflowWithJq": 4, "TestTheOutline": 1, "TestTheOwnerAsItsOwnBee": 5, "TestThePrivateCheck": 58,
-    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 35, "TestTheRolesUnderCodex": 20, "TestTheProofOfCodexTools": 60, "TestTheSettings": 14,
+    "TestTheProjectHoldsItsSettingsAndItsState": 7, "TestThePublishStep": 88, "TestTheRehearsal": 25, "TestTheRevert": 10, "TestTheRoles": 65, "TestTheRolesUnderCodex": 20, "TestTheProofOfCodexTools": 60, "TestTheSettings": 14,
     "TestTheSignal": 65, "TestTheStepsAsTheWorkflowRunsThem": 2, "TestTheTallyCommand": 1, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 6,
     "TestTheTickAsksWithGh": 80, "TestTheTipAsACandidate": 21, "TestTheTrustedWorker": 1, "TestTheWatchdog": 11, "TestTheWatchdogOnDuesOwnLines": 1,
     "TestTheWorkersClone": 11, "TestThreeLevelsOfTrust": 21, "TestTwoProjectsInOneHive": 17, "TestVolunteerSide": 87, "TestWhatIsDue": 59,

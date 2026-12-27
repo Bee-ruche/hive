@@ -426,8 +426,8 @@ the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode 
 nothing binds it so.)
 
 The roles run with narrower rights still, each a settings file `role.sh` writes for it, and its prompt says them in
-words: the reviewer and the pin reader read the files `role.sh` made for them and nothing else; the cutter runs
-`cutter.sh check` and `publish`, each alone, and writes in its own folder ("The roles", below).
+words: the reviewer and the pin reader read the files `role.sh` made for them and nothing else; the cutter reads
+the files `cutter.sh read` wrote for it, and `role.sh` writes, checks and publishes its cut ("The roles", below).
 
 In the `ai-scheduler` mode the AI's own scheduled task runs the session: its settings are the scheduled task's, which the
 app keeps; the bootstrap gives it the same rules (the file above) and one more, its step 0's,
@@ -680,7 +680,8 @@ Your Bash tool tells you a command's exit code.
    changes. Never for an acceptance you published or a pull request you merged, nor for a step that only waits.
 5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
    with only the input its row gives; read its one line, ROLE, WAIT or CANNOT, and nothing the role wrote. WAIT: its AI
-   failed: nothing more for the item, no word, no sentence to the person (the controller tells them and tries again).
+   failed, or its cut waits for its turn: nothing more for the item, no word, no sentence to the person (the controller
+   tells them where it must, and tries again).
 6. Tell the person, in this tick's reply, only what the table keeps for them, one sentence each, and the day's report on
    DUE report when the orders say report daily. Otherwise say nothing.
 7. Last, your reply's last line, alone on it: JOURNAL, then for each item you acted on its key exactly as the DUE line's
@@ -873,7 +874,7 @@ it on every fixture of `controller-fixtures/`, the commands and the words held o
 
 Each role runs apart, by `tools/hive/role.sh`: a headless AI session of its own (no subagent of the session's: the session
 never reads a role's words), given its fixed guide (the reviewer's `docs/roles/reviewer.md`, the pin reader's
-`docs/roles/pin-reader.md`, the cutter's `.claude/skills/bee-cutter/`) and only the input its row gives. `role.sh` reads
+`docs/roles/pin-reader.md`, the cutter's `.claude/skills/bee-cutter/`, with its sheet, `docs/roles/cutter.md`) and only the input its row gives. `role.sh` reads
 the role's last line, one object of JSON with exactly the keys below, and takes it only when it reads whole: its
 `commit`, `from` and `to` the item's own, each field of its kind (a code of the list, at most eight codes, a number of 1
 to 9999999999 or null). It prints one line of those fields, `ROLE <role> <field=value…>`, which is all the session reads;
@@ -896,23 +897,19 @@ failures: "The AI signed in, for the scheduler"). A container of the notes past 
 what the role was given and the end of what it said are kept in `<owner>__<name>.roles/last-<role>/` (each file 256 KiB
 at most, overwritten the next time). (Real run 6: a reviewer that answered `sources-unread` left no trace of what it read.)
 
-**A role's tools, and its failure said.** Each role's prompt names its tools in words, as the session's names its own:
-the reviewer and the pin reader, their file reader alone and no shell; the cutter, its file reader, writing in its work
-folder, and its shell for two commands alone, `cutter.sh check` and `cutter.sh publish`, each written as its input
-writes it and alone (nothing before or after it, no `cd`, `;`, `&&`, `|`, redirection or `VAR=`; `HIVE_IN_WSL`, where
-the person's entry sets it, is in its environment already), any other command refused, which refuses neither of those
-two. Its AI runs with `--output-format json`: Claude Code's result, one object of JSON, which `role.sh` reads with awk
+**A role's tools, and its failure said.** Every role has one tool, its file reader, for the files its input names, and its
+prompt says so in words: no shell, and no file of its own to write. Its AI runs with `--output-format json`: Claude Code's result, one object of JSON, which `role.sh` reads with awk
 alone (the person's machine may have neither jq nor Python) for the answer's text, whether the AI ended in error, and the
 calls its rules refused (`permission_denials`). `role.sh` then adds to `.role-errors`, in its own fixed words, never the
 role's: the calls refused, each by its tool and the first words of what it was given; a role that gave no answer it
 reads, `<time> role <role> CANNOT: <why>`; and a role that answered `cannot`, `<time> role <role> FAILED: …`, with its
-codes or reason, how many calls were refused, and for the cutter how many times it ran `cutter.sh check` and `publish`
-(as `cutter.sh` counts the calls it takes as the role's, in a file of `role.sh`'s the role cannot write: none at all is a
-cutter that never reached its work). `controller-run.sh` writes those CANNOT and FAILED lines in the journal, before the
+codes or reason and how many calls were refused; and a cutter whose cut the gate refused to the end, `FAILED`, with what
+the gate said. `controller-run.sh` writes those CANNOT and FAILED lines in the journal, before the
 session's own line, and the whole of `.role-errors` first in `.replies`; `controller.sh show` says the last one, since
-the session was last woken, at its top. (A simulated trial of 18 December 2026: the cutter's first command, an
-exploration of its folder, `cd …; ls; cat …`, was refused; its AI took that refusal for its whole shell's, never ran
-`cutter.sh check`, and answered `cannot` with no code, which the person learnt only from its session's own record.)
+the session was last woken, at its top. (A simulated trial of 18 December 2026: the cutter, which had a shell for two
+commands then, was refused its first, an exploration of its folder; it took that refusal for its whole shell's, never ran
+`cutter.sh check`, and answered `cannot` with no code, which the person learnt only from its session's own record. It has
+no shell now, and `role.sh` runs both commands.)
 
 **The reviewer** (`accept`, once the tick's check passed). Its guide: [`docs/roles/reviewer.md`](roles/reviewer.md).
 It reads two files `role.sh` makes for it and nothing else: the diff of the hive's branch at that commit against the
@@ -926,12 +923,12 @@ when the tick's check passed and the reviewer says `pass`, and a commit it held 
 {"role": "reviewer", "commit": "<40 hex>", "verdict": "pass|fail|cannot", "reason": "ok|sources-unread|sources-doubt|diff-doubt|cannot-read"}
 ```
 
-**The cutter** (`backlog`, `stuck`, `released`). The cutter's guide (`.claude/skills/bee-cutter/`, "On any machine with
-Docker"), with the project, the item (`backlog`, or the task's id), and two words of the orders: `records_cross` (the
+**The cutter** (`backlog`, `stuck`, `released`). The cutter's guide (`.claude/skills/bee-cutter/`), for what a good cut is,
+and its sheet, [`docs/roles/cutter.md`](roles/cutter.md), for what it reads and how it answers, with the project, the item (`backlog`, or the task's id), and two words of the orders: `records_cross` (the
 charter's cross-case tasks for acceptances since its last cut) and `regressions` (a task for each regression the
 tally's `judges` names). Its input also says, as facts, what the cutter's guide takes from the architect's prompt:
-the architect's own account (the config's `account`, held to a login's shape, or `CANNOT role`), as which `cutter.sh
-publish` pushes and opens its pull request; that it does not merge its own cuts (the session merges them, by the first
+the architect's own account (the config's `account`, held to a login's shape, or `CANNOT role`), as which its cut is
+published; that it does not merge its own cuts (the session merges them, by the first
 row, at later ticks); and `probes=yes` or `probes=no`, whether the commit at which the project's caller runs the hive
 holds probes, as `cutter.sh read` found it in its container (`probes.txt`: yes when the one commit the
 `uses: Bee-ruche/hive/.github/workflows/…@<commit>` lines of the published branch's workflows name descends from
@@ -939,19 +936,38 @@ holds probes, as `cutter.sh read` found it in its container (`probes.txt`: yes w
 it cannot place). The values of `unit` are the charter's own, word for word: the cutter reads the charter itself, and
 takes no value from its input. Its session runs no git: `cutter.sh read` writes, among its files, the published
 branch's `hive/charter.md`, `hive/backlog.jsonl` and `hive/project.json`, each where the branch holds one (absent there,
-absent among them). Where its guide names `~/.hive/protocol`, the controller's hive is
-`~/.hive/controller/hive`, at the commit the tick took. It reads no candidate, no note, no pull request. It publishes
-by `cutter.sh publish`. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with `HIVE_IN_WSL=yes`
-where the person's scheduler entry begins with it: their word that the controller works there on purpose), and gives it this page among its files: the session runs `cutter.sh check`
-and `publish` alone, word for word, and writes only in its work folder (an `Edit` rule: Claude Code matches no
-`Write(path)` rule). Its input names each file `cutter.sh read` wrote, so that it lists no folder; its work folder is
-emptied of an earlier run's files, and the deterministic cut's `proposal.jsonl` copied there, the tasks file it completes.
+absent among them). It reads no candidate, no note, no pull request, and none of the
+project's code beyond the outline's names. `role.sh` runs `cutter.sh read` itself before the session starts (in WSL, with
+`HIVE_IN_WSL=yes` where the person's scheduler entry begins with it: their word that the controller works there on
+purpose). Its input names each file `cutter.sh read` wrote, so that it lists no folder.
+
+Its AI reads, and does nothing else: its cut is in its answer, four parts of text (the tasks it adds, those it closes, the
+lines it plans, why) and a last line that counts them. `role.sh` does the rest:
+
+- it takes the answer whole or not at all: one without its last line, whose counts are not its lines, with a part missing,
+  of more than 262144 bytes or 100 lines of tasks, is a `CANNOT role`, and nothing of it is published. The project's own
+  bound on a cut (`cutter.changes`) is the gate's to hold, as for any cut;
+- it writes the two files itself, by names of its own, in its own folder: the deterministic cut's proposal as
+  `cutter.sh read` made it, the closed tasks marked, the new ones after it; the published backlog, the planned lines after
+  it. No word of the answer is run, or names a file. Where the deterministic cut failed, no cut is published;
+- it holds them to the gate (`cutter.sh check`). What the gate refuses goes back to the AI, in a new session, with its
+  answer: the gate's lines alone, plain characters, 40 of them and 8192 bytes at most; twice at most, and only where time is
+  left: its AI, the checks and the publication have the role's 30 minutes together, the last 10 kept from its AI. After that nothing is published, the deterministic cut neither: `outcome=refused`, and the person
+  reads in `controller.sh show` what the gate said first;
+- it publishes what passes (`cutter.sh publish`, which holds it to the gate twice more), under a title made of the gate's
+  own counts. Of the AI's words, only the lines `<id> (new|closed|backlog): <why>` go in the pull request, each of 300
+  plain characters at most, with nothing GitHub reads as an account, an issue, an address or a tag.
+
+A cut that could not be published now (another cut's pull request open, the published branch or the state moved, GitHub
+not answering) is `WAIT role cutter`: the item is given no word, and a later tick takes it up again.
 
 ```json
-{"role": "cutter", "outcome": "opened|nothing|refused|cannot", "pr": null, "codes": ["starving"]}
+{"role": "cutter", "outcome": "cut|nothing|cannot", "add": 0, "close": 0, "plan": 0, "codes": ["starving"]}
 ```
 
-`pr`: the pull request's number when `opened`, null otherwise. `codes`, from the cutter's report and nothing else:
+What the session reads is `role.sh`'s own line, `ROLE cutter outcome=<opened|nothing|refused|cannot> pr=<number|null>
+codes=<…|none>`: `opened` and the number are what `cutter.sh publish` answered, never the AI's word. `codes`, what its
+report would say of the project:
 `starving`, `no-charter`, `no-rule`, `at-the-floor`, `under-the-floor`, `signalled`, `unjudged`, `not-shown-failing`,
 `shown-passing`, `files`, `gate`, `needs-closed`, `unit`, `alarms`, `one-account`, `judge-cannot-check`.
 
@@ -1029,8 +1045,9 @@ preferences), which were not tried.
 
 **What stays open.** The person's own `AGENTS.md`, in Codex's folder, still enters the role's prompt: no flag keeps it out,
 and it is their own words, no stranger's. Settings that a company's ChatGPT workspace sends to Codex were not tried: they
-may give tools back, and a tool called then has run, though the answer is not taken. The cutter runs its own two commands: it
-has no way under Codex, and stays Claude Code's (with `ai_kind=codex`, a `CANNOT role`). No project's review has been
+may give tools back, and a tool called then has run, though the answer is not taken. The cutter
+has no way under Codex yet, and stays Claude Code's (with `ai_kind=codex`, a `CANNOT role`): it needs no tool but its
+file reader now, and whether what it reads fits in one input is not settled. No project's review has been
 read by a model this way.
 
 ## Rehearsing the table
