@@ -2243,7 +2243,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
       -c core.fsmonitor=false -c protocol.ext.allow=never -c protocol.file.allow="$FILE_PROTOCOL" \
       ${PUSH_SIGN_IN[@]+"${PUSH_SIGN_IN[@]}"} \
       push --quiet --porcelain --no-verify --no-follow-tags --no-signed --recurse-submodules=no fork "$refspec" >/dev/null 2>&1; then
-    die "the push to your fork did not land: nothing was pushed. Run the command again; if it fails again, stop and tell the user to check that this machine's git may push to the fork${SET_ASIDE:+ (this launcher set aside$SET_ASIDE, which git's sign-in may need: the push signs in with git's own credential helper alone)}"
+    die "the push to your fork did not land: nothing was pushed. Run the command again; if it fails again, stop and tell the user to check that this machine's git may push to the fork, and that the fork is up to date (« Sync fork » on its page: GitHub refuses a push that brings it newer workflow files, from a sign-in without the right to change them)${SET_ASIDE:+ (this launcher set aside$SET_ASIDE, which git's sign-in may need: the push signs in with git's own credential helper alone)}"
   fi
   case "$WANT_ACTION" in
     ready|duty) say "ASKED $H_COMMIT" ;;
