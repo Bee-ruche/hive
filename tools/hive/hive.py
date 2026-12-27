@@ -18145,13 +18145,11 @@ def judges_to_retire(ledger, config, holes):
 
 def retire_said(version, pin, deals):
     """What due and the doctor say of a version to retire (judges_to_retire), with the entry of judge.retire as the
-    project's file takes it."""
+    project's file takes it: short enough for due's line, which is cut at LINE_MOST, its fields included."""
     entry = json.dumps({version: f"the hive advises against its pin {pin[:12]}"})
-    return (f"{deals} live deal(s) were dealt under judge version {version}, of a pin the hive advises against ({PINS_FILE}), "
-            f"and are judged by it until they end: in the same change as the new pin (now, if that is merged), judge.retire takes "
-            f"{entry}. They are then judged by the current judge, a refusal at no cost to their members (docs/common-judge.md, "
-            "\"Changing the judge while deals run\"). Where the feed's judges.current is still that version once the new pin runs, "
-            "add nothing: the new pin's own judge has the same name, and judges them already")
+    return (f"{deals} live deal(s) are judged by judge version {version}, of a pin the hive advises against ({PINS_FILE}). In the same "
+            f"change as the new pin (now, if it is merged), judge.retire takes {entry}: the current judge then judges them "
+            "(docs/common-judge.md). Add nothing where the feed's judges.current is still that version once the new pin runs")
 
 
 def due_hive_main(registry):

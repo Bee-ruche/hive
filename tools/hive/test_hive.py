@@ -37406,8 +37406,10 @@ class TestWhatIsDue(Base):
         entry = {old: f"the hive advises against its pin {self.hive_commit[:12]}"}
         self.assertEqual([json.dumps(entry) in text for text in (next(line for line in lines if f"pin:retire:{old}" in line), *missing)], [True, True],
                          "the same entry, written out, said by both")
-        self.assertIn("in the same change as the new pin", missing[0])
-        self.assertIn("Where the feed's judges.current is still that version once the new pin runs, add nothing", missing[0])
+        self.assertIn("In the same change as the new pin", missing[0])
+        for text in (next(line for line in lines if f"pin:retire:{old}" in line), missing[0]):
+            self.assertIn("Add nothing where the feed's judges.current is still that version once the new pin runs", text, "to its last word")
+        self.assertLessEqual(len(next(line for line in lines if f"pin:retire:{old}" in line)) + 3, hive.LINE_MOST, "nor with four figures of deals")
         self.assertEqual(self.due("--told", f"pin:retire:{old}", offline=True)[0], 0, "said once")
         # (a hole in nothing the version's name is made of: the new pin deals under the same name, which is then the run's own)
         self.quiet_project(ledger + deal(6, old, self.main), ref=self.main)
@@ -43129,7 +43131,7 @@ sys.exit(code)
         self.assertIn("naming no two commits to read", told)
         # (a judge version to retire names no such commit either: the hive's words are told to their last, no word cut)
         entry = '{"0123456789ab": "the hive advises against its pin 1ac80fab0717"}'
-        for hint in (f"judge.retire takes {entry}: tell the person", f"212 live deal(s) {'were dealt under it ' * 12}judge.retire takes {entry}. {'They are then judged anew, ' * 16}the end"):
+        for hint in (hive.retire_said("0123456789ab", pin, 2) + ": tell the person", f"212 live deal(s) {'were dealt under it ' * 12}judge.retire takes {entry}. {'They are then judged anew, ' * 16}the end"):
             self.assertNotIn(" ", hint[479:481], "a word to cut")
             line = f"DUE pin key=pin:retire:0123456789ab judge=0123456789ab deals=2 pin={pin} main={to} why=hole: {hint}\n"
             _, calls, journal, told = self.step(line, {"pin": "yes"}, role_pin_reader=(safe, 0))
@@ -44695,6 +44697,13 @@ esac
         self.assertFalse(misses.exists())
         self.assertEqual(state.read_text().split()[0], "2")
         self.assertEqual(self.file("replies").count("a role's AI FAILED"), 1, "told once a spell")
+        # (a judge version to retire is no pin reader's item: told, whatever became of another pin's reader)
+        state.write_text(f"2 {int(time.time()) - 99999} {digest} role\n")
+        code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True,
+                               more={"FAKE_AI_SAY": "JOURNAL pin:retire:0123456789ab told; pin:advised:f36693a84605 told", "FAKE_ROLE_FAILED": "pin\n",
+                                     "FAKE_FORGE_LINE": self.DUES["FAKE_FORGE_LINE"] + "\nDUE pin key=pin:retire:0123456789ab judge=0123456789ab deals=2: x"})
+        self.assertEqual((code, re.findall(r" (pin:\S+)$", self.file("told-new"), re.M)), (0, ["pin:retire:0123456789ab"]), err)
+        (self.dir / "bee-ruche__toy.told-new").unlink()
         # (the mark of an earlier session is gone before the next; a line of another shape says nothing)
         state.write_text(f"2 {int(time.time()) - 99999} {digest} error\n")
         code, _, err = self.go(self.P, "--digest", digest, "--ai", "fake-ai", signedout=True, more={"FAKE_ROLE_FAILED": "accept:zz\nother\n"})

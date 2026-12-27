@@ -77,6 +77,7 @@ MARKS='(accept|pin|cutter:(backlog|[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}))'
 key_mark() {  # key_mark KEY: MARK, the mark of the role that works on the item of that key (empty: no role's)
   case "$1" in
     accept:*) MARK=accept ;;
+    pin:retire:*) MARK="" ;;  # (a judge version to retire: told, no pin reader run)
     pin:*) MARK=pin ;;
     backlog:*) MARK=cutter:backlog ;;
     stuck:*|released:*) MARK="cutter:${1#*:}" ;;
