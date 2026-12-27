@@ -5259,15 +5259,16 @@ class TestWhatTheRunsRememberOfTheForks(Base):
             order.clear()
             self.discovered({**hive.empty_forks(), "asking": {"1104": "2026-11-10T11:59:59Z"}}, first={103: 0, 102: 1})
             self.assertEqual((order[:2], sorted(order[2:4])), (["carol", "bob"], ["alice", "dave"]), "an ask older than ASKING_DAYS: as any other")
-            # Tiers 0 to 2 with no share of the time: the forks of every other account are read all the same.
+            # Tiers 0 to 2 with no share of the time: the forks of every other account are read all the same, and theirs
+            # after them, in the time that is left.
             order.clear()
             with mock.patch.object(hive, "TIER_SHARES", (0.0, 0.0, 0.0)):
                 self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
-            self.assertEqual(order, ["alice"])
+            self.assertEqual(order, ["alice", "carol", "bob", "dave"])
             order.clear()
             with mock.patch.object(hive, "TIERS_ABOVE_MOST", 0.0):
                 self.discovered({**hive.empty_forks(), "asking": {"1104": NOW}}, first={103: 0, 102: 1})
-            self.assertEqual(order, ["alice"])
+            self.assertEqual(order, ["alice", "carol", "bob", "dave"])
         self.assertEqual([hive.fork_tier({"id": i, "repo_id": i + 1000}, {1: 0, 2: 1}, {3}, {4: {"cut"}}, {"1005", "1001"}) for i in range(1, 7)],
                          [0, 1, 1, 1, 2, 3])
         # Three forks of one account: two are read, the one under the project's name and the newest of the others (a
@@ -6218,7 +6219,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
     def test_what_the_holders_found_slow_leave_of_their_part_goes_to_the_others_of_tier_0(self):
         """Sixteen deal holders whose forks take 30 seconds each, and one last found failing, whose fork takes one: the
         sixteen have their own part first (0.3 of the time), then she has her turn, then those that waited have what she
-        left of tier 0's half, and no more; the fork of an account that holds nothing comes after them all."""
+        left of tier 0's half, and no more; the fork of an account that holds nothing comes after them all, and the one of
+        the sixteen that half left waiting after it, in the time nobody else takes."""
         self.assertEqual((hive.TIER_SHARES[0], hive.STRUGGLED_FIRST_SHARE), (0.5, 0.2))
         clock, cost, order, real = [5000.0], {str(self.alice.bare): 1}, [], hive.fetch_bounded
         self.alice.fresh("noise").write("noise.txt", "0\n").commit("noise").push("noise")
@@ -6236,8 +6238,8 @@ class TestWhatTheRunsRememberOfTheForks(Base):
 
         with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
             entries, reads = self.discovered(state, first=first)  # (900 seconds in all: 270 for the sixteen, 180 kept for her, 450 the tier's)
-        self.assertEqual((order.index("alice"), order.index("holder16"), len(order)), (9, 16, 17), order)
-        self.assertEqual((len(entries), sorted(reads.values()).count(False)), (16, 1), "one of the sixteen waits: the tier's half is used")
+        self.assertEqual((order.index("alice"), order.index("holder16"), len(order)), (9, 16, 18), order)
+        self.assertEqual((len(entries), sorted(reads.values()).count(False)), (17, 0), "one of the sixteen waited: the tier's half was used")
 
     def test_the_part_of_tier_0_kept_for_the_holders_found_slow_is_theirs_whatever_the_others_take(self):
         """Fifteen deal holders whose forks take 30 seconds each would fill tier 0: STRUGGLED_FIRST_SHARE of the time is
@@ -6270,6 +6272,43 @@ class TestWhatTheRunsRememberOfTheForks(Base):
         old = {**made, "forks": {**hive.empty_forks(), "asking": {"1101": NOW}}}
         del old["forks"]["tried"]
         self.assertEqual(hive.read_plan(old, self.w.load()[0])[1]["forks"]["tried"], {})
+
+    def test_the_forks_their_tiers_share_left_waiting_are_read_in_the_time_nobody_else_takes_as_forks_of_their_tier(self):
+        """No share of the time for tier 0: every other fork has its turn first, one read last included; then the deal
+        holders have theirs, and are still deal holders: the fetch has the whole of FETCH_SECONDS, and neither an account's
+        strikes nor its fork's hold it back (its candidate is taken, where a fork of no deal would be said read, holding
+        nothing). The part of the time of the other forks last found failing stays what it is. Once the time is up, what
+        still waits is not read."""
+        bob, carol, dave, erin = (self.w.fork(login, number) for login, number in (("bob", 102), ("carol", 103), ("dave", 104), ("erin", 105)))
+        candidate, asks = self.alice.submit("toy-0001"), {fork.login: fork.ready() for fork in (bob, carol, dave, erin)}
+        strikes = ["2026-11-12T09:00:00Z", "2026-11-12T10:00:00Z", "2026-11-12T11:00:00Z"]
+        found = lambda why, strikes: {"heads": "a" * 64, "why": why, "times": 1, "next": NOW, "strikes": strikes}  # noqa: E731
+        costly = {"1101": found("heavy", strikes), "1102": found("slow", []), "1103": found("failed", []),
+                  "1105": found("heavy", ["2026-11-12T03:00:00Z", *strikes[:2]])}
+        order, seconds, clock, real_list, real_fetch = [], {}, [5000.0], hive.listed_heads, hive.fetch_bounded
+
+        def listing(repo, url, *args, **options):
+            order.append(Path(url).stem)
+            clock[0] += 5
+            return real_list(repo, url, *args, **options)
+
+        def fetching(repo, url, *args):
+            seconds[Path(url).stem] = args[5]
+            return real_fetch(repo, url, *args)
+
+        at = {"HIVE_NOW": "2026-11-12T16:00:01Z"}  # (erin's fork, read last, waits no more; alice's would for an hour yet)
+        with mock.patch.multiple(hive, TIER_SHARES=(0.0, 0.0, 0.0), TROUBLED_SHARE=0.0), mock.patch.dict(os.environ, at), \
+                mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "listed_heads", side_effect=listing), \
+                mock.patch.object(hive, "fetch_bounded", side_effect=fetching):
+            for limit, logins in ((900, ["dave", "erin", "alice", "bob"]), (12, ["dave", "erin", "alice"])):
+                order.clear()
+                state = {**hive.empty_forks(), "costly": dict(costly), "owners": {"101": {"why": "heavy", "strikes": strikes}}}
+                self.w.set_config({"limits": {"discovery_seconds": limit}})
+                entries, reads = self.discovered(state, first={101: 0, 102: 0})
+                self.assertEqual((order, sorted(entries)), (logins, sorted([candidate, *(asks[login] for login in logins if login != "alice")])), limit)
+                self.assertEqual(reads, {101: True, 102: "bob" in logins, 103: False, 104: True, 105: True}, "what still waits is not read, at no cost")
+                self.assertEqual(state["tried"], {"1102": hive.iso(hive.now())} if "bob" in logins else {}, "last found slow: its turn is taken there too")
+        self.assertEqual((seconds["alice"], seconds["bob"]), (hive.FETCH_SECONDS, hive.FETCH_SECONDS))
 
 
 class TestDealing(Base):

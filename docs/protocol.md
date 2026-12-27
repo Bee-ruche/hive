@@ -293,7 +293,9 @@ other, then the forks found costly too often. Each of the first three tiers take
 (50 %, 25 % and 15 %), counted as its forks really took it, and the three end by 80 % of it: each of their forks is read within what its tier has left,
 so that what one takes beyond (a slow answer of GitHub's) is taken from its own tier's later forks, never from the
 forks of every other account, which always have the rest. The forks of one account take three minutes of the first
-tier at most. Within a tier the order is drawn from the system's secret source, as the draws of the deals are, and
+tier at most. Once every fork had its turn, those that their tier's share left waiting are read in the time that is
+left, if any: such a share is there for the others, and holds nobody back once they had their turn. Within a tier the
+order is drawn from the system's secret source, as the draws of the deals are, and
 from each fork's number: nobody can compute it before the run, and adding forks to the list moves no other fork. When
 the time allowed to read the forks runs out (`limits.discovery_seconds`, and what the plan's own deadline leaves:
 "Four jobs, each with one risk"; about eight minutes in all, of which a fifth, some 100 seconds, is the other

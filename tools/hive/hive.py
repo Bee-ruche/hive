@@ -3668,7 +3668,7 @@ ACCOUNTS_KEPT_MOST = 20000  # the most accounts accounts.json holds: those a for
 # The most of a discovery's time the forks of each tier may take (fork_tier: 0, 1, 2), counted as the time each of its
 # forks really took (tier_bound); tiers 0 to 2 together end by TIERS_ABOVE_MOST of it from the discovery's start, so
 # that the rest is always left for the forks of every other account (tier 3, in the drawn order), and what is left
-# after them goes to the forks read last.
+# after them goes to the forks read last, then to those their tier's share left waiting (discover, turns).
 TIER_SHARES = (0.5, 0.25, 0.15)
 TIERS_ABOVE_MOST = 0.8
 
@@ -3967,7 +3967,8 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
     time (TIER_SHARES), counted as its forks really took it, and the three end by TIERS_ABOVE_MOST of it: each of their
     forks is read within the bound its tier gives it (tier_bound), and what one takes beyond that bound is its tier's,
     never the other accounts', who always have the rest. The forks of one account take ACCOUNT_FIRST_SECONDS of tier 0
-    at most. When the time allowed for all runs out (limits.discovery_seconds, and `deadline`: the monotonic instant
+    at most. Once every fork had its turn, those their tier's share left waiting are begun in the time that is left
+    (turns). When the time allowed for all runs out (limits.discovery_seconds, and `deadline`: the monotonic instant
     after which no fork is begun, from the plan's own deadline), or the room allowed for what the fetches leave
     (FETCHED_BYTES), what is left waits for the next run, at no cost to anybody. So does the fork of an account the run
     may no longer ask GitHub about, and every fork GitHub's list left out when it was cut short (ListCut).
@@ -4259,13 +4260,19 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         return most_seconds if bound is None else max(1, min(most_seconds, bound - time.monotonic()))
 
     firsts, put_off = [fork for fork in forks if levels[fork["repo_id"]] == 0], {}  # (tier 0's come first in `forks`)
+    waiting, idle = [], False  # (the forks of tiers 0 to 2 their share left waiting; whether every other fork had its turn: turns)
 
     def turns():
         # Each fork in its order; and, once every fork of tier 0 had its turn, those of them that waited only for the part
-        # kept for the forks last found slow (`put_off`: fork's number -> the fork) once more, for what those left of it.
+        # kept for the forks last found slow (`put_off`: fork's number -> the fork) once more, for what those left of it. Last,
+        # once every fork of every tier had its turn, those of tiers 0 to 2 their share left waiting: the time left is nobody
+        # else's.
+        nonlocal idle
         yield from firsts
         yield from list(put_off.values())
         yield from forks[len(firsts):]
+        idle = True
+        yield from waiting
     for fork in turns():
         now_ = time.monotonic()
         if now_ >= until:
@@ -4285,8 +4292,11 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
         # three end by TIERS_ABOVE_MOST of it: the forks of the other accounts always have the rest. A fork of theirs
         # is read within the bound its tier gives it (in tier 0, within its account's allowance: first_allowance). In
         # tiers 3 and 4, the forks last found slow, failing or too long to read take TROUBLED_SHARE of the time
-        # together at most, each within what is left of it; the others have their own bounds alone.
-        if level < len(TIER_SHARES):
+        # together at most, each within what is left of it; the others have their own bounds alone. A fork its
+        # tier's share left waiting has them alone too once every other fork had its turn (`idle`), and stays of its tier.
+        if idle:
+            bound, first_troubled = None, level == 0 and bool(struggled(entry))
+        elif level < len(TIER_SHARES):
             bound = tier_bound(level, now_, started, window, spent, account_spent.get(fork["id"], 0), first_allowance(entry))
             # In tier 0, the forks last found slow, failing or too long to read have STRUGGLED_FIRST_SHARE of the time kept
             # for them, the others the rest of the tier's share: one more of them is begun only while they took less. What
@@ -4308,11 +4318,13 @@ def discover(repo, config, api, skip, instant, allow_local=False, known=None, ac
             bound = bound if bound - now_ >= FORK_LEAST else None
         else:
             bound = None
-        if bound is None and (level < len(TIER_SHARES) or troubled):
+        if bound is None and not idle and (level < len(TIER_SHARES) or troubled):
+            if level < len(TIER_SHARES):
+                waiting.append(fork)
             said = level if level < len(TIER_SHARES) else "troubled"
             if said not in passed:
                 passed.add(said)
-                log(f"discovery: the forks of tier {level} had their share of the time, or their account's; those left wait for the next run"
+                log(f"discovery: the forks of tier {level} had their share of the time, or their account's; those left wait for the others' turn"
                     if level < len(TIER_SHARES) else "discovery: the forks last found slow or failing had their share of the time; those left wait")
             continue
         try:
