@@ -973,9 +973,9 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
   Either bar alone left tools that read files (seen on 0.179.0).
 - Neither bar holds against settings of the machine's own: a server named in `/etc/codex/config.toml` or
   `/etc/codex/managed_config.toml` was given to the model (0.179.0). Where the machine has a `/etc/codex`, or Codex's folder a
-  `managed_config.toml`, no role runs: waited for, the person told.
-- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key. (The
-  `.env` of Codex's own folder, where the person wrote one, Codex reads by itself: seen on 0.179.0.)
+  `managed_config.toml`, no role runs: waited for, the person told. The same where Codex's folder has a `.env`, whose variables
+  Codex takes by itself (seen on 0.179.0).
+- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key.
 - One tool called, or one event this script does not know, and there is no answer, whatever the role said after it. That is
   seen after the fact, in Codex's own events: the tool has then run once. It is a last look, not a bar, and no reason to
   loosen the two above.

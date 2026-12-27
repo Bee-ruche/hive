@@ -6,7 +6,8 @@
 # a server of ours on the loopback (tools/hive/codex_tools.py, which any new version is to pass before it is added to
 # CODEX_PROVEN): request_user_input alone, a question to the person, which « codex exec » does not take.
 # Neither bar holds against the machine's own settings of Codex (/etc/codex, managed_config.toml), read before and after the
-# flags: a server they name was given to the model (seen on 0.179.0). Where there are any, no role runs (codex_settings).
+# flags: a server they name was given to the model (seen on 0.179.0). Nor does an environment held to little hold against the
+# .env of Codex's folder, whose variables Codex takes by itself (seen too). Where there are any, no role runs (codex_settings).
 # What is left of the person's own: the AGENTS.md of Codex's folder, their words, which no flag keeps out of the prompt.
 # bash 3.2 and awk alone, as role.sh. tools/hive/test_hive.py (TestTheRolesUnderCodex).
 
@@ -21,23 +22,23 @@ codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (a
   [[ " $CODEX_PROVEN " == *" $system:$1 "* ]]
 }
 
-# codex_settings: the first place where this machine holds settings of Codex's that no flag sets aside (status 1: none)
+# codex_settings: the first place where this machine holds settings of Codex's that nothing here sets aside (status 1: none)
 CODEX_MACHINE=/etc/codex
 codex_settings() {
   local place
-  for place in "$CODEX_MACHINE" "${CODEX_HOME:-${HOME:-}/.codex}/managed_config.toml"; do
+  for place in "$CODEX_MACHINE" "${CODEX_HOME:-${HOME:-}/.codex}/managed_config.toml" "${CODEX_HOME:-${HOME:-}/.codex}/.env"; do
     if [ -e "$place" ] || [ -L "$place" ]; then printf '%s' "$place"; return 0; fi
   done
   return 1
 }
 
 # codex_env: CODEX_ENV, all that Codex is given of the environment: where its programs, its sign-in and its network are.
-# Nothing else of the person's: no key or token, no variable that would change where it asks. (What they wrote in the .env of
-# Codex's own folder, Codex reads by itself, seen on 0.179.0: theirs, as the AGENTS.md beside it)
+# Nothing else of the person's: no key or token, no variable that would change where it asks. (Nor CODEX_CA_CERTIFICATE, a
+# certificate for Codex alone: controller-run.sh takes the two others away from every session, on purpose)
 codex_env() {
   local name
   CODEX_ENV=()
-  for name in PATH HOME CODEX_HOME TMPDIR LANG LC_ALL SSL_CERT_FILE SSL_CERT_DIR CODEX_CA_CERTIFICATE \
+  for name in PATH HOME CODEX_HOME TMPDIR LANG LC_ALL SSL_CERT_FILE SSL_CERT_DIR \
     HTTPS_PROXY HTTP_PROXY ALL_PROXY NO_PROXY https_proxy http_proxy all_proxy no_proxy; do
     [ -z "${!name:-}" ] || CODEX_ENV+=("$name=${!name}")
   done

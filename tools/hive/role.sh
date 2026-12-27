@@ -260,11 +260,11 @@ if [ "$kind" = codex ]; then
   [[ "$hive_dir" != *[\"\\]* && ! "$hive_dir" =~ [[:cntrl:]] ]] || cannot "the hive's clone is in a folder whose name Codex's settings cannot hold"
   # (whether what a role reads is UTF-8, which Codex asks for, is iconv's to say: without it none is read)
   command -v iconv > /dev/null 2>&1 || ai_failed "iconv is not on this PATH: a role's files cannot be told to be UTF-8, which Codex asks for"
+  # (the machine's doing, never the item's, a Codex that updated itself above all: waited for)
+  settings_="$(codex_settings)" && ai_failed "this machine has settings of Codex's ($settings_) that could give a role tools, or change what it is given: no role runs with them"
   codex_env
   held_group 30 env -i "${CODEX_ENV[@]}" "$ai" --version < /dev/null > "$work/version" 2> /dev/null
   version="$(head -c 200 "$work/version" | tr -d '\r' | sed -n 's/^codex-cli \([0-9A-Za-z.-]*\)$/\1/p' | head -n 1)"
-  # (the machine's doing, never the item's, a Codex that updated itself above all: waited for)
-  settings_="$(codex_settings)" && ai_failed "this machine has settings of Codex's ($settings_) that could give a role tools: no role runs with them"
   codex_proven "$version" || ai_failed "Codex CLI ${version:-(no version said)} on this system is not one whose tools the hive has read (those read: $CODEX_PROVEN). To have it read: python3 $hive_dir/tools/hive/codex_tools.py, which calls no model; what it says goes to the hive, which adds the version (docs/controller.md, \"The roles under Codex\")"
 fi
 

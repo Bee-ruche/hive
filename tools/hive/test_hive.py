@@ -42662,12 +42662,13 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
     def test_codex_is_given_little_of_the_environment(self):
         """Its programs, its sign-in and its network: no key of the person's, no variable that would change where it asks."""
         more = {"OPENAI_API_KEY": "SECRET", "OPENAI_BASE_URL": "http://elsewhere", "GH_TOKEN": "SECRET", "RUST_LOG": "trace", "HTTPS_PROXY": "http://proxy:1",
+                "CODEX_CA_CERTIFICATE": "/tmp/mitm.pem",
                 "CODEX_HOME": str(self.tmp / "codex home"), "LANG": "C.UTF-8"}
         self.assertEqual(self.role(self.pass_, more=more)[0], 0)
         given = json.loads((self.tmp / "given-env").read_text())
         self.assertEqual({name: given.get(name) for name in ("HTTPS_PROXY", "CODEX_HOME", "LANG", "HOME")},
                          {"HTTPS_PROXY": "http://proxy:1", "CODEX_HOME": more["CODEX_HOME"], "LANG": "C.UTF-8", "HOME": str(self.home)})
-        self.assertFalse(set(given) & {"OPENAI_API_KEY", "OPENAI_BASE_URL", "GH_TOKEN", "RUST_LOG", "FAKE", "GIT_CONFIG_COUNT"}, "nothing else")
+        self.assertFalse(set(given) & {"OPENAI_API_KEY", "OPENAI_BASE_URL", "GH_TOKEN", "RUST_LOG", "FAKE", "GIT_CONFIG_COUNT", "CODEX_CA_CERTIFICATE"}, "nothing else")
         self.assertEqual(json.loads((self.tmp / "given-version").read_text()), given, "nor when it is asked its version")
 
     def test_no_role_runs_where_the_machine_has_settings_of_codexs(self):
@@ -42679,7 +42680,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual(self.role(self.pass_)[0], 0, "none: as before")
         (self.home / ".codex").mkdir()
         (self.tmp / "codex home").mkdir()
-        for place, more in ((self.tmp / "etc codex", {}), (self.home / ".codex/managed_config.toml", {}),
+        for place, more in ((self.tmp / "etc codex", {}), (self.home / ".codex/managed_config.toml", {}), (self.home / ".codex/.env", {}),
                             (self.tmp / "codex home/managed_config.toml", {"CODEX_HOME": str(self.tmp / "codex home")})):
             for link in (False, True):
                 with self.subTest(place=place, link=link):
@@ -42815,13 +42816,11 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, said = self.role("", "pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
         self.assertEqual((code, self.asked()), (2, False))
         self.assertIn("holds bytes that are no UTF-8, which Codex does not take: a person reads it", said)
-        less = self.tmp / "less"
-        less.mkdir()
-        for folder in os.environ.get("PATH", "/usr/bin:/bin").split(":"):
-            for program in (Path(folder).iterdir() if Path(folder).is_dir() else ()):
-                if program.name != "iconv" and not (less / program.name).is_symlink():
-                    (less / program.name).symlink_to(program)
-        code, told = self.role(said, more={"PATH": f"{self.bin}:{less}", "HIVE_CONTROLLER_PROJECT": self.P})
+        role = self.hive_dir / "tools/hive/role.sh"
+        text, count = re.subn(r"(?m)^  command -v iconv ", "  command -v no-such-iconv ", role.read_text())
+        self.assertEqual(count, 1)
+        role.write_text(text)
+        code, told = self.role(said, more={"HIVE_CONTROLLER_PROJECT": self.P})
         self.assertEqual((code, self.asked()), (11, False), told)
         self.assertIn("iconv is not on this PATH", self.errors())
 
