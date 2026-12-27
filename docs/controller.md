@@ -192,7 +192,9 @@ in `.failed` with the hive's commit: once the hive's commit is another (a new `a
 session tries the item once more. The person asks for that at any time: `controller.sh retry <owner/name> <key>` (the
 key as the DUE line's `key=` gives it; no yes asked), which the next tick reads. `controller.sh release <owner/name>
 <commit>` asks it by itself for the commit's acceptance and publication, and for those told of a later acceptance or of an
-open publication, which that commit may have held. **A change of the orders wakes what they held**:
+open publication, which that commit may have held; typed while a session is at work, it holds all the same, whatever that
+session tells of them. (A release made with an earlier hive, which woke nothing: where its item is told already, it is made
+again, by the same `release`, or by `retry` with the item's key.) **A change of the orders wakes what they held**:
 when the orders a tick reads differ from those the tick before read (`.orders-last`), the keys told of the items a changed
 order governs (`publish`: `accept`, `publish`, `sync`; `revert`: `accept`; `cut`: `cut`, `backlog`, `stuck`;
 `recut_released`: `released`; `records_cross` and `regressions`: `backlog`, `stuck`, `released`; `pin`, `measure`,
@@ -670,10 +672,10 @@ Your Bash tool tells you a command's exit code.
 2. Take the items in the table's order of precedence. For each DUE line, do the one step its row says for the orders,
    then go on to the next item. Never wait for a check or a run: the next tick goes on.
 3. When a command the table names fails (an exit code of 2, 3 or 4; a line CANNOT or REFUSED) or a role's answer is
-   `cannot` or does not read as its schema: tell the person in one sentence (the command or role, its first word and
-   its state= field, nothing else of it), give the item the word failed in your last line (step 7), and go on to the
-   next item. It then wakes no one until the hive's commit changes (one more try with each new hive) or the person
-   asks for it again (controller.sh retry).
+   `cannot` or does not read as its schema, and its row says nothing else of that: tell the person in one sentence (the
+   command or role, its first word and its state= field, nothing else of it), give the item the word failed in your last
+   line (step 7), and go on to the next item. It then wakes no one until the hive's commit changes (one more try with
+   each new hive) or the person asks for it again (controller.sh retry).
 4. Once an item waits on the person, give it the word told in your last line (step 7): it then wakes no one until it
    changes. Never for an acceptance you published or a pull request you merged, nor for a step that only waits.
 5. Run each role (reviewer, cutter, pin reader) by role.sh alone (bash ~/.hive/controller/hive/tools/hive/role.sh <role> ...),
@@ -686,8 +688,8 @@ Your Bash tool tells you a command's exit code.
    the items parted by "; "; or JOURNAL none. For example: JOURNAL accept:b5e06b132096 published; pin:advised:f36693a8460 told
    The controller writes the journal and the keys told from it, with the time: you write no file (in the ai-scheduler
    mode nothing reads that line yet: that mode is not tried).
-Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .reviewed, .released, .replies,
-the hive's clone, the schedule's entry or hive/controller.json); run the private check;
+Never: write any file (the config, the private check, .args, the journal, .seen, .checked, .check-failed, .reviewed,
+.released, .replies, the hive's clone, the schedule's entry or hive/controller.json); run the private check;
 merge with --admin or a bypass, or any pull request but by publish.sh and cutter.sh; revert but by revert.sh; push to
 the published branch or .github/; give a token to a container.
 ```
@@ -736,7 +738,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `cut` | `cut=yes` | The tick's own item, while the cutter's pull request stands (its key holds its state on GitHub: `open`, `merged`, `closed`, so a change wakes you again): first of all, `cutter.sh merge --merge`. `MERGED`, `DONE`, `WAIT`, `CLOSED`: nothing more for it (no word `told`: it is stepped again; while it stays open, the tick wakes you for it once an hour, a `WAIT cut` line in between). `READY`, `PERSON`, `CANNOT`: tell. |
 | `cut` | `cut=no` | `cutter.sh merge`, which merges nothing: tell its word. |
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
-| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=released` (the person read it and released it): `publish.sh --sha <commit>` at once, no reviewer and no revert. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail` or `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
+| `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=released` (the person read it and released it): `publish.sh --sha <commit>` at once, no reviewer and no revert. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail`, or its `CANNOT role reviewer: this commit is held` (held at an earlier session, and asked for again): tell that the commit is held until they read it and release it, with the command written whole, for their own terminal, `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`, and the word `told`, not `failed`; its `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass` or `result=released`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
@@ -798,7 +800,11 @@ and that the reviewer passed (`.reviewed/<commit>`, written by `role.sh`), and n
 failed or the reviewer held (`PERSON state=fail|held held=<commit>`): a held commit stays held until the person reads it
 and releases it, at their terminal: `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`
 (their yes typed there; a yes an AI relays is not one). The next tick then wakes the session for it, with no key to type:
-`publish.sh --sha` takes the commit at once, neither checked nor reviewed again, and every other gate here holds. A
+`publish.sh --sha` takes the commit at once, neither checked nor reviewed again, and every other gate here holds (`paused` yes
+stops it as `publish` no does). It publishes with it every older commit not published yet, of which no check and no reviewer
+says anything then, but those this machine still holds, which stop it one by one; a commit the check failed is among them
+even where the config or the check changed since, which forgets the words in `.checked/`: its fail is kept by its commit,
+in `.check-failed/`, until a pass of that very commit. A
 reviewer's `cannot` is no hold: the commit is read again.
 Where no config is here, a project whose published branch holds `hive/controller.json` is published by its controller
 alone (`CANNOT state=no-controller-here`); GitHub's 404 alone says it holds none, and any other failure to ask is

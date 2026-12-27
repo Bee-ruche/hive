@@ -605,27 +605,30 @@ case "$command" in
     [ ! -L "$base.released" ] && [ ! -L "$base.released/$1" ] || stop "$base.released/$1 is a link: not a file of the controller's"
     held="$(head -n 1 "$base.reviewed/$1" 2>/dev/null)"
     [ -n "$held" ] || held="$(cat "$base.checked/$1"-* 2>/dev/null | head -n 1)"
+    if [ -z "$held" ] && [ -f "$base.check-failed/$1" ]; then held="$(head -n 1 "$base.check-failed/$1") (its check, before the config or the check changed)"; fi
     echo "the commit $1: ${held:-nothing held by this machine}"
-    confirm "This releases the commit $1: publish.sh then publishes it, or past it, as if its check and its reviewer had passed it."
-    mkdir -p "$base.released" && : > "$base.released/$1" || stop "it could not be written"
-    # (the acceptances' role failures, one item whatever commit each names, forgotten: a later one may try twice again)
-    if [ -f "$base.role-failures" ] && [ ! -L "$base.role-failures" ]; then
-      rm -f "$base.role-failures.new"
-      (umask 077 && grep -a -v -E '^[1-9] accept ' "$base.role-failures" > "$base.role-failures.new")
-      [ $? -le 1 ] && mv -f "$base.role-failures.new" "$base.role-failures" || stop "the release is written, but not the role failures' count"
-    fi
+    confirm "This releases the commit $1, as if its check and its reviewer had passed it. publish.sh then publishes it with every older commit not published yet, checked or not, or publishes a later one that holds it. An older commit this machine still holds (its check failed it, or its reviewer held it) stops it, until you release that one too."
+    # (its time, in seconds: controller-run.sh reads there that it came while a session was at work)
+    mkdir -p "$base.released" && date +%s > "$base.released/$1" || stop "it could not be written"
     # (what the person was told of the acceptances and the publications wakes the session again: the commit's own keys, and
     # those told of a later acceptance or of an open publication, which this commit may be what held (publish.sh's held=). Read
-    # where the tick keeps them and where they wait for it)
+    # where they wait for the tick, then where it keeps them, the way they go: one a tick moves meanwhile is seen at its next place)
     keys="accept:${1:0:12} publish:${1:0:12}"
-    for file in "$base.args" "$base.told-new" "$base.told-new.more" "$base.told-new.reading"; do
+    for file in "$base.told-new" "$base.told-new.more" "$base.told-new.reading" "$base.args"; do
       [ -f "$file" ] && [ ! -L "$file" ] || continue
       keys="$keys $(grep -a -o -E '(accept|publish):[0-9a-f]{12}|publish:[0-9]{1,10}:ready' "$file" | tr '\n' ' ')"
     done
     # shellcheck disable=SC2046,SC2086
     told_again $(printf '%s\n' $keys | sort -u) || stop "the release is written, but not what wakes the session for it: controller.sh retry $project accept:${1:0:12}"
+    # (the acceptances' role failures, one item whatever commit each names, forgotten: a later one may try twice again)
+    if [ -f "$base.role-failures" ] && [ ! -L "$base.role-failures" ]; then
+      rm -f "$base.role-failures.new"
+      (umask 077 && grep -a -v -E '^[1-9] accept ' "$base.role-failures" > "$base.role-failures.new")
+      [ $? -le 1 ] && mv -f "$base.role-failures.new" "$base.role-failures" \
+        || stop "the commit is released, and the next tick takes it up, but the role failures' count of the acceptances could not be forgotten ($base.role-failures)"
+    fi
     echo "released: $1"
-    echo "The next tick wakes the session for it, if due still names it and the orders say publish yes: publish.sh takes it, its own gates holding, with no check and no reviewer. A later acceptance that holds it has its own check and reviewer first. (A session that waits because its AI failed takes it up once that wait is over: controller.sh show.)" ;;
+    echo "The next tick wakes the session for it, if due still names it and the orders say publish yes and paused no: publish.sh takes it, its own gates holding, with no check and no reviewer. A later acceptance that holds it has its own check and reviewer first. (A session that waits because its AI failed takes it up once that wait is over: controller.sh show.)" ;;
   retry)  # (an item told, its key in due's arguments: taken out at the next tick, which then wakes the session for it again;
     # no yes asked: it only lets the session try again what the orders already allow it to)
     [ $# -eq 1 ] && [[ "$1" =~ ^[a-z][a-z-]{0,15}:[A-Za-z0-9._:+-]{1,80}$ ]] || stop "retry takes the item's key, as its DUE line's key= field gives it"
