@@ -16,9 +16,10 @@ CODEX_INPUT_BYTES=400000      # the guide and the files, together: past them the
                               # two bytes and more to one, fit; a dense table of figures may not, and the turn then ends in error, as a failure of the AI's)
 CODEX_OFF="shell_tool unified_exec apps plugins image_generation view_image multi_agent goals sleep_tool computer_use browser_use hooks tool_suggest"
 
-codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (as bash names it)
+codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (as the system names itself: bash keeps an
+  # OSTYPE that its environment holds, whatever the machine)
   local system="other"
-  case "${OSTYPE:-}" in linux*) system=linux ;; darwin*) system=darwin ;; esac
+  case "$(uname -s 2> /dev/null)" in Linux) system=linux ;; Darwin) system=darwin ;; esac
   [[ " $CODEX_PROVEN " == *" $system:$1 "* ]]
 }
 
@@ -45,13 +46,25 @@ codex_env() {
   done
 }
 
+# codex_run COMMAND…: this process becomes COMMAND, in a subshell of the caller's, with CODEX_ENV for its environment (and
+# the two names bash adds of its own, SHLVL and _).
+# The values go through a pipe, to a bash that starts with none: on the command line of « env -i » a proxy's password would
+# be shown to every account of the machine (ps) until env had handed over
+codex_run() {
+  exec env -i "$BASH" -c 'while IFS= read -r -d "" one <&4; do export "$one"; done; exec 4<&-; unset PWD; exec "$@"' codex_run "$@" \
+    4< <(printf '%s\0' "${CODEX_ENV[@]}")
+  exit 127  # (env not found, in a shell told to go on after it: nothing after this runs)
+}
+
 # codex_args CATALOG: CODEX_ARGS, what « codex » is given, its prompt on its input. The person's own config and rules are
-# not read; nothing is kept of the session; the sandbox is read-only, though no command can ask for it.
+# not read; nothing is kept of the session; the sandbox is read-only, though no command can ask for it. No folder above the
+# role's own is looked in (project_root_markers): where one is a git repository's that the person had Codex trust, a .codex/ in
+# it gave the model a server of tools (seen on 0.179.0). The config unread says so already, since it names what is trusted.
 codex_args() {
   local feature
   CODEX_ARGS=(exec --json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --sandbox read-only --no-subagents)
   for feature in $CODEX_OFF; do CODEX_ARGS+=(--disable "$feature"); done
-  CODEX_ARGS+=(-c 'web_search="disabled"' -c project_doc_max_bytes=0 -c "model_catalog_json=\"$1\"")
+  CODEX_ARGS+=(-c 'web_search="disabled"' -c project_doc_max_bytes=0 -c 'project_root_markers=[]' -c "model_catalog_json=\"$1\"")
 }
 
 # codex_input MARK FOLDER: the prompt's second half, on standard output: the guide, then every other file of FOLDER, each
@@ -121,7 +134,7 @@ codex_result() {
     END {
       bad = (failed || completed != 1 || strange)
       printf "%s\n", (bad ? (why == "" ? answer : why) : answer) > text
-      print "json=1"; print "is_error=" (bad ? "true" : "false"); print "denials=" calls + 0
+      print "json=1"; print "is_error=" (bad ? "true" : "false"); print "denials=" (calls > 999999 ? 999999 : calls + 0)
       for (i = 1; i <= calls && i <= 4; i++) print "denied=" what[i]
     }' "$1"
 }

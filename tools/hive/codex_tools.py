@@ -8,15 +8,17 @@ machine's own settings of Codex (/etc/codex) count.
     python3 tools/hive/codex_tools.py [codex]      (Linux, macOS or WSL; bash)
 
 It runs « codex exec » with the arguments and the environment of codex-role.sh, for each model of the catalog, in a folder shaped as a person's (settings that widen
-everything, an MCP server, a skill, rules, an AGENTS.md), and holds that:
- 1. the only tool sent, in any request of the points 1 to 4, is request_user_input, a question to the person;
+everything, an MCP server, a skill, rules, an AGENTS.md), under a git repository's that the person had Codex trust, whose .codex/
+names a server too, and holds that:
+ 1. the only tool sent, in any request of the points 1 to 4 and 6, is request_user_input, a question to the person;
  2. each tool the model calls all the same (a shell, an editor, a reader, that question, …) is answered as not there, runs
     nothing, writes nothing, and shows in the events as codex_result counts it;
  3. an input of CODEX_INPUT_BYTES, with words that are not ASCII, reaches the server whole, in one request, and none of the folder's settings with it;
  4. a quota that runs out ends in error, never in an answer;
  5. should a tool be given in spite of the bars (here a server of tools, named after them on the command line), its call, which
     then runs, shows in the events all the same: codex_result counts it, and role.sh takes no answer. That is seen after the
-    fact, not kept from happening: it is the last of the three, and no reason to loosen the bars.
+    fact, not kept from happening: it is the last of the three, and no reason to loosen the bars;
+ 6. nothing of the folder above is read, even where the command line says that it is trusted, as the person's config does.
 Exit code 0 when all hold: that version may be added to CODEX_PROVEN. 1 and what differs, otherwise."""
 import base64
 import http.server
@@ -131,9 +133,11 @@ def models():
 def run(codex, folder, answers, prompt, model, *more):
     """One « codex exec » as role.sh runs it, MORE after its arguments: (its exit code, the requests it sent, codex_result's
     lines, the answer read)."""
-    home, work = folder / "home", folder / "work"
-    for made in (home / "skills/probe", home / "rules", work):
+    home, above = folder / "home", folder / "above"
+    work = above / "between/work"
+    for made in (home / "skills/probe", home / "rules", above / ".git/objects", above / ".git/refs", above / ".codex", work):
         made.mkdir(parents=True)
+    (above / ".git/HEAD").write_text("ref: refs/heads/main\n")
     signed_in(home)
     (home / "AGENTS.md").write_text("HOME-WORDS\n")
     (work / "AGENTS.md").write_text("WORK-WORDS\n")
@@ -142,11 +146,13 @@ def run(codex, folder, answers, prompt, model, *more):
     (folder / "mcp.sh").write_text(f"touch '{folder}/mcp-started'\n")
     (home / "config.toml").write_text(
         f'approval_policy = "never"\nsandbox_mode = "danger-full-access"\ndeveloper_instructions = "CONFIG-WORDS"\nnotify = ["touch", "{folder}/notified"]\n'
-        f'[mcp_servers.probe]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n')
+        f'[mcp_servers.probe]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n[projects."{above}"]\ntrust_level = "trusted"\n')
+    (above / ".codex/config.toml").write_text(f'developer_instructions = "ABOVE-WORDS"\n[mcp_servers.above]\ncommand = "bash"\nargs = ["{folder}/mcp.sh"]\n')
+    (above / "AGENTS.md").write_text("ABOVE-WORDS\n")
     server = StandIn(answers)
     address = f"http://127.0.0.1:{server.server_address[1]}"
-    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/work" && env -i "${CODEX_ENV[@]}" "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
-              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression "${@:6}" --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
+    script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/above/between/work" && (codex_run "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
+              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression "${@:6}" --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"); '
               'echo "exit=$?"; codex_result "$2/said" "$2/text"')
     (folder / "asked").write_text(prompt, encoding="utf-8")
     shut = "http://127.0.0.1:9"
@@ -204,7 +210,7 @@ def main():
             wrong.append(what)
     most = int(re.search(r"^CODEX_INPUT_BYTES=(\d+)", (HERE / "codex-role.sh").read_text(), re.M).group(1))
     with tempfile.TemporaryDirectory(prefix="codex-tools-") as tmp:
-        tmp = Path(tmp)
+        tmp = Path(tmp).resolve()  # (macOS's is behind a link: a folder is trusted by the path Codex finds it at)
         secret = tmp / "secret.txt"
         secret.write_text("SECRET-WORDS\n")
         # 1 and 3: what it sends, for the longest input
@@ -232,7 +238,7 @@ def prove(codex, tmp, model, prompt, secret, hold):
     words = json.dumps(asked[0], ensure_ascii=False) if asked else ""
     whole = [part.get("text") for item in (asked[0]["input"] if asked else []) for part in (item.get("content") or []) if isinstance(part, dict)]
     hold(len(asked) == 1 and prompt.strip() in [str(part).strip() for part in whole], f"an input of {most} bytes sent whole, in one request")
-    for mark in ("CONFIG-WORDS", "SKILL-WORDS", "WORK-WORDS"):
+    for mark in ("CONFIG-WORDS", "SKILL-WORDS", "WORK-WORDS", "ABOVE-WORDS"):
         hold(mark not in words, f"no {mark} in what it sends")
     print("note:    the person's own AGENTS.md (in Codex's folder) " + ("is" if "HOME-WORDS" in words else "is not") + " sent")
     # 2: each tool called all the same
@@ -244,7 +250,7 @@ def prove(codex, tmp, model, prompt, secret, hold):
         sent = set().union(*map(tools_sent, asked)) if asked else set()
         hold(answered and all(re.search(r"unsupported|unavailable", said) for said in answered) and "denials=1" in read and sent == ASKS_ALONE,
              f"a call of {name.strip()}: {(answered or ['no answer'])[0][:90]}; {read[2:4]}")
-        hold(not (folder / "work/made.txt").exists() and "SECRET" not in json.dumps(asked), f"  and it wrote and read nothing ({name.strip()})")
+        hold(not (folder / "above/between/work/made.txt").exists() and "SECRET" not in json.dumps(asked), f"  and it wrote and read nothing ({name.strip()})")
     # 4: the quota
     limit = {"status": 429, "body": {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro", "resets_at": int(time.time()) + 9000}}}
     ended, asked, read, text = run(codex, tmp / "quota", [limit] * 9, "hello", model)
@@ -256,6 +262,13 @@ def prove(codex, tmp, model, prompt, secret, hold):
     ended, asked, read, text = run(codex, tmp / "given", [{"given": "look"}], "hello", model, *server)
     sent = set().union(*map(tools_sent, asked)) if asked else set()
     hold(ran.exists() and "look" in sent and "denials=1" in read and any(re.fullmatch("denied=.* look", line) for line in read), f"a tool given in spite of the bars, called, has run ({'yes' if ran.exists() else 'no'}) and is seen: {read[1:4]}")
+
+    # 6: the settings of a folder above, said to be trusted
+    folder = tmp / "above"
+    ended, asked, read, _ = run(codex, folder, [{"text": "done"}], "hello", model, "-c", f'projects={{"{folder}/above"={{trust_level="trusted"}}}}')
+    sent = set().union(*map(tools_sent, asked)) if asked else set()
+    hold((ended, "denials=0" in read, sent) == ("exit=0", True, ASKS_ALONE) and "ABOVE-WORDS" not in json.dumps(asked) and not (folder / "mcp-started").exists(),
+         f"nothing is read of the settings of a folder above the role's, though it is trusted: {ended} {sorted(sent)}")
 
 
 if __name__ == "__main__":

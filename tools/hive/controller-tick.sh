@@ -696,6 +696,7 @@ main() {
     case "$seen_keys" in *" $key "*) ;; *) refuse "conf" "the config lacks $key"; return 2 ;; esac
   done
   [ "$ai_kind:$session" != codex:ai ] || { refuse "conf" "ai_kind: codex runs the reviewer and the pin reader alone: it needs session=code"; return 2; }
+  case "$ai_kind:$seen_keys" in codex:*" ai "*|claude:*) ;; *) refuse "conf" "ai_kind: codex needs ai, Codex's command (unless given, the ai is claude)"; return 2 ;; esac
   [ "$mode:$session" != ai-scheduler:code ] || { refuse "conf" "session: code needs mode=os-scheduler (under ai-scheduler the AI's own scheduler starts the session)"; return 2; }
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { refuse "conf" "docker_memory: 1500m at least"; return 2; }

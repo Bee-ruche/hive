@@ -37,9 +37,9 @@ not know, one said twice, or one missing.
 | `pace_minutes` | the schedule's pace, 5 to 1440 (below) |
 | `mode` | `os-scheduler` (the OS runs the tick, a headless AI wakes on 10) or `ai-scheduler` (the AI's own scheduler runs it) |
 | `session` | optional: `ai` (unless given), the headless AI takes the session, or `code`, the hive's script does ("The session in plain code"; with `mode=os-scheduler` alone); the roles call the `ai` either way |
-| `ai_kind` | optional: `claude` (unless given), or `codex`, for the reviewer and the pin reader under Codex CLI ("The roles under Codex"; with `session=code` alone). `codex` is not offered yet: the tick refuses it |
+| `ai_kind` | optional: `claude` (unless given), or `codex`, for the reviewer and the pin reader under Codex CLI ("The roles under Codex"; with `session=code` alone, and `ai` given, Codex's command). `codex` is not offered yet: the tick refuses it |
 | `model_routine`, `model_cutter`, `model_reviewer` | optional: the models of the session and of its roles |
-| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with: they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
+| `ai` | optional: the headless AI's whole path (`controller.sh set ai=<name>` writes the path it finds; `claude` on the PATH unless given): the session and the roles run it, and nothing on a command line chooses another. It is Claude Code, whatever AI the person works with (Codex's command with `ai_kind=codex`, not offered yet, which `controller.sh set` is then to take too): they run it as `<ai> -p <prompt>` with Claude Code's flags, and `controller.sh set` refuses an AI whose `--help` does not name every flag the controller passes (`--print`, `--settings`, `--setting-sources`, `--permission-mode` and its `dontAsk`, `--strict-mcp-config`, `--tools`, `--allowedTools`, `--output-format`, `--model`; asked of its help alone: no model called), in the `os-scheduler` mode or wherever the config names one |
 | `hive_clone` | no longer read, and refused: the hive's clone is always `~/.hive/controller/hive`, the one the session's rules, its prompt, `role.sh` and `controller.sh` name (a clone elsewhere split them from the tick's); a folder there that the tick did not make is never reset (`CANNOT hive`) |
 | `tick_timeout` | the tick's time, 10 to 3600 seconds: past it the container is killed (exit 4) |
 | `private_check` | optional: the whole path of the project's private-check command |
@@ -979,10 +979,15 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
   `/etc/codex/managed_config.toml` was given to the model (0.179.0). Where the machine has a `/etc/codex`, or Codex's folder a
   `managed_config.toml`, no role runs: waited for, the person told. The same where Codex's folder has a `.env`, whose variables
   Codex takes by itself (seen on 0.179.0).
-- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key.
+- A `.codex/` folder above the role's own is read by Codex where it is in a git repository that the person had Codex trust (a
+  home kept in git, say): the servers of tools it names were given to the model, and ran when called (0.179.0). Two of the
+  flags keep it out, and either alone did: the person's config unread, which names what is trusted, and
+  `project_root_markers=[]`, with which Codex looks in no folder above the role's, a new one that this script makes.
+- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key. None
+  of their values is on a command line.
 - One tool called, or one event this script does not know, and there is no answer, whatever the role said after it. That is
-  seen after the fact, in Codex's own events: the tool has then run once. It is a last look, not a bar, and no reason to
-  loosen the two above.
+  seen after the fact, in Codex's own events: the tool may then have run, and more than once in a turn. It is a last look, not a
+  bar, and no reason to loosen the two above.
 - A turn that did not end well (a quota that ran out) is the AI's failure: `WAIT role` under the controller, as with Claude
   Code.
 - The question that shows whether the AI works (`role.sh probe`, "The session in plain code") goes the same way, behind the
@@ -993,13 +998,15 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
 
 **How the tools were read.** [`codex_tools.py`](../tools/hive/codex_tools.py) runs Codex with those very arguments against a
 server of its own on the loopback, with a made-up sign-in and settings that widen everything, and reads what Codex sends: no
-model is called. On 0.179.0 under Linux, 26 December 2026, the one tool sent is `request_user_input`, a question to the
+model is called. On 0.179.0 under Linux, 27 December 2026, the one tool sent is `request_user_input`, a question to the
 person, which `codex exec` answers as unavailable. Thirteen calls of tools it was not given (shells, editors, file
 readers, an MCP server's, a subagent) were each answered as unsupported, ran nothing and wrote nothing. A tool given on
 purpose in spite of the bars (a server of tools named after them on the command line) ran when it was called, showed in the
-events, and the answer after it would have been refused. Run the script again, on the machine that is to run the roles, and
-read what it says, before adding a version or a system to `CODEX_PROVEN`: another version is another program. For macOS, look
-first at the settings an organisation can give Codex there (its managed preferences), which were not tried.
+events, and the answer after it would have been refused. A `.codex/` folder above the role's, said on the command line to be
+trusted, was not read; without `project_root_markers=[]` the script saw it read, and refused the version. Run the script
+again, on the machine that is to run the roles, and read what it says, before adding a version or a system to `CODEX_PROVEN`:
+another version is another program. For macOS, look first at the settings an organisation can give Codex there (its managed
+preferences), which were not tried.
 
 **What stays open.** The person's own `AGENTS.md`, in Codex's folder, still enters the role's prompt: no flag keeps it out,
 and it is their own words, no stranger's. Settings that a company's ChatGPT workspace sends to Codex were not tried: they
