@@ -42757,7 +42757,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 code, said = self.role(self.pass_, more=more)
                 self.assertEqual(code, 2)
                 self.assertIn(f"Codex CLI {named}", said)
-                self.assertIn(f"To have it read: python3 {self.hive_dir.resolve()}/tools/hive/codex_tools.py, which calls no model", said)
+                self.assertIn(f'To have it read: python3 "{self.hive_dir.resolve()}/tools/hive/codex_tools.py" "codex", which calls no model', said)
                 self.assertFalse(self.asked())
         code, said = self.role(self.pass_, more={"FAKE_VERSION": "codex-cli 0.180.0", "HIVE_CONTROLLER_PROJECT": self.P})
         self.assertEqual((code, said[:19]), (11, "WAIT role reviewer:"), "the machine's doing, never the item's: waited for")
@@ -42847,7 +42847,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         folder.mkdir()
         (folder / "guide.md").write_text("the guide\n")
         (folder / "notes.txt").write_text("the notes\n")
-        put = lambda: subprocess.run(["bash", "-c", '. "$1/tools/hive/codex-role.sh"; codex_input mark "$2"', "bash", str(self.hive_dir), str(folder)], capture_output=True, text=True, timeout=30)
+        put = lambda: subprocess.run([shutil.which("bash"), "-c", '. "$1/tools/hive/codex-role.sh"; codex_input mark "$2"', "bash", str(self.hive_dir), str(folder)], capture_output=True, text=True, timeout=30)
         self.assertEqual(put().returncode, 0)
         self.assertIn("=== mark begins notes.txt (1 lines)\nthe notes\n\n=== mark ends notes.txt\n", put().stdout)
         (folder / "guide.md").chmod(0)
@@ -42913,7 +42913,7 @@ for turn in range(3):
     if item["name"] == "look" and item.get("namespace") == "mcp__given" and given:
         open(given, "w").write("called")
     if fault != "silent" and (fault, item["name"]) != ("unseen", "look"):  # (« mute »: the call shown, and nothing sent back to the model)
-        say({"type": "item.completed", "item": {"id": "t", "type": "tool_call", "tool": item["name"]}})
+        say({"type": "item.completed", "item": {"id": "t", "type": "tool_call", "tool": "other" if (fault, item["name"]) == ("misnamed", "look") else item["name"]}})
     if fault == "mute":
         say({"type": "turn.completed"})
         sys.exit(0)
@@ -42936,7 +42936,7 @@ for turn in range(3):
         cases = (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
                                ("nested", "the tools it gives its model: ['exec_command', 'request_user_input']"), ("config", "no CONFIG-WORDS in what it sends"),
                                ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("mute", "a call of shell:"), ("later", "a call of shell:"), ("quota", "a quota that runs out"),
-                               ("retry", "a quota that runs out"), ("unseen", "a tool given in spite of the bars"), ("ungiven", "a tool given in spite of the bars"))
+                               ("retry", "a quota that runs out"), ("unseen", "a tool given in spite of the bars"), ("misnamed", "a tool given in spite of the bars"), ("ungiven", "a tool given in spite of the bars"))
         with concurrent.futures.ThreadPoolExecutor(4) as pool:  # (each run a dozen programs one after the other: four at a time)
             answers = list(pool.map(proof, [fault for fault, _ in cases]))
         for (fault, differs), ran in zip(cases, answers):

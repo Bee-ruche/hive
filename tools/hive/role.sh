@@ -265,7 +265,7 @@ if [ "$kind" = codex ]; then
   codex_env
   held_group 30 env -i "${CODEX_ENV[@]}" "$ai" --version < /dev/null > "$work/version" 2> /dev/null
   version="$(head -c 200 "$work/version" | tr -d '\r' | sed -n 's/^codex-cli \([0-9A-Za-z.-]*\)$/\1/p' | head -n 1)"
-  codex_proven "$version" || ai_failed "Codex CLI ${version:-(no version said)} on this system is not one whose tools the hive has read (those read: $CODEX_PROVEN). To have it read: python3 $hive_dir/tools/hive/codex_tools.py, which calls no model; what it says goes to the hive, which adds the version (docs/controller.md, \"The roles under Codex\")"
+  codex_proven "$version" || ai_failed "Codex CLI ${version:-(no version said)} on this system is not one whose tools the hive has read (those read: $CODEX_PROVEN). To have it read: python3 \"$hive_dir/tools/hive/codex_tools.py\" \"$ai\", which calls no model; what it says goes to the hive, which adds the version (docs/controller.md, \"The roles under Codex\")"
 fi
 
 # What the role reads, made here by this script (the role has no shell, no git and no network of its own): files in

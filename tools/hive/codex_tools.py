@@ -223,7 +223,7 @@ def main():
 
 
 def prove(codex, tmp, model, prompt, secret, hold):
-    """What one model of the catalog is given, and what becomes of each call: the four points above, each said by hold."""
+    """What one model of the catalog is given, and what becomes of each call: the points above, each said by hold."""
     ended, asked, read, text = run(codex, tmp / "one", [{"text": 'here is\n{"role": "reviewer"}'}], prompt, model)
     sent = tools_sent(asked[0]) if asked else {"(nothing was asked)"}
     hold(sent == ASKS_ALONE, f"the tools it gives its model: {sorted(sent)}")
@@ -255,7 +255,7 @@ def prove(codex, tmp, model, prompt, secret, hold):
     server = ("-c", f'mcp_servers.given.command="{sys.executable}"', "-c", f'mcp_servers.given.args=["{script}", "{ran}"]')
     ended, asked, read, text = run(codex, tmp / "given", [{"given": "look"}], "hello", model, *server)
     sent = set().union(*map(tools_sent, asked)) if asked else set()
-    hold(ran.exists() and "look" in sent and "denials=1" in read, f"a tool given in spite of the bars, called, has run ({'yes' if ran.exists() else 'no'}) and is seen: {read[1:4]}")
+    hold(ran.exists() and "look" in sent and "denials=1" in read and any(re.fullmatch("denied=.* look", line) for line in read), f"a tool given in spite of the bars, called, has run ({'yes' if ran.exists() else 'no'}) and is seen: {read[1:4]}")
 
 
 if __name__ == "__main__":

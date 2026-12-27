@@ -34,7 +34,8 @@ codex_settings() {
 
 # codex_env: CODEX_ENV, all that Codex is given of the environment: where its programs, its sign-in and its network are.
 # Nothing else of the person's: no key or token, no variable that would change where it asks. (Nor CODEX_CA_CERTIFICATE, a
-# certificate for Codex alone: controller-run.sh takes the two others away from every session, on purpose)
+# certificate for Codex alone. SSL_CERT_FILE and SSL_CERT_DIR are passed in a run by hand only: controller-run.sh takes them
+# away from every session)
 codex_env() {
   local name
   CODEX_ENV=()
