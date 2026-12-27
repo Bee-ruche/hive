@@ -11,7 +11,8 @@
 # bash 3.2 and awk alone, as role.sh. tools/hive/test_hive.py (TestTheRolesUnderCodex).
 
 CODEX_PROVEN="linux:0.179.0"  # the systems and versions codex_tools.py was run on, and held: any other is waited for
-CODEX_INPUT_BYTES=400000      # the guide and the files, together: past them the role is not asked (a context of 272000 tokens, two bytes and more to one)
+CODEX_INPUT_BYTES=400000      # the guide and the files, together: past them the role is not asked. (Its context is 272000 tokens: prose and code, at
+                              # two bytes and more to one, fit; a dense table of figures may not, and the turn then ends in error, as a failure of the AI's)
 CODEX_OFF="shell_tool unified_exec apps plugins image_generation view_image multi_agent goals sleep_tool computer_use browser_use hooks tool_suggest"
 
 codex_proven() {  # codex_proven VERSION: one of CODEX_PROVEN, on this system (as bash names it)
@@ -31,11 +32,12 @@ codex_settings() {
 }
 
 # codex_env: CODEX_ENV, all that Codex is given of the environment: where its programs, its sign-in and its network are.
-# Nothing else of the person's: no key or token, no variable that would change where it asks
+# Nothing else of the person's: no key or token, no variable that would change where it asks. (What they wrote in the .env of
+# Codex's own folder, Codex reads by itself, seen on 0.179.0: theirs, as the AGENTS.md beside it)
 codex_env() {
   local name
   CODEX_ENV=()
-  for name in PATH HOME CODEX_HOME TMPDIR LANG LC_ALL SSL_CERT_FILE SSL_CERT_DIR \
+  for name in PATH HOME CODEX_HOME TMPDIR LANG LC_ALL SSL_CERT_FILE SSL_CERT_DIR CODEX_CA_CERTIFICATE \
     HTTPS_PROXY HTTP_PROXY ALL_PROXY NO_PROXY https_proxy http_proxy all_proxy no_proxy; do
     [ -z "${!name:-}" ] || CODEX_ENV+=("$name=${!name}")
   done

@@ -974,19 +974,26 @@ with its versions. So under Codex a role is given no tool at all, not even a fil
 - Neither bar holds against settings of the machine's own: a server named in `/etc/codex/config.toml` or
   `/etc/codex/managed_config.toml` was given to the model (0.179.0). Where the machine has a `/etc/codex`, or Codex's folder a
   `managed_config.toml`, no role runs: waited for, the person told.
-- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key.
-- One tool called, or one event this script does not know, and there is no answer, whatever the role said after it.
+- Codex is given its programs' path, its folder, its network's variables, and nothing else of the environment: no key. (The
+  `.env` of Codex's own folder, where the person wrote one, Codex reads by itself: seen on 0.179.0.)
+- One tool called, or one event this script does not know, and there is no answer, whatever the role said after it. That is
+  seen after the fact, in Codex's own events: the tool has then run once. It is a last look, not a bar, and no reason to
+  loosen the two above.
 - A turn that did not end well (a quota that ran out) is the AI's failure: `WAIT role` under the controller, as with Claude
   Code.
 - Only a version whose tools were read runs, on the system they were read on (`CODEX_PROVEN`): any other, a Codex that
-  updated itself above all, is waited for, and fails no item ("The session in plain code").
+  updated itself above all, is waited for, and fails no item ("The session in plain code"). The person is told which version
+  it is, and the command that reads it.
 
 **How the tools were read.** [`codex_tools.py`](../tools/hive/codex_tools.py) runs Codex with those very arguments against a
 server of its own on the loopback, with a made-up sign-in and settings that widen everything, and reads what Codex sends: no
 model is called. On 0.179.0 under Linux, 26 December 2026, the one tool sent is `request_user_input`, a question to the
 person, which `codex exec` answers as unavailable. Thirteen calls of tools it was not given (shells, editors, file
-readers, an MCP server's, a subagent) were each answered as unsupported, ran nothing and wrote nothing. Run it again, on
-the machine that is to run the roles, and read what it says, before adding a version or a system to `CODEX_PROVEN`.
+readers, an MCP server's, a subagent) were each answered as unsupported, ran nothing and wrote nothing. A tool given on
+purpose in spite of the bars (a server of tools named after them on the command line) ran when it was called, showed in the
+events, and the answer after it would have been refused. Run the script again, on the machine that is to run the roles, and
+read what it says, before adding a version or a system to `CODEX_PROVEN`: another version is another program. For macOS, look
+first at the settings an organisation can give Codex there (its managed preferences), which were not tried.
 
 **What stays open.** The person's own `AGENTS.md`, in Codex's folder, still enters the role's prompt: no flag keeps it out,
 and it is their own words, no stranger's. Settings that a company's ChatGPT workspace sends to Codex were not tried: they

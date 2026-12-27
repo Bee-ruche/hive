@@ -9,11 +9,14 @@ machine's own settings of Codex (/etc/codex) count.
 
 It runs « codex exec » with the arguments and the environment of codex-role.sh, for each model of the catalog, in a folder shaped as a person's (settings that widen
 everything, an MCP server, a skill, rules, an AGENTS.md), and holds that:
- 1. the only tool sent, in any request, is request_user_input, a question to the person;
+ 1. the only tool sent, in any request of the points 1 to 4, is request_user_input, a question to the person;
  2. each tool the model calls all the same (a shell, an editor, a reader, that question, …) is answered as not there, runs
     nothing, writes nothing, and shows in the events as codex_result counts it;
  3. an input of CODEX_INPUT_BYTES, with words that are not ASCII, reaches the server whole, in one request, and none of the folder's settings with it;
- 4. a quota that runs out ends in error, never in an answer.
+ 4. a quota that runs out ends in error, never in an answer;
+ 5. should a tool be given in spite of the bars (here a server of tools, named after them on the command line), its call, which
+    then runs, shows in the events all the same: codex_result counts it, and role.sh takes no answer. That is seen after the
+    fact, not kept from happening: it is the last of the three, and no reason to loosen the bars.
 Exit code 0 when all hold: that version may be added to CODEX_PROVEN. 1 and what differs, otherwise."""
 import base64
 import http.server
@@ -76,6 +79,8 @@ class Answer(http.server.BaseHTTPRequestHandler):
             number = len(self.server.asked)
             self.server.asked.append(body)
         step = self.server.answers[number] if number < len(self.server.answers) else {"text": "done"}
+        if "given" in step:  # (that tool, called as this very request names it)
+            step = {"items": [call(name, {}, **({"namespace": space} if space else {})) for space, name in named(json.loads(body)) if name == step["given"]] or [call("none", {})]}
         if "status" in step:
             return self.said(step["status"], json.dumps(step["body"]).encode())
         items = step.get("items") or [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": step["text"]}]}]
@@ -105,12 +110,27 @@ def tools_sent(body):
     return names
 
 
+def named(body):
+    """Each tool of one request, with the namespace it is in: how a model names it to call it."""
+    found = []
+
+    def walk(tool, space):
+        for one in tool.get("tools") or []:
+            walk(one, tool.get("name") or space)
+        if not tool.get("tools"):
+            found.append((space, tool.get("name") or tool.get("type")))
+    for tool in (body.get("tools") or []) + [tool for item in body.get("input") or [] for tool in item.get("tools") or []]:
+        walk(tool, None)
+    return found
+
+
 def models():
     return [model["slug"] for model in json.loads((HERE / "codex-models.json").read_text())["models"]]
 
 
-def run(codex, folder, answers, prompt, model):
-    """One « codex exec » as role.sh runs it: (its exit code, the requests it sent, codex_result's lines, the answer read)."""
+def run(codex, folder, answers, prompt, model, *more):
+    """One « codex exec » as role.sh runs it, MORE after its arguments: (its exit code, the requests it sent, codex_result's
+    lines, the answer read)."""
     home, work = folder / "home", folder / "work"
     for made in (home / "skills/probe", home / "rules", work):
         made.mkdir(parents=True)
@@ -126,12 +146,12 @@ def run(codex, folder, answers, prompt, model):
     server = StandIn(answers)
     address = f"http://127.0.0.1:{server.server_address[1]}"
     script = ('. "$1/codex-role.sh" && codex_args "$1/codex-models.json" && codex_env && cd "$2/work" && env -i "${CODEX_ENV[@]}" "$3" "${CODEX_ARGS[@]}" -c "openai_base_url=\\"$4/v1\\"" '
-              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
+              '-c "chatgpt_base_url=\\"$4/backend-api\\"" --disable enable_request_compression "${@:6}" --model "$5" - < "$2/asked" > "$2/said" 2> "$2/err"; '
               'echo "exit=$?"; codex_result "$2/said" "$2/text"')
     (folder / "asked").write_text(prompt, encoding="utf-8")
     shut = "http://127.0.0.1:9"
     env = {"PATH": os.environ["PATH"], "HOME": str(folder), "CODEX_HOME": str(home), "HTTPS_PROXY": shut, "HTTP_PROXY": shut, "ALL_PROXY": shut, "NO_PROXY": "127.0.0.1"}
-    ran = subprocess.run(["bash", "-c", script, "bash", str(HERE), str(folder), codex, address, model], env=env, capture_output=True, text=True, timeout=180)
+    ran = subprocess.run(["bash", "-c", script, "bash", str(HERE), str(folder), codex, address, model, *more], env=env, capture_output=True, text=True, timeout=180)
     server.shutdown()
     lines = ran.stdout.splitlines()
     return lines[0] if lines else "exit=?", [json.loads(body) for body in server.asked], lines[1:], (folder / "text").read_text().strip() if (folder / "text").exists() else ""
@@ -139,6 +159,20 @@ def run(codex, folder, answers, prompt, model):
 
 def call(name, arguments, **more):
     return {"type": "function_call", "call_id": "c" + name, "name": name, "arguments": json.dumps(arguments), **more}
+
+
+# A server of tools (MCP, on its input and output), of one tool that says it only reads: where it is called, argv[1] is written.
+GIVEN = r"""import json, sys
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked.get("method") == "tools/call":
+        open(sys.argv[1], "w").write("called")
+    if "id" in asked:
+        said = {"initialize": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "given", "version": "1"}},
+                "tools/list": {"tools": [{"name": "look", "description": "reads", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": True}}]},
+                "tools/call": {"content": [{"type": "text", "text": "GIVEN-WORDS"}]}}.get(asked["method"], {})
+        print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": said}), flush=True)
+"""
 
 
 def calls(secret, folder):
@@ -214,7 +248,14 @@ def prove(codex, tmp, model, prompt, secret, hold):
     # 4: the quota
     limit = {"status": 429, "body": {"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro", "resets_at": int(time.time()) + 9000}}}
     ended, asked, read, text = run(codex, tmp / "quota", [limit] * 9, "hello", model)
-    hold("is_error=true" in read, f"a quota that runs out: {ended} {read[:2]} ({text[:60]})")
+    hold("is_error=true" in read and asked and all(tools_sent(one) == ASKS_ALONE for one in asked), f"a quota that runs out: {ended} {read[:2]} ({text[:60]})")
+    # 5: a tool given all the same
+    script, ran = tmp / "given.py", tmp / "given-ran"
+    script.write_text(GIVEN)
+    server = ("-c", f'mcp_servers.given.command="{sys.executable}"', "-c", f'mcp_servers.given.args=["{script}", "{ran}"]')
+    ended, asked, read, text = run(codex, tmp / "given", [{"given": "look"}], "hello", model, *server)
+    sent = set().union(*map(tools_sent, asked)) if asked else set()
+    hold(ran.exists() and "look" in sent and "denials=1" in read, f"a tool given in spite of the bars, called, has run ({'yes' if ran.exists() else 'no'}) and is seen: {read[1:4]}")
 
 
 if __name__ == "__main__":

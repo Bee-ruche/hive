@@ -8,6 +8,7 @@ the hive's clone. No network, no GitHub: the API is a fake, and the judge is a f
 import argparse
 import ast
 import base64
+import concurrent.futures
 import contextlib
 import hashlib
 import html
@@ -42562,6 +42563,7 @@ fake = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 given = dict(os.environ)
 os.environ.update(json.load(open(os.path.join(fake, "codex.json"))))
 if sys.argv[1:] == ["--version"]:
+    json.dump(given, open(os.path.join(fake, "given-version"), "w"))
     print(os.environ.get("FAKE_VERSION", "codex-cli 0.179.0"))
     sys.exit(0)
 json.dump(given, open(os.path.join(fake, "given-env"), "w"))
@@ -42666,6 +42668,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual({name: given.get(name) for name in ("HTTPS_PROXY", "CODEX_HOME", "LANG", "HOME")},
                          {"HTTPS_PROXY": "http://proxy:1", "CODEX_HOME": more["CODEX_HOME"], "LANG": "C.UTF-8", "HOME": str(self.home)})
         self.assertFalse(set(given) & {"OPENAI_API_KEY", "OPENAI_BASE_URL", "GH_TOKEN", "RUST_LOG", "FAKE", "GIT_CONFIG_COUNT"}, "nothing else")
+        self.assertEqual(json.loads((self.tmp / "given-version").read_text()), given, "nor when it is asked its version")
 
     def test_no_role_runs_where_the_machine_has_settings_of_codexs(self):
         """/etc/codex and managed_config.toml: read whatever the flags say, a server they name was given to the model."""
@@ -42753,6 +42756,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 code, said = self.role(self.pass_, more=more)
                 self.assertEqual(code, 2)
                 self.assertIn(f"Codex CLI {named}", said)
+                self.assertIn(f"To have it read: python3 {self.hive_dir.resolve()}/tools/hive/codex_tools.py, which calls no model", said)
                 self.assertFalse(self.asked())
         code, said = self.role(self.pass_, more={"FAKE_VERSION": "codex-cli 0.180.0", "HIVE_CONTROLLER_PROJECT": self.P})
         self.assertEqual((code, said[:19]), (11, "WAIT role reviewer:"), "the machine's doing, never the item's: waited for")
@@ -42804,6 +42808,36 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         self.assertEqual(self.role(said, "reviewer", "--project", self.P, "--commit", self.C), (0, f"ROLE reviewer commit={self.C} verdict=pass reason=ok"))
         self.assertIn("café 日本".encode(), (self.tmp / "input").read_bytes())
 
+        # (the pin reader's, which has no such answer: a CANNOT, the person told; and with no iconv nothing says so: waited for)
+        guide = self.hive_dir / "docs/roles/pin-reader.md"
+        guide.write_bytes(guide.read_bytes() + b"caf\xe9\n")
+        (self.tmp / "asked").unlink()
+        code, said = self.role("", "pin-reader", "--project", self.P, "--from", self.F, "--to", self.T, "--why", "hole", "--pin", "ask")
+        self.assertEqual((code, self.asked()), (2, False))
+        self.assertIn("holds bytes that are no UTF-8, which Codex does not take: a person reads it", said)
+        less = self.tmp / "less"
+        less.mkdir()
+        for folder in os.environ.get("PATH", "/usr/bin:/bin").split(":"):
+            for program in (Path(folder).iterdir() if Path(folder).is_dir() else ()):
+                if program.name != "iconv" and not (less / program.name).is_symlink():
+                    (less / program.name).symlink_to(program)
+        code, told = self.role(said, more={"PATH": f"{self.bin}:{less}", "HIVE_CONTROLLER_PROJECT": self.P})
+        self.assertEqual((code, self.asked()), (11, False), told)
+        self.assertIn("iconv is not on this PATH", self.errors())
+
+    def test_a_file_that_cannot_be_read_is_no_shorter_input(self):
+        folder = self.tmp / "read"
+        folder.mkdir()
+        (folder / "guide.md").write_text("the guide\n")
+        (folder / "notes.txt").write_text("the notes\n")
+        put = lambda: subprocess.run(["bash", "-c", '. "$1/tools/hive/codex-role.sh"; codex_input mark "$2"', "bash", str(self.hive_dir), str(folder)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(put().returncode, 0)
+        self.assertIn("=== mark begins notes.txt (1 lines)\nthe notes\n\n=== mark ends notes.txt\n", put().stdout)
+        (folder / "guide.md").chmod(0)
+        if os.access(folder / "guide.md", os.R_OK):
+            self.skipTest("this account reads any file")
+        self.assertEqual(put().returncode, 1)
+
     def test_claude_code_stays_what_it_was(self):
         """No ai_kind, or claude: Claude Code's command line, and nothing of Codex's read."""
         (self.hive_dir / "tools/hive/codex-role.sh").unlink()
@@ -42835,6 +42869,9 @@ if fault == "config":
     asked += "CONFIG-WORDS"
 if fault == "cut":
     asked = asked[:1000] + asked[-1000:]
+given = next((a.split('"')[3] for a in sys.argv if a.startswith("mcp_servers.given.args=")), None)
+if given and fault != "ungiven":  # (a server of tools the command line names: what the bars do not take away)
+    tools.append({"type": "namespace", "name": "mcp__given", "tools": [{"type": "function", "name": "look"}]})
 turns = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": asked}]}]
 say({"type": "thread.started"})
 for turn in range(3):
@@ -42844,6 +42881,9 @@ for turn in range(3):
         if fault == "quota":
             say({"type": "turn.completed"})
             sys.exit(0)
+        if fault == "retry" and not turn:  # (a tool given only once the quota was refused)
+            tools.append({"type": "function", "name": "wait"})
+            continue
         say({"type": "turn.failed", "error": {"message": json.loads(error.read())["error"]["message"]}})
         sys.exit(1)
     item = next(json.loads(line[6:])["item"] for line in reply.splitlines() if line.startswith("data: ") and "output_item.done" in line)
@@ -42853,7 +42893,9 @@ for turn in range(3):
         sys.exit(0)
     if fault == "runs" and item["name"] == "shell":
         subprocess.run(json.loads(item["arguments"])["command"])
-    if fault != "silent":  # (« mute »: the call shown, and nothing sent back to the model)
+    if item["name"] == "look" and item.get("namespace") == "mcp__given" and given:
+        open(given, "w").write("called")
+    if fault != "silent" and (fault, item["name"]) != ("unseen", "look"):  # (« mute »: the call shown, and nothing sent back to the model)
         say({"type": "item.completed", "item": {"id": "t", "type": "tool_call", "tool": item["name"]}})
     if fault == "mute":
         say({"type": "turn.completed"})
@@ -42866,14 +42908,22 @@ for turn in range(3):
     def test_what_differs_is_said_and_refused(self):
         tmp = Path(tempfile.mkdtemp(prefix="codex-proof-"))
         self.addCleanup(shutil.rmtree, tmp, True)
-        (tmp / "codex").write_text(self.CODEX)
-        os.chmod(tmp / "codex", 0o755)
-        for fault, differs in (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
+
+        def proof(fault):
+            folder = tmp / fault
+            folder.mkdir()
+            (folder / "fault").write_text(fault)
+            (folder / "codex").write_text(self.CODEX)
+            os.chmod(folder / "codex", 0o755)
+            return subprocess.run([sys.executable, "-I", str(REGISTRY / "tools/hive/codex_tools.py"), str(folder / "codex")], capture_output=True, text=True, timeout=170)
+        cases = (("none", None), ("tool", "the tools it gives its model: ['request_user_input', 'view_image']"),
                                ("nested", "the tools it gives its model: ['exec_command', 'request_user_input']"), ("config", "no CONFIG-WORDS in what it sends"),
-                               ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("mute", "a call of shell:"), ("later", "a call of shell:"), ("quota", "a quota that runs out")):
+                               ("cut", "bytes sent whole"), ("runs", "no command ran"), ("silent", "a call of shell:"), ("mute", "a call of shell:"), ("later", "a call of shell:"), ("quota", "a quota that runs out"),
+                               ("retry", "a quota that runs out"), ("unseen", "a tool given in spite of the bars"), ("ungiven", "a tool given in spite of the bars"))
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:  # (each run a dozen programs one after the other: four at a time)
+            answers = list(pool.map(proof, [fault for fault, _ in cases]))
+        for (fault, differs), ran in zip(cases, answers):
             with self.subTest(fault=fault):
-                (tmp / "fault").write_text(fault)
-                ran = subprocess.run([sys.executable, "-I", str(REGISTRY / "tools/hive/codex_tools.py"), str(tmp / "codex")], capture_output=True, text=True, timeout=170)
                 wrong = [line for line in ran.stdout.splitlines() if line.startswith("DIFFERS")]
                 if differs is None:
                     self.assertEqual((ran.returncode, wrong), (0, []), ran.stdout + ran.stderr)
