@@ -518,8 +518,9 @@ container takes 2 CPUs and 2 GB unless `--cpus` and `--memory` say otherwise. Yo
 ### Run as the controller's role
 
 When the project's controller runs you (`tools/hive/role.sh cutter`, `docs/controller.md`, "The roles"), your input
-names a sheet, `docs/roles/cutter.md`, and the sheet wins over this guide. You have your file reader alone: you run no
-command of this guide, `cutter.sh` and git among them, and you write no file. `cutter.sh read` ran before you, and your
+names a sheet, `docs/roles/cutter.md`, and the sheet wins over this guide. You have your file reader alone, or no tool
+at all where your input gives you its files itself: you run no command of this guide, `cutter.sh` and git among them, and
+you write no file. `cutter.sh read` ran before you, and your
 input names its files, by their whole paths; what "The run" and "Writing tasks" read with git is among them, as the
 published branch holds it: `charter.md`, `backlog.jsonl`, `project.json` (a file absent there is absent on that branch)
 and `probes.txt`. Your cut is your answer, in the form the sheet gives, its last line that form's too: `role.sh` writes
