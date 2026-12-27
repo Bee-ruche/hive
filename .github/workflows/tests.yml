@@ -397,15 +397,28 @@ jobs:
   # scripts run under MSYS2's bash, the runtime Git Bash is made of, with MSYS2's own Python to drive them (a Windows
   # Python cannot: no terminal of its own, Windows paths on PATH, CR LF in what its stand-ins write).
   machines:
-    name: The person's machine (${{ matrix.os }})
+    name: The person's machine (${{ matrix.os }}${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             shell: bash
+            part: ""
+            classes: >-
+              TestTheControllerRun TestTheLaunch TestTheRoles TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable
+              TestTheBound TestTheRolesUnderCodex TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
+          # (Windows starts programs much more slowly: 90 minutes for them all in one job, so that two jobs share the same classes)
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+            part: ", part 1"
+            classes: TestTheControllerRun TestTheLaunch TestTheRoles
+          - os: windows-latest
+            shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
+            part: ", part 2"
+            classes: >-
+              TestTheControllerTick TestTheControllerStep TestTheControllerTool TestTheControllerTable TestTheBound TestTheRolesUnderCodex
+              TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestThePreflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
@@ -425,12 +438,12 @@ jobs:
           persist-credentials: false
       - name: MSYS2's own python, git and jq (Windows)
         if: runner.os == 'Windows'
-        run: pacman -S --noconfirm --needed python git jq diffutils  # (diffutils: cmp, which Git Bash has and MSYS2's base not)
+        run: pacman -S --noconfirm --needed python git jq diffutils iconv  # (diffutils: cmp; iconv: both are in Git Bash, not in MSYS2's base)
       - name: What this machine runs the scripts with
         run: |
           echo "bash: $BASH ($BASH_VERSION), OSTYPE $OSTYPE"
-          for tool in python3 git jq timeout sed awk find taskkill; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
+          for tool in python3 git jq timeout sed awk find iconv taskkill; do printf '%s: %s\n' "$tool" "$(command -v "$tool" || echo none)"; done
       - name: The controller, its tool, its roles, publish, revert, the cutter and due's tick on the host
-        run: >-
-          python3 tools/hive/test_hive.py TestTheControllerTick TestTheControllerRun TestTheControllerStep TestTheControllerTool TestTheControllerTable
-          TestTheBound TestTheRoles TestTheRolesUnderCodex TestThePublishStep TestTheRevert TestTheCutterSteps TestTheTickAsksWithGh TestTheSettings TestTheLaunch TestThePreflight
+        env:
+          CLASSES: ${{ matrix.classes }}
+        run: python3 tools/hive/test_hive.py $CLASSES
