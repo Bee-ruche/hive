@@ -41939,7 +41939,7 @@ print("{}")
                "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "8", "HIVE_TICK_TOUCH_SECONDS": "1"}
         script = str(self.SCRIPT)
         ticking = subprocess.Popen([shutil.which("bash"), script, self.P, "--digest", self.digest()], env=env,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
             for _ in range(300):
                 if (busy / "owner").exists():
@@ -41955,19 +41955,9 @@ print("{}")
         self.assertNotIn("WAIT busy", out, err)
         self.assertFalse(busy.exists(), "let go")
 
-        def alive():
-            if not Path("/proc").is_dir():  # (macOS: ps says the same)
-                listed = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
-                return [line.split()[0] for line in listed if script in line]
-            found = []
-            for proc in Path("/proc").iterdir():
-                try:
-                    if proc.name.isdigit() and script in (proc / "cmdline").read_bytes().decode(errors="replace"):
-                        found.append(proc.name)
-                except OSError:
-                    pass
-            return found
-        self.assertEqual(alive(), [], "no toucher outlives its tick")
+        # (its own process group, not the machine's processes by their script's name: another test's tick may run beside it)
+        with self.assertRaises(ProcessLookupError, msg="no toucher outlives its tick"):
+            os.killpg(ticking.pid, 0)
 
     def test_two_ticks_on_one_dead_mark_one_alone_takes_it(self):
         # (two ticks at once on a dead tick's mark and a take-over's lock killed half-way: each may move the lock aside, one
@@ -51521,7 +51511,8 @@ sys.exit(4)
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
 # of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds measured in a test
 # container at bdc526c, the whole file in one process on 4 CPUs, as its own runner prints them at the end of a run; a
-# class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole.
+# class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
+# the same tests run in n processes side by side (side_by_side), for each test keeps to folders and processes of its own.
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
     "TestAForkThatCopiedTheProjectsBranches": 2, "TestAProbesAnswerIsNoRuling": 3, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 2, "TestApply": 33,
     "TestByInvitation": 1, "TestCuts": 28, "TestDealing": 155, "TestDuties": 11, "TestFirstReview": 20, "TestGivingADealBack": 4,
@@ -52044,9 +52035,99 @@ def shards(count):
     return [sorted(names) for _, _, names in sorted(loads, key=lambda load: load[1])]
 
 
+def side_by_side(classes, jobs, seconds=None, methods=None):
+    """The tests of these classes in parts to run at once, `jobs` at a time (HIVE_TEST_JOBS): [[test names]], the heaviest
+    first. A class is a part, and one that counts more than a third of one job's share of the time is cut into as many
+    parts as that takes, its tests dealt to them in turn (each part makes the class's own set-up anew)."""
+    seconds = SHARD_SECONDS if seconds is None else seconds
+    methods = methods or (lambda name: unittest.defaultTestLoader.getTestCaseNames(getattr(sys.modules[__name__], name)))
+    weigh = lambda name: seconds.get(name, SHARD_UNKNOWN)  # noqa: E731
+    most, parts = max(sum(map(weigh, classes)) / jobs / 3, 1), []
+    for name in classes:
+        tests = [f"{name}.{method}" for method in methods(name)]
+        count = min(max(1, -(-weigh(name) // most)), len(tests))
+        parts += [(weigh(name) / count, tests[index::int(count)]) for index in range(int(count))]
+    return [tests for _, tests in sorted(parts, key=lambda part: (-part[0], part[1]))]
+
+
+def in_short(tests):
+    """A part's tests as its process is given them: the class's name alone where the part holds all of it."""
+    name = tests[0].partition(".")[0]
+    whole = getattr(sys.modules[__name__], name, None)
+    return [name] if whole and sorted(tests) == sorted(f"{name}.{method}" for method in unittest.defaultTestLoader.getTestCaseNames(whole)) else tests
+
+
+def run_side_by_side(classes, jobs, command=None, parts=None, out=None):
+    """Runs these classes' tests in processes of this same file, `jobs` at a time, each part's words printed whole once it
+    ends, and the seconds of each class added up. 0 only when every part passed and ran as many tests as it was given:
+    a part that ran fewer is a failure, whatever it ended with."""
+    out, command = out or sys.stderr, command or [sys.executable, os.path.abspath(__file__)]
+    waiting, going, spent, bad, ran = list(parts or side_by_side(classes, jobs)), [], {}, [], 0
+    asked, count, began = sum(map(len, waiting)), len(waiting), time.perf_counter()
+    environment = {key: value for key, value in os.environ.items() if key not in ("HIVE_TEST_JOBS", "HIVE_TEST_SHARD")}
+    while waiting or going:
+        while waiting and len(going) < jobs:
+            said = tempfile.TemporaryFile()
+            going.append((waiting[0], said, subprocess.Popen([*command, *in_short(waiting.pop(0))], env=environment, stdin=subprocess.DEVNULL, stdout=said, stderr=said)))
+        ended = [part for part in going if part[2].poll() is not None]
+        if not ended:
+            time.sleep(0.2)
+        for tests, said, child in ended:
+            going.remove((tests, said, child))
+            said.seek(0)
+            text = said.read().decode("utf-8", "replace")
+            said.close()
+            found = re.findall(r"(?m)^Ran ([0-9]+) tests? in ", text)
+            ran += int(found[-1]) if found else 0
+            for name, seconds in re.findall(r'(?m)^    "(\w+)": [0-9]+,  # ([0-9.]+)$', text):
+                spent[name] = spent.get(name, 0) + float(seconds)
+            if child.returncode != 0 or not found or int(found[-1]) != len(tests):
+                bad.append(f"{tests[0]} and {len(tests) - 1} more (code {child.returncode}, {found[-1] if found else 'no'} test(s) run of {len(tests)})")
+            out.write(text)
+            out.flush()
+    out.write(f"side by side: {ran} test(s) run of {asked}, in {count} part(s), {jobs} at a time, {time.perf_counter() - began:.0f} seconds\n"
+              "seconds per class, the slowest first (SHARD_SECONDS):\n")
+    for name, seconds in sorted(spent.items(), key=lambda item: (-item[1], item[0])):
+        out.write(f'    "{name}": {round(seconds)},  # {seconds:.1f}\n')
+    for line in bad:
+        out.write(f"FAILED: {line}\n")
+    out.flush()
+    return 1 if bad or ran != asked else 0
+
+
 class TestTheShards(unittest.TestCase):
     """The CI's shards of this suite hold every class once, whatever their count, and the measured list names classes
     that exist (a class renamed is measured again, not left out)."""
+
+    def test_side_by_side_every_test_runs_once_and_a_part_that_fails_or_runs_fewer_fails_them_all(self):
+        """HIVE_TEST_JOBS=n: the same tests, each in one part, the heavy classes cut; and the end says 0 only when each
+        part ended with 0 and ran what it was given."""
+        everything = sorted(f"{name}.{method}" for name in test_classes()
+                            for method in unittest.defaultTestLoader.getTestCaseNames(getattr(sys.modules[__name__], name)))
+        for jobs in (1, 3, 4, 7):
+            for classes in (test_classes(), shards(4)[0]):
+                parts = side_by_side(classes, jobs)
+                self.assertEqual(sorted(test for part in parts for test in part), [test for test in everything if test.split(".")[0] in classes], f"{jobs} jobs")
+                self.assertNotIn([], parts)
+        cut = side_by_side(["TestA", "TestB"], 2, {"TestA": 90, "TestB": 1}, lambda name: [f"test_{index}" for index in range(12 if name == "TestA" else 2)])
+        self.assertEqual([len(part) for part in cut], [2] * 7, cut)
+        whole = [f"TestTheShards.{method}" for method in unittest.defaultTestLoader.getTestCaseNames(TestTheShards)]
+        self.assertEqual((in_short(whole), in_short(whole[1:]), in_short(["TestA.x"])), (["TestTheShards"], whole[1:], ["TestA.x"]))
+        said = io.StringIO()
+
+        def end(code, *parts):
+            """run_side_by_side over a stand-in of this file: it runs as many tests as its last argument's number says."""
+            stand_in = "import sys\nran, code = sys.argv[-1].split('.')[1].split('_')\nprint(f'Ran {ran} tests in 0.1s')\nprint('    \"TestA\": 2,  # 1.5')\nsys.exit(int(code))"
+            said.seek(0)
+            said.truncate()
+            self.assertEqual(run_side_by_side([], 2, [sys.executable, "-c", stand_in], list(parts), said), code, said.getvalue())
+        end(0, ["TestA.x", "TestA.2_0"], ["TestA.1_0"], ["TestB.1_0"])
+        self.assertIn("side by side: 4 test(s) run of 4, in 3 part(s), 2 at a time", said.getvalue())
+        self.assertIn('"TestA": 4,  # 4.5', said.getvalue(), "each class's seconds, added up")
+        end(1, ["TestA.1_0"], ["TestA.1_1"])
+        self.assertIn("FAILED: TestA.1_1 and 0 more (code 1, 1 test(s) run of 1)", said.getvalue())
+        end(1, ["TestA.x", "TestA.y", "TestA.2_0"])
+        self.assertIn("FAILED: TestA.x and 2 more (code 0, 2 test(s) run of 3)", said.getvalue())
 
     def test_every_class_in_exactly_one_shard(self):
         every = test_classes()
@@ -52122,7 +52203,10 @@ class TimedRunner(unittest.TextTestRunner):
 
 
 if __name__ == "__main__":
-    shard = os.environ.get("HIVE_TEST_SHARD")
+    shard, at_once = os.environ.get("HIVE_TEST_SHARD"), os.environ.get("HIVE_TEST_JOBS")
+    if at_once:  # (HIVE_TEST_JOBS=n: the shard's classes, or those named, or all, in n processes side by side)
+        if not re.fullmatch(r"[1-9][0-9]?", at_once) or any(name not in test_classes() for name in sys.argv[1:]) or (shard and sys.argv[1:]):
+            sys.exit("HIVE_TEST_JOBS: how many at once, from 1 to 99, with no argument but this file's classes, and none with HIVE_TEST_SHARD")
     if shard:
         match = re.fullmatch(r"([1-9][0-9]?)/([1-9][0-9]?)", shard)
         if not match or int(match.group(1)) > int(match.group(2)):
@@ -52131,6 +52215,10 @@ if __name__ == "__main__":
         if not names:  # (unittest.main given no name would run every class)
             sys.exit(f"shard {shard}: no class")
         print(f"shard {shard}: {len(names)} class(es): {' '.join(names)}", flush=True)
+        if at_once:
+            sys.exit(run_side_by_side(names, int(at_once)))
         unittest.main(argv=[sys.argv[0], *names], testRunner=TimedRunner)
+    elif at_once:
+        sys.exit(run_side_by_side(sys.argv[1:] or test_classes(), int(at_once)))
     else:
         unittest.main(testRunner=TimedRunner)
