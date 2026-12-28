@@ -17491,6 +17491,10 @@ def asked(ask, task):
 
 
 FAKE_TASKS = 10  # the most open tasks measure --fakes makes fake candidates for, the first by id
+# Past this, no other task's fakes are begun: a relay judge measures the tip's program again at each judgement (six minutes
+# on squeezeBee, whose twenty fakes would take two hours), and the person waits for the launch's rehearsal
+FAKE_SECONDS = 3600
+fakes_clock = time.monotonic
 # The most mutants judged for a task, the next only when the one before would be accepted: such a change often touches
 # nothing a judge can see (four of the five first ones of a trial on the hive's own projects, 28 December 2026: a guard no
 # input tells apart, a default never read), and one refused elsewhere in the same function by what the judge ran shows that
@@ -17620,8 +17624,9 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
     judged, and WRONG is said once none of them is refused by what the judge ran (`seen`); where one is, those before it
     are a NOTE, to be read: the judge runs that function, and may still miss them. A fake two tasks share (the same file,
     the same change, and all a judge is given of a task the same: its files and options) is judged once, its figures held
-    to each one's goal; a judgement that failed is made again. True when a fake is WRONG."""
-    wrong, answers = False, {}
+    to each one's goal; a judgement that failed is made again. Past FAKE_SECONDS no other task's are begun, a NOTE. True
+    when a fake is WRONG."""
+    wrong, answers, begun = False, {}, fakes_clock()
 
     def ask_once(task, path, content):
         same = (path, content, json.dumps([task.get("files"), task.get("options")], sort_keys=True))
@@ -17632,7 +17637,11 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
             answers[same] = answer
         return answers[same]
 
-    for task in tasks:
+    for done, task in enumerate(tasks):
+        if done and fakes_clock() - begun > FAKE_SECONDS:
+            out.say("NOTE", "fakes", f"{done} task(s) trialled in {FAKE_SECONDS // 60} minutes, the time given to fakes: {len(tasks) - done} other(s) "
+                                     f"not trialled that way, {task['id']} to {tasks[-1]['id']}")
+            break
         fakes, notes = fake_candidates(repo, tip, task)
         for note in notes:
             out.say("NOTE", f"fake-{task['id']}", f"{note}: not trialled that way")
@@ -17873,6 +17882,8 @@ def cmd_measure(args):
     first, the one step with the network. Exit code 1 when a judgement failed or a phase passed its bound; 2 when it
     cannot start (another system than Linux, no Docker, a judge that mounts (JUDGE_MOUNTS) and a trial mount that
     fails (mount_trial), settings that do not load, the image not made)."""
+    if hasattr(sys.stdout, "reconfigure"):  # (each line as it comes, in a file too: a measure stopped at its bound has said what it judged)
+        sys.stdout.reconfigure(line_buffering=True)
     if not sys.platform.startswith("linux"):
         raise HiveError(ONLY_ON_LINUX_DOCTOR.replace("the doctor", "measure"))
     if not 1 <= args.times <= MEASURE_TIMES_MOST:

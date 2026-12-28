@@ -648,10 +648,11 @@ clone:
   for what it ran (a change that no longer builds shows nothing): three judgements at most.
 
 A fake that several tasks share (the same change of the same file, the tasks' files and options the same) is judged
-once, and held to each task's goal. A path that meets a link in the tip's tree is not written. No fake is judged when
-the judge failed on the tip. The fakes stand for a careless candidate (an empty file, a change that does nothing
-right); they do not stand for a gain earned on cases the task is not about, which only a goal on the task's own cases
-refuses ([practices.md](practices.md), P27).
+once, and held to each task's goal. After an hour of them no other task's fakes are begun, and a `NOTE` names the tasks
+left (a relay judge may take minutes for each). A path that meets a link in the tip's tree is not written. No fake is
+judged when the judge failed on the tip. The fakes stand for a careless candidate (an empty file, a change that does
+nothing right); they do not stand for a gain earned on cases the task is not about, which only a goal on the task's own
+cases refuses ([practices.md](practices.md), P27).
 
 The verdicts:
 - `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,

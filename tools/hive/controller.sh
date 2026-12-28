@@ -127,7 +127,7 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
     printf '%s' "${said##*digest }"
     return 0
   fi
-  printf '%s\n' "$said" | head -n 3 >&2
+  printf '%s\n' "$said" | tail -n 3 >&2  # (its CANNOT line is the last)
   return 2
 }
 

@@ -24043,7 +24043,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         self.assertIn("A floor is a choice, not a guard", opening)
         self.assertIn("- `cutter.floors` gives each case's gain a floor above what the case gains without its subject", opening)
         self.assertIn("Fakes catch a careless\nworker, not a gain earned elsewhere", read("docs/architect.md"))
-        self.assertIn("they do not stand for a gain\nearned on cases the task is not about", read("docs/hosting.md"))
+        self.assertIn("they do not stand for a gain earned on cases the task is not about", " ".join(read("docs/hosting.md").split()))
         self.assertIn("\"Held-out cases\"", read("docs/relay-judge.md"))
         for path in (".claude/skills/bee-architect/SKILL.md", "docs/practices.md", "docs/cutter.md", "docs/hosting.md"):
             self.assertIn("goals-cases", read(path), path)
@@ -29094,6 +29094,23 @@ class TestTheMeasure(Base):
         self.assertIn("WRONG fake-toy-0100-mutant", said)
         self.assertIn("short of the task's goal", said["OK fake-toy-0101-mutant"])
         self.assertIn("WRONG fake-toy-0102-mutant", said)
+
+    def test_past_an_hour_no_other_tasks_fakes_are_begun_and_the_tasks_left_are_named(self):
+        """A relay's judgement measures the tip's program again (six minutes on squeezeBee): ten tasks' fakes would hold the
+        launch's rehearsal for hours. The first task's are always judged; past the hour, a NOTE names the others."""
+        tasks = [{"id": f"toy-010{n}", "title": "x", "files": ["lib.c"], "options": {"n": str(n)}} for n in range(4)]
+        self.w.upstream_commit("lib.c", self.SOURCE)
+        repo, now, out = str(self.clone()), [0.0], io.StringIO()
+
+        def ask(task, path, content):
+            now[0] += 1500  # (two fakes a task: 3000 s each)
+            return {"code": 1}
+        with mock.patch.object(hive, "fakes_clock", lambda: now[0]), contextlib.redirect_stdout(out):
+            self.assertFalse(hive.fake_lines(hive.Doctor(), ask, repo, sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip(), tasks))
+        lines = out.getvalue().splitlines()
+        self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0100-empty", "OK fake-toy-0100-mutant", "OK fake-toy-0101-empty",
+                                                                 "OK fake-toy-0101-mutant", "NOTE fakes"])
+        self.assertEqual(lines[-1], "NOTE fakes: 2 task(s) trialled in 60 minutes, the time given to fakes: 2 other(s) not trialled that way, toy-0102 to toy-0103")
 
     def test_two_changes_of_the_same_integer_on_a_line_are_told_apart(self):
         with mock.patch.object(TestTheMeasure, "SOURCE", "int lib(int *a, int *b) {\n  return a[0] == b[0];\n}\n"):
@@ -48642,6 +48659,10 @@ EOF
                     self.assertIn(f"== its digest now\n{new}\n==", self.tool("show", self.P)[1])
                     shutil.copy(real, tick)
                     self.assertEqual(self.tool("set", self.P, "pace_minutes=20")[0], 0)
+        # (with no terminal, an AI's shell, the tick prints no digest: show says so, whatever bash said before, three words of it too)
+        tick.write_text(f'#!/usr/bin/env bash\nfor n in 1 2 3; do echo "{word}" >&2; done\nexec bash "{real.as_posix()}" "$@"\n')
+        code, out, err = self.tool("show", self.P, tty=False)
+        self.assertIn("== its digest now\nshown at your own terminal alone (controller.sh show there, or controller.sh digest)\n", out)
 
     CRONTAB = """#!/bin/sh
 # crontab, as it reads and writes this account's table: -l prints it (none: « no crontab for … », 1), a file or - installs it
@@ -51727,6 +51748,14 @@ sys.exit(0)
         self.assertIn("CANNOT judge: the judge mounts memory file systems, as root or through sudo that asks no password, and neither works here: it is "
                       "not run here (no rule of sudo is written for a rehearsal); the launch's wait for the judge check is then the judge's first run", out)
         self.assertNotIn("WRONG", out)
+        # (a measure stopped at its bound: what it had judged by then counts, a fake accepted among it; the rest is not read)
+        for more, ends in ((["WRONG fake-toy-0001-mutant: it would be accepted"], 1), ([], 0)):
+            self.state("hive-py", {**standing, "measure": {"lines": ["OK tip: judged", "OK fake-toy-0001-empty: refused", *more], "code": 124}})
+            code, out, err = self.rehearse("--plugin-runs-here")
+            self.assertEqual(code, ends, (out, err))
+            self.assertIn("OK judge/fake-toy-0001-empty: refused", out)
+            self.assertIn("CANNOT judge: measure did not end within four hours here: what it judged is above, the rest is not read here;", out)
+            self.assertEqual("WRONG judge/fake-toy-0001-mutant" in out, bool(more))
         self.state("docker", {"endpoint": "tcp://10.0.0.5:2376"})
         (self.tmp / "docker.log").unlink()
         code, out, err = self.rehearse("--plugin-runs-here")
