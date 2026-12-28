@@ -41567,6 +41567,10 @@ print("{}")
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="controller-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # (A tick reads once a day, by the machine's clock: each test begins at noon, in a zone of its own, or one begun before
+        # midnight and ended after it reads two days: 28 December 2026, 00:00Z, on Windows.)
+        hours = time.gmtime().tm_hour - 12
+        self.zone, self.today = f"NOON{hours:+d}", time.strftime("%Y-%m-%d", time.gmtime(time.time() - 3600 * hours))
         self.home, self.bin = self.tmp / "home", self.tmp / "bin"
         self.home.mkdir()
         self.bin.mkdir()
@@ -41632,7 +41636,7 @@ print("{}")
         if not keep_fails:  # (each call a first failure, unless a test counts them: three in a row wake the session)
             (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
-               "HIVE_CONTROLLER_ORIGIN": str(self.origin), **(more or {})}
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "TZ": self.zone, **(more or {})}
         argv = [shutil.which("bash"), str(script or self.SCRIPT), *argv]
         if tty:
             return on_tty(argv, env)
@@ -42735,7 +42739,7 @@ print("{}")
         """A daily item due could not read (checks the doctor could not see, mostly GitHub's answers) is no day read: tried
         every hour, never taken as read for being the same twice, over six hours from the day's first try; then the day is
         closed with them said as NOTE lines (not seen, never fine). A due with only CANNOT lines ends with 2: read the same."""
-        today = time.strftime("%Y-%m-%d")
+        today = self.today
 
         def an_hour_later():
             (self.dir / "bee-ruche__toy.daily-tried").write_text(f"{int(time.time()) - 3700}\n")
