@@ -22,9 +22,14 @@ what you need.
    ```
 
    Read them whole, first. They say which commit of the hive each part comes from, and what they do not hold. To see what
-   a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`. The ledger they are counted
-   from has one line for each thing that happened (`git -C <clone> fetch -q origin hive-state`, then `git -C <clone> show
-   FETCH_HEAD:ledger.jsonl`): open it wherever a figure asks for a story.
+   a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`. The ledger itself has a
+   line for each deal, each end of one and each verdict with its figures, and none for an ask, a hand-in or a run, which
+   GitHub alone dates: open it wherever a figure asks for a story.
+
+   ```bash
+   git -C <clone> fetch -q origin hive-state && git -C <clone> show FETCH_HEAD:ledger.jsonl > ~/.hive/ledger.jsonl
+   ```
+
 2. **The project**, in the clone the architect named, at its published branch's tip: its charter (`hive/charter.md`: what
    the architect wants), its settings (`hive/project.json`), its tasks, and every script a task passes through: the
    member's own check (`bee/check.sh`), the sandbox's image, the judge's files (the paths under `protected`).
@@ -69,7 +74,7 @@ what you need.
 ## What nobody has met yet
 
 The questions of steps 4 and 5 come from other projects: they find the same troubles again. What costs this one most may be
-of a kind nobody has written down, so give the rest of your reading, as long as the first, to these. They name no
+of a kind nobody has written down. So once those questions are done, spend as long again on the ones below. They name no
 trouble: they are ways to come upon one.
 
 - **The least it could cost.** For each of the longest steps, work out what it would cost if it did only what its result
@@ -79,7 +84,8 @@ trouble: they are ways to come upon one.
   agent must read before it can begin, machines, a person's attention, right work thrown away? Follow one of them from
   end to end, as you did the time.
 - **The one that is not like the others.** Take the worst case of a row, not its median, the task or the member unlike
-  the rest, the figure that does not fit, and tell its story line by line from the ledger until every line is explained.
+  the rest, the figure that does not fit, and tell its story from the ledger, line by line, until nothing in it is left
+  unexplained.
 - **Ten times.** Ten times the tasks, the members, the cases, the size of the files, the months: what grows faster than
   the rest, and what breaks first?
 - **From each place.** Be in turn the member who arrives, an agent on its tenth task, the architect back after a month,
@@ -104,8 +110,8 @@ figures to tell », with what would tell. For each:
 - **How sure you are**: seen in the figures, worked out, or guessed.
 
 Say of each whether its kind is named in this guide or is new. A new one that would help other projects too is worth one line
-of its own, which the architect may hand on to the hive (<https://github.com/Bee-ruche/hive/issues>), unless it is a way
-to fool a judge.
+of its own, which the architect may hand on to the hive (<https://github.com/Bee-ruche/hive/issues>), unless it is a
+weakness (« What you do not do », below).
 
 Then **the oddest thing you saw that you cannot explain**, with where it stands, even if you propose nothing of it. Then, in
 one list, what you looked at and set aside, and why; and what you did not read.
@@ -117,5 +123,8 @@ one list, what you looked at and set aside, and why; and what you did not read.
   measured, never on what members said of themselves.
 - A change of the judge is tried on past work before it judges anything: what was rightly accepted still passes, and
   known wrong work is refused. Say so in the proposal.
-- A way to fool the judge is for the architect alone: say it in a part of its own, « For you alone », to be kept out of
-  any public page.
+- A weakness is for the architect alone: anything someone could use against the hive, a project or its members, as
+  [SECURITY.md](../../SECURITY.md) says it (a way past the judge or a sandbox, work accepted that should not be or credited
+  to another, a secret read, a write where none should be, a role steered). Say it in a part of its own, « For you
+  alone », whatever question led you to it, and name it nowhere else in your report, not even as the oddest thing. It
+  goes on no public page: SECURITY.md gives the private way.
