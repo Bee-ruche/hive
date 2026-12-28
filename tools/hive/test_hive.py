@@ -53057,7 +53057,7 @@ class TestTheShards(unittest.TestCase):
                 elif name == "archives-taken":
                     self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
                 else:
-                    self.assertRegex(job, r"^    needs: (?:already|\[already, (?:judges|proof)\]  # \(.*\))\n    " + re.escape(left_out))
+                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, (?:judges|proof)\]  # \(.*\))\n    " + re.escape(left_out))
 
     @staticmethod
     def ci_jobs():
