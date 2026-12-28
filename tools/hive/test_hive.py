@@ -29287,6 +29287,9 @@ class TestTheMeasure(Base):
         # terminal's Ctrl-C, are told to stop, and none runs on.
         def held(task, path, content):
             if content == self.LOOP.encode() or b"<=" in content:
+                until = time.monotonic() + 20  # (said once a judge runs beside it: before, there is nothing to stop)
+                while b"<=" in content and not hive.judges_begun() and time.monotonic() < until:
+                    time.sleep(0.05)
                 return {"code": 0}
             hive.judge_process([sys.executable, "-c", "import time; time.sleep(60)"], 3600)
             return {"code": 2}

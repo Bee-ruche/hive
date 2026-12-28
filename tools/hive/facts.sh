@@ -163,7 +163,7 @@ function read_runs(   i, k, id) { runs_read = 1
 function note(kind, name, value) { if (!((kind, name) in met)) { met[kind, name] = 1; part_of[kind, parts[kind]++] = name } add(kind name, value) }
 $1 == "J" || $1 == "S" { if (!runs_read) read_runs(); if (!($2 in kind_of) || $4 == "skipped" || $5 == "" || $6 == "") next; sub(/^hive \/ /, "", $3) }
 $1 == "J" { if ($7 == "") next; note(kind_of[$2], "**" $3 "**", $7 - $6); if ($6 >= $5) { if (!($3 in queued)) { queued[$3] = 1; queue[queues++] = $3 } add("queue" $3, $6 - $5) } next }
-$1 == "S" { step_name[$2, steps[$2]] = $3 ": " $7; step_from[$2, steps[$2]] = $5; step_to[$2, steps[$2]++] = $6; note(kind_of[$2] " steps", "step " $3 ": " $7, $6 - $5); next }
+$1 == "S" { place = steps[$2]++ + 0; step_name[$2, place] = $3 ": " $7; step_from[$2, place] = $5; step_to[$2, place] = $6; note(kind_of[$2] " steps", "step " $3 ": " $7, $6 - $5); next }
 $1 == "G" { in_step = "?"; most = -1  # (the step that held the most of that silence)
   for (i = 0; i < steps[$2]; i++) if (step_name[$2, i] ~ /judge/) { from = step_from[$2, i] > $3 ? step_from[$2, i] : $3; to = step_to[$2, i] < $3 + $4 ? step_to[$2, i] : $3 + $4
     if (to - from >= 0 && to - from > most) { most = to - from; in_step = step_name[$2, i] } }
