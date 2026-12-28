@@ -3430,7 +3430,9 @@ stopped_amid() {  # <signal> <the steps that run on> <words…>: the launcher st
   pid=$!
   for i in $(seq 150); do ! all_slept "$slow" || break; sleep 0.1; done
   started=$(date +%s)
-  kill -"$signal" "$pid"; wait "$pid" 2>/dev/null
+  kill -"$signal" "$pid"
+  [ -z "${STOP_AGAIN:-}" ] || { sleep 1; kill -"$signal" "$pid" 2>/dev/null; }
+  wait "$pid" 2>/dev/null
   CODE=$?; took=$(( $(date +%s) - started )); OUT=$(cat "$T/out"); ERR=$(cat "$T/err")
 }
 # The names' probe itself, as the launcher gives it to its container, a getent of the case's in the place of the image's:
@@ -3480,7 +3482,9 @@ for signal in TERM:143 INT:130; do
     check "stopped (${signal%:*}) while $slow run on, side by side: nothing left, nothing said" eval \
       '[ "$CODE" -eq "${signal#*:}" ] && all_slept "$slow" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool'
   done
-  stopped_amid "${signal%:*}" rm status --project Bee-ruche/toy --login alice
+  # (The status's own container runs in front as the gate is removed beside it, and bash drops an INT sent to it alone while
+  # a command in front runs, that command ending by itself: the stop is sent again a second later.)
+  STOP_AGAIN=1 stopped_amid "${signal%:*}" rm status --project Bee-ruche/toy --login alice
   check "stopped (${signal%:*}) while the gate that served is removed, beside the status: removed as the launcher leaves, nothing left" eval \
     '[ "$CODE" -eq "${signal#*:}" ] && all_slept rm && quiet_after && [ -z "$ERR" ] && [ "$(grep -c "^rm -f hive-egress-[0-9]*-[0-9]*\$" "$STUB_DIR/calls")" -eq 2 ] && [ "$took" -lt 10 ]'
 done
