@@ -23843,7 +23843,7 @@ def cmd_next(args):
     Beside an ask that waits (WAIT or ASK-UNANSWERED), a FREE line: the tasks that look free in the feed, by tier,
     those held and those left (feed_room); numbers alone, asking nothing.
     With --within <minutes> (the bound of a worker that waits with its user: the local bee's launcher gives it), with no
-    deal and no ask waiting, the account's latest ending first if it fell within that bound (ending_lines: the verdict
+    deal and no ask seen waiting, the account's latest ending first if it fell within that bound (ending_lines: the verdict
     the worker waited for, with no second command to learn it), and an
     ESTIMATE line after ASK: what an ask made now may bring within that bound, for a worker of --tier (estimate, weighed
     against how long the project's asks waited: measured_estimate); then NEXT-RUN, FREE, PLACES and DELAY (run_line,
@@ -23910,9 +23910,10 @@ def cmd_next(args):
         asked = None if wait or young or covered is not None else waiting_ask(clone, fork, args.login, state)
         since = asked if asked is None or now() - asked < dt.timedelta(hours=ASK_PATIENCE_HOURS) else ask_patience_from(state, args.login, asked, config)
         if within is not None and asked is None:
-            # (The newest alone. One older than the bound is not what this worker waited for.)
+            # (The newest alone. One further from now than the bound, by this machine's clock, is not what this worker waited
+            # for; a ledger this tool cannot read says nothing here: the guide then sends to status, which says it.)
             at, line = next(ending_lines(state_ledger(state)[1], args.login), (None, None))
-            if at and now() - parse_iso(at) <= dt.timedelta(minutes=within):
+            if at and abs(now() - parse_iso(at)) <= dt.timedelta(minutes=within):
                 print(line)
         if wait:
             print(f"WAIT until {wait}: your last deal ended without an accepted candidate; the hive deals you nothing before then")
@@ -23932,8 +23933,9 @@ def cmd_next(args):
             print("CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; "
                   "tell the user, who asks again (hive.py ready) once a machine runs it")
         elif asked is None:
-            # (A worker that waits with its user runs on no schedule, and asks once: also what it reads after its verdict.)
-            print(f"ASK: you hold no task. If {f'this worker runs at least every {again} hours' if within is None else 'you asked for none in this session yet'}, "
+            # (A worker that waits with its user runs on no schedule, and does one task for each word of the user's: this is
+            # also what it reads once its verdict is there.)
+            print(f"ASK: you hold no task. If {f'this worker runs at least every {again} hours' if within is None else 'the user wants one beyond those done or asked for'}, "
                   f"ask for one: hive.py ready --project {config['repo']} {said_again(args)}{said_needs(args)}")
             if within is not None:
                 # What an ask made now may bring within the bound of a worker that waits with its user (estimate), weighed

@@ -1107,7 +1107,9 @@ or checks its address. Everything above holds, with these changes, and no others
    otherwise stop, and do not wait on it.
 3. **One task.** After `PUSHED`, do not ask for a next task: the paragraph after `PUSHED` above, and `submit`'s
    `THEN` line where it says to ask, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
-   answered, its verdict is the `VERDICT` line it prints first (without one, look for it: below); stop there, whatever `next` says to do next (`ASK` included).
+   answered, its verdict is the `VERDICT` line it prints first, if that names your candidate's commit; an `ENDED` line there says
+   that your deal ended with no verdict; with neither, look for the verdict (below). Stop there, whatever `next` says to do next
+   (`ASK` included).
 4. **The bound.** The hive must run between your ask and the deal, and again between your candidate and its verdict.
    Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), runs come at the
    project's pace, which the `ESTIMATE` line gives, or two or three minutes after a push where the project's hive looks for

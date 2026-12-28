@@ -8759,7 +8759,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
-    rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|you asked for none in this session yet), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
+    rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|the user wants one beyond those done or asked for), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
     rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; signals [a-z_=. 0-9-]+)?",
     rf"ENDED [a-z0-9-]+ (ran out|given back \([a-z_]+\)) at {INSTANT}(, at the account's cost)?(; signals [a-z_=. 0-9-]+)?",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
@@ -8934,7 +8934,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
 UNMEASURED = ("DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of an ask its member made owing no "
               "wait (a run of the hive before this rule wrote none)")  # (what status says last, and next --within, of a ledger that measures no wait yet)
 ASK = "ASK: you hold no task. If this worker runs at least every 2 hours, ask for one: hive.py ready --project Bee-ruche/toy --login Alice\n"
-ASK_ONCE = ASK.replace("this worker runs at least every 2 hours", "you asked for none in this session yet")  # (next --within)
+ASK_ONCE = ASK.replace("this worker runs at least every 2 hours", "the user wants one beyond those done or asked for")  # (next --within)
 # What a command stops on when the clone's origin is not the fork the tool derives from the login and the project's repository.
 OTHER_FORK = ("this clone's origin is not https://github.com/{who}/toy, the fork this worker reads and pushes to (your login, and the project's "
               "own repository name): nothing was pushed. If the user's prompt gives your fork another name, give it: --fork <name>; take no name "
@@ -10786,12 +10786,18 @@ class TestVolunteerSide(Volunteer):
         # 28 December 2026 was shown an invitation to ask again, and no verdict. Without --within, nothing of it.
         looks = ("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice")
         at = hive.parse_iso(re.search(r" at (\S+),", lines[2]).group(1))
-        for minutes, first in ((0, lines[2]), (90, lines[2]), (91, ASK_ONCE.rstrip("\n"))):
+        for minutes, first in ((-91, ASK_ONCE.rstrip("\n")), (-90, lines[2]), (0, lines[2]), (90, lines[2]), (91, ASK_ONCE.rstrip("\n"))):
             with mock.patch.object(hive, "now", lambda late=minutes: at + hive.dt.timedelta(minutes=late)):
                 code, said = self.run_cli(*looks, "--within", "90")
             self.assertEqual((code, self.spoken(said)[0]), (0, first), f"{minutes} minutes after: {said}{self.err}")
             self.assertEqual([line for line in said.splitlines() if line.startswith(("ASK", "WAIT"))], [ASK_ONCE.rstrip("\n")], said)
         self.assertEqual(self.run_cli(*looks), (0, ASK))
+        # Nothing of it beside an ask that waits: an old verdict is no answer to it.
+        self.assertEqual(self.run_cli("ready", "--project", "Bee-ruche/toy", "--login", "Alice")[0], 0, self.err)
+        with mock.patch.object(hive, "now", lambda: at + hive.dt.timedelta(minutes=1)):
+            said = self.spoken(self.run_cli(*looks, "--within", "90")[1])
+        self.assertTrue(said[0].startswith("WAIT: your ask of "), said)
+        self.assertNotIn("VERDICT", " ".join(said))
         bob = self.w.fork("bob", 102)
         bob.submit("toy-0002", path="src/b.c", content="int b;\n", model="some-other-model", deal=self.w.deal(bob, "toy-0002"))
         self.w.run()
