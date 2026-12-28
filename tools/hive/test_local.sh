@@ -309,7 +309,12 @@ case "${1:-}" in
     esac ;;
   rm) # (A container still running, as STUB_SANDBOX_LOOP plays one, named or by its id: ended, and gone.)
       [ -z "${STUB_RM_FAIL:-}" ] || exit 1  # (Docker refusing to remove any: the container stays)
-      for a in "$@"; do c=$(stub_container "$a") || continue; kill -9 "$(cat "$S/container.$c")" 2>/dev/null; rm -f "$S/container.$c" "$S/labels.$c" "$S/id.$c" "$S/networks.$c"; done
+      for a in "$@"; do
+        c=$(stub_container "$a") || continue
+        p=$(cat "$S/container.$c"); kill -9 "$p" 2>/dev/null
+        for i in $(seq 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.02; done  # (as Docker's own: over once the container's program is)
+        rm -f "$S/container.$c" "$S/labels.$c" "$S/id.$c" "$S/networks.$c"
+      done
       exit 0 ;;
   ps) # (Those containers, by an exact name, an id, or labels; STUB_PS_FAIL: Docker does not answer.)
       [ -z "${STUB_PS_FAIL:-}" ] || exit 1
@@ -572,14 +577,18 @@ case "$role" in
       printf '%s\n' "${labels[@]}" | sed "s|^hive.project=.*|hive.project=${STUB_LABEL:-$project}|" > "$S/labels.$cname"
       printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
       trap '' TERM  # (a container outlives its client: the stop of the launcher never reaches it, docker rm -f does)
-      while :; do echo loop > "$work/$STUB_SANDBOX_LOOP" 2>/dev/null; sleep 0.1; done
+      # (« 1<> »: written over, never emptied first. Killed between the two, it would leave an empty file, which the
+      # launcher removes as its own placeholder.)
+      while :; do echo loop 1<> "$work/$STUB_SANDBOX_LOOP" 2>/dev/null; sleep 0.1; done
     fi
     # (A container that outlives its client, STUB_SANDBOX_DETACH: it runs on, writing there, once docker run returned.)
     if [ -n "${STUB_SANDBOX_DETACH:-}" ]; then
-      ( trap '' TERM; while :; do echo loop > "$work/$STUB_SANDBOX_DETACH" 2>/dev/null; sleep 0.1; done ) < /dev/null > /dev/null 2>&1 &
+      ( trap '' TERM; while :; do echo loop 1<> "$work/$STUB_SANDBOX_DETACH" 2>/dev/null; sleep 0.1; done ) < /dev/null > /dev/null 2>&1 &
       echo $! > "$S/container.$cname"; echo $! > "$S/in-sandbox"
       printf '%s\n' "${labels[@]}" | sed "s|^hive.project=.*|hive.project=${STUB_LABEL:-$project}|" > "$S/labels.$cname"
       printf '%s' "$cname" | sha256sum | cut -c1-64 > "$S/id.$cname"
+      # (The client returns once that program has written: removed before, it would leave nothing to move out.)
+      for i in $(seq 250); do grep -qx loop "$work/$STUB_SANDBOX_DETACH" 2>/dev/null && break; sleep 0.02; done
     fi
     # (Folders whose write right the command takes away, STUB_SANDBOX_CHMOD, « . » for the clone's root.)
     for p in ${STUB_SANDBOX_CHMOD:-}; do chmod a-w "$work/$p"; done
@@ -741,7 +750,10 @@ check() {  # <name> <condition…>: one line, passed or FAILED with what was see
   local name="$1"
   shift
   if "$@"; then PASSED=$((PASSED + 1)); echo "passed: $name"
-  else FAILED=$((FAILED + 1)); echo "FAILED: $name (exit $CODE; out: ${OUT:0:300}; err: ${ERR:0:300})"; fi
+  else
+    FAILED=$((FAILED + 1)); echo "FAILED: $name (exit $CODE; out: ${OUT:0:300}; err: ${ERR:0:300})"
+    [ "${#OUT}" -le 300 ] || printf 'the end of its out:\n%s\n' "${OUT: -1500}"
+  fi
 }
 refused() {  # <exit code> <the line's beginning>: the launcher ended on that one line
   [ "$CODE" -eq "$1" ] && [ "$(printf '%s\n' "$ERR" | grep -c .)" -eq 1 ] && case "$ERR" in "hive: $2"*) true ;; *) false ;; esac
@@ -1578,8 +1590,7 @@ killed_in_sandbox() {  # <env words…>: the sandbox run with them, killed with 
   kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
 }
 gone() { local i; for i in $(seq 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
-written_over() {  # <file> <text>: 0 once the file holds that text (the stand-in of a command that runs on empties it, then writes it, over
-  # and over: one read alone may fall between the two)
+written_over() {  # <file> <text>: 0 once the file holds that text (the stand-in of a command that runs on may not have written it yet)
   local i; for i in $(seq 30); do [ "$(cat "$1" 2>/dev/null)" != "$2" ] || return 0; sleep 0.05; done; return 1
 }
 sleeping_for() {  # <seconds>: 0 if a « sleep <seconds> » of this run's own is there (a watchdog of the launcher's): its environment names
