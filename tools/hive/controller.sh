@@ -118,9 +118,15 @@ ai_probed() {
 }
 
 digest() {  # the tick's own reading: its digest line, or its CANNOT line and the status 2
-  local said
-  said="$(bash "$tick" "$project" --print-digest 2>&1)"
-  if [[ "$said" =~ ^digest\ ([0-9a-f]{64})$ ]]; then printf '%s' "${BASH_REMATCH[1]}"; return 0; fi
+  # (the digest is its last line, and it ends with 0: a word of bash's own before it, as macOS's « child setpgid:
+  # Operation not permitted », is no refusal)
+  local said ended=0
+  said="$(bash "$tick" "$project" --print-digest 2>&1)" || ended=$?
+  if [ "$ended" = 0 ] && [[ "${said##*$'\n'}" =~ ^digest\ ([0-9a-f]{64})$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+    [[ "$said" != *$'\n'* ]] || printf '%s\n' "${said%$'\n'*}" | head -n 3 >&2
+    return 0
+  fi
   printf '%s\n' "$said" | head -n 3 >&2
   return 2
 }

@@ -1423,7 +1423,7 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    bash ~/.hive/architect/tools/hive/launch.sh --rehearse <PROJECT> --clone <CLONE>
    ```
 
-   It takes a few minutes to an hour or more (its longest steps, the sandbox's build and the judge with up to twenty
+   It takes a few minutes to an hour or more (its longest steps, the sandbox's build and the judge with up to forty
    fake candidates, say their bound as they start): say so to the architect before, and run it so that it may outlast
    your tool's own wait (in the background, its lines kept in a file you read once it has ended). One line per check
    (OK, NOTE, WRONG with its mend, CANNOT with why), then its last line, `REHEARSAL green` or `REHEARSAL not green: N to

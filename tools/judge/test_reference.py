@@ -1406,8 +1406,9 @@ class TestTheJudgeInContainers(Base):
 
     def test_fake_bees_are_refused_by_the_judge_itself(self):
         """hive.py measure --fakes on the toy, with the reference judge in its containers: the unit squeeze's file emptied
-        (it no longer builds), and changed by one integer (k = 0 written k = 1: its answers change), are each refused; the
-        tip's own tree is left as it was, and the trees are removed."""
+        (it no longer builds), and changed by one integer (k = 0 written k = 1: its answers change), are each refused, the
+        second for what the judge ran and so without another change tried; the tip's own tree is left as it was, and the
+        trees are removed."""
         import hive
         if not hasattr(hive, "fake_lines"):
             self.skipTest("this hive does not hold the fakes yet")
@@ -1425,7 +1426,7 @@ class TestTheJudgeInContainers(Base):
         (self.root / "trees").mkdir()
         task = {"id": "toy-0001", "files": ["port/squeeze.c"], "options": {"unit": "squeeze"}}
         fakes, notes = hive.fake_candidates(str(repo), tip, task)
-        self.assertEqual(([name for name, *_ in fakes], notes), (["empty", "mutant"], []))
+        self.assertEqual(([name for name, *_ in fakes], notes), (["empty", "mutant", "mutant", "mutant"], []))
         self.assertIn("size_t i, k = 1;", fakes[1][2].decode())
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -1436,6 +1437,7 @@ class TestTheJudgeInContainers(Base):
         self.assertFalse(wrong, lines)
         self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0001-empty", "OK fake-toy-0001-mutant"], lines)
         self.assertTrue(all("refused, as it must be" in line for line in lines), lines)
+        self.assertEqual([bool(hive.FAKE_UNBUILT.search(line)) for line in lines], [True, False], lines)
         self.assertEqual((repo / "port/squeeze.c").read_text(), SQUEEZE)
         self.assertEqual(os.listdir(self.root / "trees"), [], "the trees are removed")
 

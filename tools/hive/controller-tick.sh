@@ -627,9 +627,9 @@ main() {
     printf '%s\nwhere=%s %s\n' "$$" "$(uname -n 2>/dev/null)" "$BASH" > "$base.busy/owner"; TICK_BUSY="$base.busy"
     # (its mark touched each minute while this tick lives and owns it, BUSY_MINUTES at most: a second sign of life, read
     # by take_busy. touch -c: never a file made where the mark was just removed. Its pause a child it waits for, so that
-    # stopped, it leaves none behind)
+    # stopped, it leaves none behind: killed, then waited for, or it outlives the tick by a moment)
     ( nap="" rounds=0
-      trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
+      trap '[ -z "$nap" ] || { kill "$nap"; wait "$nap"; } 2> /dev/null; exit 0' TERM
       exec < /dev/null > /dev/null 2>&1
       while [ "$rounds" -lt "$((BUSY_MINUTES * 60 / every))" ] && kill -0 "$$" 2> /dev/null && [ ! -L "$base.busy" ] && [ ! -L "$base.busy/owner" ] \
           && [ "$(head -n 1 "$base.busy/owner" 2> /dev/null)" = "$$" ]; do

@@ -28977,15 +28977,19 @@ class TestTheMeasure(Base):
     def test_a_mutant_changes_one_integer_of_the_longest_functions_code_never_a_comment_or_a_string(self):
         text = ("int small(void) {\n  return 1;\n}\n\nint big(int a) {\n  // 7 is said here\n  /* 8\n     9 */\n"
                 "  puts(\"10\"); f(); // 11 times\n  int b = a * 31;\n  return b + 2;\n}\n")
-        self.assertEqual(hive.mutants(text, ".c"), [(text.replace("a * 31", "a * 32"), 10, "31", "32"), (text.replace("b + 2", "b + 3"), 11, "2", "3")])
+        self.assertEqual(hive.mutants(text, ".c"), [(text.replace("a * 31", "a * 32"), 10, 15, "31", "32"), (text.replace("b + 2", "b + 3"), 11, 14, "2", "3")])
         self.assertEqual(hive.mutants("def f():\n    return 1\n", ".py"), [], "outside the outline's languages")
         self.assertEqual(hive.mutants("int f(void) {\n  return x;\n}\n", ".c"), [], "no integer to change")
         self.assertEqual(hive.mutants("int f(void) {\n  return x;\n}\nint g = 5;\n", ".c"), [], "never past the function's end")
         self.assertEqual(hive.mutants("int t[4];\nint g;\n", ".c"), [], "no function")
-        self.assertEqual([change[1:] for change in hive.mutants("int f(int a[4]) {\n  return 0x10 + v1 + 3;\n}\n", ".c")], [(2, "3", "4")],
+        self.assertEqual([change[1:] for change in hive.mutants("int f(int a[4]) {\n  return 0x10 + v1 + 3;\n}\n", ".c")], [(2, 22, "3", "4")],
                          "the header's integers are left alone, and so are a number inside a name or a hexadecimal")
+        self.assertEqual([change[1:] for change in hive.mutants("int f(int a[4]) {\n  if (a) { return 3; }\n  return x; } int t[4];\n", ".c")],
+                         [(2, 19, "3", "4")], "never past the function's last brace, on its own line")
+        self.assertEqual([change[1:] for change in hive.mutants("int f(void) {\n  return " + "9" * 5000 + " + 7;\n}\n", ".c")], [(2, 5013, "7", "8")],
+                         "a number no compiler reads is left alone")
         many = "int f(int a) {\n  if (a < 1) return 2;\n  a += 3; a *= 4;\n  return a - 5;\n}\n"
-        self.assertEqual([change[1:] for change in hive.mutants(many, ".c")], [(2, "1", "2"), (4, "5", "6"), (3, "3", "4")],
+        self.assertEqual([change[1:] for change in hive.mutants(many, ".c")], [(2, 11, "1", "2"), (4, 14, "5", "6"), (3, 8, "3", "4")],
                          "the first, the last, then the middle one")
         self.assertEqual([change[0] for change in hive.mutants(many, ".c")],
                          [many.replace("a < 1", "a < 2"), many.replace("a - 5", "a - 6"), many.replace("a += 3", "a += 4")], "one change each, never added up")
@@ -29034,27 +29038,42 @@ class TestTheMeasure(Base):
         such ones, and each made the rehearsal end not green with nothing to mend. Where one would be accepted another
         integer of the function is changed, three at most; WRONG once none is refused, with every change named; where one
         is refused, OK, and the change accepted before it is a NOTE to read, which fails nothing. A judge that fails on
-        the next leaves the one before it WRONG: nothing showed that its cases reach the function."""
+        the others, or refuses them for a build that failed, leaves the one before them WRONG: nothing showed that its
+        cases reach the function. A refusal of the first one is said as it is, whatever it is for."""
         tip, better = self.TIP, {"code": 0, "report": {"gain": 0.5, "sure_gain": 1, "outputs_compared": 1}}
         first, last, middle = (self.THREE.replace(*change) for change in (("a < 1", "a < 2"), ("+ 40", "+ 41"), ("20", "21")))
         named = ("lib.c line 2: 1 written 2", "lib.c line 4: 40 written 41", "lib.c line 3: 20 written 21")
-        for at, (refused, answer, judged, words, ends) in enumerate((
-                ((first, last, middle), 1, [first], [("OK", f"refused, as it must be ({named[0]})")], 0),
-                ((last, middle), 1, [first, last], [("OK", f"refused, as it must be ({named[1]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
-                ((middle,), 1, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}; {named[1]}: read it")], 0),
-                ((), 1, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}; {named[1]}; {named[2]}): ")], 1),
-                ((last,), 2, [first, last], [("NOTE", f"the judge failed on it ({named[1]})"), ("WRONG", f"it would be accepted ({named[0]}): ")], 1))):
+        no, ran, failed = {"code": 1}, {"code": 1, "reason": "judge: REFUSED: build 1, run 1 of unit lib: its answers are not the reference's"}, {"code": 2}
+        built = {"code": 1, "reason": "judge: REFUSED: the build of unit lib: exit status 1. error"}
+        relayed = {"code": 1, "reason": "judge: REFUSED: the candidate's build: exit status 1"}
+        short = {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 1}}
+        for at, (answers, judged, words, ends) in enumerate((
+                ({first: no}, [first], [("OK", f"refused, as it must be ({named[0]})")], 0),
+                ({first: built}, [first], [("OK", f"refused, as it must be ({named[0]}); the judge said: ")], 0),
+                ({last: ran}, [first, last], [("OK", f"refused, as it must be ({named[1]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
+                ({middle: no}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}; {named[1]}: read it")], 0),
+                ({last: built, middle: ran}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
+                ({}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}; {named[1]}; {named[2]}): ")], 1),
+                ({last: failed}, [first, last, middle], [("WRONG", f"by what the judge ran: the judge failed on it ({named[1]})")], 1),
+                ({last: short, middle: relayed}, [first, last, middle],
+                 [("WRONG", f"refused by its goal, not by the judge's cases ({named[1]}); refused, as it must be ({named[2]}); the judge said: ")], 1))):
             end = f"// {at}\n"  # (a commit of its own each time; past the function, where no mutant is made)
-            with self.subTest(refused=len(refused), answer=answer), mock.patch.object(TestTheMeasure, "SOURCE", self.THREE + end):
+            with self.subTest(at=at), mock.patch.object(TestTheMeasure, "SOURCE", self.THREE + end):
                 code, lines, seen = self.fakes_measure(lambda text, task: tip if task["id"] == "toy-measure" else
                                                        {"code": 1} if task["id"] != "toy-0004" or not text else
-                                                       {"code": answer} if text.decode() in [change + end for change in refused] else better)
+                                                       answers.get(text.decode()[:-len(end)], better))
                 said = [line for line in lines if " fake-toy-0004-mutant: " in line]
                 self.assertEqual(len(said), len(words), said)
                 for line, (word, text) in zip(said, words):
                     self.assertTrue(line.startswith(f"{word} fake-toy-0004-mutant: ") and text in line, (line, word, text))
                 self.assertEqual([text.decode() for task, text, _ in seen if task == "toy-0004" and text], [change + end for change in judged])
                 self.assertEqual(code, ends, lines)
+
+    def test_two_changes_of_the_same_integer_on_a_line_are_told_apart(self):
+        with mock.patch.object(TestTheMeasure, "SOURCE", "int lib(int *a, int *b) {\n  return a[0] == b[0];\n}\n"):
+            _, lines, _ = self.fakes_measure(lambda text, task: self.TIP if task["id"] == "toy-measure" else {"code": 1} if not text else
+                                             {"code": 0, "report": {"gain": 0.5, "sure_gain": 1, "outputs_compared": 1}})
+        self.assertTrue(any("lib.c line 2, character 12: 0 written 1; lib.c line 2, character 20: 0 written 1)" in line for line in lines), lines)
 
     def test_a_fake_short_of_the_goal_or_of_a_requirement_is_refused_and_a_judges_failure_is_no_verdict(self):
         code, lines, _ = self.fakes_measure(lambda text, task: self.TIP if text == self.SOURCE.encode() else
@@ -48574,6 +48593,28 @@ EOF
         code, out, err = self.tool("set", self.P, "daily_hour=")
         self.assertEqual(code, 0, (out, err))
         self.assertNotIn("daily_hour", self.file("conf"), "an empty value takes an optional key out")
+
+    def test_a_word_of_bashs_own_before_the_digest_is_no_refusal_and_a_failed_tick_is_one(self):
+        """macOS's bash says « child setpgid (… to …): Operation not permitted » on its error output, once in a while and
+        for nothing: read with the tick's digest line, it made an install or a set fail (a test on GitHub's macOS,
+        28 December 2026). The digest is the tick's last line where it ends with 0; what came before is shown."""
+        tick, word = self.tmp / "controller-tick.sh", "controller-tick.sh: child setpgid (37626 to 37626): Operation not permitted"
+        real = self.tmp / "controller-tick.real.sh"
+        shutil.copy(tick, real)
+        for ends, code in (("exit $ended", 0), ("exit 2", 2)):
+            with self.subTest(ends=ends):
+                before = self.file("conf")
+                tick.write_text(f'#!/usr/bin/env bash\nended=0\necho "{word}" >&2\nbash "{real.as_posix()}" "$@" || ended=$?\n{ends}\n')
+                got, out, err = self.tool("set", self.P, "pace_minutes=30")
+                self.assertEqual(got, code, (out, err))
+                self.assertIn(word, err, "shown to the person")
+                self.assertEqual("pace_minutes=30\n" in self.file("conf"), code == 0)
+                if code:
+                    self.assertEqual(self.file("conf"), before, "the config as it was")
+                else:
+                    self.found(r"new digest ([0-9a-f]{64})", out, err)
+                    shutil.copy(real, tick)
+                    self.assertEqual(self.tool("set", self.P, "pace_minutes=20")[0], 0)
 
     CRONTAB = """#!/bin/sh
 # crontab, as it reads and writes this account's table: -l prints it (none: « no crontab for … », 1), a file or - installs it

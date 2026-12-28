@@ -17491,41 +17491,44 @@ def asked(ask, task):
 
 
 FAKE_TASKS = 10  # the most open tasks measure --fakes makes fake candidates for, the first by id
-# The most mutants judged for a task, the next only when the judge accepted the one before: a change that would be accepted
-# often touches nothing a judge can see (each one of the first trial on the hive's own projects, 28 December 2026: a guard
-# no input tells apart, a default never read), and one refused elsewhere in the same function shows that its cases reach it.
+# The most mutants judged for a task, the next only when the one before would be accepted: such a change often touches
+# nothing a judge can see (four of the five first ones of a trial on the hive's own projects, 28 December 2026: a guard no
+# input tells apart, a default never read), and one refused elsewhere in the same function by what the judge ran shows that
+# it runs that function. It never shows that the judge sees the first: the fifth was a boundary its cases missed.
 FAKE_MUTANTS = 3
-FAKE_LITERAL = re.compile(r"(?<![\w.])(\d+)(?![\w.])")  # an integer written alone, the one a mutant changes
+FAKE_LITERAL = re.compile(r"(?<![\w.])(\d{1,40})(?![\w.])")  # an integer written alone, the one a mutant changes
+# A refusal that says the candidate was not built, as the reference and the relay judges word it: nothing of it was run
+FAKE_UNBUILT = re.compile(r"\bthe (?:candidate's )?build\b")
 
 
 def mutants(text, suffix):
-    """[(text, line, before, after)]: the text with one integer changed (n written n + 1), one written alone in the body
-    of the longest function the outline finds, in code (neutral_text: never in a comment, a string or a directive), its
-    line number and the change. FAKE_MUTANTS at most, in the order they are judged: the function's first integer, its
-    last, then the one in the middle, so that they lie apart. Empty when there is none, or the file's language is not
-    the outline's. Each is a change a judge whose cases reach that code must refuse: what a careless worker writes. It
-    may still change nothing a judge can see (a branch never taken): a WRONG on mutants is to be read before mending
-    anything."""
+    """[(text, line, column, before, after)]: the text with one integer changed (n written n + 1), one written alone in
+    the body of the longest function the outline finds, in code (neutral_text: never in a comment, a string or a
+    directive), where it lies (counted from 1) and the change. FAKE_MUTANTS at most, in the order they are judged: the
+    function's first integer, its last, then the one in the middle, so that they lie apart. Empty when there is none, or
+    the file's language is not the outline's. Each is a change a judge whose cases reach that code must refuse: what a
+    careless worker writes. It may still change nothing a judge can see (a branch never taken): a change that would be
+    accepted is to be read before mending anything."""
     if suffix not in OUTLINE_SUFFIXES:
         return []
     neutral, _ = neutral_text(text, suffix)
     lines, plain = text.split("\n"), neutral.split("\n")
     functions, places = sorted(outline_text(text, suffix), key=lambda f: (-f[2], f[1])), []
     for _, first, length in functions[:1]:
-        opened = False
+        depth = 0
         for number in range(first, min(first + length - 1, len(lines)) + 1):
-            code = plain[number - 1]
-            if not opened:
-                if "{" not in code:
-                    continue
-                opened, code = True, " " * (code.index("{") + 1) + code[code.index("{") + 1:]
-            places += [(number, found.start(), found.end()) for found in FAKE_LITERAL.finditer(code)]
+            body = []  # (the line with what lies outside the function's braces blanked)
+            for letter in plain[number - 1]:
+                depth = max(0, depth - (letter == "}"))
+                body.append(letter if depth else " ")
+                depth += letter == "{"
+            places += [(number, found.start(), found.end()) for found in FAKE_LITERAL.finditer("".join(body))]
     changes = []
     for number, start, end in dict.fromkeys([places[0], places[-1], places[len(places) // 2]]) if places else ():
         line = lines[number - 1]
         before = line[start:end]
         after = str(int(before) + 1)
-        changes.append(("\n".join([*lines[:number - 1], line[:start] + after + line[end:], *lines[number:]]), number, before, after))
+        changes.append(("\n".join([*lines[:number - 1], line[:start] + after + line[end:], *lines[number:]]), number, start + 1, before, after))
     return changes[:FAKE_MUTANTS]
 
 
@@ -17551,7 +17554,10 @@ def fake_candidates(repo, tip, task):
     changes = mutants(text, os.path.splitext(path)[1].lower())
     if not changes:
         return fakes, [f"no mutant: no integer in the code of the longest function of {path}, or a language the outline does not read"]
-    fakes += [("mutant", path, text.encode("utf-8"), f"{path} line {line}: {before} written {after}") for text, line, before, after in changes]
+    said = [(line, before) for _, line, _, before, _ in changes]
+    for text, line, column, before, after in changes:
+        place = f"{path} line {line}" + (f", character {column}" if said.count((line, before)) > 1 else "")
+        fakes.append(("mutant", path, text.encode("utf-8"), f"{place}: {before} written {after}"))
     return fakes, notes
 
 
@@ -17589,50 +17595,54 @@ def judge_fake(repo, judge, folder, tip, tree, task, path, content, history=(), 
 
 
 def fake_verdict(ask_fake, task, path, content, what, require):
-    """(word, text) of one fake candidate, decided as the run decides a candidate: refused by the judge (code 1), then by
-    the project's requirements, then by the task's goal, all OK; NOTE when the judge failed on it; ("WRONG", `what`) when
-    it would be accepted."""
+    """(word, text, seen) of one fake candidate, decided as the run decides a candidate: refused by the judge (code 1),
+    then by the project's requirements, then by the task's goal, all OK; NOTE when the judge failed on it; ("WRONG",
+    `what`) when it would be accepted. `seen`: the judge itself refused it, and not for a build that failed (which shows
+    nothing of what its cases reach)."""
     code, figures, _, reason = asked(lambda t: ask_fake(t, path, content), task)
     said = f"; the judge said: {reason}" if reason else ""
     if code == 1:
-        return "OK", f"refused, as it must be ({what}){said}"
+        return "OK", f"refused, as it must be ({what}){said}", not (reason and FAKE_UNBUILT.search(reason))
     if code == 2:
-        return "NOTE", f"the judge failed on it ({what}): no verdict, not trialled{said}"
+        return "NOTE", f"the judge failed on it ({what}): no verdict, not trialled{said}", False
     if not all(requirement_met(condition, figures) for condition in require):
-        return "OK", f"the judge passed it, but the project's requirements refuse it ({what})"
+        return "OK", f"the judge passed it, but the project's requirements refuse it ({what})", False
     if goal_met(task, figures):
-        return "WRONG", what
-    return "OK", f"the judge passed it, but short of the task's goal: refused by its goal, not by the judge's cases ({what})"
+        return "WRONG", what, False
+    return "OK", f"the judge passed it, but short of the task's goal: refused by its goal, not by the judge's cases ({what})", False
 
 
 def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
     """The fake candidates judged (fake_verdict), a line each. WRONG when the fake would be accepted: the judge's cases
     miss that change, or the goal asks too little. NOTE when the judge failed on it or none could be made: that task is
     not trialled that way. A mutant may change nothing a judge can see: when one would be accepted, the task's next is
-    judged, and WRONG is said once none of them is refused; where one is, those before it are a NOTE, to be read. True
-    when a fake is WRONG."""
+    judged, and WRONG is said once none of them is refused by what the judge ran (`seen`); where one is, those before it
+    are a NOTE, to be read: the judge runs that function, and may still miss them. True when a fake is WRONG."""
     wrong = False
     for task in tasks:
         fakes, notes = fake_candidates(repo, tip, task)
         for note in notes:
             out.say("NOTE", f"fake-{task['id']}", f"{note}: not trialled that way")
         for name in ("empty", "mutant"):
-            check, passed, refused = f"fake-{task['id']}-{name}", [], False
+            check, passed, others, seen = f"fake-{task['id']}-{name}", [], [], False
             for path, content, what in [fake[1:] for fake in fakes if fake[0] == name]:
-                word, text = fake_verdict(ask_fake, task, path, content, what, require)
-                if word != "WRONG":
+                word, text, seen = fake_verdict(ask_fake, task, path, content, what, require)
+                if word == "WRONG":
+                    passed.append(text)
+                    continue
+                if seen or not passed:
                     out.say(word, check, text)
-                    refused = word == "OK"
                     break
-                passed.append(text)
-            if passed and refused:
+                others.append(text)
+            if passed and seen:
                 out.say("NOTE", check, f"before that one, the judge would have accepted {'; '.join(passed)}: read it. It may touch nothing a judge "
-                                       "can see, and is then no fault; if it changes what the file does, the judge's cases miss it")
+                                       "can see, and is then no fault; if it changes what the file does, the judge's cases miss it: add one that sees it")
             elif passed:
                 wrong = True
                 out.say("WRONG", check, f"it would be accepted ({'; '.join(passed)}): the judge's cases or the task's goal miss this change, so a "
                                         "careless worker would be accepted" + (" (read the change first: it may touch nothing a judge can see)"
-                                                                                if name == "mutant" else ""))
+                                                                                if name == "mutant" else "")
+                        + (f". No other change was refused by what the judge ran: {'; '.join(others)}" if others else ""))
     return wrong
 
 
@@ -25050,7 +25060,7 @@ def main(argv=None):
     p.add_argument("--plugin-runs-here", action="store_true", help="for a common project: you know its plug-in runs in the judge's process "
                                                                     "on this machine, as it does in the run")
     p.add_argument("--fakes", action="store_true", help="also judge fake candidates for each task: its file emptied, and changed by one "
-                                                        "integer; each must be refused (the bootstrap's trial, docs/architect.md)")
+                                                        "integer; a WRONG names what would be accepted (docs/architect.md)")
     p.add_argument("--proofs", help="for a proof project: a folder of proofs of the project's statements, <statement>.lean, each judged "
                                     "as a candidate, to time real proofs (the tip's own proofs are judged too, the stubs aside)")
     p.set_defaults(run=cmd_measure)

@@ -644,7 +644,8 @@ clone:
 - the task's first file emptied;
 - that file with one integer changed: the first written alone in the code of its longest function, never in a
   comment or a string. This one is made only for a UTF-8 file in a language the outline reads. Where it would be
-  accepted, the function's last such integer is changed in its place, then the middle one: three judgements at most.
+  accepted, the function's last such integer is changed in its place, then the middle one, until the judge refuses one
+  for what it ran (a change that no longer builds shows nothing): three judgements at most.
 
 A path that meets a link in the tip's tree is not written. No fake is judged when the judge failed on the tip. The
 fakes stand for a careless candidate (an empty file, a change that does nothing right); they do not stand for a gain
@@ -655,11 +656,12 @@ The verdicts:
 - `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,
   then by the task's goal.
 - `WRONG`: the fake would be accepted, and the command ends with 1. The judge's cases or the goal miss that change. For
-  an integer changed, it is said once none of the three changes was refused; they may still touch code no case
-  reaches, so read them first.
+  an integer changed, it is said when no other change tried was refused by what the judge ran; the changes may still
+  touch code no case reaches, so read them first.
 - `NOTE`: no fake could be made, or the judge failed on it: that task is not trialled that way. Or a changed integer would
-  have been accepted before another was refused: read it. Most often it touches nothing a judge can see (a guard no
-  input tells apart), and is no fault; if it changes what the file does, the judge's cases miss it.
+  have been accepted before another was refused: read it, for the refusal of the other does not clear it. Often it
+  touches nothing a judge can see (a guard no input tells apart), and is no fault. If it changes what the file does
+  (a boundary moved by one), the judge's cases miss it: add a case that sees it.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:
