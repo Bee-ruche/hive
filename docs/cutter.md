@@ -300,8 +300,8 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   then the established members' signals; the others' never. Several established members who say `too_large` or
   `splits` of a task tell how to cut it again; `unclear`, that its context needs rewriting; `cannot_hold`, that the task cannot hold as written
   (read its statement, its goal and its checks yourself: close it, and cut what does hold, never the same statement with
-  a lower goal; on a probe it may say that the project's tip does already what it asks: close it, and do not cut that idea
-  again); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
+  a lower goal; on a probe it may say that the project's tip does already what it asks: said by several, close
+  it once nobody holds it, do not cut that idea again though the tally keeps listing it, and tell the architect); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
   probe, never to a work task's threshold: that would be a guess; `goal_beyond` too sends the idea to a probe, or to the
   architect, and the stuck rule's halving stays the only rule that lowers a goal. An alarm is for the architect, who
   reads the task and its files; the AI cutter writes no task on those files until then. A later task states what was found in the cutter's own words and counts (« two members gave it back as

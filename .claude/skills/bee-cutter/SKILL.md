@@ -143,7 +143,8 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   `signalled` ones first**, before any task you write because the project is short: no rule will cut them, and the
   tally keeps listing them (`signalled`: closed by C1, or left open because no refusal the judge gave counts among
   their failures, and no task cut from them yet) in later cycles until one of yours names them as its `parent`;
-  close one left open in the same cycle as you cut from it.
+  close one left open in the same cycle as you cut from it. (A probe closed because the tip already does what it asks is
+  never cut again, though it stays listed: "What members signalled".)
   It also lists, with `released_by_all`, open tasks it did not close: every member active now with an acceptance of
   its own (a live deal, or an acceptance within the project's window), among the accounts the project takes, gave
   each back as out of reach, one of them at least after its first acceptance (departed accounts and accounts with no
@@ -333,8 +334,10 @@ writes its `goal`, whatever the published lines do.
   it again with that `needs`; `outside_files`, that its `files` are wrong; `duplicate` (a task), to read both lines and
   close one if they overlap; `goal_beyond`, a goal too far: cut a probe on its figure, or report it to the architect,
   and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). On a
-  probe, `cannot_hold` may say that the project's tip does already what it asks: close it once nobody holds it, do not
-  cut that idea again, and tell the architect, who can read the file. A task
+  probe, `cannot_hold` may say that the project's tip does already what it asks. On one member's word, leave the probe
+  open and tell the architect, who can read the file; once several established members say it, close it, once nobody
+  holds it, and do not cut that idea again. The tally then keeps listing it (`signalled`), since no task names it as its
+  `parent`: that is no order to cut it, and no reason to report it twice. A task
   in `headroom` may get a **probe** on its files, never a work task with a threshold: that would be a guess.
   `alarms`: report them to the architect first, and write no task on those files in this run. `calibration`'s `felt`
   and `effort` by size explain the acceptance shares by size; they count distinct established members, each once
