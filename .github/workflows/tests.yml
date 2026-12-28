@@ -34,6 +34,12 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# No more than ten long jobs at once (test_hive.py, TestTheShards): GitHub runs twenty of an organization, the projects' own
+# hold six or so at any time, and what is left is the bees' judgements. Over 26 to 28 December 2026, of the projects' jobs that
+# began while these held seven or fewer, one in 3,900 waited a minute; at ten, one in fifty; at fifteen, one in three; at
+# sixteen, two in three, up to eleven minutes. The five shorter ones follow one another, in two lines about as long as the longest:
+# the judges, then the launcher; the third kind, then the proof checker, then the tool's other suites. (Two jobs of some
+# seconds are not counted.) One that fails stops none of those behind it.
 jobs:
   # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
   # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
@@ -88,7 +94,7 @@ jobs:
 
   hive:
     name: The hive's tool, its other suites
-    needs: already
+    needs: [already, proof]  # (after it, not for it: no more than ten long jobs at once)
     if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -113,7 +119,7 @@ jobs:
   # step with network.
   launcher:
     name: The local bee's launcher (test_local.sh)
-    needs: already
+    needs: [already, judges]  # (after them, not for them: no more than ten long jobs at once)
     if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -404,6 +410,8 @@ jobs:
 
   proof:
     name: The proof judge's checker
+    needs: relay  # (after it, not for it: no more than ten long jobs at once)
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

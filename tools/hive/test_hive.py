@@ -52996,12 +52996,27 @@ class TestTheShards(unittest.TestCase):
         left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
         for name, job in jobs.items():
             with self.subTest(job=name):
-                if "actions/cache/save@" in job:
-                    self.assertNotIn("needs:", job)
+                if "actions/cache/save@" in job:  # (behind another that saves, whatever became of it: never behind one left out)
+                    self.assertIn(re.findall(r"^    needs: .*\n    if: .*$", job, re.M) or re.findall(r"^    needs: .*$", job, re.M),
+                                  ([], ["    needs: relay  # (after it, not for it: no more than ten long jobs at once)\n    if: ${{ !cancelled() }}"]))
                 elif name == "archives-taken":
                     self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
                 else:
-                    self.assertIn(f"    needs: already\n    {left_out}", job)
+                    self.assertRegex(job, r"^    needs: (?:already|\[already, (?:judges|proof)\]  # \(.*\))\n    " + re.escape(left_out))
+
+    def test_no_more_than_ten_long_jobs_run_at_once(self):
+        """GitHub runs twenty jobs of the organization at once, whose projects' own judgements wait behind these (tests.yml says
+        what was measured): the jobs that begin at once, each part of a matrix one, are ten, and two of some seconds."""
+        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow.split("\njobs:\n", 1)[1], re.M))
+        at_once = {}
+        for name, job in jobs.items():
+            needs = re.search(r"^    needs: \[?([a-z, -]+?)\]?(?:  #.*)?$", job, re.M)
+            if name == "already" or needs and set(needs[1].split(", ")) - {"already"}:
+                continue  # (it begins once another has ended)
+            shards = re.search(r"^        shard: \[(.*)\]", job, re.M)
+            at_once[name] = len(shards[1].split(",")) if shards else job.count("          - os: ") or 1
+        self.assertEqual(at_once, {"hive-shards": 2, "machines": 5, "judge-tests": 1, "judges": 1, "relay": 1, "bound-folders": 1, "archives-written": 1})
 
     def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
         """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a
