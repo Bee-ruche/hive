@@ -85,7 +85,9 @@ else
       [ "$visibility" = public ] || say WRONG "github-repo: $project is $(shown "$visibility"): the launch never changes a repository's visibility; the person makes it public in their own terminal (gh api --method PATCH repos/$project -f visibility=public --jq .visibility)"
     fi
   elif gone; then
-    say OK "github-repo: $project is not on GitHub yet: the launch makes it, public, under $login's gh"
+    owner="$(printf '%s' "${project%%/*}" | tr 'A-Z' 'a-z')"
+    [ "$owner" = "$(printf '%s' "$login" | tr 'A-Z' 'a-z')" ] && owner="" || owner=" (whether ${project%%/*} lets this account make one is not read here)"
+    say OK "github-repo: $project is not on GitHub yet: the launch makes it, public, under $login's gh$owner"
   else
     say CANNOT "github-repo: GitHub did not answer about $project: $(said_gh)"
   fi

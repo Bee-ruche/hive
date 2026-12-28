@@ -50833,6 +50833,10 @@ if bare.startswith("repos/Bee-ruche/hive/compare/"):  # (the pin, on the hive's 
 if bare == "user/repos" and method == "POST":
     state["exists"] = True
     answer({"full_name": state["repo"]})
+if bare == repo + "/contents/hive/project.json" and method == "PUT" and state.get("put_fails"):
+    answer(None, 502)
+if bare.startswith(repo + "/compare/") and state.get("compare_fails"):
+    answer(None, 502)
 if bare == repo + "/contents/hive/project.json" and method == "PUT":
     text = base64.b64decode(fields["content"]).decode()
     new = "%040x" % (0xc0ffee000 + state["next"])
@@ -50928,6 +50932,10 @@ import json, os, subprocess, sys
 real, fake = os.environ["REAL_GIT"], os.environ["FAKE"]
 args = sys.argv[1:]
 url = next((a for a in args if a.startswith("https://github.com/")), None)
+if args[:2] == ["config", "--system"]:  # (this machine's system settings, as a test lays them out)
+    said = json.load(open(os.path.join(fake, "github.json"))).get("system", {}).get(args[-1]) if not os.environ.get("GIT_CONFIG_NOSYSTEM") else None
+    print(said or "")
+    sys.exit(0 if said else 1)
 if "push" in args and url:
     with open(os.path.join(fake, "pushes.log"), "a") as log:
         log.write(" ".join(args) + "\n")
@@ -51061,6 +51069,16 @@ if bare == repo and method == "GET":''')
         helper = f'!"{self.bin / "gh"}" auth git-credential'
         for line in lines:
             self.assertTrue(line.startswith(f"-c credential.helper= -c credential.helper={helper} -C "), line)
+        # The library Git for Windows speaks TLS with is in those settings too: that one word is taken from them, and no other.
+        for backend, given in (("schannel", "-c http.sslBackend=schannel -C "), ("schannel -c x=y", "-C ")):
+            with self.subTest(backend=backend):
+                self.setUp()
+                self.github({**self.github(), "system": {"http.sslBackend": backend}})
+                code, out, err = self.launch()
+                self.assertEqual(code, 0, (out, err))
+                helper = f'!"{self.bin / "gh"}" auth git-credential'
+                for line in (self.tmp / "pushes.log").read_text().splitlines():
+                    self.assertTrue(line.startswith(f"-c credential.helper= -c credential.helper={helper} {given}"), line)
         # git itself, given these settings: gh asked, and no helper of the person's; a gh in a folder with a space, as on Windows
         spaced = self.tmp / "Program Files" / "gh"
         spaced.parent.mkdir()
@@ -51414,6 +51432,59 @@ if bare == repo and method == "GET":''')
         state = self.github()
         self.assertEqual((len(state["pulls"]), state["merged"][0]["sha"]), (1, pull["sha"]), "the same branch and pull request, merged at their head")
 
+    def test_a_stop_before_the_pauses_change_was_written_is_gone_on_with(self):
+        """The pause's branch made and nothing written on it (GitHub's answer lost, the window closed): the next run writes the
+        change there. It was refused each time as « otherwise than this script's one change » until deleted by hand. An
+        answer that does not come is no reading of the branch either: nobody is told to delete a good one at once."""
+        state = self.github()
+        state["put_fails"] = True
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the pause's change could not be written", out)
+        state = self.github()
+        self.assertEqual((state["heads"]["hive-pr/unpause"], state["pulls"]), (state["heads"]["main"], {}), "made, and nothing on it")
+        state.update(put_fails=False, compare_fails=True)
+        self.github(state)
+        code, out, err = self.launch()  # (written now; its reading back fails)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the pause's branch could not be read back", out)
+        code, out, err = self.launch()  # (there, its change on it, and still no answer about it)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the branch hive-pr/unpause could not be compared with main (gh: Not Found (HTTP 502)", out)
+        self.assertNotIn("reads otherwise than", out)
+        state = self.github()
+        state["compare_fails"] = False
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 0, (out, err))
+        state = self.github()
+        self.assertEqual((len(state["pulls"]), len(state["merged"])), (1, 1))
+        made = [call for call in self.writes() if "/git/refs" in json.dumps(call) and '"POST"' in json.dumps(call)]
+        self.assertEqual(len(made), 1, "the branch made once")
+
+    def test_what_the_settings_pushed_must_say_is_read_before_the_yes(self):
+        """What the launch reads back on GitHub after its push would stop it with the repository made and public: each is read
+        in the clone, before the list, where the published branch is to be pushed."""
+        for before, after, said in (
+                ('"repo": "Owner/toyBee"', '"repo": "Owner/other"', "names the repository « Owner/other », not Owner/toyBee"),
+                ('  "repo": "Owner/toyBee",\n', "", "names the repository «  », not Owner/toyBee"),
+                ('"branch": "hive"', '"branch": "bees"', "names the hive's branch « bees », not hive"),
+                (',\n  "branch": "hive"', "", "names the hive's branch « main », not hive"),
+                ('"paused": true,\n  "repo"', '"paused": true, "repo"', "does not hold one line \"paused\": true alone")):
+            with self.subTest(said):
+                self.assertEqual(self.FILE.count(before), 1)
+                self.make_clone(self.FILE.replace(before, after))
+                code, out, err = self.launch()
+                self.assertEqual(code, 2, (out, err))
+                self.assertIn(said, err)
+                self.assertNotIn("Type yes", out + err)
+        self.assertEqual((self.writes(), self.pushes()), ([], []))
+        # A name in another case is the same repository, and a value on the line after its key is read too.
+        self.make_clone(self.FILE.replace('"repo": "Owner/toyBee"', '"repo":\n    "owner/TOYBEE"'))
+        code, out, err = self.launch(answer="no\n")
+        self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+
     def test_a_branch_of_its_name_that_is_not_its_change_is_refused_and_never_moved(self):
         state = self.github()
         state["pull_check"] = "failure"
@@ -51443,6 +51514,7 @@ if bare == repo and method == "GET":''')
         code, out, err = self.launch()
         self.assertEqual(code, 1, (out, err))
         self.assertIn("WRONG the check \"judge\" failed on main", out)
+        self.assertIn("where it failed for a machine's or the network's reason, « Re-run failed jobs » on its page is the mend, then this command again", out)
         self.assertIn("done before it: the repository made; main pushed; hive pushed; hive-state pushed; the settings set; run this again", out)
         state = self.github()
         self.assertEqual((state["pulls"], state.get("dispatched")), ({}, None), "no pull request, no run")
@@ -51488,7 +51560,8 @@ if bare == repo and method == "GET":''')
                                  ([dict(broken, event="pull_request", head_repository={"full_name": "someone/toyBee"})], {},
                                   "is none after 0 minutes: https://"),  # (a fork's run at that commit is not the project's)
                                  ([], {}, "is none after 0 minutes (no workflow ran at that commit: the judge check's workflow runs on each "
-                                  "push to main and each pull request, as its on: says): https://")):
+                                  "push to main and each pull request, as its on: says; a push made while GitHub Actions was off never starts "
+                                  "it: turned on, it takes a new commit there): https://")):
             with self.subTest(going=said[:40], runs=len(runs)):
                 state = self.github()
                 state.update(runs_at={main: runs}, jobs=jobs)
@@ -51499,12 +51572,18 @@ if bare == repo and method == "GET":''')
                 self.assertNotIn("will not come", out)
 
     def test_the_pause_is_lifted_only_by_its_own_line(self):
-        for file, said in ((self.FILE.replace('"paused": true,\n  "repo"', '"paused": true, "repo"'), "does not hold one line \"paused\": true alone"),):
-            self.make_clone(file)
-            code, out, err = self.launch()
-            self.assertEqual(code, 1, (out, err))
-            self.assertIn(said, out)
-            self.assertEqual(self.github()["pulls"], {})
+        # (Pushed there already: before the yes it would be refused, as test_what_the_settings_pushed_must_say_... holds.)
+        file = self.FILE.replace('"paused": true,\n  "repo"', '"paused": true, "repo"')
+        self.make_clone(file)
+        heads = {name: sh(self.real_git, "rev-parse", name, cwd=self.clone).stdout.strip() for name in ("main", "hive", "hive-state")}
+        state = self.github()
+        state.update(exists=True, default="main", branches=list(heads), heads=heads, files={"main": file, heads["main"]: file},
+                     checks_on={heads["main"]: ["success"]})
+        self.github(state)
+        code, out, err = self.launch()
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("does not hold one line \"paused\": true alone: lift the pause by a pull request of your AI's", out)
+        self.assertEqual(self.github()["pulls"], {})
         # A branch that reads otherwise than that one change (another file in it): no pull request.
         self.setUp()
         state = self.github()
@@ -51658,7 +51737,7 @@ if bare == repo and method == "GET":''')
         self.assertRegex(out, r"\n  \(the published branch: master, read from hive/project\.json on the clone's \S+ at [0-9a-f]{12}\)\n",
                          "the list says where it read it")
         # A file written on one line (minified): read all the same, never main by default.
-        self.make_clone(json.dumps(json.loads(self.FILE.replace('"published": "main"', '"published": "master"')), separators=(",", ":")))
+        self.make_clone(json.dumps({**json.loads(self.FILE), "published": "master", "paused": False}, separators=(",", ":")))
         sh(self.real_git, "branch", "-m", "main", "master", cwd=self.clone)
         code, out, err = self.launch(answer="no\n")
         self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
@@ -51671,8 +51750,9 @@ if bare == repo and method == "GET":''')
         self.assertEqual(code, 2, (out, err))
         self.assertIn("the clone holds no branch main, the published branch as hive/project.json names it where the clone stands (or main)", err)
         self.assertIn("--published <branch> names the branch the project publishes", err)
-        code, out, err = self.launch("--published", "master", answer="no\n")
-        self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
+        code, out, err = self.launch("--published", "master")  # (the run reads the name in the file: it must be there)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("names the published branch «  », not master: your AI writes \"published\" so, before anything is public", err)
         self.assertEqual((self.writes(), self.pushes()), ([], []))
 
 

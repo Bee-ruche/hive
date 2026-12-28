@@ -34,7 +34,7 @@
 #      changes the one line
 #      "paused": true of hive/project.json to false and nothing else, read back before it is merged; merged plainly, at
 #      its head, once its check is green; its branch deleted. A branch or a pull request it left on a stop is taken up
-#      again where it reads as that change, and refused otherwise;
+#      again where it reads as that change, or where nothing was written on it yet, and refused otherwise;
 #   6. brings the hive's branch to the published branch: moved forward where it is behind it, never forced; left as it is
 #      where it holds the published branch already (ahead of it once the hive has accepted work); a stop where the two
 #      have diverged, with the mend (a pull request of the AI's from hive-pr/sync);
@@ -124,6 +124,10 @@ case "$gh" in /*) ;; *) [ -n "$rehearse" ] && gh="" || stop "no gh on this machi
 [ -n "$rehearse" ] || case "$gh" in *[\"\\\$\`]*) stop "gh's path holds a quote, a backslash, a dollar or a backquote: git could not call it as its credential helper" ;; esac
 git="$(command -v git 2>/dev/null)" || git=""
 case "$git" in /*) ;; *) stop "no git on this machine's PATH" ;; esac
+# (the one word taken of git's system settings, which nothing here reads otherwise: the library its pushes speak TLS with.
+# Git for Windows names Windows's own there, which alone knows a company's or an antivirus's certificates, as gh does.)
+tls="$(env -u GIT_CONFIG_NOSYSTEM "$git" config --system --get http.sslBackend 2>/dev/null)" || tls=""
+case "$tls" in schannel|openssl) ;; *) tls="" ;; esac
 scratch="$(mktemp -d)" || stop "no scratch folder"
 trap 'rm -rf "$scratch"' EXIT
 api() { "$gh" api --hostname github.com "$@" 2>"$scratch/said"; }
@@ -149,14 +153,14 @@ settings_sh="$here/settings.sh"
 clone="$(cd "$clone" && pwd -P)" || stop "--clone cannot be read"
 [ "$(gitc rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || stop "--clone: $clone is not a clone git reads"
 stores="$(gitc rev-parse --git-path objects/info/alternates 2>/dev/null)" || stop "--clone: $clone is not a clone git reads"
-case "$stores" in /*) ;; *) stores="$clone/$stores" ;; esac
+case "$stores" in /*|[A-Za-z]:/*) ;; *) stores="$clone/$stores" ;; esac  # (C:/: as Git for Windows writes a whole path)
 [ ! -e "$stores" ] || stop "the clone borrows objects from another store (objects/info/alternates): a clone of its own, made with git clone, is pushed"
 # What would make the list show other objects than those pushed, or fetch some as they are read, is refused: a replacement
 # ref, a graft, a shallow clone, a partial one.
 [ -z "$(gitc for-each-ref --count 1 refs/replace/ 2>/dev/null)" ] || stop "the clone holds replacement refs (refs/replace/): what it shows would not be what it pushes; a clone made with git clone, with none, is pushed"
 for kept in info/grafts shallow; do
   where="$(gitc rev-parse --git-path "$kept" 2>/dev/null)" || stop "--clone: $clone is not a clone git reads"
-  case "$where" in /*) ;; *) where="$clone/$where" ;; esac
+  case "$where" in /*|[A-Za-z]:/*) ;; *) where="$clone/$where" ;; esac
   [ ! -e "$where" ] || stop "the clone holds $kept: a whole clone made with git clone is pushed"
 done
 [ -z "$(gitc config --get extensions.partialClone 2>/dev/null)$(gitc config --get-regexp '^remote\..*\.(promisor|partialclonefilter)$' 2>/dev/null)" ] \
@@ -252,6 +256,25 @@ for role in P B S; do
   eval "remote_$role=\$there push_$role=\$how"
 done
 [ -z "$behind_P" ] || [ -z "$push_B" ] || stop "$branch, in the clone, is behind $published, and GitHub's $branch is not the clone's: it would be pushed so. Your AI brings it forward to $published in the clone"
+# What the settings pushed must say, read before the yes: read back on GitHub after the push alone (below), each would stop
+# this launch with the repository made and public, and its mend would take a pull request. (No program here reads JSON:
+# the texts a key is given anywhere in the file, as above.)
+paused_lines() { grep -c '^[[:space:]]*"paused":[[:space:]]*true[[:space:]]*,\{0,1\}[[:space:]]*$'; }
+if [ -n "$push_P" ]; then
+  gitc cat-file blob "$local_P:hive/project.json" > "$scratch/project" 2>/dev/null || stop "$published's hive/project.json could not be read"
+  given() { tr '\r\n' '  ' < "$scratch/project" | grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | sed 's/^.*"\([^"]*\)"$/\1/'; }
+  says="$(given repo)"
+  printf '%s\n' "$says" | tr 'A-Z' 'a-z' | grep -Fqx -- "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" \
+    || stop "hive/project.json on $published names the repository « $(shown "$says") », not $project: your AI writes \"repo\" so, before anything is public"
+  says="$(given published)"
+  printf '%s\n' "$says" | grep -Fqx -- "$published" \
+    || stop "hive/project.json on $published names the published branch « $(shown "$says") », not $published: your AI writes \"published\" so, before anything is public"
+  says="$(given branch)"
+  printf '%s\n' "${says:-main}" | grep -Fqx -- "$branch" \
+    || stop "hive/project.json on $published names the hive's branch « $(shown "${says:-main}") », not $branch: your AI writes \"branch\" so, before anything is public, or --branch names it"
+  ! grep -q '"paused"[[:space:]]*:[[:space:]]*true' "$scratch/project" || [ "$(paused_lines < "$scratch/project")" = 1 ] \
+    || stop "hive/project.json on $published does not hold one line \"paused\": true alone, the line this launch changes to false: your AI writes it on a line of its own, before anything is public"
+fi
 
 # ---- the whole list, and the person's yes ---------------------------------------------------------------------------------
 # What a branch pushed brings, as the list shows it: its commits, its files, and for the published branch its workflows
@@ -393,7 +416,7 @@ wait_check() {
     why=""
     case "$state" in
       success) say OK "the check \"$check\" is green on $2 (${1:0:12})"; return 0 ;;
-      failure) say WRONG "the check \"$check\" failed on $2 (${1:0:12}): its log is on https://github.com/$project/commit/$1/checks; your AI reads it and mends what is its to mend"; return 1 ;;
+      failure) say WRONG "the check \"$check\" failed on $2 (${1:0:12}): its log is on https://github.com/$project/commit/$1/checks; your AI reads it and mends what is its to mend; where it failed for a machine's or the network's reason, « Re-run failed jobs » on its page is the mend, then this command again"; return 1 ;;
       none) why="$(never_coming "$1")" ;;
     esac
     if [ -n "$why" ] && [ "$why" = "$seen" ]; then
@@ -403,7 +426,7 @@ wait_check() {
     if [ "$(now_s)" -ge "$deadline" ]; then
       runs=""
       if [ "$state" = none ] && [ "$(api --method GET "repos/$project/actions/runs?head_sha=$1&per_page=1" --jq .total_count)" = 0 ]; then
-        runs=" (no workflow ran at that commit: the judge check's workflow runs on each push to $published and each pull request, as its on: says)"
+        runs=" (no workflow ran at that commit: the judge check's workflow runs on each push to $published and each pull request, as its on: says; a push made while GitHub Actions was off never starts it: turned on, it takes a new commit there)"
       fi
       say WRONG "the check \"$check\" on $2 (${1:0:12}) is $state after $((WAIT / 60)) minutes$runs: https://github.com/$project/commit/$1/checks"; return 1
     fi
@@ -427,13 +450,14 @@ settings_mend() {
   esac
 }
 # unpause_reads SHA: whether the commit SHA is the published branch's $head and one commit more, which changes
-# hive/project.json alone, and in it "paused" alone, to false (read on GitHub)
+# hive/project.json alone, and in it "paused" alone, to false (read on GitHub): 0 where it is, 1 where it is not, 2 where
+# GitHub did not answer
 unpause_reads() {
   local files same before
-  files="$(api --method GET "repos/$project/compare/$head...$1" --jq '[(.ahead_by|tostring), (.behind_by|tostring), ([.files[].filename] | join(","))] | join(" ")')" || return 1
+  files="$(api --method GET "repos/$project/compare/$head...$1" --jq '[(.ahead_by|tostring), (.behind_by|tostring), ([.files[].filename] | join(","))] | join(" ")')" || return 2
   [ "$files" = "1 0 hive/project.json" ] || return 1
-  same="$(api --method GET "repos/$project/contents/hive/project.json?ref=$1" --jq '.content | gsub("\n"; "") | @base64d | fromjson | [(.paused | tostring), (del(.paused) | tojson)] | join(" ")')" || return 1
-  before="$(api --method GET "repos/$project/contents/hive/project.json?ref=$head" --jq '.content | gsub("\n"; "") | @base64d | fromjson | del(.paused) | tojson')" || return 1
+  same="$(api --method GET "repos/$project/contents/hive/project.json?ref=$1" --jq '.content | gsub("\n"; "") | @base64d | fromjson | [(.paused | tostring), (del(.paused) | tojson)] | join(" ")')" || return 2
+  before="$(api --method GET "repos/$project/contents/hive/project.json?ref=$head" --jq '.content | gsub("\n"; "") | @base64d | fromjson | del(.paused) | tojson')" || return 2
   [ "$same" = "false $before" ]
 }
 # by_pull_request: the rulesets GitHub applies to the published branch that take its changes by pull request alone, as
@@ -475,7 +499,7 @@ if [ -n "$push_P$push_B$push_S" ]; then
   for role in P B S; do  # (the published branch first: GitHub makes the first branch it receives the default one)
     [ -n "$(of push $role)" ] || continue
     name="$(of name $role)"
-    if ! "$git" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said"; then
+    if ! "$git" -c credential.helper= -c "credential.helper=!\"$gh\" auth git-credential" ${tls:+-c "http.sslBackend=$tls"} -C "$scratch/out.git" push --quiet "https://github.com/$project.git" "refs/heads/$name:refs/heads/$name" 2>"$scratch/said"; then
       refused="$(said_gh)" rules=""
       [ "$role" != P ] || [ -z "$(of remote P)" ] || rules="$(by_pull_request)"
       [ -z "$rules" ] || halt "the push of $name was refused (GitHub's words: $refused): the ruleset $rules takes every change of $name by pull request alone (an earlier launch set it). Your AI makes its mend on a branch hive-pr/<one word> from GitHub's $name, never on the clone's, and opens its pull request; you merge it; then run this same line again"
@@ -503,17 +527,24 @@ wait_check "$head" "$published" || halt "the judge check is not green on $publis
 
 # ---- 5. the pause lifted, by a pull request of this script's own ----------------------------------------------------------
 if [ "$paused" = true ]; then
-  if pr_head="$(api --method GET "repos/$project/branches/$UNPAUSE" --jq .commit.sha)"; then
-    # (Left by an earlier run that stopped: taken up again only where it reads as that one change, on this commit.)
-    unpause_reads "$pr_head" || halt "a branch $UNPAUSE is on GitHub that reads otherwise than this script's one change of \"paused\" on $published's newest commit: delete it (gh api -X DELETE repos/$project/git/refs/heads/$UNPAUSE), then run this again"
+  if pr_head="$(api --method GET "repos/$project/branches/$UNPAUSE" --jq .commit.sha)"; then made=1
   else
     gone || halt "the branch $UNPAUSE could not be read: $(said_gh)"
+    pr_head="$head" made=""
+  fi
+  # (Left by an earlier run that stopped: taken up again where it reads as that one change, on this commit; one still at this
+  # commit was stopped before its change was written: it is written now.)
+  if [ "$pr_head" != "$head" ]; then
+    unpause_reads "$pr_head"; code=$?
+    [ "$code" -ne 2 ] || halt "the branch $UNPAUSE could not be compared with $published ($(said_gh)): run this again; where it says so each time, delete that branch (gh api -X DELETE repos/$project/git/refs/heads/$UNPAUSE)"
+    [ "$code" -eq 0 ] || halt "a branch $UNPAUSE is on GitHub that reads otherwise than this script's one change of \"paused\" on $published's newest commit: delete it (gh api -X DELETE repos/$project/git/refs/heads/$UNPAUSE), then run this again"
+  else
     text="$(api --method GET "repos/$project/contents/hive/project.json?ref=$head" --jq '.content | gsub("\n"; "") | @base64d')" || halt "hive/project.json could not be read: $(said_gh)"
     blob="$(api --method GET "repos/$project/contents/hive/project.json?ref=$head" --jq .sha)" || halt "hive/project.json could not be read: $(said_gh)"
-    count="$(printf '%s\n' "$text" | grep -c '^[[:space:]]*"paused":[[:space:]]*true[[:space:]]*,\{0,1\}[[:space:]]*$')"
+    count="$(printf '%s\n' "$text" | paused_lines)"
     [ "$count" = 1 ] || halt "hive/project.json does not hold one line \"paused\": true alone: lift the pause by a pull request of your AI's, then run this again"
     printf '%s\n' "$text" | sed 's/^\([[:space:]]*"paused":[[:space:]]*\)true\([[:space:]]*,\{0,1\}[[:space:]]*\)$/\1false\2/' > "$scratch/unpaused"
-    api --method POST "repos/$project/git/refs" -f "ref=refs/heads/$UNPAUSE" -f "sha=$head" --jq .ref > /dev/null \
+    [ -n "$made" ] || api --method POST "repos/$project/git/refs" -f "ref=refs/heads/$UNPAUSE" -f "sha=$head" --jq .ref > /dev/null \
       || halt "the branch $UNPAUSE could not be made: $(said_gh)"
     api --method PUT "repos/$project/contents/hive/project.json" -f "message=Lift the pause (launch.sh)" -f "branch=$UNPAUSE" -f "sha=$blob" \
       -f "content=$(base64 < "$scratch/unpaused" | tr -d '\n')" --jq .commit.sha > "$scratch/commit" || halt "the pause's change could not be written: $(said_gh)"
@@ -521,7 +552,9 @@ if [ "$paused" = true ]; then
     [[ "$pr_head" =~ ^[0-9a-f]{40}$ ]] || halt "GitHub's answer about the pause's change does not read"
     # Read back: the branch is the published branch's commit and one more, which changes hive/project.json alone, and only
     # its "paused", to false.
-    unpause_reads "$pr_head" || halt "the pause's branch reads otherwise than one change of hive/project.json, \"paused\" alone, to false"
+    unpause_reads "$pr_head"; code=$?
+    [ "$code" -ne 2 ] || halt "the pause's branch could not be read back: $(said_gh)"
+    [ "$code" -eq 0 ] || halt "the pause's branch reads otherwise than one change of hive/project.json, \"paused\" alone, to false"
   fi
   number="$(api --method GET "repos/$project/pulls?state=open&base=$published&head=${project%%/*}:$UNPAUSE&per_page=10" --jq '[.[] | select(.head.sha == "'"$pr_head"'") | .number] | first // empty')" \
     || halt "the open pull requests could not be read: $(said_gh)"
