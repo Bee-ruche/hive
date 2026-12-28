@@ -6993,7 +6993,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
 
     JUDGED A SECOND TIME, where the project says so (judge.recheck: only_slower): a candidate that nothing but a measure
     of the clock would refuse is judged once more, whole, and that second answer is the one kept, whatever it says, with
-    the figures that asked for it (« rechecked »). Never a third time, and no answer is thrown away for lack of time: where a project
+    the figures that asked for it (« rechecked »). Never a third time in a run, and no answer is thrown away for lack of time: where a project
     names such figures, a candidate is begun only while the time left holds two judgements, and waits for the next run
     otherwise. The first of a run is begun with the time for one, since no later run has more for it; should the second not
     fit, the first answer stands."""

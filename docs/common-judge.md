@@ -517,16 +517,17 @@ chances up, and refuses sound work whose goal was met and proven.
 
 A project may name those figures in `judge.recheck`. A candidate they **alone** would refuse is then judged a second time
 in the same run, whole, and **the second answer stands, whatever it says**: accepted, refused for the same figure or for
-another, not proven, not correct. Never a third time. So:
+another, not proven, not correct. Never a third time in a run (a second judgement that fails, the judge itself stopping or
+out of time, is a failure to judge as any other: the candidate is judged afresh at the next run). So:
 - the goal and its proof are met twice, and a slowdown seen twice is refused: only one that the second judgement does not
   see passes;
 - a candidate short of anything else (its goal, its proof, `suspects`, a figure not named) is refused on its first
   judgement, as in a project that names none. So is one whose figure is exact, where the project keeps its `value_`: it
   would come out the same;
 - the verdict's line keeps the second judgement's figures, and names those that asked for it (`rechecked`);
-- a run begins a candidate only while its time left holds two judgements; the others wait for the next run. One exception:
-  the first candidate of a run is begun with the time for one, and its first answer stands if a second does not fit
-  (rare: the file loads only where `limits.judging_seconds` holds two).
+- a run begins a candidate only while its time left holds two judgements; the others wait for the next run. The
+  first candidate of a run is begun with the time for one. Where a second judgement no longer fits all the same, the
+  first answer stands (rare: the file loads only where `limits.judging_seconds` holds two).
 
 The second judgement runs on the same machine, right after the first. It answers chance; it does not answer a cause that
 stays on that machine. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates again and
