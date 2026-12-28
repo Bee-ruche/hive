@@ -1261,9 +1261,10 @@ it can be run. `common` and `relay` projects need it: their step and bounds are 
 fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
 would be judged: the first ten such tasks by id where there are more (its `plan` line then says « the first 10 of N
 by id »), and none begun past an hour (a `NOTE` then names the tasks left). The others are not trialled: run it again
-with the `--fakes-from <id>` the line gives, or say so and do not call the trial done for them. The first has the
-task's first file emptied. The second has one integer changed in the code of its longest function, as the line says;
-where the judge would accept it, another integer of that function is tried, then a third.
+with the `--fakes-from <id>` that `NOTE` gives, or without one the `plan` line's, or say so and do not call the trial
+done for them. The first has the task's first file emptied. The second has one integer changed in the code of its
+longest function, as the line says; where the judge would accept it, another integer of that function is tried, then a
+third.
 - `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
 - `WRONG`: a fake would be accepted (for an integer changed, none of the others tried was refused by what the judge ran:
   one that no longer builds shows nothing). Read the changes with the architect first: they may touch code no case

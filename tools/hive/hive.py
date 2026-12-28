@@ -17981,7 +17981,8 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
                           f"{settings.get('timeout_seconds', 3600)} s"
             + (f"; then up to {(1 + FAKE_MUTANTS) * len(faked)} of fake candidates, for the tasks not closed {faked[0]['id']} to {faked[-1]['id']}"
                " (a task done included: no ledger is read)"
-               + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id; --fakes-from {open_tasks[FAKE_TASKS]['id']}, another time, goes on with the next)"
+               + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id{f' from {args.fakes_from} on' if args.fakes_from else ''}; --fakes-from "
+                  f"{open_tasks[FAKE_TASKS]['id']}, another time, goes on with the next)"
                   if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
 
     canary_steps = []  # (the proof judge's steps, timed by its report: the canary's here, the project's proofs below)

@@ -29122,6 +29122,9 @@ class TestTheMeasure(Base):
             code, lines, _ = self.fakes_measure(answers)
             self.assertTrue(any("(the first 1 of " in line and "by id; --fakes-from toy-0002, another time, goes on with the next)" in line for line in lines), lines)
             self.assertEqual({line.split()[1][:13] for line in lines if " fake-" in line}, {"fake-toy-0001"})
+        with mock.patch.object(hive, "FAKE_TASKS", 1), mock.patch.object(TestTheMeasure, "SOURCE", self.SOURCE + "// 2\n"):
+            code, lines, _ = self.fakes_measure(answers, "--fakes-from", "toy-0002")
+            self.assertTrue(any("(the first 1 of 3 by id from toy-0002 on; --fakes-from toy-0004, another time, " in line for line in lines), lines)
         code, lines, _ = self.fakes_measure(answers, "--fakes-from", "toy-0004")
         self.assertEqual(code, 0, lines)
         self.assertEqual(min(line.split()[1][5:13] for line in lines if " fake-" in line), "toy-0004")
