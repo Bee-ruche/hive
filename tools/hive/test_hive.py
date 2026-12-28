@@ -28977,14 +28977,18 @@ class TestTheMeasure(Base):
     def test_a_mutant_changes_one_integer_of_the_longest_functions_code_never_a_comment_or_a_string(self):
         text = ("int small(void) {\n  return 1;\n}\n\nint big(int a) {\n  // 7 is said here\n  /* 8\n     9 */\n"
                 "  puts(\"10\"); f(); // 11 times\n  int b = a * 31;\n  return b + 2;\n}\n")
-        changed, line, before, after = hive.mutated(text, ".c")
-        self.assertEqual((changed, line, before, after), (text.replace("a * 31", "a * 32"), 10, "31", "32"))
-        self.assertIsNone(hive.mutated("def f():\n    return 1\n", ".py"), "outside the outline's languages")
-        self.assertIsNone(hive.mutated("int f(void) {\n  return x;\n}\n", ".c"), "no integer to change")
-        self.assertIsNone(hive.mutated("int f(void) {\n  return x;\n}\nint g = 5;\n", ".c"), "never past the function's end")
-        self.assertIsNone(hive.mutated("int t[4];\nint g;\n", ".c"), "no function")
-        self.assertEqual(hive.mutated("int f(int a[4]) {\n  return 0x10 + v1 + 3;\n}\n", ".c")[1:], (2, "3", "4"),
+        self.assertEqual(hive.mutants(text, ".c"), [(text.replace("a * 31", "a * 32"), 10, "31", "32"), (text.replace("b + 2", "b + 3"), 11, "2", "3")])
+        self.assertEqual(hive.mutants("def f():\n    return 1\n", ".py"), [], "outside the outline's languages")
+        self.assertEqual(hive.mutants("int f(void) {\n  return x;\n}\n", ".c"), [], "no integer to change")
+        self.assertEqual(hive.mutants("int f(void) {\n  return x;\n}\nint g = 5;\n", ".c"), [], "never past the function's end")
+        self.assertEqual(hive.mutants("int t[4];\nint g;\n", ".c"), [], "no function")
+        self.assertEqual([change[1:] for change in hive.mutants("int f(int a[4]) {\n  return 0x10 + v1 + 3;\n}\n", ".c")], [(2, "3", "4")],
                          "the header's integers are left alone, and so are a number inside a name or a hexadecimal")
+        many = "int f(int a) {\n  if (a < 1) return 2;\n  a += 3; a *= 4;\n  return a - 5;\n}\n"
+        self.assertEqual([change[1:] for change in hive.mutants(many, ".c")], [(2, "1", "2"), (4, "5", "6"), (3, "3", "4")],
+                         "the first, the last, then the middle one")
+        self.assertEqual([change[0] for change in hive.mutants(many, ".c")],
+                         [many.replace("a < 1", "a < 2"), many.replace("a - 5", "a - 6"), many.replace("a += 3", "a += 4")], "one change each, never added up")
 
     def fakes_measure(self, judge, *words, config=None):
         """measure --fakes on the toy whose lib.c is SOURCE, the judge a function of the candidate's lib.c."""
@@ -29022,6 +29026,35 @@ class TestTheMeasure(Base):
         self.assertTrue(all(base == self.SOURCE.encode() for _, _, base in seen if base is not None), "the tip's own tree is never changed")
         self.assertTrue(any(line.startswith("OK plan: ") and "then up to" in line and "fake candidates, for the tasks not closed toy-" in line
                             and "(a task done included: no ledger is read)" in line for line in lines), "a task done is not closed: measure reads no ledger")
+
+    THREE = "int lib(int a) {\n  if (a < 1) a = a;\n  a += 20;\n  return a + 40;\n}\n"
+
+    def test_a_mutant_that_would_be_accepted_has_the_next_judged_before_it_is_wrong(self):
+        """A change of one integer may touch nothing a judge can see: the first trial on the hive's own projects met only
+        such ones, and each made the rehearsal end not green with nothing to mend. Where one would be accepted another
+        integer of the function is changed, three at most; WRONG once none is refused, with every change named; where one
+        is refused, OK, and the change accepted before it is a NOTE to read, which fails nothing. A judge that fails on
+        the next leaves the one before it WRONG: nothing showed that its cases reach the function."""
+        tip, better = self.TIP, {"code": 0, "report": {"gain": 0.5, "sure_gain": 1, "outputs_compared": 1}}
+        first, last, middle = (self.THREE.replace(*change) for change in (("a < 1", "a < 2"), ("+ 40", "+ 41"), ("20", "21")))
+        named = ("lib.c line 2: 1 written 2", "lib.c line 4: 40 written 41", "lib.c line 3: 20 written 21")
+        for at, (refused, answer, judged, words, ends) in enumerate((
+                ((first, last, middle), 1, [first], [("OK", f"refused, as it must be ({named[0]})")], 0),
+                ((last, middle), 1, [first, last], [("OK", f"refused, as it must be ({named[1]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
+                ((middle,), 1, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}; {named[1]}: read it")], 0),
+                ((), 1, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}; {named[1]}; {named[2]}): ")], 1),
+                ((last,), 2, [first, last], [("NOTE", f"the judge failed on it ({named[1]})"), ("WRONG", f"it would be accepted ({named[0]}): ")], 1))):
+            end = f"// {at}\n"  # (a commit of its own each time; past the function, where no mutant is made)
+            with self.subTest(refused=len(refused), answer=answer), mock.patch.object(TestTheMeasure, "SOURCE", self.THREE + end):
+                code, lines, seen = self.fakes_measure(lambda text, task: tip if task["id"] == "toy-measure" else
+                                                       {"code": 1} if task["id"] != "toy-0004" or not text else
+                                                       {"code": answer} if text.decode() in [change + end for change in refused] else better)
+                said = [line for line in lines if " fake-toy-0004-mutant: " in line]
+                self.assertEqual(len(said), len(words), said)
+                for line, (word, text) in zip(said, words):
+                    self.assertTrue(line.startswith(f"{word} fake-toy-0004-mutant: ") and text in line, (line, word, text))
+                self.assertEqual([text.decode() for task, text, _ in seen if task == "toy-0004" and text], [change + end for change in judged])
+                self.assertEqual(code, ends, lines)
 
     def test_a_fake_short_of_the_goal_or_of_a_requirement_is_refused_and_a_judges_failure_is_no_verdict(self):
         code, lines, _ = self.fakes_measure(lambda text, task: self.TIP if text == self.SOURCE.encode() else

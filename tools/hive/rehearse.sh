@@ -387,7 +387,7 @@ else
   if [ "$judged" != "$pin" ]; then
     say NOTE "judge: judged here with the hive of $(shown "$here")${judged:+ at ${judged:0:12}}, where the launch's check judges with the hive at ${pin:0:12}: a judge changed between the two may answer otherwise"
   fi
-  echo "  (judging $branch's tip once, then up to two fake candidates for each of the first ten open tasks, as the run judges them: four hours at most, most often well under one)"
+  echo "  (judging $branch's tip once, then fake candidates for each of the first ten open tasks, as the run judges them: four hours at most, most often well under one)"
   code=0
   bounded_run 14400 "$python" -I -B "$here/hive.py" measure --project "$project" --repo "$view" --times 1 --fakes ${plugin_here:+--plugin-runs-here} \
     > "$scratch/measure" 2> "$scratch/measure.err" < /dev/null || code=$?

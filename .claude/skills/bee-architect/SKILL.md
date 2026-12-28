@@ -1257,17 +1257,20 @@ stands in part (its known failure refused on each pull request), with the archit
 container with no network if they wish. Write in the charter that it opened without `measure`, and why; run it once
 it can be run. `common` and `relay` projects need it: their step and bounds are measured figures.
 
-**The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges two
+**The fakes** (`--fakes`, the bootstrap's trial with fake bees). Once the first tasks are written, `measure` judges
 fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
 would be judged: the first ten such tasks by id where there are more (its `plan` line then says « the first 10 of N
 by id »; the others are not trialled: say so, and do not call the trial done for them). The first has the task's
-first file emptied. The second has one integer changed in the code of its longest function, as the line says.
+first file emptied. The second has one integer changed in the code of its longest function, as the line says; where
+the judge would accept it, another integer of that function is tried, then a third.
 - `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
-- `WRONG`: a fake would be accepted. Read the change with the architect first: a mutant may touch code no case
-  reaches (a branch never taken). Otherwise the judge's cases miss what that file does, or the goal asks too little:
-  mend them with the architect before the first run.
-- `NOTE`: no fake was made, or the judge failed on it. That task is not trialled; say so, and do not call the trial
-  done.
+- `WRONG`: a fake would be accepted (for an integer changed, none of those tried was refused). Read the changes with
+  the architect first: they may touch code no case reaches (a branch never taken). Otherwise the judge's cases miss
+  what that file does, or the goal asks too little: mend them with the architect before the first run.
+- `NOTE`: no fake was made, or the judge failed on it: that task is not trialled that way; say so, and do not call the
+  trial done. Where it names a change « the judge would have accepted » before it refused another, read that change: if
+  no input can tell it from the original, say so in one sentence and go on; if it changes what the file does, the
+  judge's cases miss it, as for a `WRONG`.
 
 ## 6. The repository's settings: you prepare, the architect applies
 

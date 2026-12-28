@@ -637,13 +637,14 @@ It prints, in the doctor's form:
   NOTE, which says when a step could be stopped by the machine before its own bound; CANNOT where the machine does not
   say. The run judges on another machine.
 
-**Fake candidates** (`--fakes`). After the tip, two candidates are judged for each task not closed, ten tasks at most
+**Fake candidates** (`--fakes`). After the tip, fake candidates are judged for each task not closed, ten tasks at most
 (the first ten by id, as the plan line says); a task done counts, for `measure` reads no ledger, and a fake on it tries
 the judge as well as any. Each is made from a copy of the tip's tree, and nothing is written to the
 clone:
 - the task's first file emptied;
 - that file with one integer changed: the first written alone in the code of its longest function, never in a
-  comment or a string. This one is made only for a UTF-8 file in a language the outline reads.
+  comment or a string. This one is made only for a UTF-8 file in a language the outline reads. Where it would be
+  accepted, the function's last such integer is changed in its place, then the middle one: three judgements at most.
 
 A path that meets a link in the tip's tree is not written. No fake is judged when the judge failed on the tip. The
 fakes stand for a careless candidate (an empty file, a change that does nothing right); they do not stand for a gain
@@ -653,9 +654,12 @@ P27).
 The verdicts:
 - `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,
   then by the task's goal.
-- `WRONG`: the fake would be accepted, and the command ends with 1. The judge's cases or the goal miss that change; a
-  mutant may also touch code no case reaches, so read it first.
-- `NOTE`: no fake could be made, or the judge failed on it. That task is not trialled.
+- `WRONG`: the fake would be accepted, and the command ends with 1. The judge's cases or the goal miss that change. For
+  an integer changed, it is said once none of the three changes was refused; they may still touch code no case
+  reaches, so read them first.
+- `NOTE`: no fake could be made, or the judge failed on it: that task is not trialled that way. Or a changed integer would
+  have been accepted before another was refused: read it. Most often it touches nothing a judge can see (a guard no
+  input tells apart), and is no fault; if it changes what the file does, the judge's cases miss it.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:
