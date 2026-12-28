@@ -256,10 +256,11 @@ below.
   three members. An account with no acceptance counts neither way.
 - **A probe is given back as out of reach only when its member cannot try it at all**: a correct try short of its goal is
   its answer, which the worker submits. One case is the project's own: the tip already does what the probe asks, and any
-  try would be an empty one (the signal `cannot_hold`). The AI cutter cannot see it, as it reads no code, and its
-  controller may publish the probe with nobody looking: the architect looks at the open probes against the files at the
+  try would be an empty one (the signal `cannot_hold`). The AI cutter cannot see it, as it reads no code, and where a
+  controller publishes what it cut, nobody looks first: the architect looks at the open probes against the files at the
   tip now and then, and before publishing one themselves, and closes one whose idea is there already (on squeezeBee, in
-  November 2026, ten deals of three such probes ran out with nothing handed in, some five hours each). It may also be given back because the machine cannot run the sandbox.
+  November 2026, ten deals of three such probes ran out with nothing handed in, some five hours each). It may also be
+  given back because the machine cannot run the sandbox.
 - **The pin.** A hive at an older commit reads no release: the worker's tool then gives nothing back, and the deal runs
   out as before.
 
@@ -299,7 +300,8 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   then the established members' signals; the others' never. Several established members who say `too_large` or
   `splits` of a task tell how to cut it again; `unclear`, that its context needs rewriting; `cannot_hold`, that the task cannot hold as written
   (read its statement, its goal and its checks yourself: close it, and cut what does hold, never the same statement with
-  a lower goal); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
+  a lower goal; on a probe it may say that the project's tip does already what it asks: close it, and do not cut that idea
+  again); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
   probe, never to a work task's threshold: that would be a guess; `goal_beyond` too sends the idea to a probe, or to the
   architect, and the stuck rule's halving stays the only rule that lowers a goal. An alarm is for the architect, who
   reads the task and its files; the AI cutter writes no task on those files until then. A later task states what was found in the cutter's own words and counts (« two members gave it back as

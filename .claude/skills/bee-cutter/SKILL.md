@@ -188,7 +188,7 @@ judge's author must add.
 
 A task the tally shows refused again and again is not stuck until three members accepted elsewhere failed on it (a
 project with fewer members who ever had a candidate accepted never has a stuck task): report it to the
-architect, and do not close it yourself.
+architect, and do not close it yourself (a probe whose proof never comes is another matter: "Probes", below).
 
 The settings you write within, from `hive/project.json`, and their values when it says nothing: `cutter.changes`
 10, `cutter.open` 10, `cutter.open_more` 0, `cutter.context_chars` 2000, `cutter.plan_complete` false (the architect's word that no more lines are planned), `cutter.floors` none (the charter may then name the least a goal
@@ -332,7 +332,9 @@ writes its `goal`, whatever the published lines do.
   lower goal, and report it to the architect where you cannot tell); `needs_first` (its `values`: a task), to cut
   it again with that `needs`; `outside_files`, that its `files` are wrong; `duplicate` (a task), to read both lines and
   close one if they overlap; `goal_beyond`, a goal too far: cut a probe on its figure, or report it to the architect,
-  and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). A task
+  and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). On a
+  probe, `cannot_hold` may say that the project's tip does already what it asks: close it once nobody holds it, do not
+  cut that idea again, and tell the architect, who can read the file. A task
   in `headroom` may get a **probe** on its files, never a work task with a threshold: that would be a guess.
   `alarms`: report them to the architect first, and write no task on those files in this run. `calibration`'s `felt`
   and `effort` by size explain the acceptance shares by size; they count distinct established members, each once
@@ -344,7 +346,8 @@ writes its `goal`, whatever the published lines do.
   answer: the judge's figures, recorded, at no cost to the member. One that reaches the goal's figure and lacks only its
   proof (`not_proven`) is no answer: the probe stays open, for the same member too. Promise no more than that in its
   context, and when it happens again and again, read the figures: a goal reached each time with a proof that never comes
-  may count the wrong thing. Close the probe then, and say so to the architect.
+  may count the wrong thing. Close the probe then, once nobody holds it, and say
+  so to the architect.
   **A threshold you would have to guess makes the task a probe.** A `work` task's bound comes from a measure of
   that very change: a figure the charter gives for it, or one the tally holds on the goal's own figure for the task's
   own files (an accepted task's report, a probe's answer). Likeness alone (« the same change gained 1.4 % in the

@@ -24,7 +24,7 @@ what you need.
    Read them whole, first. They say which commit of the hive each part comes from, and what they do not hold. To see what
    a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`. The ledger itself has a
    line for each deal, each end of one and each verdict with its figures, and none for an ask, a hand-in or a run, which
-   GitHub alone dates: open it wherever a figure asks for a story.
+   GitHub alone dates: open it wherever a figure asks for a story (`<clone>` is the path the architect gave you).
 
    ```bash
    git -C <clone> fetch -q origin hive-state && git -C <clone> show FETCH_HEAD:ledger.jsonl > ~/.hive/ledger.jsonl
@@ -97,7 +97,7 @@ trouble: they are ways to come upon one.
 
 ## What you propose
 
-Three proposals at the most, the one that helps most first. « Nothing to change » is a good answer, and so is « too few
+Three proposals at the most, the one that helps most first (a weakness is none of them: « What you do not do », below). « Nothing to change » is a good answer, and so is « too few
 figures to tell », with what would tell. For each:
 
 - **What you saw**: the figure, and where it stands.

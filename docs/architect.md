@@ -295,8 +295,9 @@ Then the step, the least gain a task may ask (`cutter.floors`), from a measure, 
 with a cutter takes a goal of any size, and `hive.py doctor` says it is WRONG. Where nobody can price an
 idea, the cutter cuts a **probe** (one named thing to try, at the floor, whose short answer is recorded at no cost to
 its member), once the hive's commit your project pins holds probes. Your charter may also ask for a **free task**, a
-probe whose idea is its worker's: a practice the cutter applies, not a mechanism of the hive. Never open a project
-with probes alone: they are dealt to members with an accepted task. [cutter.md](cutter.md), "Probes".
+probe whose idea is its worker's: a practice the cutter applies, not a mechanism of the hive. Look at the
+open probes against your project's files now and then: the cutter reads no code, and cannot see that one asks for what is
+there already. Never open a project with probes alone: they are dealt to members with an accepted task. [cutter.md](cutter.md), "Probes".
 
 ## 4. The files
 
