@@ -34,7 +34,8 @@
 #      changes the one line
 #      "paused": true of hive/project.json to false and nothing else, read back before it is merged; merged plainly, at
 #      its head, once its check is green; its branch deleted. A branch or a pull request it left on a stop is taken up
-#      again where it reads as that change, or where nothing was written on it yet, and refused otherwise;
+#      again where it reads as that change on the published branch's newest commit, or is that commit still, nothing
+#      written on it yet, and refused otherwise;
 #   6. brings the hive's branch to the published branch: moved forward where it is behind it, never forced; left as it is
 #      where it holds the published branch already (ahead of it once the hive has accepted work); a stop where the two
 #      have diverged, with the mend (a pull request of the AI's from hive-pr/sync);
@@ -124,12 +125,14 @@ case "$gh" in /*) ;; *) [ -n "$rehearse" ] && gh="" || stop "no gh on this machi
 [ -n "$rehearse" ] || case "$gh" in *[\"\\\$\`]*) stop "gh's path holds a quote, a backslash, a dollar or a backquote: git could not call it as its credential helper" ;; esac
 git="$(command -v git 2>/dev/null)" || git=""
 case "$git" in /*) ;; *) stop "no git on this machine's PATH" ;; esac
-# (the one word taken of git's system settings, which nothing here reads otherwise: the library its pushes speak TLS with.
-# Git for Windows names Windows's own there, which alone knows a company's or an antivirus's certificates, as gh does.)
-tls="$(env -u GIT_CONFIG_NOSYSTEM "$git" config --system --get http.sslBackend 2>/dev/null)" || tls=""
-case "$tls" in schannel|openssl) ;; *) tls="" ;; esac
 scratch="$(mktemp -d)" || stop "no scratch folder"
 trap 'rm -rf "$scratch"' EXIT
+# (the one word taken of git's system settings, which nothing here reads otherwise: the library its pushes speak TLS with,
+# where the person's own settings name none. Git for Windows names Windows's own there, which alone knows a company's or an
+# antivirus's certificates, as gh does.)
+tls="$(env -u GIT_CONFIG_NOSYSTEM "$git" config --system --get http.sslBackend 2>/dev/null)" || tls=""
+case "$tls" in schannel|openssl) ;; *) tls="" ;; esac
+[ -z "$("$git" -C "$scratch" config --get http.sslBackend 2>/dev/null)" ] || tls=""
 api() { "$gh" api --hostname github.com "$@" 2>"$scratch/said"; }
 gone() { grep -q "HTTP 404" "$scratch/said"; }  # (the last answer: not there, as against any other failure)
 # git on the clone, reading it alone: no hook, no monitor of the work tree, no pager, no signature check, no command of
@@ -262,7 +265,9 @@ done
 paused_lines() { grep -c '^[[:space:]]*"paused":[[:space:]]*true[[:space:]]*,\{0,1\}[[:space:]]*$'; }
 if [ -n "$push_P" ]; then
   gitc cat-file blob "$local_P:hive/project.json" > "$scratch/project" 2>/dev/null || stop "$published's hive/project.json could not be read"
-  given() { tr '\r\n' '  ' < "$scratch/project" | grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | sed 's/^.*"\([^"]*\)"$/\1/'; }
+  given() {  # given KEY: the texts, one a line (a slash may be written \/ in JSON)
+    tr '\r\n' '  ' < "$scratch/project" | grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | sed -e 's/^.*"\([^"]*\)"$/\1/' -e 's#\\/#/#g'
+  }
   says="$(given repo)"
   printf '%s\n' "$says" | tr 'A-Z' 'a-z' | grep -Fqx -- "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" \
     || stop "hive/project.json on $published names the repository « $(shown "$says") », not $project: your AI writes \"repo\" so, before anything is public"
@@ -272,7 +277,7 @@ if [ -n "$push_P" ]; then
   says="$(given branch)"
   printf '%s\n' "${says:-main}" | grep -Fqx -- "$branch" \
     || stop "hive/project.json on $published names the hive's branch « $(shown "${says:-main}") », not $branch: your AI writes \"branch\" so, before anything is public, or --branch names it"
-  ! grep -q '"paused"[[:space:]]*:[[:space:]]*true' "$scratch/project" || [ "$(paused_lines < "$scratch/project")" = 1 ] \
+  ! tr '\r\n' '  ' < "$scratch/project" | grep -q '"paused"[[:space:]]*:[[:space:]]*true' || [ "$(paused_lines < "$scratch/project")" = 1 ] \
     || stop "hive/project.json on $published does not hold one line \"paused\": true alone, the line this launch changes to false: your AI writes it on a line of its own, before anything is public"
 fi
 

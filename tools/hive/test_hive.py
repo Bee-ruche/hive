@@ -29297,13 +29297,15 @@ class TestTheMeasure(Base):
         self.assertEqual(hive.judges_begun(), set())
 
         # One that does not hear that either (it keeps the ignored signal it is started with) is killed, not waited for.
+        removed = []
         before, start = signal.signal(signal.SIGTERM, signal.SIG_IGN), time.monotonic()
         try:
             with mock.patch.object(hive.Doctor, "say", side_effect=KeyboardInterrupt), mock.patch.object(hive, "JUDGE_STOP_SECONDS", 1), \
-                    self.assertRaises(KeyboardInterrupt):
+                    mock.patch.object(hive, "remove_judge_containers", side_effect=removed.append), self.assertRaises(KeyboardInterrupt):
                 said(held, at_once=3)
         finally:
             signal.signal(signal.SIGTERM, before)
+        self.assertTrue([label for label in removed if removed.count(label) > 1], "its containers removed once it is killed, by its label, as well as where it was waited for")
         self.assertLess(time.monotonic() - start, 30)
         self.assertEqual(hive.judges_begun(), set())
 
@@ -51070,10 +51072,13 @@ if bare == repo and method == "GET":''')
         for line in lines:
             self.assertTrue(line.startswith(f"-c credential.helper= -c credential.helper={helper} -C "), line)
         # The library Git for Windows speaks TLS with is in those settings too: that one word is taken from them, and no other.
-        for backend, given in (("schannel", "-c http.sslBackend=schannel -C "), ("schannel -c x=y", "-C ")):
-            with self.subTest(backend=backend):
+        # The person's own settings, where they name one, say it: git reads those by itself.
+        for backend, own, given in (("schannel", None, "-c http.sslBackend=schannel -C "), ("schannel -c x=y", None, "-C "), ("openssl", "schannel", "-C ")):
+            with self.subTest(backend=backend, own=own):
                 self.setUp()
                 self.github({**self.github(), "system": {"http.sslBackend": backend}})
+                if own:
+                    (self.home / ".gitconfig").write_text(f"[http]\n\tsslBackend = {own}\n")
                 code, out, err = self.launch()
                 self.assertEqual(code, 0, (out, err))
                 helper = f'!"{self.bin / "gh"}" auth git-credential'
@@ -51471,7 +51476,8 @@ if bare == repo and method == "GET":''')
                 ('  "repo": "Owner/toyBee",\n', "", "names the repository «  », not Owner/toyBee"),
                 ('"branch": "hive"', '"branch": "bees"', "names the hive's branch « bees », not hive"),
                 (',\n  "branch": "hive"', "", "names the hive's branch « main », not hive"),
-                ('"paused": true,\n  "repo"', '"paused": true, "repo"', "does not hold one line \"paused\": true alone")):
+                ('"paused": true,\n  "repo"', '"paused": true, "repo"', "does not hold one line \"paused\": true alone"),
+                ('"paused": true', '"paused":\n    true', "does not hold one line \"paused\": true alone")):
             with self.subTest(said):
                 self.assertEqual(self.FILE.count(before), 1)
                 self.make_clone(self.FILE.replace(before, after))
@@ -51481,7 +51487,7 @@ if bare == repo and method == "GET":''')
                 self.assertNotIn("Type yes", out + err)
         self.assertEqual((self.writes(), self.pushes()), ([], []))
         # A name in another case is the same repository, and a value on the line after its key is read too.
-        self.make_clone(self.FILE.replace('"repo": "Owner/toyBee"', '"repo":\n    "owner/TOYBEE"'))
+        self.make_clone(self.FILE.replace('"repo": "Owner/toyBee"', '"repo":\n    "owner\\/TOYBEE"'))
         code, out, err = self.launch(answer="no\n")
         self.assertEqual((code, err.strip()), (2, "launch.sh: not confirmed: nothing done"), out)
 
