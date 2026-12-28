@@ -380,10 +380,10 @@ class TestTunnel(Live):
     def test_a_busy_tunnel_ends_at_its_lifetime(self):
         # Bytes move every 50 ms, far inside the idle limit: the tunnel still ends when it is TUNNEL_SECONDS old.
         with mock.patch.object(egress, "TUNNEL_SECONDS", 0.6):
+            started = time.monotonic()  # (before the tunnel is there: it cannot have lasted less)
             conn = self.client()
             conn.sendall(ALLOWED)
             self.assertEqual(self.status(conn), b"HTTP/1.1 200 Connection established")
-            started = time.monotonic()
             try:
                 while time.monotonic() - started < WAIT:
                     conn.sendall(b"x")
@@ -473,15 +473,15 @@ class TestRefusals(Live):
         self.assertEqual(self.dialed, [(GITHUB, 443)])  # the one at the bound only
 
     def test_a_head_too_slow(self):
-        with mock.patch.object(egress, "HEAD_SECONDS", 0.5):
+        with mock.patch.object(egress, "HEAD_SECONDS", 3):
             conn = self.client()
             started = time.monotonic()
             for piece in [b"CONNECT ", b"github.com", b":443 HTTP/1.1\r\n"]:
                 conn.sendall(piece)
-                time.sleep(0.2)
-            # Each piece came in time; the head as a whole did not.
+                time.sleep(1)
+            # Each piece came in time; the head as a whole did not (three seconds from the last piece would be five).
             self.assertEqual(self.status(conn), b"HTTP/1.1 408 Request Timeout")
-            self.assertLess(time.monotonic() - started, 2)
+            self.assertLess(time.monotonic() - started, 4.5)
         self.assertReachedNothing()
 
     def test_a_head_cut_short(self):

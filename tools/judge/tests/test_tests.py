@@ -15,6 +15,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -514,7 +515,10 @@ int main(void)
         self.assertEqual((list(self.scratch.iterdir()), os.path.exists("/tmp/left-by-61000")), ([], False))
         before = subprocess.Popen(["setpriv", "--reuid=61007", "--regid=61007", "--clear-groups", "sleep", "30"])
         try:
-            time.sleep(0.3)
+            for _ in range(100):  # (until it is that user's)
+                if re.search(r"^Uid:\s+61007\s", Path(f"/proc/{before.pid}/status").read_text(), re.M):
+                    break
+                time.sleep(0.05)
             said = self.call("hello\n", 5, None, "61007")
             self.assertEqual(said.returncode, 3, (said.stdout, said.stderr))
             self.assertIn("alive before the run", said.stderr)

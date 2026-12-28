@@ -4498,7 +4498,7 @@ exec {real} "$@"
                 return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
             except OSError:
                 return False
-        with mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}), mock.patch.object(hive, "FETCH_SECONDS", 1):
+        with mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}"}), mock.patch.object(hive, "FETCH_SECONDS", 3):
             self.assertEqual(hive.fetch_bounded(self.w.harvest, str(self.alice.bare), ["+refs/heads/main:refs/hive/in/9/0"], 8 << 20, True), "slow")
         child = int((fake / "child").read_text())
         for _ in range(100):
@@ -13225,9 +13225,11 @@ else:
                                          f"'-u +%s') echo $(( {stopped} + $(cat \"$FAKE/clock\" 2>/dev/null || echo 0) )); exit 0 ;; esac\nexec {clock} \"$@\"\n")
         for name in names:
             os.chmod(folder / "bin" / name, 0o755)
+        with mock.patch.object(time, "time", return_value=stopped):  # (the step's clock and GitHub's answers, from one reading)
+            jobs_said, runs_said = self.jobs_json(started_ago), self.runs_json(self.OWN if runs is None else runs, others)
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "MINUTES": minutes, "REPOSITORY": self.REPOSITORY,
                        "RUN_ID": self.RUN_ID if run_id is None else run_id, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
-                       "JOBS_JSON": self.jobs_json(started_ago), "RUNS_JSON": self.runs_json(self.OWN if runs is None else runs, others),
+                       "JOBS_JSON": jobs_said, "RUNS_JSON": runs_said,
                        "OWN_JQ": self.OWN_JQ, "LOOK_JQ": self.LOOK_JQ, "PUSH_JQ": self.PUSH_JQ, "ROOM_JQ": self.ROOM_JQ,
                        "PUSHES": "" if pushes is None else json.dumps(pushes), "OWN_PUSHES": json.dumps(own_pushes or [[]]),
                        "ROOM": json.dumps(room if isinstance(room, str) else {"resources": {"core": {"remaining": room[0], "limit": room[1]}}}),
@@ -31811,16 +31813,16 @@ class TestTheNeedsFetch(NeedsMachine):
         getaddrinfo, _ = self.resolver("140.82.112.3", "140.82.112.4", "140.82.112.5", "140.82.112.6", "140.82.112.7")
         waits = []
 
-        def create_connection(address, timeout):  # (an address that answers nothing for a quarter of a second, or for what it is given)
+        def create_connection(address, timeout):  # (an address that answers nothing for three quarters of a second, or for what it is given)
             waits.append(timeout)
-            time.sleep(min(timeout, 0.25))
+            time.sleep(min(timeout, 0.75))
             raise TimeoutError("timed out")
         began = time.monotonic()
         with mock.patch.object(hive.socket, "getaddrinfo", getaddrinfo), mock.patch.object(hive.socket, "create_connection", create_connection):
-            said = hive.fetch_need(NEED_FILE, str(self.folder()), until=time.monotonic() + 0.6)
+            said = hive.fetch_need(NEED_FILE, str(self.folder()), until=time.monotonic() + 1.8)
         self.assertEqual(said, ("unreached", "github.com did not give the file within the 1800 s all the fetches of one check have together"))
-        self.assertLess(time.monotonic() - began, 1.2)
-        self.assertTrue(1 < len(waits) < 5 and waits == sorted(waits, reverse=True) and waits[0] <= 0.6 and waits[-1] < 0.4, waits)
+        self.assertLess(time.monotonic() - began, 3.6)
+        self.assertTrue(1 < len(waits) < 5 and waits == sorted(waits, reverse=True) and waits[0] <= 1.8 and waits[-1] < 1.2, waits)
 
     def test_a_host_whose_name_leads_to_a_machine_of_this_network_is_refused_at_every_hop(self):
         """Through the opener a worker's tool uses (need_opener): no proxy, CheckedConnection at each request, so at
@@ -42691,8 +42693,9 @@ print("{}")
         self.confirm_check()
         (self.dir / "bee-ruche__toy.fails").unlink(missing_ok=True)
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp),
-               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "3", "HIVE_TICK_TOUCH_SECONDS": "1"}
-        ticks = [subprocess.Popen([shutil.which("bash"), str(self.SCRIPT), self.P, "--digest", self.digest()], env=env, stdout=subprocess.PIPE,
+               "HIVE_CONTROLLER_ORIGIN": str(self.origin), "FAKE_SLEEP": "5", "HIVE_TICK_TOUCH_SECONDS": "1"}
+        digest = self.digest()  # (asked once, before: the two ticks begin together)
+        ticks = [subprocess.Popen([shutil.which("bash"), str(self.SCRIPT), self.P, "--digest", digest], env=env, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True) for _ in range(2)]
         said = [tick.communicate(timeout=180) for tick in ticks]
         waited = sorted("WAIT busy" in out for out, err in said)
@@ -44375,7 +44378,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         # (a check that does not end: stopped with the publication's part of the time still whole, and nothing published)
         self.fresh()
         self.assertIn("CUT_PUBLISH=300 ", text)
-        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=724 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=720 "))
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=735 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=720 "))
         code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "check"}, script=quick)
         self.assertEqual((code, told, [c for c, _, _ in self.calls()]),
                          (2, "CANNOT role cutter: its cut was not held to the gate within the role's time: nothing is published", ["check"]))
@@ -44387,7 +44390,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         # (a publication that does not end: stopped, and the person told to look, as it may have gone through)
         self.fresh()
         self.assertIn("CUT_RESERVE=600 ", text)
-        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=14 ").replace("CUT_RESERVE=600 ", "CUT_RESERVE=7 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=4 "))
+        quick.write_text(text.replace("ROLE_SECONDS=1800 ", "ROLE_SECONDS=22 ").replace("CUT_RESERVE=600 ", "CUT_RESERVE=10 ").replace("CUT_PUBLISH=300 ", "CUT_PUBLISH=5 "))
         code, told = self.role(self.answer(), *self.CUT, more={"FAKE_PROPOSAL": '{"id": "toy-0001"}\n', "FAKE_HANGS": "publish"}, script=quick)
         self.assertEqual((code, told, [c for c, _, _ in self.calls()]),
                          (2, "CANNOT role cutter: cutter.sh publish was stopped at the end of the role's time: look at the project's pull requests; "
