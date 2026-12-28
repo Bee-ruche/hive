@@ -445,7 +445,7 @@ class TestFigures(Case):
         files = self.make()
         self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600})
         self.assertIsNone(self.summary(files)["measures"]["time_to_answer_seconds"])
-        self.assertIn("2 waiting now, the oldest for 5 h", files["index.html"])
+        self.assertIn("2 waiting now, the oldest on a task given out 5 h ago", files["index.html"], "the work on it is in those hours: no wait of the judge's")
         self.assertRegex(files["index.html"], r"Time to an answer</div><div class=\"value\">n/a<")
         self.assertNotIn("no room to judge", files["index.html"], "a feed that says nothing of the judge's room")
         # The candidates the last run never began, for lack of time or of judgements (the feed's no_room): one clause more.
@@ -454,7 +454,7 @@ class TestFigures(Case):
         self.put("feed.json", {**said, "no_room": room})
         files = self.make()
         self.assertEqual(self.summary(files)["measures"]["waiting"], {"count": 2, "oldest_seconds": 5 * 3600, "no_room": 3})
-        self.assertIn("2 waiting now, the oldest for 5 h; the last run had no room to judge 3<", files["index.html"])
+        self.assertIn("2 waiting now, the oldest on a task given out 5 h ago; the last run had no room to judge 3<", files["index.html"])
         for odd in (*test_hive.NO_ROOM_ODD, {"limit": "run", "minutes": 100}):  # (the last: a run that left none and answered late)
             self.put("feed.json", {**said, "no_room": {**room, **odd}})
             files = self.make()
@@ -1173,6 +1173,24 @@ class TestNobodyIsRanked(Case):
                          "an account behind two rows kept back is one account")
         self.assertEqual(self.rows(model_b=(50, 2, four)), [("model-b", None, 2, None, True)])
         self.assertEqual(self.rows(), [])
+
+    def test_the_names_few_members_declared_are_no_endless_list(self):
+        """A model's name is any word a worker writes: past MODELS_SHOWN of them, those with an acceptance come first and the
+        rest are one row."""
+        most = page.MODELS_SHOWN
+        self.ledger([verdict(1 + n, "2026-11-02T09:00:00Z", "solo", 400, "toy-0002", "accepted" if n == most + 4 else "refused", model=f"word-{n:03d}",
+                             reason=None if n == most + 4 else "judge_refused") for n in range(most + 5)])
+        files = self.make()
+        self.assertEqual(len(self.summary(files)["models"]), most + 5, "the page's data holds each")
+        seen = self.harmless(files)
+        self.assertEqual(seen.row(f"word-{most + 4:03d}"), [f"word-{most + 4:03d}", page.TOO_FEW, "1", page.TOO_FEW])
+        self.assertEqual(seen.row("5 more"), ["5 more", page.TOO_FEW, "0", page.TOO_FEW])
+        self.assertIsNotNone(seen.row(f"word-{most - 2:03d}"))
+        self.assertIsNone(seen.row(f"word-{most - 1:03d}"))
+
+    def test_a_share_is_never_rounded_to_all_nor_to_none(self):
+        self.assertEqual([page.percent(value) for value in (None, 0, 0.0, 1, 1.0, 199 / 200, 1 / 300, 0.995, 0.4286, 0.5)],
+                         ["n/a", "0 %", "0 %", "100 %", "100 %", "99 %", "1 %", "99 %", "43 %", "50 %"])
 
     def test_the_page_keeps_back_the_judged_count_of_a_model_few_members_declared(self):
         lines = [verdict(n, "2026-11-01T09:00:00Z", f"m{n}", 300 + n, "toy-0001", "accepted" if n < 4 else "refused", model="model-a",

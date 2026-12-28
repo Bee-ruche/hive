@@ -1445,7 +1445,10 @@ CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-acti
 
 
 def percent(value):
-    return "n/a" if value is None else f"{100 * value:.0f} %"
+    """A share in whole percent, never « 100 % » where it is short of all, nor « 0 % » where it is more than none."""
+    if value is None:
+        return "n/a"
+    return f"{min(99, max(1, round(100 * value))) if 0 < value < 1 else 100 * value:.0f} %"
 
 
 def day(stamp):
@@ -1901,7 +1904,12 @@ def render_html(data, title, repo_url, join):
         if rest:
             judged, accepted = sum(m["judged"] for m in rest), sum(m["accepted"] for m in rest)
             rows.append([el("span", f"{len(rest)} others", class_="soft"), judged, accepted, percent(rate(accepted, judged))])
-        rows += [[named(m), TOO_FEW, m["accepted"], TOO_FEW] for m in data["models"] if m["too_few_members"]]
+        kept = [m for m in data["models"] if m["too_few_members"]]
+        if len(kept) > MODELS_SHOWN:  # (a name is what a worker declared, any word: those with an acceptance first, and no endless list)
+            kept.sort(key=lambda m: not m["accepted"])
+        rows += [[named(m), TOO_FEW, m["accepted"], TOO_FEW] for m in kept[:MODELS_SHOWN]]
+        if kept[MODELS_SHOWN:]:
+            rows.append([el("span", f"{len(kept) - MODELS_SHOWN} more", class_="soft"), TOO_FEW, sum(m["accepted"] for m in kept[MODELS_SHOWN:]), TOO_FEW])
         models = table([("Model", False), ("Judged", True), ("Accepted", True), ("Rate", True)], rows)
     else:
         models = el("p", "No candidate has been judged yet.", class_="soft")
@@ -1931,7 +1939,7 @@ def render_html(data, title, repo_url, join):
     folds.append(fold("measures", "Three measures", f"yield {percent(measures['yield'])}", el("div", [
         tile("Yield", percent(measures["yield"]), f"{totals['accepted']} accepted of {totals['judged']} judged"),
         tile("Time to an answer", "n/a", "the ledger records when a candidate was answered, not when it was pushed"
-             + (f"; {waiting['count']} waiting now, the oldest for {duration(waiting['oldest_seconds'])}" if waiting else "")
+             + (f"; {waiting['count']} waiting now, the oldest on a task given out {duration(waiting['oldest_seconds'])} ago" if waiting else "")
              + (f"; the last run had no room to judge {waiting['no_room']:,}" if waiting and "no_room" in waiting else "")),
         tile("Judge runs per integration", "n/a" if runs is None else f"{runs:.1f}",
              f"runs of the judge: {totals['judge_runs']}; {totals['judge_answers']} ended in a candidate's answer, "
