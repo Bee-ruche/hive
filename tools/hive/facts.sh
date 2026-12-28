@@ -188,7 +188,7 @@ function table(kind, title,   i, n, k, list) { if (!with[kind]) return
 
 END { if (!runs_read) read_runs()
   printf "# %s: the facts as of %s\n\n", project, until_
-  printf "The last verdict is %s old, the last line of the ledger %s. The hive at the commit its latest run ran: `%s`.\n", last_verdict_at == "" ? "(none yet)" : t(now - last_verdict_at), t(now - last_line_at), used
+  printf "The last verdict is %s old, the last line of the ledger %s. The hive at the commit its latest run ran: `%s`.\n", (last_verdict_at == "" ? "(none yet)" : t(now - last_verdict_at)), t(now - last_line_at), used  # (in parentheses: macOS\047s awk takes no bare comparison in what printf is given)
   print "\n## 1. The path of a task, as the ledger and GitHub date it\n"; header("Stretch")
   line("a verdict to the same member\047s next ask (the member, or a wait for a task to be there: the hive\047s runs have no part in it)", "to ask")
   line("an ask\047s push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in)", "asked"); line("**a verdict to the same member\047s next deal, whole**", "between")
