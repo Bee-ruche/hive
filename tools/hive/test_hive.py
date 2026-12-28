@@ -19140,7 +19140,8 @@ class TestTheSettingsList(unittest.TestCase):
             hive.the_reference_judge("registry", config["judge"], "work")
         judged = {"judge.repetitions": common.call_args.kwargs["repetitions"], "judge.options": dict(common.call_args.kwargs["options"]),
                   "judge.timeout_seconds": common.call_args.kwargs["timeout"],
-                  "judge.options_task": config["judge"].get("options_task")}  # (read with .get where it is read: options_task)
+                  "judge.options_task": config["judge"].get("options_task"),  # (read with .get where it is read: options_task)
+                  "judge.recheck": config["judge"].get("recheck", [])}  # (so read too: only_slower)
         self.assertEqual(reference.call_args.kwargs["timeout"], judged["judge.timeout_seconds"], "the two kinds of judge take the same time by default")
         # Every place the tool reads a judge's setting with a value of its own for a file that gives none (the judging
         # step's own time per judgement among them) takes the list's.
@@ -37264,6 +37265,144 @@ class TestTheJudgingTimeOfEachVersion(unittest.TestCase):
         self.assertEqual(hive.JUDGING_OVERHEAD, 60)
         self.assertEqual(self.judge(["w1", "n1"], [55, 55]), {"w1": {"code": 2, "stale": True}, "n1": {"code": 0, "report": {}}})
         self.assertEqual(self.judge(["o1"], [55]), {"o1": {"code": 0, "report": {}}}, "800 s and the 60 fit: judged")
+
+
+class TestAMeasureThatRefusesAlone(Base):
+    """judge.recheck (docs/common-judge.md, « A measure that refuses alone »): a candidate that nothing but the measured
+    figures the project names there would refuse is judged a second time in the run, whole, and that answer stands. Every
+    other candidate, and every candidate of a project that names none, is judged once."""
+    SETTINGS = {"kind": "common", "metrics": ["suspects", "gain_size", "sure_size", "worse_speed", "worse_memory", "value_speed"], "confirm": ["sure_size"],
+                "history": [], "recheck": ["worse_speed"],
+                "require": [{"name": "suspects", "max": 0}, {"name": "worse_speed", "max": 0}, {"name": "worse_memory", "max": 0}]}
+    TASK = {"id": "toy-0001", "goal": {"kind": "metric", "name": "gain_size", "min": 0.01, "and": [{"name": "sure_size", "min": 1}]}}
+    FINE = {"suspects": 0, "gain_size": 0.05, "sure_size": 1, "worse_speed": 0, "worse_memory": 0}
+    SLOW = {**FINE, "worse_speed": 1}
+    WHOLE = {**GUARDED, "recheck": ["worse_speed"]}
+
+    def judged(self, answers, shas=("a",), settings=None, takes=0, deadline=None, **entry):
+        """What a judging gives each candidate, one after the other, when its judge answers `answers` in turn, each
+        judgement taking `takes` seconds and allowed 100: (the answers, the candidates begun, the answers left unasked)."""
+        clock, left, verdicts, started = [0.0], list(answers), {}, []
+        settings = {**self.SETTINGS, **(settings or {})}
+
+        def judgement(*_, **__):
+            clock[0] += takes
+            answer = left.pop(0)
+            return {"code": 0, "report": answer} if "code" not in answer else answer
+
+        with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "judge_trees", side_effect=judgement), \
+                mock.patch.object(hive, "tree_of", return_value="t" * 40), mock.patch("sys.stderr"):
+            judges = hive.Judges(None, {"judge": settings, "guardians": {"accounts": [7], "waive": {"worse_speed": 1}}})
+            verdict_of = hive.judging(None, None, self.w.root, verdicts, settings["metrics"], deadline, 100, None, started, judges=judges)
+            given = [verdict_of({"sha": sha, **entry}, self.TASK, "t" * 40, None, sha) for sha in shas]
+        self.late = verdict_of.out_of_time()
+        self.assertEqual(verdicts, {sha: answer for sha, answer in zip(shas, given) if answer is not None}, "what is handed over is what was said")
+        return given, started, left
+
+    def test_it_is_judged_a_second_time_and_that_answer_stands_whatever_it_says(self):
+        for second, kept in ((self.FINE, {"code": 0, "report": self.FINE}), (self.SLOW, {"code": 0, "report": self.SLOW}),
+                             ({**self.FINE, "sure_size": 0}, {"code": 0, "report": {**self.FINE, "sure_size": 0}}),
+                             ({"code": 1, "report": {}}, {"code": 1, "report": {}})):
+            with self.subTest(second=second):
+                given, started, left = self.judged([self.SLOW, second, self.FINE])
+                self.assertEqual((given, started, left), ([{**kept, "rechecked": ["worse_speed"]}], ["a"], [self.FINE]), "twice, and never a third time")
+
+    def test_every_other_candidate_is_judged_once(self):
+        for what, first, settings in (("nothing short", self.FINE, {}), ("another figure besides", {**self.SLOW, "worse_memory": 1}, {}),
+                                      ("another figure alone", {**self.FINE, "worse_memory": 1}, {}), ("suspects besides", {**self.SLOW, "suspects": 1}, {}),
+                                      ("the goal short", {**self.SLOW, "gain_size": 0.001}, {}), ("the proof short", {**self.SLOW, "sure_size": 0}, {}),
+                                      ("an exact figure", {**self.SLOW, "value_speed": 12}, {}),
+                                      ("a figure the judge did not give", {k: v for k, v in self.FINE.items() if k != "worse_speed"}, {}),
+                                      ("a project that names none", self.SLOW, {"recheck": []})):
+            with self.subTest(what):
+                self.assertEqual(self.judged([first, self.FINE], settings=settings), ([{"code": 0, "report": first}], ["a"], [self.FINE]))
+        without = {key: value for key, value in self.SETTINGS.items() if key != "recheck"}
+        self.assertEqual(hive.only_slower(self.TASK, self.SLOW, without), [], "a file that has no such key")
+        self.assertEqual(hive.only_slower(self.TASK, self.SLOW, self.SETTINGS), ["worse_speed"])
+
+    def test_a_ruling_that_waives_the_figure_asks_for_no_second_judgement(self):
+        waived = {"ruling": "r" * 40, "waive": {"worse_speed": 1}}
+        self.assertEqual(self.judged([self.SLOW, self.FINE], admit=waived), ([{"code": 0, "report": self.SLOW}], ["a"], [self.FINE]))
+        given, _, left = self.judged([self.SLOW, self.FINE], admit={**waived, "waive": {}})
+        self.assertEqual((given, left), ([{"code": 0, "report": self.FINE, "rechecked": ["worse_speed"]}], []))
+
+    def test_a_second_judgement_that_does_not_fit_leaves_the_candidate_to_the_next_run(self):
+        given, started, left = self.judged([self.FINE, self.SLOW, self.FINE], shas=("a", "b", "c"), takes=100, deadline=250)
+        self.assertEqual((given, started, left), ([{"code": 0, "report": self.FINE}, None, None], ["a"], [self.FINE]),
+                         "b is not refused on one judgement, and is no candidate the judging stopped on: no mark")
+        self.assertTrue(self.late)
+        given, started, left = self.judged([self.SLOW, self.FINE, self.FINE], shas=("a", "b"), takes=100, deadline=250)
+        self.assertEqual((given, started, left), ([{"code": 0, "report": self.FINE, "rechecked": ["worse_speed"]}, None], ["a"], [self.FINE]))
+        given, started, left = self.judged([self.SLOW, self.FINE], takes=100, deadline=150)
+        self.assertEqual((given, started, left), ([{"code": 0, "report": self.SLOW}], ["a"], [self.FINE]),
+                         "the run's first: no later run has more time for it, and the first answer stands")
+
+    def test_a_judge_that_fails_the_second_time_is_a_failure_as_any_other(self):
+        given, started, left = self.judged([self.SLOW, {"code": 2}, self.FINE])  # (the third: the tip against itself, sound)
+        self.assertEqual((given, started, left), ([{"code": 2, "report": {}}], ["a"], []))
+        given, started, left = self.judged([self.SLOW, {"code": 2}, {"code": 2}])
+        self.assertEqual((given, started, left), ([None], ["a"], []), "the machine is down: the candidate is the one the judging stopped on")
+
+    def whole(self, *slow):
+        """One run of the hive whose judge finds the candidate slower at the judgements `slow` names (1: the first): (the
+        outcome, the verdict's line, how many judgements it took)."""
+        asked = []
+
+        def judge(base, candidate, task, tip, commit):
+            asked.append(commit)
+            answer = judge_that_flags(base, candidate, task, tip, commit)
+            answer["report"]["worse_speed"] = int(len(asked) in slow)
+            return answer
+        self.w.set_config({"judge": self.WHOLE})
+        self.alice.submit("toy-0001", content=LIB + "/* FAST */\n")
+        outcome, = self.w.run(judge)
+        return outcome, [e for e in self.w.events() if e["type"] == "verdict"][-1], len(asked)
+
+    def test_a_whole_run_accepts_what_the_second_judgement_finds_no_slower_and_the_line_says_so(self):
+        outcome, line, times = self.whole(1)
+        self.assertEqual((outcome["result"], line["result"], line["rechecked"], line["report"]["worse_speed"], times), ("accepted", "accepted", ["worse_speed"], 0, 2))
+
+    def test_a_whole_run_refuses_what_is_slower_twice(self):
+        outcome, line, times = self.whole(1, 2)
+        self.assertEqual((outcome["result"], line["reason"], line["rechecked"], line["report"]["worse_speed"], times),
+                         ("refused", "requirement_not_met", ["worse_speed"], 1, 2))
+
+    def test_a_whole_run_judges_once_what_is_no_slower_and_its_line_is_as_before(self):
+        outcome, line, times = self.whole()
+        self.assertEqual((outcome["result"], "rechecked" in line, times), ("accepted", False, 1))
+
+    def test_the_write_step_takes_the_mark_for_names_of_the_projects_figures_and_nothing_else(self):
+        sha, metrics = "a" * 40, self.SETTINGS["metrics"]
+        for given, kept in ((["worse_speed"], ["worse_speed"]), (["worse_speed", "worse_memory", "worse_speed"], ["worse_memory", "worse_speed"]), ([], None),
+                            (["worse_other"], None), (["gain_size"], None), (["worse_speed", 1], None), ("worse_speed", None), ({"worse_speed": 1}, None)):
+            with self.subTest(given=given):
+                self.assertEqual(hive.read_verdicts({sha: {"code": 0, "report": self.FINE, "rechecked": given}}, metrics)[sha].get("rechecked"), kept)
+        self.assertEqual(hive.read_verdicts({sha: {"code": 2, "rechecked": ["worse_speed"]}}, metrics), {sha: {"code": 2, "report": {}}})
+
+    def test_the_file_names_figures_it_requires_alone_of_the_common_judge_with_the_time_for_two(self):
+        def load(judge, **limits):
+            self.w.set_config({"judge": {**{k: v for k, v in self.SETTINGS.items() if k != "history"}, **judge}, "limits": limits})
+            return hive.load_config(self.w.config_file)["judge"]
+        self.assertEqual(load({})["recheck"], ["worse_speed"])
+        self.assertEqual(load({"recheck": []})["recheck"], [])
+        nested = [{"name": "worse_speed", "max": 0, "and": [{"name": "suspects", "max": 0}]}]
+        for wrong in ({"recheck": "worse_speed"}, {"recheck": None}, {"recheck": [1]}, {"recheck": ["suspects"]}, {"recheck": ["worse_other"]},
+                      {"recheck": ["worse_speed", "worse_speed"]}, {"require": []}, {"require": nested}):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(hive.HiveError, r"judge\.recheck: figures named worse_<measure>"):
+                load(wrong)
+        with self.assertRaisesRegex(hive.HiveError, r"judge\.recheck: the common judge's alone"):
+            load({"kind": "reference"})
+        with self.assertRaisesRegex(hive.HiveError, r"cannot hold two judgements \(judge\.timeout_seconds, 600 s, twice\).*: 1260 at least"):
+            load({"timeout_seconds": 600}, judging_seconds=1259)
+        self.assertEqual(load({"timeout_seconds": 600}, judging_seconds=1260)["recheck"], ["worse_speed"])
+
+    def test_a_file_that_does_not_name_the_key_keeps_the_name_of_its_judge(self):
+        self.w.set_config({"judge": GUARDED})
+        config = hive.load_config(self.w.config_file)
+        self.assertNotIn("recheck", config["judge"], "the key is not written in for a file that has none: its judge's name would change")
+        digest = hive.settings_digest(config)
+        self.w.set_config({"judge": self.WHOLE})
+        self.assertNotEqual(hive.settings_digest(hive.load_config(self.w.config_file)), digest, "naming a figure is a new judge version")
 
 
 class TestTheCommonJudgesProcess(unittest.TestCase):

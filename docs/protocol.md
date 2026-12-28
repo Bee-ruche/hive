@@ -1280,6 +1280,11 @@ The hive's files there:
   probe's answer for the family's other tasks alone), and by which the same answer to a probe twice counts once. A
   line without it (written before this rule), or whose SHA-256 left the mode out, stays valid, and matches nothing.
 
+  **A candidate judged a second time says so** (`rechecked`: the figures that asked for it). Where the project names them
+  (`judge.recheck`), a candidate that measured figures alone would refuse is judged once more before it is refused, and
+  its line holds that second answer ([common-judge.md](common-judge.md), "A measure that refuses alone"). A line without
+  it is of a candidate judged once.
+
   **A verdict names the commit of the hive that judged it**, `hive`: the commit of `Bee-ruche/hive` the project's
   caller pins, which every job of the run checks is on the hive's main and runs ([hosting.md](hosting.md), "What
   carries it"). The job that writes is given it (`hive.py apply --hive-commit`): whoever reads a figure can tell

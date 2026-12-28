@@ -319,8 +319,8 @@ doubles past it (`members.grace`; [protocol.md](protocol.md), "How tasks are dea
 ## The judge
 
 Every kind of judge reads `judge.kind`, `judge.metrics`, `judge.confirm`, `judge.require`, `judge.timeout_seconds`
-and `judge.retire`. The settings list gives `judge.repetitions`, `judge.options` and `judge.options_task` as the
-common judge's, and a reference project names no `judge.history`. The `judge` block, `judge.retire` aside, is
+and `judge.retire`. The settings list gives `judge.repetitions`, `judge.options`, `judge.options_task` and
+`judge.recheck` as the common judge's, and a reference project names no `judge.history`. The `judge` block, `judge.retire` aside, is
 part of the judge's version: a change of it lands for new deals, and live deals keep the version they were dealt
 under ([common-judge.md](common-judge.md), "Changing the judge while deals run").
 
@@ -355,6 +355,14 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **When to change it:** When a case is done: a requirement (its `worse_` at `max` 0) keeps it from going back.
 - **What changing it risks:** The gate then holds each new task's goal to it, and the doctor's `goals-require` names published tasks that no longer meet it.
 - **Where it is explained:** [cutter.md](cutter.md), "The gate" and "The backlog and the charter"; [protocol.md](protocol.md), "Guardians".
+
+### `judge.recheck`
+- **What it does:** For the common judge: the `worse_` figures that never refuse a candidate on one judgement. When they alone would refuse it, its goal and proof met, it is judged once more, whole, and that second answer stands.
+- **Default:** `[]`: every candidate is judged once. No preset sets it.
+- **How the bootstrap chooses it:** no rule: the architect's choice.
+- **When to change it:** When the project holds candidates to a figure measured against a clock (a speed, a memory peak), and refusals name that figure alone. Name it here as `judge.require` does. Never needed for an exact figure, which comes out the same.
+- **What changing it risks:** A small slowdown that is real passes a little more often, and such a candidate takes the time of two judgements. The file loads only where `limits.judging_seconds` holds two (twice `judge.timeout_seconds`, and 60), and only under a hive that knows the key: move the pin first.
+- **Where it is explained:** [common-judge.md](common-judge.md), "A measure that refuses alone".
 
 ### `judge.timeout_seconds`
 - **What it does:** The longest one judgement may take. Every kind of judge, the common one included, is given it less the 120 s the hive keeps for its own copies and checks (`--budget`): 600 gives the judge 480 s of its own, 120 would give it none.

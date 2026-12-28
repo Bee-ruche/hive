@@ -508,6 +508,31 @@ What they cost:
   replaced by a change of the plug-in, reviewed as any and brought to the branch the hive writes before the settings
   name its figure ("Exact figures", "The order").
 
+## A measure that refuses alone
+
+A figure measured against a clock says « worse » now and then of a candidate that is not: about one time in a hundred by the
+sign test at ten repetitions, and more often in practice (on minizBee, 8 of 113 readings of a scenario whose instruction
+count had not moved). A project that bounds several such figures (`worse_<figure>` `max` 0 in `judge.require`) adds those
+chances up, and refuses sound work whose goal was met and proven.
+
+A project may name those figures in `judge.recheck`. A candidate they **alone** would refuse is then judged a second time
+in the same run, whole, and **the second answer stands, whatever it says**: accepted, refused for the same figure or for
+another, not proven, not correct. Never a third time. So:
+- the goal and its proof are met twice, and a slowdown seen twice is refused: only one that the second judgement does not
+  see passes;
+- a candidate short of anything else (its goal, its proof, `suspects`, a figure not named) is refused on its first
+  judgement, as in a project that names none. So is one whose figure is exact: it would come out the same;
+- the verdict's line keeps the second judgement's figures, and names those that asked for it (`rechecked`);
+- where the run's time left cannot hold a second judgement, the candidate waits for the next run, as one never begun.
+
+The second judgement runs on the same machine, right after the first. It answers chance; it does not answer a cause that
+stays on that machine. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates again and
+again is a slowdown to work on, not chance. More repetitions (`judge.repetitions`) or fewer timed bounds help every
+candidate, not these alone.
+
+The key is a judge setting: naming a figure makes a new judge version ("Changing the judge while deals run", below), and
+live deals keep the rule they were dealt under. A hive that does not know the key refuses the whole file: move the pin first.
+
 ## Changing the judge while deals run
 
 **Each deal is judged by the judge it was dealt under.** What judges a candidate is a *judge version*, named by twelve

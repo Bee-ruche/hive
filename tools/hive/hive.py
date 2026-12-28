@@ -274,6 +274,7 @@ NOTE_LINE = re.compile(r"Hive-Note: ([!-,.-~](?:[ -~]{0,138}[!-~])?)\Z")  # (no 
 SOURCES_MOST = 4
 SOURCES_LINE = re.compile(r"Hive-Sources: ([!-,.-~](?:[ -~]{0,138}[!-~])?)\Z")
 METRIC = re.compile(r"[a-z][a-z0-9_]{0,59}\Z")
+WORSE = "worse_"  # what the name of a figure that says a measure went back begins with: 1 when it did beyond the noise (judge_figures)
 PROOF = "sure_"  # how a proof is named: sure_<measure>, 1 when the judge saw the gain beyond its noise, else 0
 ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\Z")
 JUDGE_ATTEMPTS = 3  # a deal whose candidates fail the judge, or the hive's own reading, this many times is answered: judge_failed
@@ -629,7 +630,7 @@ NEED_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 REGISTRY_MARKS = ("in_service",)
 # The judge's settings a project's file may give (judge): those load_config holds, and those the judge's own functions
 # read when the judging step makes them (the_common_judge, the_reference_judge).
-JUDGE_KEYS = ("kind", "metrics", "require", "confirm", "history", "repetitions", "timeout_seconds", "options", "options_task", "retire")
+JUDGE_KEYS = ("kind", "metrics", "require", "confirm", "history", "repetitions", "timeout_seconds", "options", "options_task", "retire", "recheck")
 # A JUDGE VERSION (judge_version): what judges a candidate, named by twelve hexadecimal digits of a SHA-256 over the
 # hive's judge code at the run's pin (judge_identity's first digest), the project's judge settings (« judge » of its file,
 # « retire » aside: settings_digest_of) and the judge's files at the tip of the branch the hive writes (judge_entries: the
@@ -1283,6 +1284,19 @@ def config_of(raw, path, repository=None):
                         f"(judge.timeout_seconds, {one} s{'' if 'timeout_seconds' in judge else ' by default'}) and the {JUDGING_OVERHEAD} s "
                         f"the judging takes before it, so no candidate would ever be judged: {one + JUDGING_OVERHEAD} at least, or "
                         "judge.timeout_seconds lower")
+    # The measured figures the project has judged a second time before they alone refuse a candidate (only_slower): read with
+    # .get where they are read, so that a file that names none keeps the judge version it had (settings_digest).
+    recheck = judge.get("recheck", [])
+    whole = {c["name"] for c in judge["require"] if not c.get("and")}
+    if not (isinstance(recheck, list) and all(isinstance(m, str) and m.startswith(WORSE) and m in whole for m in recheck) and len(set(recheck)) == len(recheck)):
+        raise HiveError(f"{path}: judge.recheck: figures named {WORSE}<measure>, each once and each a condition of judge.require of its own "
+                        "(judged a second time before they alone refuse a candidate)")
+    if recheck and judge["kind"] != "common":
+        raise HiveError(f"{path}: judge.recheck: the common judge's alone: no other kind measures against a clock what it holds a candidate to")
+    if recheck and config["limits"]["judging_seconds"] < 2 * one + JUDGING_OVERHEAD:
+        raise HiveError(f"{path}: judge.recheck: limits.judging_seconds: {config['limits']['judging_seconds']} s cannot hold two judgements "
+                        f"(judge.timeout_seconds, {one} s{'' if 'timeout_seconds' in judge else ' by default'}, twice) and the {JUDGING_OVERHEAD} s "
+                        f"the judging takes before them: {2 * one + JUDGING_OVERHEAD} at least, or judge.timeout_seconds lower")
     if judge.get("options_task") is not None and not (isinstance(judge["options_task"], str) and TASK_ID.match(judge["options_task"])):
         raise HiveError(f"{path}: judge.options_task: the id of a task of the project (project-0001), whose options the common judge "
                         "is given when it judges no task's candidate (its image, the tip measured)")
@@ -6437,6 +6451,18 @@ def goal_met(task, report):
     return goal.get("kind") == "correct" or (goal.get("kind") == "metric" and condition_met(goal, report))
 
 
+def only_slower(task, report, settings, waived=()):
+    """The figures that alone would refuse a correct candidate, when the project has them judged a second time first
+    (judge.recheck): the names of the requirements its report fails, if each is one of those figures, a number the judge
+    measured (never an exact figure, which has a value_ and would come out the same), and the task's goal is met, its
+    proof included. [] otherwise: a candidate short of anything else is refused on its first judgement, as in a project
+    that names none. `settings`: the judge settings its verdict is held to; `waived`: as requirement_met takes it."""
+    named = settings.get("recheck") or ()
+    short = [c["name"] for c in settings["require"] if not requirement_met(c, report, waived)] if named else []
+    measured = all(name in named and number(report.get(name)) and f"value_{name[len(WORSE):]}" not in report for name in short)
+    return short if measured and goal_met(task, report) else []
+
+
 def established_since(events):
     """{account number: the instant of its first accepted candidate on the project}, from ledger lines: who is
     established, and since when (Ledger.done; the tally reads its own lines the same way)."""
@@ -6752,7 +6778,7 @@ def process(repo, tip, queue, config, tasks, ledger, verdict_of, instant, starte
             if verdict["code"] not in (0, 1):
                 outcome.update(result="error", kind="judge")
                 continue
-            outcome.update(judged=True, report=verdict["report"])
+            outcome.update(judged=True, report=verdict["report"], **({"rechecked": sorted(verdict["rechecked"])} if verdict.get("rechecked") else {}))
             if verdict["code"] == 1:
                 raise Refusal("judge_changed" if anew else "judge_refused")
             waived = waiver(admit, config) if admit else {}
@@ -6962,8 +6988,14 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     (with_judge_files): one judge measures both sides. Where that version is not rebuilt in this run, its files cannot
     be put in a tree, or its judge fails on the tip against itself while the current judge does not, the answer is
     « stale » (code 2): the write step ends the deal at no cost (judge_retired), and no machine is blamed. A version's
-    failure on the tip is asked of that version: an older judge that cannot judge the tip stops no other candidate."""
-    state, created = {"down": False, "works": {}, "machine": False, "late": False}, time.monotonic()
+    failure on the tip is asked of that version: an older judge that cannot judge the tip stops no other candidate.
+
+    JUDGED A SECOND TIME, where the project says so (judge.recheck: only_slower): a candidate that nothing but a measure
+    of the clock would refuse is judged once more, whole, and that second answer is the one kept, whatever it says, with
+    the figures that asked for it (« rechecked »). Never a third time. Where the time left cannot hold a second judgement,
+    nothing is kept and the candidate is among those left for the next run, as one never begun; unless it was the first of
+    this run, since a later one would have no more time for it: the first answer then stands."""
+    state, created = {"down": False, "works": {}, "machine": False, "late": False, "begun": 0}, time.monotonic()
     judges = judges or Judges(repo, {"judge": {"metrics": metrics, "history": list(history), "require": [], "confirm": []}}, judge)
     stale = {"code": 2, "stale": True}
 
@@ -7037,16 +7069,42 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             started.append(commit)  # said before the judge runs: if the judging stops here, this is the one it was on
             if save:
                 save(verdicts, started)
+        state["begun"] += 1
+        answer = answered(entry, task, tip, tree, commit, version)
+        if answer is None or answer.get("stale") or answer["code"] != 0 or not isinstance(settings_of, dict):
+            return answer if answer is None else keep(commit, answer)
+        slower = only_slower(task, answer["report"], settings_of, waiver(entry["admit"], judges.config) if entry.get("admit") else ())
+        if not slower:
+            return keep(commit, answer)
+        if deadline is not None and time.monotonic() + own > deadline:
+            if state["begun"] == 1:
+                log(f"{entry['sha'][:12]}: refused for {', '.join(slower)} alone, and a run's time for judging holds no second judgement: the first stands")
+                return keep(commit, answer)
+            state["down"] = state["late"] = True
+            if started is not None:
+                started.remove(commit)  # (as one never begun: no mark, and its turn at the next run)
+                if save:
+                    save(verdicts, started)
+            log(f"{entry['sha'][:12]}: to be judged a second time ({', '.join(slower)}), and the time allowed for judging is used up: "
+                "what is left waits for the next run")
+            return None
+        log(f"{entry['sha'][:12]}: refused for {', '.join(slower)} alone, which the project has measured again: judged a second time, and that answer stands")
+        again = answered(entry, task, tip, tree, commit, version)
+        return again if again is None else keep(commit, again if again["code"] == 2 else {**again, "rechecked": slower})
+
+    def answered(entry, task, tip, tree, commit, version):
+        """One judgement of a candidate: its answer, the « stale » of a version that cannot judge it included, or None when
+        the machine or the tip is at fault (nothing more is judged in this run)."""
         answer = ask(tip, tree, task, commit, entry["sha"][:12], version=version)
         if answer.get("stale"):
             log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) is not rebuilt in this run: the deal ends at no cost")
-            return keep(commit, answer)
+            return answer
         at_fault = answer["code"] == 2 and answer.get("fault") == TIP_FAULT
         if answer["code"] == 2 and not judges.is_current(version) and (at_fault or not machine_works(tip, task, version)) \
                 and machine_works(tip, task):
             log(f"{entry['sha'][:12]}: the judge its deal was dealt under ({version['id']}) fails on the tip itself, the current judge does not: "
                 "the deal ends at no cost")
-            return keep(commit, dict(stale))
+            return dict(stale)
         if answer["code"] == 2 and (at_fault or not machine_works(tip, task)):
             state["down"] = state["machine"] = True  # (the candidate stays in `started`: marked « none », tried after the others)
             if at_fault:
@@ -7054,7 +7112,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             else:
                 log("the judge fails on the project's own tip: nothing more is judged in this run")
             return None
-        return keep(commit, answer)
+        return answer
 
     def about_the_baseline(due, task):
         """An acceptance under an older version measured again by the current judge (rebaselines_due): the accepted
@@ -7230,12 +7288,16 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
 
 def read_verdicts(table, metrics):
     """The judge's answers as the write step accepts them: commit id -> {code 0, 1 or 2; the project's figures}, and
-    « stale » on a failure to judge where the judging step could not judge by the deal's own judge version (judging)."""
+    « stale » on a failure to judge where the judging step could not judge by the deal's own judge version (judging), and
+    « rechecked » on the answer of a second judgement: the figures that asked for it, names of the project's own list."""
     kept = {}
     for commit, answer in (table.items() if isinstance(table, dict) else ()):
         if is_sha(commit) and isinstance(answer, dict) and type(answer.get("code")) is int and answer["code"] in (0, 1, 2):
             kept[commit] = {"code": answer["code"], "report": clean_report(answer.get("report"), metrics),
                             **({"stale": True} if answer["code"] == 2 and answer.get("stale") is True else {})}
+            again = answer.get("rechecked")
+            if answer["code"] != 2 and isinstance(again, list) and again and all(isinstance(m, str) and m.startswith(WORSE) and m in metrics for m in again):
+                kept[commit]["rechecked"] = sorted(set(again))
     return kept
 
 
@@ -7472,11 +7534,15 @@ def verdict_event(outcome, instant, kind="verdict", hive=None):
 
     `judged_by`: the judge version that judged it (judge_version), on a line whose run named versions: a later run
     measures an acceptance under an older version again under its own (rebaselines_due). A refusal at no cost because
-    the deal's version was retired (judge_changed) keeps the current judge's figures, where it gave any."""
+    the deal's version was retired (judge_changed) keeps the current judge's figures, where it gave any.
+
+    `rechecked`: the figures for which the candidate was judged a second time (judge.recheck: only_slower), on a line whose
+    answer is that second judgement's; a line without it is of a candidate judged once."""
     event = {"type": kind, "at": iso(instant), "task": outcome["task"], "deal": outcome["deal"],
              "member_id": outcome["member_id"], "repo_id": outcome["repo_id"], "sha": outcome["sha"],
              "result": outcome["result"], "judged": outcome["judged"], "model": outcome["model"], **({"hive": hive} if hive else {}),
              **({"judged_by": outcome["judged_by"]} if outcome.get("judged_by") else {}),
+             **({"rechecked": outcome["rechecked"]} if outcome.get("rechecked") else {}),
              **({"signals": outcome["signals"]} if outcome.get("signals") and not outcome.get("admit") else {}),
              **({"changes": outcome["changes"]} if outcome.get("changes") and not outcome.get("admit") else {})}
     if outcome["result"] == "refused":

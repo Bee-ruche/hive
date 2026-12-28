@@ -859,7 +859,8 @@ accepted while its subject stays undone. So a task's goal measures its subject:
   one), `judge.confirm` takes each `sure_<figure>_<case>` as a proof, and `judge.require` bounds each case with no
   regression (`worse_<figure>_<case>` `max` 0), so that no case pays for another. A counted case carries no noise; on
   a timed one, each such bound adds the sign test's false alarms (about 2 % of unchanged candidates refused per
-  case), so group timed cases, or bound the counted ones alone;
+  case), so group timed cases, or bound the counted ones alone, or name the timed bounds in `judge.recheck`: a
+  candidate they alone would refuse is then judged once more first (`docs/common-judge.md`, "A measure that refuses alone");
 - each task's goal names its subject's cases, each with its own proof: `gain_<figure>_<case>` with
   `sure_<figure>_<case>`, never the sum's `sure_<figure>`, which a gain on other cases meets (an instruction count,
   which has no proof of its own, holds the stopwatch's proof of the same case, as minizBee's goals do). A counted case that the
