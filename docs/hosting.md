@@ -675,7 +675,8 @@ proposed: the tip is judged once, to know that the judge works here.
   add the case that sees it, and try again.
 - `OK small-errors-<task>`: how many were tried of those the file could take, and how many were refused, by the judge or
   by the project's requirements; those that did not build show nothing. A hole often shows by one change alone: twenty of
-  three hundred are a first look, all of them (N at 1000, the most) the whole one, where a judgement takes seconds.
+  three hundred are a first look, all of them the whole one, where a judgement takes seconds (`--small-errors 1000`: all
+  of a file that can take a thousand or fewer, as nearly every file).
 - A file the judge refuses as the tip has it (its task not done yet) is said and left: each change of it would be
   refused too. The files of a folder a task names are not tried.
 

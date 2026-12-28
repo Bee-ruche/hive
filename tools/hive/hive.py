@@ -17727,7 +17727,8 @@ def judges_begun():
 def stop_judges(going):
     """A measure stopped (Ctrl-C), whose judges do not hear it, each in a session of its own: each is told to stop, once,
     as judge_process tells one past its time (it removes its containers and its folders), while `going()` says that some
-    still are, JUDGE_STOP_SECONDS at most."""
+    still are, JUDGE_STOP_SECONDS at most. One still there then is killed whole, its session, as at its time: where a
+    thread waits for it, judge_process then removes its containers, and no longer waits for its time to come."""
     told, until = set(), time.monotonic() + JUDGE_STOP_SECONDS
     while going() and time.monotonic() < until:
         for process in judges_begun() - told:
@@ -17737,6 +17738,11 @@ def stop_judges(going):
             except OSError:  # (it ended by itself)
                 pass
         time.sleep(0.1)
+    for process in judges_begun() if going() else ():
+        try:
+            os.killpg(process, signal.SIGKILL)
+        except OSError:  # (it ended by itself)
+            pass
 
 
 def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=()):

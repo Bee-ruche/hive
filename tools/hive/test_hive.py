@@ -29296,6 +29296,17 @@ class TestTheMeasure(Base):
         self.assertLess(time.monotonic() - start, 30)
         self.assertEqual(hive.judges_begun(), set())
 
+        # One that does not hear that either (it keeps the ignored signal it is started with) is killed, not waited for.
+        before, start = signal.signal(signal.SIGTERM, signal.SIG_IGN), time.monotonic()
+        try:
+            with mock.patch.object(hive.Doctor, "say", side_effect=KeyboardInterrupt), mock.patch.object(hive, "JUDGE_STOP_SECONDS", 1), \
+                    self.assertRaises(KeyboardInterrupt):
+                said(held, at_once=3)
+        finally:
+            signal.signal(signal.SIGTERM, before)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual(hive.judges_begun(), set())
+
     def test_a_measure_stopped_by_the_person_tells_its_judge_to_stop(self):
         """A judge runs in a session of its own, which a terminal's Ctrl-C does not reach: it would run on, its folders
         removed under it. It is told to stop, whatever measure was doing."""
