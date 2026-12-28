@@ -924,7 +924,8 @@ your project has a file, it reads your default branch instead. Its `READ` line s
 goes on with the tasks left): its first file emptied, and changed by one integer. A `WRONG`
 line means a careless worker would be accepted: read the change, then mend the judge's cases or the task's goal first.
 A `NOTE` says what was not tried, or a change your judge would have accepted: read that one too, and add a case if it
-changes what the file does. Fakes catch a careless
+changes what the file does. Later, with a few files accepted, `--small-errors 20` in the place of `--fakes` tries twenty
+small errors in each and lists those your judge passes: read them the same way. Fakes catch a careless
 worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
 on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
 

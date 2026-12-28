@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -28994,8 +28995,8 @@ class TestTheMeasure(Base):
         self.assertEqual([change[0] for change in hive.mutants(many, ".c")],
                          [many.replace("a < 1", "a < 2"), many.replace("a - 5", "a - 6"), many.replace("a += 3", "a += 4")], "one change each, never added up")
 
-    def fakes_measure(self, judge, *words, config=None):
-        """measure --fakes on the toy whose lib.c is SOURCE, the judge a function of the candidate's lib.c."""
+    def fakes_measure(self, judge, *words, config=None, trial=("--fakes",)):
+        """measure --fakes (or another `trial`) on the toy whose lib.c is SOURCE, the judge a function of the candidate's lib.c."""
         self.healthy()
         if config:
             self.w.set_config(config)
@@ -29008,7 +29009,7 @@ class TestTheMeasure(Base):
             return judge(text, task)
 
         with mock.patch.object(TestTheMeasure, "stand_in", lambda test, answers: stand_in):
-            code, lines, err = self.measure([], "--times", "1", "--plugin-runs-here", "--fakes", *words)
+            code, lines, err = self.measure([], "--times", "1", "--plugin-runs-here", *trial, *words)
         return code, lines, seen
 
     SOURCE = "int lib(int a) {\n  return a + 40;\n}\n"
@@ -29110,8 +29111,12 @@ class TestTheMeasure(Base):
         lines = out.getvalue().splitlines()
         self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0100-empty", "OK fake-toy-0100-mutant", "OK fake-toy-0101-empty",
                                                                  "OK fake-toy-0101-mutant", "NOTE fakes"])
-        self.assertEqual(lines[-1], "NOTE fakes: 2 task(s) trialled, and more than 60 minutes gone: 2 other(s) not trialled that way, toy-0102 to toy-0103 "
+        self.assertEqual(lines[-1], "NOTE fakes: 2 task(s) gone through, and more than 60 minutes gone: 2 other(s) not trialled that way, toy-0102 to toy-0103 "
                                     "(measure --fakes --fakes-from toy-0102 goes on with them)")
+        now[0], out = 0.0, io.StringIO()
+        with mock.patch.object(hive, "fakes_clock", lambda: now[0]), contextlib.redirect_stdout(out):
+            hive.fake_lines(hive.Doctor(), ask, repo, sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip(), tasks[:3], (), tasks[3:])
+        self.assertIn(": 2 other(s) not trialled that way, toy-0102 to toy-0103 ", out.getvalue(), "the tasks past the ten are left too")
 
     def test_the_fakes_of_the_tasks_left_are_judged_from_the_one_named(self):
         """Ten tasks at most, and none begun past the hour: --fakes-from begins at another, and one that is no task not
@@ -29132,7 +29137,114 @@ class TestTheMeasure(Base):
         code, lines, said = self.measure([self.TIP], "--fakes", "--fakes-from", "toy-9999")
         self.assertEqual((code, lines), (2, []))
         self.assertIn("--fakes-from: no task not closed has this id (toy-", said)
-        self.assertIn("--fakes-from: with --fakes alone", self.measure([self.TIP], "--fakes-from", "toy-0004")[2])
+        self.assertIn("--fakes-from: with --fakes or --small-errors", self.measure([self.TIP], "--fakes-from", "toy-0004")[2])
+
+    def test_the_small_changes_of_a_file_lie_in_all_its_functions_and_are_taken_evenly(self):
+        """Every integer one more and one less, never below zero, in a range and with its type's suffix too; every
+        comparison between spaces, every « && » and « || » turned; in each function, never in a comment, a string, a
+        directive, a name, a hexadecimal, a fraction or a table outside."""
+        text = ("#define N 7\nint t[3];\nint f(int a) {\n  /* 8 < 9 */\n  return a < 0 && a != 2ULL; // 4\n}\n\nint g(int a) {\n"
+                "  puts(\"5 == 5\");\n  return a->b >= 0x10 || v1 > 1.5;\n}\n")
+        count, changes = hive.small_errors(text, ".c", 100)
+        self.assertEqual([change[1:] for change in changes], [(5, 12, "<", "<="), (5, 14, "0", "1"), (5, 16, "&&", "||"), (5, 21, "!=", "=="),
+                                                              (5, 24, "2", "1"), (5, 24, "2", "3"), (10, 15, ">=", ">"), (10, 23, "||", "&&"), (10, 29, ">", ">=")])
+        self.assertEqual(count, 9)
+        self.assertEqual([change[0] for change in changes[:3]], [text.replace("a < 0", "a <= 0"), text.replace("< 0 &", "< 1 &"), text.replace("&&", "||")])
+        self.assertEqual([change[1:3] for change in hive.small_errors(text, ".c", 3)[1]], [(5, 12), (5, 21), (10, 15)], "evenly, in the file's order")
+        rust = "fn f(b: &[u8]) -> u64 {\n    for i in 0..b.len() { g(&b[..i + 1], t.0, 1.5) }\n    1u64 << 52\n}\n"
+        self.assertEqual([change[1:] for change in hive.small_errors(rust, ".rs", 100)[1]],
+                         [(2, 14, "0", "1"), (2, 38, "1", "0"), (2, 38, "1", "2"), (3, 5, "1", "0"), (3, 5, "1", "2"), (3, 13, "52", "51"), (3, 13, "52", "53")])
+        self.assertEqual(hive.small_errors("def f():\n    return 1\n", ".py", 9), (0, []), "outside the outline's languages")
+
+    LOOP = "int lib(int a) {\n  return a < 10;\n}\n"  # (three small changes: the sign, 10 to 9 and to 11)
+
+    def test_the_small_errors_a_judge_passes_are_listed_to_read_and_nothing_is_measured(self):
+        """--small-errors: the tip once, then the file as it is, then each change of it. One the judge passes is a NOTE with
+        its line of code, whatever the task's goal says of its figures; the counts are said; the command ends with 0, for
+        many such changes touch nothing a judge can see. The files two tasks share are tried once."""
+        same, more = self.LOOP.replace("<", "<=").encode(), self.LOOP.replace("10", "11").encode()
+        def judge(text, task):
+            return {"code": 1} if task["id"] == "toy-0005" else {self.LOOP.encode(): self.TIP, same: self.TIP, more: {
+                "code": 1, "reason": "judge: REFUSAL: the compilation of B failed: lib.c:2: error"}}.get(text, {"code": 1})
+        with mock.patch.object(TestTheMeasure, "SOURCE", self.LOOP):
+            code, lines, seen = self.fakes_measure(judge, trial=("--small-errors", "20"))
+        self.assertEqual(code, 0, lines)
+        self.assertEqual([(task, text) for task, text, _ in seen], [("toy-measure", self.LOOP.encode()), ("toy-0001", self.LOOP.encode()), ("toy-0001", same),
+                                                                   ("toy-0001", self.LOOP.replace("10", "9").encode()), ("toy-0001", more),
+                                                                   ("toy-0005", self.LOOP.encode())], "(toy-0005 has files of its own beside this one)")
+        self.assertIn("then small errors in the files of the ", self.line(lines, "OK plan: 1 judgement(s): "))
+        self.assertEqual(self.line(lines, "NOTE small-errors-toy-0001: "), "NOTE small-errors-toy-0001: the judge passes lib.c line 2, character 12, < written <=: return a < 10;")
+        self.assertEqual(self.line(lines, "OK small-errors-toy-0001: "), "OK small-errors-toy-0001: lib.c: 3 small change(s) tried of the 3 its code can take; the "
+                                                                        "judge refused 2 (1 of them did not build, which shows nothing), passed 1")
+        self.assertIn("read each of the 1 change(s) the judge passed", self.line(lines, "NOTE small-errors: "))
+        self.assertEqual([line for line in lines if line.startswith(("DECIDE", "OK figure"))], [], "no figure, no proposal")
+
+    def test_no_small_error_is_tried_in_a_file_the_judge_refuses_as_it_is(self):
+        """A task not done yet has its file refused as the tip holds it: every change would be refused too, and say nothing."""
+        for at, (own, said) in enumerate((({"code": 1, "reason": "judge: REFUSED: its answers are not the reference's"}, "the judge refuses the file"),
+                                          ({"code": 2}, "the judge failed on the file"))):
+            with self.subTest(said=said), mock.patch.object(TestTheMeasure, "SOURCE", self.LOOP + f"// {at}\n"):
+                code, lines, seen = self.fakes_measure(lambda text, task: self.TIP if task["id"] == "toy-measure" else own, trial=("--small-errors", "20"))
+                self.assertEqual((code, [task for task, _, _ in seen]), (0, ["toy-measure", "toy-0001", "toy-0005"]), lines)
+                self.assertIn(said + " as the tip has it", self.line(lines, "NOTE small-errors-toy-0001: "))
+        with mock.patch.object(TestTheMeasure, "SOURCE", "int t[4];\n"):
+            code, lines, seen = self.fakes_measure(lambda text, task: self.TIP, trial=("--small-errors", "20"))
+        self.assertEqual((code, len(seen)), (0, 1), "a file with no code to change is not judged as it is either")
+        self.assertIn("lib.c: no code the outline reads that such a change could touch: nothing tried there", self.line(lines, "NOTE small-errors-toy-0001: "))
+        code, lines, seen = self.fakes_measure(lambda text, task: {"code": 2}, trial=("--small-errors", "20"))
+        self.assertEqual((code, len(seen)), (1, 1), "nothing tried where the judge failed on the tip")
+        self.assertIn("not judged: the judge failed on the tip", self.line(lines, "NOTE fakes: "))
+
+    def test_small_errors_side_by_side_are_said_in_the_same_order_and_the_hour_holds_for_each(self):
+        """Several at once (the reference judge): the same lines, in the same order, as one at a time. The hour is looked at
+        before each judgement, and what is left is named by the task to begin again at."""
+        tasks = [{"id": f"toy-010{n}", "title": "x", "files": ["lib.c"], "options": {"n": str(n)}} for n in range(4)]
+        self.w.upstream_commit("lib.c", self.LOOP)
+        repo = str(self.clone())
+        tip, slow = sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip(), threading.Event()
+
+        def said(ask, **more):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                hive.small_error_lines(hive.Doctor(), ask, repo, tip, tasks, 20, **more)
+            return out.getvalue().splitlines()
+
+        def ask(task, path, content):
+            if threading.current_thread() is not threading.main_thread() and b"<=" in content:
+                slow.wait(0.05)  # (the first change of each file ends last)
+            return {"code": 0 if b"10" in content else 1}
+        alone = said(ask)
+        self.assertEqual([line.split(":")[0] for line in alone], [word for n in range(4) for word in (f"NOTE small-errors-toy-010{n}", f"OK small-errors-toy-010{n}")]
+                         + ["NOTE small-errors"])
+        self.assertEqual(said(ask, at_once=3), alone)
+        now = [0.0]
+
+        def lasting(task, path, content):
+            now[0] += 700  # (four judgements a file: 2800 s; the second file's third begins at 4200 s)
+            return ask(task, path, content)
+        with mock.patch.object(hive, "fakes_clock", lambda: now[0]):
+            late = said(lasting)
+        self.assertIn("OK small-errors-toy-0101: lib.c: 1 small change(s) tried of the 3 its code can take; the judge refused 0, passed 1", late)
+        self.assertIn("NOTE small-errors: more than 60 minutes gone, with lib.c not ended: the task(s) left, toy-0101 to toy-0103, are tried by the same command "
+                      "with --fakes-from toy-0101", late)
+        self.assertEqual(now[0], 6 * 700)
+
+        def breaks(task, path, content):
+            raise hive.HiveError("the clone is gone")
+        for at_once in (1, 3):
+            with self.assertRaises(hive.HiveError):
+                said(breaks, at_once=at_once)
+
+    def test_the_words_of_small_errors_are_held_before_anything_is_judged(self):
+        self.healthy()
+        for words, said in ((("--small-errors", "0"), "--small-errors: from 1 to 1000"), (("--small-errors", "1001"), "--small-errors: from 1 to 1000"),
+                            (("--small-errors", "5", "--fakes"), "without --fakes"), (("--at-once", "2"), "--at-once: from 1 to 16, with --small-errors"),
+                            (("--small-errors", "5", "--at-once", "17"), "--at-once: from 1 to 16"), (("--small-errors", "5", "--at-once", "0"), "--at-once: from 1 to 16"),
+                            (("--small-errors", "5", "--at-once", "2", "--plugin-runs-here"), "--at-once: for the reference judge alone")):
+            with self.subTest(words=words):
+                code, lines, err = self.measure([self.TIP], *words)
+                self.assertEqual((code, lines), (2, []))
+                self.assertIn(said, err)
 
     def test_each_line_of_a_measure_is_written_as_it_comes(self):
         """Its output goes to a file in the rehearsal, which stops it at its bound: what it judged by then is read there."""

@@ -241,6 +241,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -17506,6 +17507,55 @@ FAKE_LITERAL = re.compile(r"(?<![\w.])(\d{1,40})(?![\w.])")  # an integer writte
 FAKE_UNBUILT = re.compile(r"(?:judge: )?REFUS(?:ED|AL): the (?:build of unit|candidate's build|compilation of)\b")
 
 
+# measure --small-errors: the integers its changes move by one (a literal's suffix may follow: 1u64, 1ULL; a range's dots
+# too: 0..n), the signs they turn where a space stands on each side (so that no generic's bracket, pointer or arrow is
+# one), and the most changes of one file
+SMALL_INTEGER = re.compile(r"(?<!\w)(?<![^.]\.)(\d{1,40})(?=(?:[uUlL]{1,3}|[iu](?:8|16|32|64|128|size))?(?!\w)(?!\.(?!\.)))")
+SMALL_TURNS = {" < ": " <= ", " <= ": " < ", " > ": " >= ", " >= ": " > ", " == ": " != ", " != ": " == ", " && ": " || ", " || ": " && "}
+SMALL_ERRORS_MOST = 1000
+SMALL_AT_ONCE_MOST = 16
+
+
+def function_code(text, suffix, functions):
+    """[(line number, the line with all that is no code of these functions' bodies blanked)]: `functions` as the outline
+    gives them (name, first line, lines), read in the neutral text (never a comment, a string or a directive), each
+    line once."""
+    neutral, _ = neutral_text(text, suffix)
+    plain, found = neutral.split("\n"), {}
+    for _, first, length in functions:
+        depth = 0
+        for number in range(first, min(first + length - 1, len(plain)) + 1):
+            body = []  # (the line with what lies outside the function's braces blanked)
+            for letter in plain[number - 1]:
+                depth = max(0, depth - (letter == "}"))
+                body.append(letter if depth else " ")
+                depth += letter == "{"
+            before = found.get(number, " " * len(body))
+            found[number] = "".join(new if new != " " else old for new, old in zip(body, before))
+    return sorted(found.items())
+
+
+def small_errors(text, suffix, most):
+    """(how many small changes the file's code can take, [(text, line, column, before, after)]): `most` of them at most,
+    evenly spaced in the file's order. Each integer of every function one more and one less (never below zero), each
+    comparison and each « && » or « || » turned (SMALL_TURNS). (0, []) in a language the outline does not read."""
+    if suffix not in OUTLINE_SUFFIXES:
+        return 0, []
+    lines, places = text.split("\n"), []
+    for number, body in function_code(text, suffix, outline_text(text, suffix)):
+        found = [(m.start(1), m.end(1), m.group(1), str(int(m.group(1)) + step)) for m in SMALL_INTEGER.finditer(body)
+                 for step in (-1, 1) if int(m.group(1)) + step >= 0]
+        for sign, other in SMALL_TURNS.items():
+            found += [(m.start(), m.end(), sign, other) for m in re.finditer(re.escape(sign), body)]
+        places += [(number, *change) for change in sorted(found, key=lambda change: change[:2])]
+    changes = []
+    for number, start, end, before, after in (places if len(places) <= most else [places[i * len(places) // most] for i in range(most)]):
+        line = lines[number - 1]
+        column = start + 1 + (len(before) - len(before.lstrip()))
+        changes.append(("\n".join([*lines[:number - 1], line[:start] + after + line[end:], *lines[number:]]), number, column, before.strip(), after.strip()))
+    return len(places), changes
+
+
 def mutants(text, suffix):
     """[(text, line, column, before, after)]: the text with one integer changed (n written n + 1), one written alone in
     the body of the longest function the outline finds, in code (neutral_text: never in a comment, a string or a
@@ -17516,19 +17566,9 @@ def mutants(text, suffix):
     accepted is to be read before mending anything."""
     if suffix not in OUTLINE_SUFFIXES:
         return []
-    neutral, _ = neutral_text(text, suffix)
-    lines, plain = text.split("\n"), neutral.split("\n")
-    functions, places = sorted(outline_text(text, suffix), key=lambda f: (-f[2], f[1])), []
-    for _, first, length in functions[:1]:
-        depth = 0
-        for number in range(first, min(first + length - 1, len(lines)) + 1):
-            body = []  # (the line with what lies outside the function's braces blanked)
-            for letter in plain[number - 1]:
-                depth = max(0, depth - (letter == "}"))
-                body.append(letter if depth else " ")
-                depth += letter == "{"
-            places += [(number, found.start(), found.end()) for found in FAKE_LITERAL.finditer("".join(body))]
-    changes = []
+    longest = sorted(outline_text(text, suffix), key=lambda f: (-f[2], f[1]))[:1]
+    lines, changes = text.split("\n"), []
+    places = [(number, found.start(), found.end()) for number, body in function_code(text, suffix, longest) for found in FAKE_LITERAL.finditer(body)]
     for number, start, end in dict.fromkeys([places[0], places[-1], places[len(places) // 2]]) if places else ():
         line = lines[number - 1]
         before = line[start:end]
@@ -17617,15 +17657,15 @@ def fake_verdict(ask_fake, task, path, content, what, require):
     return "OK", f"the judge passed it, but short of the task's goal: refused by its goal, not by the judge's cases ({what})", False
 
 
-def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
+def fake_lines(out, ask_fake, repo, tip, tasks, require=(), after=()):
     """The fake candidates judged (fake_verdict), a line each. WRONG when the fake would be accepted: the judge's cases
     miss that change, or the goal asks too little. NOTE when the judge failed on it or none could be made: that task is
     not trialled that way. A mutant may change nothing a judge can see: when one would be accepted, the task's next is
     judged, and WRONG is said once none of them is refused by what the judge ran (`seen`); where one is, those before it
     are a NOTE, to be read: the judge runs that function, and may still miss them. A fake two tasks share (the same file,
     the same change, and all a judge is given of a task the same: its files and options) is judged once, its figures held
-    to each one's goal; a judgement that failed is made again. Past FAKE_SECONDS no other task's are begun, a NOTE. True
-    when a fake is WRONG."""
+    to each one's goal; a judgement that failed is made again. Past FAKE_SECONDS no other task's are begun, a NOTE that
+    counts the tasks left, those `after` these too (the tasks past FAKE_TASKS). True when a fake is WRONG."""
     wrong, answers, begun = False, {}, fakes_clock()
 
     def ask_once(task, path, content):
@@ -17639,8 +17679,9 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
 
     for done, task in enumerate(tasks):
         if done and fakes_clock() - begun > FAKE_SECONDS:
-            out.say("NOTE", "fakes", f"{done} task(s) trialled, and more than {FAKE_SECONDS // 60} minutes gone: {len(tasks) - done} other(s) not trialled "
-                                     f"that way, {task['id']} to {tasks[-1]['id']} (measure --fakes --fakes-from {task['id']} goes on with them)")
+            left = [*tasks[done:], *after]
+            out.say("NOTE", "fakes", f"{done} task(s) gone through, and more than {FAKE_SECONDS // 60} minutes gone: {len(left)} other(s) not trialled that "
+                                     f"way, {task['id']} to {left[-1]['id']} (measure --fakes --fakes-from {task['id']} goes on with them)")
             break
         fakes, notes = fake_candidates(repo, tip, task)
         for note in notes:
@@ -17666,6 +17707,87 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
                                                                                 if name == "mutant" else "")
                         + (f". No other change was refused by what the judge ran: {'; '.join(others)}" if others else ""))
     return wrong
+
+
+def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=()):
+    """The small errors of measure --small-errors judged, `most` at most in each plain file of these tasks (a file two tasks
+    share with the same files and options once): each a copy of the tip with one change of small_errors, judged as a fake
+    is. A NOTE for each the judge passes (code 0, the project's requirements met; the task's goal is not asked: a worker's
+    gain could come with that change), and the counts of each file. Never WRONG: many such changes touch nothing a judge
+    can see, and each is to be read. The file as the tip has it is judged first: one the judge refuses (not written yet, a
+    program past a candidate's bound) would have every change refused whatever the judge sees, so none is tried. No
+    judgement is begun past FAKE_SECONDS; a NOTE says where to go on. `at_once`: how many judgements side by side."""
+    begun, seen, files = fakes_clock(), set(), []
+    for task in tasks:
+        for path in task.get("files", ()):
+            same = (path, json.dumps([task.get("files"), task.get("options")], sort_keys=True))
+            if not path.endswith("/") and same not in seen:
+                seen.add(same)
+                files.append((task, path))
+
+    def judged(job):
+        """(code, whether the run would take it but for its goal, the judge's reason); None where the time was over before."""
+        task, path, content = job
+        if fakes_clock() - begun > FAKE_SECONDS:
+            return None
+        code, figures, _, reason = asked(lambda t: ask_fake(t, path, content), task)
+        return code, code == 0 and all(requirement_met(condition, figures) for condition in require), reason
+
+    def read(task, path):
+        """(the file at the tip as text, None) or (None, why no change of it is made)."""
+        try:
+            data = blob_at(repo, tip, path, most=OUTLINE_FILE_BYTES)
+            text = None if data is None else data.decode("utf-8")
+        except (HiveError, UnicodeDecodeError):
+            return None, "no plain file of UTF-8 text the outline reads"
+        if text is None:
+            return None, "the tip holds no such file"
+        return (text, None) if small_errors(text, os.path.splitext(path)[1].lower(), 1)[0] else (None, "no code the outline reads that such a change could touch")
+
+    texts = [read(task, path) for task, path in files]
+    pool, passed_in_all = ThreadPoolExecutor(at_once) if at_once > 1 else None, 0
+    each = pool.map if pool else map  # (without a pool one at a time, begun as its turn comes)
+    try:
+        own = iter(each(judged, [(task, path, text.encode("utf-8")) for (task, path), (text, _) in zip(files, texts) if text is not None]))
+        for (task, path), (text, why) in zip(files, texts):
+            check = f"small-errors-{task['id']}"
+            if text is None:
+                out.say("NOTE", check, f"{path}: {why}: nothing tried there")
+                continue
+            answer = next(own)
+            tried, passed, unbuilt, failed = 0, 0, 0, 0
+            if answer is not None and not answer[1]:
+                out.say("NOTE", check, f"{path}: the judge {'failed on' if answer[0] == 2 else 'refuses'} the file as the tip has it (not written yet, for "
+                                       "instance): nothing tried there" + (f"; the judge said: {answer[2]}" if answer[2] else ""))
+                continue
+            count, changes = small_errors(text, os.path.splitext(path)[1].lower(), most)
+            lines = text.split("\n")
+            for (_, line, column, before, after), answer in zip(changes, each(judged, [(task, path, change[0].encode("utf-8")) for change in changes])
+                                                                if answer is not None else ()):
+                if answer is None:
+                    break
+                code, passes, reason = answer
+                tried, failed = tried + 1, failed + (code == 2)
+                unbuilt += code == 1 and bool(reason and FAKE_UNBUILT.match(reason))
+                if passes:
+                    passed += 1
+                    out.say("NOTE", check, f"the judge passes {path} line {line}, character {column}, {before} written {after}: {lines[line - 1].strip()[:200]}")
+            if tried:
+                out.say("OK", check, f"{path}: {tried} small change(s) tried of the {count} its code can take; the judge refused {tried - passed - failed}"
+                                     + (f" ({unbuilt} of them did not build, which shows nothing)" if unbuilt else "") + f", passed {passed}"
+                                     + (f", failed on {failed}" if failed else ""))
+            passed_in_all += passed
+            if answer is None:
+                left = [t["id"] for t in tasks[tasks.index(task):]]
+                out.say("NOTE", "small-errors", f"more than {FAKE_SECONDS // 60} minutes gone, with {path} not ended: the task(s) left, {left[0]} to "
+                                                f"{left[-1]}, are tried by the same command with --fakes-from {left[0]}")
+                break
+    finally:
+        if pool:
+            pool.shutdown(wait=True, cancel_futures=True)
+    if passed_in_all:
+        out.say("NOTE", "small-errors", f"read each of the {passed_in_all} change(s) the judge passed. Many change nothing a judge can see (a guard no input "
+                                        "tells apart), and are no fault. One that changes an answer is a hole: the judge's cases miss it; add the case that sees it")
 
 
 def measure_runs(ask, tasks, times, again=None):
@@ -17879,8 +18001,8 @@ def open_tasks_from(args, tasks):
     open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
     if args.fakes_from is None:
         return open_tasks
-    if not args.fakes:
-        raise HiveError("--fakes-from: with --fakes alone")
+    if not (args.fakes or args.small_errors):
+        raise HiveError("--fakes-from: with --fakes or --small-errors")
     ids = [task["id"] for task in open_tasks]
     if args.fakes_from not in ids:
         raise HiveError("--fakes-from: no task not closed has this id" + (f" ({ids[0]} to {ids[-1]})" if ids else ": every task is closed"))
@@ -17892,7 +18014,8 @@ def cmd_measure(args):
     Docker; then the figures, their spread, the phases against their bounds and the judgements' duration (OK, NOTE,
     WRONG, CANNOT lines), and proposals for the step and the bounds (DECIDE), each with its rule and its numbers. Read
     from the clone (--repo, as its last fetch left it) and the hive's own tree (--registry); the judge's image is made
-    first, the one step with the network. Exit code 1 when a judgement failed or a phase passed its bound; 2 when it
+    first, the one step with the network. With --small-errors, the tip judged once and then small errors of its files
+    (small_error_lines): no figure, no proposal. Exit code 1 when a judgement failed or a phase passed its bound; 2 when it
     cannot start (another system than Linux, no Docker, a judge that mounts (JUDGE_MOUNTS) and a trial mount that
     fails (mount_trial), settings that do not load, the image not made)."""
     if hasattr(sys.stdout, "reconfigure"):  # (each line as it comes, in a file too: a measure stopped at its bound has said what it judged)
@@ -17903,6 +18026,10 @@ def cmd_measure(args):
         raise HiveError(f"--times: from 1 to {MEASURE_TIMES_MOST}")
     if not (number(args.factor) and 1 <= args.factor <= 10):
         raise HiveError("--factor: a number from 1 to 10")
+    if args.small_errors is not None and (args.fakes or not 1 <= args.small_errors <= SMALL_ERRORS_MOST):
+        raise HiveError(f"--small-errors: from 1 to {SMALL_ERRORS_MOST} in each file, and without --fakes, which is another trial")
+    if not 1 <= args.at_once <= SMALL_AT_ONCE_MOST or (args.at_once > 1 and not args.small_errors):
+        raise HiveError(f"--at-once: from 1 to {SMALL_AT_ONCE_MOST}, with --small-errors")
     if not docker_here():
         raise HiveError("measure runs the project's code in the judge's containers: this machine has no Docker")
     repository, repo = repository_of(args), args.repo
@@ -17917,6 +18044,8 @@ def cmd_measure(args):
     if tip is None:
         raise HiveError(f"--repo: no branch {config['branch']} in the clone, the branch the hive writes, whose tip is judged")
     kind, settings = config["judge"]["kind"], config["judge"]
+    if args.at_once > 1 and kind != "reference":
+        raise HiveError(f"--at-once: for the reference judge alone, whose answers no other judgement beside it can change (this project's is {kind})")
     module = judge_module(args.registry, JUDGE_MODULES[kind])
     manifest = None
     if kind != "common":
@@ -17977,13 +18106,17 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     tree, history, chosen = tree_of(repo, tip), settings.get("history") or (), measure_tasks(kind, manifest, config, tasks)
     open_tasks = open_tasks_from(args, tasks)
     faked = open_tasks[:FAKE_TASKS] if args.fakes else []
+    if args.small_errors:  # (the tip once, to know that the judge works here: this trial measures nothing)
+        chosen, args.times = chosen[:1], 1
     out.say("OK", "plan", f"{len(chosen) * args.times} judgement(s): {args.times} for each of {len(chosen)} task(s), each at most "
                           f"{settings.get('timeout_seconds', 3600)} s"
             + (f"; then up to {(1 + FAKE_MUTANTS) * len(faked)} of fake candidates, for the tasks not closed {faked[0]['id']} to {faked[-1]['id']}"
                " (a task done included: no ledger is read)"
                + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id{f' from {args.fakes_from} on' if args.fakes_from else ''}; --fakes-from "
                   f"{open_tasks[FAKE_TASKS]['id']}, another time, goes on with the next)"
-                  if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
+                  if len(open_tasks) > FAKE_TASKS else "") if faked else "; no fake candidate: every task is closed" if args.fakes else "")
+            + (f"; then small errors in the files of the {len(open_tasks)} task(s) not closed (a task done included), {args.small_errors} at most in each "
+               f"file, {args.at_once} at once, none begun past {FAKE_SECONDS // 60} minutes; nothing is measured or proposed" if args.small_errors else ""))
 
     canary_steps = []  # (the proof judge's steps, timed by its report: the canary's here, the project's proofs below)
 
@@ -18013,7 +18146,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
                 "proof": "against itself (the kind's canary)",
                 "tests": "against itself (a tip's case answered otherwise than it says, for instance)",
                 "common": "against itself"}[kind] + f", after {seconds:.0f} s (a refusal stops sooner than a whole judgement){said}")
-    if args.fakes:
+    if args.fakes or args.small_errors:
         def ask_fake(task, path, content):
             heard = []
             answer = judge_fake(repo, judge, Path(tempfile.mkdtemp(prefix="fake-", dir=work / "trees")), tip, tree, task, path, content, history,
@@ -18021,8 +18154,12 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
             return {**answer, "reason": heard[0]} if isinstance(answer, dict) and heard and heard[0] else answer
         if any(code == 2 for _, code, _, _, _, _ in runs):
             out.say("NOTE", "fakes", "not judged: the judge failed on the tip, and would fail on each fake")
+        elif args.small_errors:
+            small_error_lines(out, ask_fake, repo, tip, open_tasks, args.small_errors, args.at_once, config["judge"]["require"])
         else:
-            fake_lines(out, ask_fake, repo, tip, faked, config["judge"]["require"])
+            fake_lines(out, ask_fake, repo, tip, faked, config["judge"]["require"], open_tasks[FAKE_TASKS:])
+    if args.small_errors:
+        return out.failed
     proof_runs, proof_steps = [], []
     if kind == "proof" and not any(code == 2 for _, code, _, _, _, _ in runs):
         proof_runs, proof_steps = measure_proofs(out, repo, judge, work, tip, tree, history, config, manifest, getattr(args, "proofs", None))
@@ -25101,8 +25238,12 @@ def main(argv=None):
                                                                     "on this machine, as it does in the run")
     p.add_argument("--fakes", action="store_true", help="also judge fake candidates for each task: its file emptied, and changed by one "
                                                         "integer; a WRONG names what would be accepted (docs/architect.md)")
-    p.add_argument("--fakes-from", metavar="ID", help=f"with --fakes: begin at this task, by id ({FAKE_TASKS} tasks at most each time, none begun past "
-                                                      f"{FAKE_SECONDS // 60} minutes)")
+    p.add_argument("--fakes-from", metavar="ID", help=f"with --fakes or --small-errors: begin at this task, by id ({FAKE_TASKS} tasks' fakes at most each "
+                                                      f"time; none begun past {FAKE_SECONDS // 60} minutes)")
+    p.add_argument("--small-errors", type=int, metavar="N", help="judge N small errors in each file of the tasks not closed (an integer one more or one "
+                                                                 "less, a comparison turned) and list those the judge passes, to read; nothing is "
+                                                                 "measured (docs/hosting.md)")
+    p.add_argument("--at-once", type=int, default=1, metavar="K", help="with --small-errors, for a reference project: K judgements side by side (1 unless said)")
     p.add_argument("--proofs", help="for a proof project: a folder of proofs of the project's statements, <statement>.lean, each judged "
                                     "as a candidate, to time real proofs (the tip's own proofs are judged too, the stubs aside)")
     p.set_defaults(run=cmd_measure)

@@ -1261,7 +1261,8 @@ it can be run. `common` and `relay` projects need it: their step and bounds are 
 fake candidates for each task not closed (a task done too: `measure` reads no ledger), as a worker's candidate
 would be judged: the first ten such tasks by id where there are more (its `plan` line then says « the first 10 of N
 by id »), and none begun past an hour (a `NOTE` then names the tasks left). The others are not trialled: run it again
-with the `--fakes-from <id>` that `NOTE` gives, or without one the `plan` line's, or say so and do not call the trial
+with the `--fakes-from <id>` that `NOTE` gives, or without one the `plan` line's (a measure stopped before its end:
+the last task it named), or say so and do not call the trial
 done for them. The first has the task's first file emptied. The second has one integer changed in the code of its
 longest function, as the line says; where the judge would accept it, another integer of that function is tried, then a
 third.
@@ -1274,6 +1275,14 @@ third.
   trial done. Where it names a change « the judge would have accepted » before it refused another, read that change: if
   no input can tell it from the original, say so in one sentence and go on; if it changes what the file does, the
   judge's cases miss it, as for a `WRONG`.
+
+**What the judge does not see** (`--small-errors 20`, in the place of `--fakes`). Offer it once a few files are accepted,
+and after each change of the judge's cases: it tries twenty small errors in each file of the tasks not closed (an integer
+one more or one less, a comparison turned) and lists, a `NOTE` each, those the judge passes. Read every one in the code,
+with what the project says of the file's inputs. Most change no answer: say how many in one sentence. For one that does,
+write the smallest input whose answer changes, show it to the architect, and propose the judge's case that holds it, by
+a pull request on the judge's files. Never say in public which hole is open before that case is merged. It measures
+nothing, and lasts up to an hour (`docs/hosting.md`, "Measuring a project").
 
 ## 6. The repository's settings: you prepare, the architect applies
 

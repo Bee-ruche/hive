@@ -665,6 +665,23 @@ The verdicts:
   touches nothing a judge can see (a guard no input tells apart), and is no fault. If it changes what the file does
   (a boundary moved by one), the judge's cases miss it: add a case that sees it.
 
+**Small errors** (`--small-errors N`, without `--fakes`). What does this project's judge not see? Once some files are
+written and accepted, up to N small errors (1 to 1000) are tried in each file of the tasks not closed, spread evenly
+over its functions: an integer one more or one less, a comparison turned (`<` to `<=`, `==` to `!=`), an `&&` turned to
+`||`. Each is judged as a fake is, whatever the task's goal says of its figures. Nothing is measured and nothing
+proposed: the tip is judged once, to know that the judge works here.
+- `NOTE small-errors-<task>`: the judge passes this change; the line gives its place and the line of code. Read each.
+  Many change no answer (a guard on a length no caller gives): no fault. One that does is a hole in the judge's cases:
+  add the case that sees it, and try again.
+- `OK small-errors-<task>`: how many were tried of those the file could take, and how many the judge refused; those that
+  did not build show nothing.
+- A file the judge refuses as the tip has it (its task not done yet) is said and left: each change of it would be
+  refused too.
+
+A judge that draws its cases draws new ones each time: a change refused once may pass the next, where few cases see it.
+The command ends with 0 whatever passed. No judgement is begun past an hour: a `NOTE` then gives the `--fakes-from <id>`
+that goes on. For a `reference` project, `--at-once K` (up to 16) judges K at a time.
+
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:
 
