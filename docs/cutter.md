@@ -256,10 +256,10 @@ below.
   three members. An account with no acceptance counts neither way.
 - **A probe is given back as out of reach only when its member cannot try it at all**: a correct try short of its goal is
   its answer, which the worker submits. One case is the project's own: the tip already does what the probe asks, and any
-  try would be an empty one (the signal `cannot_hold`). The AI cutter cannot see it, as it reads no code: the architect
-  looks at the file at the tip before a probe on it is published, and closes one whose idea an acceptance has brought in
-  since (on squeezeBee, in November 2026, ten deals of three such probes ran out with nothing handed in, some five hours
-  each). It may also be given back because the machine cannot run the sandbox.
+  try would be an empty one (the signal `cannot_hold`). The AI cutter cannot see it, as it reads no code, and its
+  controller may publish the probe with nobody looking: the architect looks at the open probes against the files at the
+  tip now and then, and before publishing one themselves, and closes one whose idea is there already (on squeezeBee, in
+  November 2026, ten deals of three such probes ran out with nothing handed in, some five hours each). It may also be given back because the machine cannot run the sandbox.
 - **The pin.** A hive at an older commit reads no release: the worker's tool then gives nothing back, and the deal runs
   out as before.
 
