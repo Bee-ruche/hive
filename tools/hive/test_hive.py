@@ -46260,7 +46260,8 @@ class TestTheStandingOrders(unittest.TestCase):
         # the pause's line alone, read back, at the head it read)
         launch = (REGISTRY / "tools/hive/launch.sh").read_text()
         self.assertEqual(re.findall(r'--method PUT "repos/\$project/pulls/\$([a-z]+)/merge" -f "sha=\$([a-z_]+)"', launch), [("number", "pr_head")])
-        self.assertIn('unpause_reads "$pr_head" || halt', launch)
+        self.assertEqual(len(re.findall(r'\n    unpause_reads "\$pr_head"; code=\$\?\n    \[ "\$code" -ne 2 \] \|\| halt "[^\n]*\n    \[ "\$code" -eq 0 \] \|\| halt "',
+                                        launch)), 2, "read back where it is taken up, and where it is made: a stop for any other answer than its one change")
         self.assertIn("/dev/tty", launch)
         # (merge.sh is the person's own too, in their terminal after their typed yes, each pull request at the head it showed
         # them; gh pr merge, which no other script runs; no rule of the controller's session names it)
