@@ -1283,8 +1283,8 @@ with what the project says of the file's inputs. Most change no answer: say how 
 write the smallest input whose answer changes, show it to the architect, and propose the judge's case that holds it, by
 a pull request on the judge's files: that pull request is the first public word of the hole. Say how many
 were tried of those the files can take (the `OK` lines): a hole often shows by one change alone, so where a judgement
-takes seconds, propose them all (`--small-errors 1000`), an hour at a time. It measures nothing (`docs/hosting.md`,
-"Measuring a project").
+takes seconds, propose them all (`--small-errors 1000`); past an hour, the `NOTE` says how to go on. It measures
+nothing (`docs/hosting.md`, "Measuring a project").
 
 ## 6. The repository's settings: you prepare, the architect applies
 

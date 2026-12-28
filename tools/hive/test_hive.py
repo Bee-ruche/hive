@@ -29231,8 +29231,13 @@ class TestTheMeasure(Base):
             late = said(lasting)
         self.assertIn("OK small-errors-toy-0101: lib.c: 1 small change(s) tried of the 3 its code can take: 0 refused, 1 passed", late)
         self.assertIn("NOTE small-errors: more than 60 minutes gone: toy-0101 is not ended (lib.c: 1 of its 3 change(s) tried, from its first line on); --fakes-from "
-                      "toy-0101 begins it again, and ends it with a smaller --small-errors; --fakes-from toy-0102 goes on with the 2 task(s) after it", late)
+                      "toy-0101 begins it again, with the whole time for it; --fakes-from toy-0102 goes on with the 2 task(s) after it", late)
         self.assertEqual(now[0], 6 * 700)
+        now[0], every, tasks = 3000.0, tasks, tasks[3:]
+        with mock.patch.object(hive, "fakes_clock", lambda: now[0]), mock.patch.object(hive, "FAKE_SECONDS", 600):
+            self.assertIn("NOTE small-errors: more than 10 minutes gone: toy-0103 is not ended (lib.c: 0 of its 3 change(s) tried, from its first line on); "
+                          "--fakes-from toy-0103 begins it again, and needs a smaller --small-errors to end it, having had the whole time", said(lasting))
+        tasks = every
 
         def breaks(task, path, content):
             raise hive.HiveError("the clone is gone")
@@ -29251,7 +29256,23 @@ class TestTheMeasure(Base):
         with mock.patch.object(hive.Doctor, "say", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             said(held, at_once=3)
         self.assertLess(time.monotonic() - start, 30)
-        self.assertEqual(hive.judges_running, set())
+        self.assertEqual(hive.judges_begun(), set())
+
+    def test_a_measure_stopped_by_the_person_tells_its_judge_to_stop(self):
+        """A judge runs in a session of its own, which a terminal's Ctrl-C does not reach: it would run on, its folders
+        removed under it. It is told to stop, whatever measure was doing."""
+        def judge(text, task):
+            threading.Timer(2, os.kill, (os.getpid(), signal.SIGINT)).start()
+            hive.judge_process([sys.executable, "-c", "import time; time.sleep(60)"], 3600)
+            return self.TIP
+        before, start = signal.signal(signal.SIGINT, signal.default_int_handler), time.monotonic()
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.fakes_measure(judge)
+        finally:
+            signal.signal(signal.SIGINT, before)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual(hive.judges_begun(), set())
 
     def test_the_words_of_small_errors_are_held_before_anything_is_judged(self):
         self.healthy()

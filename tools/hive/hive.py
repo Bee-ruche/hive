@@ -8526,9 +8526,6 @@ def tally(tasks, lines, instant, active=None, taken=None, members=None, config=N
 JUDGE_STOP_SECONDS = 60  # what a judge told to stop at its time is given to remove its containers and its folders, before SIGKILL
 
 
-judges_running = set()  # the judges judge_process has started and not seen end: several where measure judges side by side
-
-
 def judge_process(command, timeout):
     """A judge's program (every kind's: common, reference, relay, proof) run to its end (a CompletedProcess, text), or None
     past `timeout`; in a session of its own, every container it starts under a label of its own (BEE_JUDGE_LABEL: container.Docker.launch). At `timeout` less
@@ -8538,7 +8535,6 @@ def judge_process(command, timeout):
     label = secrets.token_hex(16)
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                start_new_session=True, env={**os.environ, "BEE_JUDGE_LABEL": label})
-    judges_running.add(process)
     try:
         out, err = process.communicate(timeout=max(1, timeout - JUDGE_STOP_SECONDS))
         return subprocess.CompletedProcess(command, process.returncode, out, err)
@@ -8556,7 +8552,6 @@ def judge_process(command, timeout):
             process.communicate()
         return None
     finally:
-        judges_running.discard(process)
         remove_judge_containers(label)
 
 
@@ -17713,6 +17708,36 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=(), after=()):
     return wrong
 
 
+def judges_begun():
+    """The processes this one started that lead a session of their own, as judge_process starts a judge, and have not
+    ended, by /proc (measure runs on Linux alone)."""
+    begun = set()
+    for place in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            state, parent, _, session = Path(place).read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[:4]
+        except (OSError, ValueError):  # (ended since the listing)
+            continue
+        process = place.split("/")[2]
+        if parent == str(os.getpid()) and session == process and state != "Z":
+            begun.add(int(process))
+    return begun
+
+
+def stop_judges(going):
+    """A measure stopped (Ctrl-C), whose judges do not hear it, each in a session of its own: each is told to stop, once,
+    as judge_process tells one past its time (it removes its containers and its folders), while `going()` says that some
+    still are, JUDGE_STOP_SECONDS at most."""
+    told, until = set(), time.monotonic() + JUDGE_STOP_SECONDS
+    while going() and time.monotonic() < until:
+        for process in judges_begun() - told:
+            told.add(process)
+            try:
+                os.kill(process, signal.SIGTERM)
+            except OSError:  # (it ended by itself)
+                pass
+        time.sleep(0.1)
+
+
 def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=()):
     """The small errors of measure --small-errors judged, `most` at most in each plain file of these tasks (a file two tasks
     share with the same files and options once): each a copy of the tip with one change of small_errors, judged as a fake
@@ -17721,8 +17746,8 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
     can see, and each is to be read. The file as the tip has it is judged first: one the judge refuses (not written yet, a
     program past a candidate's bound) would have every change refused whatever the judge sees, so none is tried. No
     judgement is begun past FAKE_SECONDS; a NOTE says where to go on. `at_once`: how many judgements side by side; where
-    this is stopped, those begun are told to stop as judge_process tells one (each removes its containers)."""
-    begun, seen, files, working = fakes_clock(), set(), [], set()
+    this is stopped, those begun are told to stop (stop_judges), and no other begins."""
+    begun, seen, files, working, stopped = fakes_clock(), set(), [], set(), threading.Event()
     for task in tasks:
         if any(path.endswith("/") for path in task.get("files", ())):
             out.say("NOTE", f"small-errors-{task['id']}", "the task names folders: nothing is tried in their files, but for one it names itself")
@@ -17739,6 +17764,8 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
             return None
         working.add(threading.get_ident())
         try:
+            if stopped.is_set():  # (looked at once this one is counted at work: none begins unseen)
+                return None
             code, figures, _, reason = asked(lambda t: ask_fake(t, path, content), task)
         finally:
             working.discard(threading.get_ident())
@@ -17791,19 +17818,15 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
             if answer is None:
                 left = [t["id"] for t in tasks[tasks.index(task) + 1:]]
                 out.say("NOTE", "small-errors", f"more than {FAKE_SECONDS // 60} minutes gone: {task['id']} is not ended ({path}: {tried} of its {len(changes)} "
-                                                f"change(s) tried, from its first line on); --fakes-from {task['id']} begins it again, and ends it with a "
-                                                "smaller --small-errors"
+                                                f"change(s) tried, from its first line on); --fakes-from {task['id']} begins it again, "
+                        + ("and needs a smaller --small-errors to end it, having had the whole time" if task is files[0][0] else "with the whole time for it")
                         + (f"; --fakes-from {left[0]} goes on with the {len(left)} task(s) after it" if left else ""))
                 break
-    except BaseException:  # (Ctrl-C too, which their sessions of their own do not hear)
-        told = set()
+    except BaseException:
         if pool:
+            stopped.set()
             pool.shutdown(wait=False, cancel_futures=True)
-        while pool and working:
-            for process in set(judges_running) - told:
-                told.add(process)
-                process.terminate()
-            time.sleep(0.1)
+            stop_judges(lambda: working)
         raise
     finally:
         if pool:
@@ -18100,6 +18123,9 @@ def cmd_measure(args):
                             f"umount ({trial})")
         work = Path(tempfile.mkdtemp(prefix="hive-measure-", dir=args.workdir))
         failed = measure(args, config, tasks, tip, branches[published], kind, settings, module, manifest, work)
+    except KeyboardInterrupt:
+        stop_judges(judges_begun)
+        raise
     finally:
         os.environ.clear()
         os.environ.update(saved)
