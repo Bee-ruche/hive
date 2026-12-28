@@ -200,14 +200,14 @@ the first that does not end well.
     `ESTIMATE nothing…`, `unlikely` or a `WAIT until`: ask nothing, give `ELSEWHERE`'s page and when to paste the line
     again, and stop (after `unlikely`, their later word may ask). Otherwise (`unknown`: no time can be given) ask, once:
     `local.sh hive ready --project <PROJECT> --login <LOGIN>` (with `--tier 1` as for `go`). `ASKED`: wait. An `ASK`
-    after your `ASKED` is no reason to ask again: wait on, as on your ask, whatever its `ESTIMATE`. An `ASK` after
-    your `PUSHED`: stop. `VERDICT` above it, with your commit, answers; `ENDED`: none; neither: section 8.
+    after your `ASKED` is no reason to ask again: wait on, whatever its `ESTIMATE`. An `ASK` or `WAIT until` after
+    your `PUSHED`: stop, go to section 8. `VERDICT` above it, with your commit, answers; `ENDED <your task>`: no verdict.
   - `TASK <id>`: section 5.
   - `WAIT: your ask of … is pushed and the hive has not answered it yet`: wait, **only if you made that ask in this
     session**. Otherwise (or `ASK-UNANSWERED`), it may be your owner's own, or a scheduled worker's of theirs: tell
     them, and stop; only on their explicit word that it is theirs and that no other worker of theirs runs, take it
     back and start again from the ask (the guide's "One task now", point 2).
-  - `FREE:` beside a waiting ask: the feed's counts, which change nothing: ask nothing again.
+  - `FREE:` beside a waiting ask: the feed's counts: ask nothing again.
   - `WAIT: your candidate is pushed and the hive has not answered it yet`: wait.
   - Any other `WAIT`: stop, and tell your owner its sentence.
   - `NEEDS-UNACCEPTED`: run `local.sh needs --project <PROJECT>` and show your owner every entry: each file and

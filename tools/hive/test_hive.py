@@ -10020,6 +10020,23 @@ class TestVolunteerSide(Volunteer):
             self.assertTrue(self.next()[1].startswith("WAIT until 2026-11-12T14:00:00Z: "))
         self.assertEqual((len(ran) > 0, [command for command in ran if "fetch" in command]), (True, []),
                          "the wait is the whole answer: nothing is asked of the fork")
+        # A worker that waits with its user (--within) reads above it how its deal ended.
+        code, said = self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--within", "90")
+        said = self.spoken(said)
+        self.assertEqual((code, said[0]), (0, f"ENDED toy-0001 ran out at {NOW}, at the account's cost"), self.err)
+        self.assertTrue(said[1].startswith("WAIT until 2026-11-12T14:00:00Z: "), said)
+
+    def test_next_within_says_a_refusal_above_the_wait_it_costs(self):
+        candidate = self.alice.submit("toy-0001", path="src/a.c", content="int a2;\n", deal=self.w.deal(self.alice, "toy-0001"))
+        self.w.run()
+        looks = ("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--within", "90")
+        said = self.spoken(self.run_cli(*looks)[1])
+        self.assertRegex(said[0], rf"\AVERDICT toy-0001 refused \(path_outside_task\) at {NOW}, candidate {candidate}, model undeclared\Z")
+        self.assertTrue(said[1].startswith("WAIT until "), said)
+        # A ledger this tool cannot read: the wait alone, and no stop (the guide sends to status, which says it).
+        with mock.patch.object(hive, "state_ledger", return_value=("large", [])):
+            code, text = self.run_cli(*looks)
+        self.assertEqual((code, self.spoken(text)[0]), (0, said[1]), self.err)
 
     def test_next_waits_when_the_hive_has_published_nothing_or_the_project_is_paused(self):
         self.assertEqual(self.next(), (0, "WAIT: the hive has not published a feed for this project yet\n"), "no state at all")
