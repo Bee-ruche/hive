@@ -1281,8 +1281,8 @@ The hive's files there:
   line without it (written before this rule), or whose SHA-256 left the mode out, stays valid, and matches nothing.
 
   **A candidate judged a second time says so** (`rechecked`: the figures that asked for it). Where the project names them
-  (`judge.recheck`), a candidate that measured figures alone would refuse is judged once more before it is refused, and
-  its line holds that second answer ([common-judge.md](common-judge.md), "A measure that refuses alone"). A line without
+  (`judge.recheck`), a candidate that measured figures alone would refuse is judged once more in the same run, where
+  its time allows, and its line holds that second answer ([common-judge.md](common-judge.md), "A measure that refuses alone"). A line without
   it is of a candidate judged once.
 
   **A verdict names the commit of the hive that judged it**, `hive`: the commit of `Bee-ruche/hive` the project's

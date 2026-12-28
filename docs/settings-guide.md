@@ -357,11 +357,11 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **Where it is explained:** [cutter.md](cutter.md), "The gate" and "The backlog and the charter"; [protocol.md](protocol.md), "Guardians".
 
 ### `judge.recheck`
-- **What it does:** For the common judge: the `worse_` figures that never refuse a candidate on one judgement. When they alone would refuse it, its goal and proof met, it is judged once more, whole, and that second answer stands.
-- **Default:** `[]`: every candidate is judged once. No preset sets it.
+- **What it does:** For the common judge: the `worse_` figures for which a candidate is judged once more before it is refused. When they alone would refuse it, its goal and proof met, it is judged a second time, whole, and that answer stands.
+- **Default:** none: every candidate is judged once. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** When the project holds candidates to a figure measured against a clock (a speed, a memory peak), and refusals name that figure alone. Name it here as `judge.require` does. Never needed for an exact figure, which comes out the same.
-- **What changing it risks:** A small slowdown that is real passes a little more often, and such a candidate takes the time of two judgements. The file loads only where `limits.judging_seconds` holds two (twice `judge.timeout_seconds`, and 60), and only under a hive that knows the key: move the pin first.
+- **When to change it:** When the project holds candidates to a figure measured against a clock (a speed, a memory peak), and refusals name that figure alone. Name it here as `judge.require` does. Of no use for an exact figure, which comes out the same.
+- **What changing it risks:** A small slowdown that is real passes a little more often, such a candidate takes the time of two judgements, and a run begins its last candidates earlier (it keeps the time of two). The file loads only where `limits.judging_seconds` holds two (twice `judge.timeout_seconds`, and 60), and only under a hive that knows the key: move the pin first.
 - **Where it is explained:** [common-judge.md](common-judge.md), "A measure that refuses alone".
 
 ### `judge.timeout_seconds`

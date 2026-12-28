@@ -37316,6 +37316,8 @@ class TestAMeasureThatRefusesAlone(Base):
                                       ("a project that names none", self.SLOW, {"recheck": []})):
             with self.subTest(what):
                 self.assertEqual(self.judged([first, self.FINE], settings=settings), ([{"code": 0, "report": first}], ["a"], [self.FINE]))
+        paired = [*self.SETTINGS["require"], {"name": "worse_speed", "max": 0, "and": [{"name": "suspects", "max": 0}]}]
+        self.assertEqual(hive.only_slower(self.TASK, {**self.FINE, "worse_speed": 1}, {**self.SETTINGS, "require": paired}), [], "a condition that asks more besides")
         without = {key: value for key, value in self.SETTINGS.items() if key != "recheck"}
         self.assertEqual(hive.only_slower(self.TASK, self.SLOW, without), [], "a file that has no such key")
         self.assertEqual(hive.only_slower(self.TASK, self.SLOW, self.SETTINGS), ["worse_speed"])
@@ -37326,16 +37328,20 @@ class TestAMeasureThatRefusesAlone(Base):
         given, _, left = self.judged([self.SLOW, self.FINE], admit={**waived, "waive": {}})
         self.assertEqual((given, left), ([{"code": 0, "report": self.FINE, "rechecked": ["worse_speed"]}], []))
 
-    def test_a_second_judgement_that_does_not_fit_leaves_the_candidate_to_the_next_run(self):
-        given, started, left = self.judged([self.FINE, self.SLOW, self.FINE], shas=("a", "b", "c"), takes=100, deadline=250)
-        self.assertEqual((given, started, left), ([{"code": 0, "report": self.FINE}, None, None], ["a"], [self.FINE]),
-                         "b is not refused on one judgement, and is no candidate the judging stopped on: no mark")
+    def test_a_candidate_is_begun_only_while_the_time_left_holds_two_judgements_and_no_answer_is_thrown_away(self):
+        fine, slow, again = {"code": 0, "report": self.FINE}, {"code": 0, "report": self.SLOW}, {"code": 0, "report": self.FINE, "rechecked": ["worse_speed"]}
+        given, started, left = self.judged([self.FINE, self.SLOW, self.FINE], shas=("a", "b", "c"), takes=100, deadline=299)
+        self.assertEqual((given, started, left), ([fine, None, None], ["a"], [self.SLOW, self.FINE]),
+                         "b is not begun: judged now and thrown away, it would have a third judgement at the next run; and it has no mark")
         self.assertTrue(self.late)
-        given, started, left = self.judged([self.SLOW, self.FINE, self.FINE], shas=("a", "b"), takes=100, deadline=250)
-        self.assertEqual((given, started, left), ([{"code": 0, "report": self.FINE, "rechecked": ["worse_speed"]}, None], ["a"], [self.FINE]))
-        given, started, left = self.judged([self.SLOW, self.FINE], takes=100, deadline=150)
-        self.assertEqual((given, started, left), ([{"code": 0, "report": self.SLOW}], ["a"], [self.FINE]),
+        self.assertEqual(self.judged([self.FINE, self.SLOW, self.FINE], shas=("a", "b"), takes=100, deadline=300), ([fine, again], ["a", "b"], []))
+        self.assertEqual(self.judged([self.FINE, self.SLOW], shas=("a", "b"), settings={"recheck": []}, takes=100, deadline=299),
+                         ([fine, slow], ["a", "b"], []), "a project that names none: the time of one judgement, as ever")
+        self.assertEqual(self.judged([self.SLOW, self.FINE], takes=100, deadline=150), ([slow], ["a"], [self.FINE]),
                          "the run's first: no later run has more time for it, and the first answer stands")
+        self.assertEqual(self.judged([self.SLOW, self.FINE], takes=100, deadline=200), ([again], ["a"], []))
+        self.assertEqual(self.judged([self.FINE, self.SLOW, self.FINE], shas=("a", "b"), takes=150, deadline=350), ([fine, slow], ["a", "b"], [self.FINE]),
+                         "a first judgement longer than its time: its answer stands")
 
     def test_a_judge_that_fails_the_second_time_is_a_failure_as_any_other(self):
         given, started, left = self.judged([self.SLOW, {"code": 2}, self.FINE])  # (the third: the tip against itself, sound)

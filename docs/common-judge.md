@@ -521,16 +521,19 @@ another, not proven, not correct. Never a third time. So:
 - the goal and its proof are met twice, and a slowdown seen twice is refused: only one that the second judgement does not
   see passes;
 - a candidate short of anything else (its goal, its proof, `suspects`, a figure not named) is refused on its first
-  judgement, as in a project that names none. So is one whose figure is exact: it would come out the same;
+  judgement, as in a project that names none. So is one whose figure is exact, where the project keeps its `value_`: it
+  would come out the same;
 - the verdict's line keeps the second judgement's figures, and names those that asked for it (`rechecked`);
-- where the run's time left cannot hold a second judgement, the candidate waits for the next run, as one never begun.
+- a run begins a candidate only while its time left holds two judgements; the others wait for the next run. One exception:
+  the first candidate of a run is begun with the time for one, and its first answer stands if a second does not fit
+  (rare: the file loads only where `limits.judging_seconds` holds two).
 
 The second judgement runs on the same machine, right after the first. It answers chance; it does not answer a cause that
 stays on that machine. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates again and
 again is a slowdown to work on, not chance. More repetitions (`judge.repetitions`) or fewer timed bounds help every
 candidate, not these alone.
 
-The key is a judge setting: naming a figure makes a new judge version ("Changing the judge while deals run", below), and
+The key is a judge setting: adding it, even empty, makes a new judge version ("Changing the judge while deals run", below), and
 live deals keep the rule they were dealt under. A hive that does not know the key refuses the whole file: move the pin first.
 
 ## Changing the judge while deals run

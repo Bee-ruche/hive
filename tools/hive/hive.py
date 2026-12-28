@@ -6454,13 +6454,14 @@ def goal_met(task, report):
 def only_slower(task, report, settings, waived=()):
     """The figures that alone would refuse a correct candidate, when the project has them judged a second time first
     (judge.recheck): the names of the requirements its report fails, if each is one of those figures, a number the judge
-    measured (never an exact figure, which has a value_ and would come out the same), and the task's goal is met, its
+    measured (never an exact figure whose value_ the project keeps: it would come out the same), and the task's goal is met, its
     proof included. [] otherwise: a candidate short of anything else is refused on its first judgement, as in a project
     that names none. `settings`: the judge settings its verdict is held to; `waived`: as requirement_met takes it."""
     named = settings.get("recheck") or ()
-    short = [c["name"] for c in settings["require"] if not requirement_met(c, report, waived)] if named else []
-    measured = all(name in named and number(report.get(name)) and f"value_{name[len(WORSE):]}" not in report for name in short)
-    return short if measured and goal_met(task, report) else []
+    short = [c for c in settings["require"] if not requirement_met(c, report, waived)] if named else []
+    measured = all(c["name"] in named and not c.get("and") and number(report.get(c["name"]))
+                   and f"value_{c['name'][len(WORSE):]}" not in report for c in short)
+    return [c["name"] for c in short] if measured and goal_met(task, report) else []
 
 
 def established_since(events):
@@ -6992,9 +6993,10 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
 
     JUDGED A SECOND TIME, where the project says so (judge.recheck: only_slower): a candidate that nothing but a measure
     of the clock would refuse is judged once more, whole, and that second answer is the one kept, whatever it says, with
-    the figures that asked for it (« rechecked »). Never a third time. Where the time left cannot hold a second judgement,
-    nothing is kept and the candidate is among those left for the next run, as one never begun; unless it was the first of
-    this run, since a later one would have no more time for it: the first answer then stands."""
+    the figures that asked for it (« rechecked »). Never a third time, and no answer is thrown away for lack of time: where a project
+    names such figures, a candidate is begun only while the time left holds two judgements, and waits for the next run
+    otherwise. The first of a run is begun with the time for one, since no later run has more for it; should the second not
+    fit, the first answer stands."""
     state, created = {"down": False, "works": {}, "machine": False, "late": False, "begun": 0}, time.monotonic()
     judges = judges or Judges(repo, {"judge": {"metrics": metrics, "history": list(history), "require": [], "confirm": []}}, judge)
     stale = {"code": 2, "stale": True}
@@ -7060,7 +7062,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             if started is not None:
                 started.append(commit)  # (answered as every candidate begun is)
             return keep(commit, dict(stale))
-        if not state["down"] and deadline is not None and time.monotonic() + own > deadline:
+        twice = state["begun"] > 0 and isinstance(settings_of, dict) and bool(settings_of.get("recheck"))  # (the first of a run: own time alone)
+        if not state["down"] and deadline is not None and time.monotonic() + (2 * own if twice else own) > deadline:
             state["down"] = state["late"] = True  # (« late »: for lack of time, and with a candidate left)
             log("the time allowed for judging is used up: what is left waits for the next run")
         if state["down"]:
@@ -7077,17 +7080,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         if not slower:
             return keep(commit, answer)
         if deadline is not None and time.monotonic() + own > deadline:
-            if state["begun"] == 1:
-                log(f"{entry['sha'][:12]}: refused for {', '.join(slower)} alone, and a run's time for judging holds no second judgement: the first stands")
-                return keep(commit, answer)
-            state["down"] = state["late"] = True
-            if started is not None:
-                started.remove(commit)  # (as one never begun: no mark, and its turn at the next run)
-                if save:
-                    save(verdicts, started)
-            log(f"{entry['sha'][:12]}: to be judged a second time ({', '.join(slower)}), and the time allowed for judging is used up: "
-                "what is left waits for the next run")
-            return None
+            log(f"{entry['sha'][:12]}: refused for {', '.join(slower)} alone, and the time allowed for judging holds no second judgement: the first stands")
+            return keep(commit, answer)
         log(f"{entry['sha'][:12]}: refused for {', '.join(slower)} alone, which the project has measured again: judged a second time, and that answer stands")
         again = answered(entry, task, tip, tree, commit, version)
         return again if again is None else keep(commit, again if again["code"] == 2 else {**again, "rechecked": slower})
