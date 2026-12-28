@@ -22,7 +22,9 @@ what you need.
    ```
 
    Read them whole, first. They say which commit of the hive each part comes from, and what they do not hold. To see what
-   a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`.
+   a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`. The ledger they are counted
+   from has one line for each thing that happened (`git -C <clone> fetch -q origin hive-state`, then `git -C <clone> show
+   FETCH_HEAD:ledger.jsonl`): open it wherever a figure asks for a story.
 2. **The project**, in the clone the architect named, at its published branch's tip: its charter (`hive/charter.md`: what
    the architect wants), its settings (`hive/project.json`), its tasks, and every script a task passes through: the
    member's own check (`bee/check.sh`), the sandbox's image, the judge's files (the paths under `protected`).
@@ -64,6 +66,29 @@ what you need.
    this commit already do it (the figures may come from an older one)? What would the change let through? Who would pay
    for it, in runs, in quota, in reading?
 
+## What nobody has met yet
+
+The questions of steps 4 and 5 come from other projects: they find the same troubles again. What costs this one most may be
+of a kind nobody has written down, so give the rest of your reading, as long as the first, to these. They name no
+trouble: they are ways to come upon one.
+
+- **The least it could cost.** For each of the longest steps, work out what it would cost if it did only what its result
+  needs, and once. Set that beside what it costs. A step at ten times its least is a lead, even if it has always been so
+  and nobody complains. Explain the whole gap, not its first cause: when a cause is found, work out what is left.
+- **Every kind of cost, not time alone.** What else is spent, by whom, how many times a day: a member's quota, what an
+  agent must read before it can begin, machines, a person's attention, right work thrown away? Follow one of them from
+  end to end, as you did the time.
+- **The one that is not like the others.** Take the worst case of a row, not its median, the task or the member unlike
+  the rest, the figure that does not fit, and tell its story line by line from the ledger until every line is explained.
+- **Ten times.** Ten times the tasks, the members, the cases, the size of the files, the months: what grows faster than
+  the rest, and what breaks first?
+- **From each place.** Be in turn the member who arrives, an agent on its tenth task, the architect back after a month,
+  the judge, the reader of the published result. What do you not know, what do you do again, what do you do in vain?
+- **What is taken for granted.** Write down five things that everybody here takes as given (how the work is cut, what one
+  task is, what is checked and when, who does it, in which order). For each: what would the opposite bring?
+- **What this project is.** What is known about work of this very kind, outside the hive (its language, its field, the
+  tools its people use), that nobody applies here?
+
 ## What you propose
 
 Three proposals at the most, the one that helps most first. « Nothing to change » is a good answer, and so is « too few
@@ -78,7 +103,12 @@ figures to tell », with what would tell. For each:
 - **How to know**: which figure should move, and when to look again.
 - **How sure you are**: seen in the figures, worked out, or guessed.
 
-Then, in one list, what you looked at and set aside, and why; and what you did not read.
+Say of each whether its kind is named in this guide or is new. A new one that would help other projects too is worth one line
+of its own, which the architect may hand on to the hive (<https://github.com/Bee-ruche/hive/issues>), unless it is a way
+to fool a judge.
+
+Then **the oddest thing you saw that you cannot explain**, with where it stands, even if you propose nothing of it. Then, in
+one list, what you looked at and set aside, and why; and what you did not read.
 
 ## What you do not do
 
