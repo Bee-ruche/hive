@@ -5959,7 +5959,7 @@ def packed_weight(repo, sha, tip, most):
     command = ["git", *GIT_BASE, "-C", str(repo), "pack-objects", "--stdout", "--thin", "--delta-base-offset", "--revs", "-q"]
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=isolated_environment(),
                                preexec_fn=bounded)
-    alarm = threading.Timer(PACK_SECONDS, process.kill)
+    alarm, began = threading.Timer(PACK_SECONDS, process.kill), time.monotonic()
     alarm.start()
     weight = 0
     try:
@@ -5976,7 +5976,8 @@ def packed_weight(repo, sha, tip, most):
         if weight > most:
             process.kill()
         process.stdout.close()
-        if process.wait() != 0 and weight <= most:
+        # (Past its time by the clock, it is too heavy whether or not the alarm had fired yet, as in counted.)
+        if (process.wait() != 0 or time.monotonic() - began >= PACK_SECONDS) and weight <= most:
             log(f"{sha[:12]}: git could not pack this candidate's commits, or not in time: it is not carried")
             return most + 1
     finally:
