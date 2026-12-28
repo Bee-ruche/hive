@@ -19,16 +19,20 @@ Whatever the schedule, at the end:
   R5  no candidate is judged more than six times, but within the day that follows its first run without an answer, and
       accounts that take tasks and waste them do not stop the work.
 
-Local git repositories only, standard library only. HIVE_SEEDS (default "1 2 3 4") chooses the schedules."""
+Local git repositories only, standard library only. HIVE_SEEDS (default "1 2 3 4") chooses the schedules. HIVE_TEST_JOBS=n
+runs n of them at once, each in a process of its own (default: one after the other, in this one)."""
 
 import datetime as dt
 import hashlib
 import json
+import multiprocessing
 import os
 import random
 import subprocess
 import sys
 import tempfile
+import time
+import traceback
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -341,11 +345,47 @@ class Schedule:
         return said
 
 
+def each_seed(test, seeds, run):
+    """[run(seed)] for these seeds, each its own subtest: one after the other, or HIVE_TEST_JOBS at once, each in a process
+    forked for it. What fails there fails its subtest with the same words; one that ends without an answer fails too."""
+    jobs, answers, going = int(os.environ.get("HIVE_TEST_JOBS") or 1), [], []
+    if jobs == 1:
+        for seed in seeds:
+            with test.subTest(seed=seed):
+                answers.append(run(seed))
+        return answers
+    fork = multiprocessing.get_context("fork")  # (a function made in a test is handed over as it is)
+
+    def work(seed, answer):
+        try:
+            answer.send((run(seed), None))
+        except BaseException:  # noqa: BLE001 (whatever it is, the test that asked says it)
+            answer.send((None, traceback.format_exc()[-20000:]))
+    for seed in seeds:
+        while sum(child.is_alive() for _, child, _ in going) >= jobs:
+            time.sleep(0.1)
+        here, there = fork.Pipe(duplex=False)
+        child = fork.Process(target=work, args=(seed, there))
+        child.start()
+        there.close()  # (the child's alone: its end is then the end of what it says)
+        going.append((seed, child, here))
+    for seed, child, here in going:
+        with test.subTest(seed=seed):
+            try:
+                answer, failed = here.recv()
+            except EOFError:
+                answer, failed = None, "its process ended without an answer"
+            child.join()
+            if failed:
+                test.fail(failed)
+            answers.append(answer)
+    return answers
+
+
 class TestSchedule(unittest.TestCase):
     def test_what_holds_over_many_runs(self):
-        said = []  # what the deals of every schedule say of a preference
-        for seed in (int(s) for s in os.environ.get("HIVE_SEEDS", "1 2 3 4").split()):
-            with self.subTest(seed=seed), tempfile.TemporaryDirectory() as root:
+        def one_schedule(seed):
+            with tempfile.TemporaryDirectory() as root:
                 drawn = iter(range(10 ** 6))
                 keys = mock.patch.object(hive.secrets, "token_hex",
                                          side_effect=lambda size: hashlib.sha256(f"{seed}:{next(drawn)}".encode()).hexdigest()[:2 * size])
@@ -362,9 +402,10 @@ class TestSchedule(unittest.TestCase):
                         schedule.one_run(quiet=True)
                     for _ in range(4):  # and runs in which nobody pushes anything more
                         schedule.one_run(quiet=True)
-                    said += schedule.check()
+                    return [prefer["kept"] for _, prefer in schedule.check()]  # what its deals say of a preference
+        said = [kept for schedule in each_seed(self, [int(s) for s in os.environ.get("HIVE_SEEDS", "1 2 3 4").split()], one_schedule) for kept in schedule]
         if "HIVE_SEEDS" not in os.environ:  # over the schedules this file runs by itself, preferences were kept and were not
-            self.assertGreater(min(sum(prefer["kept"] for _, prefer in said), sum(not prefer["kept"] for _, prefer in said)), 3, said)
+            self.assertGreater(min(sum(map(bool, said)), sum(not kept for kept in said)), 3, said)
 
 
 def at(hours, minutes=0):
@@ -448,10 +489,9 @@ class TestTargetedSchedules(unittest.TestCase):
             except hive.HiveError as error:  # (a push that failed, a tip that moved: never the plan's own word)
                 self.assertNotRegex(str(error), "does not bear out|as its tasks write them|unreadable", "the plan just made was refused")
 
-        kept = 0
-        for seed in range(int(os.environ.get("HIVE_PLAN_SEEDS", "10"))):
-            with self.subTest(seed=seed), tempfile.TemporaryDirectory() as root:
-                rng, s, hour = random.Random(seed), Sim(root), 12
+        def one_seed(seed):
+            with tempfile.TemporaryDirectory() as root:
+                kept, rng, s, hour = 0, random.Random(seed), Sim(root), 12
                 forks = [s.w.fork(f"m{i}", 300 + i) for i in range(3)]
                 tasks_file, ledger_file = s.w.tasks_file, s.w.state / "ledger.jsonl"
                 closed, pushed, used = set(), set(), set()
@@ -502,8 +542,10 @@ class TestTargetedSchedules(unittest.TestCase):
                     dealt_on += asks_used()
                     self.assertEqual(len(dealt_on), len(set(dealt_on)), f"one ask dealt two tasks: {dealt_on}")
                     hour += rng.choice([1, 1, 2, 4])
+                return kept
+        kept = each_seed(self, range(int(os.environ.get("HIVE_PLAN_SEEDS", "10"))), one_seed)
         if "HIVE_PLAN_SEEDS" not in os.environ:
-            self.assertGreater(kept, 3, "over these runs preferences were kept, too")
+            self.assertGreater(sum(kept), 3, "over these runs preferences were kept, too")
 
     def test_candidates_that_never_end_cost_a_candidate_behind_them_one_run_and_no_mark(self):
         """Three accounts, dealt their tasks before the victim, each send a candidate that never ends: the time
@@ -583,6 +625,31 @@ class TestTargetedSchedules(unittest.TestCase):
         self.assertEqual([sha for sha in pushed[:-1] if sha not in accepted], [], "every candidate but the last one pushed is integrated")
         self.assertGreaterEqual(len(accepted), POOL - 3, f"the pool is done but what the idle accounts hold: {len(accepted)} of {POOL}")
         self.assertTrue(all(member == "victim" for member in accepted.values()))
+
+
+class TestSeedsSideBySide(unittest.TestCase):
+    def test_each_seed_answers_or_fails_the_same_one_after_the_other_and_side_by_side(self):
+        """The seeds' answers come in their order, and one that fails, or whose process dies, fails its own subtest alone."""
+        def one(seed):
+            if seed == 3:
+                raise AssertionError("the third does not hold")
+            if seed == 5:
+                os._exit(0)
+            return [seed, os.getpid()]
+
+        class Asks(unittest.TestCase):
+            def runTest(self):
+                self.answers = each_seed(self, seeds, one)
+        for jobs, seeds, answered, failed in (("1", (1, 2, 3, 4), [1, 2, 4], [3]), ("2", (1, 2, 3, 4, 5, 6), [1, 2, 4, 6], [3, 5])):
+            with self.subTest(jobs=jobs), mock.patch.dict(os.environ, {"HIVE_TEST_JOBS": jobs}):
+                asks, result = Asks(), unittest.TestResult()
+                asks.run(result)
+                self.assertEqual([seed for seed, _ in asks.answers], answered)
+                self.assertEqual([case.params["seed"] for case, _ in result.failures], failed)
+                self.assertEqual(result.errors, [])
+                self.assertIn("the third does not hold", result.failures[0][1])
+                pids = {pid for _, pid in asks.answers}
+                self.assertEqual((len(pids), os.getpid() in pids), (1, True) if jobs == "1" else (4, False))
 
 
 if __name__ == "__main__":

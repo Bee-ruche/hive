@@ -103,6 +103,8 @@ jobs:
         with:
           persist-credentials: false
       - name: What holds over many runs (schedules drawn at random)
+        env:
+          HIVE_TEST_JOBS: "4"  # (the runner's processors: one schedule after the other took 9 of this job's 10 minutes)
         run: python3 tools/hive/test_schedule.py
       - name: The project page (what the public reads)
         run: python3 tools/hive/test_page.py
