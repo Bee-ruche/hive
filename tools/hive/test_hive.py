@@ -29155,6 +29155,10 @@ class TestTheMeasure(Base):
         self.assertEqual([change[1:] for change in hive.small_errors(rust, ".rs", 100)[1]],
                          [(2, 14, "0", "1"), (2, 38, "1", "0"), (2, 38, "1", "2"), (3, 5, "1", "0"), (3, 5, "1", "2"), (3, 13, "52", "51"), (3, 13, "52", "53")])
         self.assertEqual(hive.small_errors("def f():\n    return 1\n", ".py", 9), (0, []), "outside the outline's languages")
+        ends = "int f(int a) {\n  return a /*x*/<= g ||\n    a<b /* 3 */ > g;\n}\n"
+        self.assertEqual([change for change in hive.small_errors(ends, ".c", 9)[1]],
+                         [(ends.replace("<=", "<"), 2, 17, "<=", "<"), (ends.replace("||", "&&"), 2, 22, "||", "&&"), (ends.replace("/ >", "/ >="), 3, 17, ">", ">=")],
+                         "the sign alone is changed, whatever comment stands beside it")
 
     LOOP = "int lib(int a) {\n  return a < 10;\n}\n"  # (three small changes: the sign, 10 to 9 and to 11)
 
@@ -29174,8 +29178,9 @@ class TestTheMeasure(Base):
                                                                    ("toy-0005", self.LOOP.encode())], "(toy-0005 has files of its own beside this one)")
         self.assertIn("then small errors in the files of the ", self.line(lines, "OK plan: 1 judgement(s): "))
         self.assertEqual(self.line(lines, "NOTE small-errors-toy-0001: "), "NOTE small-errors-toy-0001: the judge passes lib.c line 2, character 12, < written <=: return a < 10;")
-        self.assertEqual(self.line(lines, "OK small-errors-toy-0001: "), "OK small-errors-toy-0001: lib.c: 3 small change(s) tried of the 3 its code can take; the "
-                                                                        "judge refused 2 (1 of them did not build, which shows nothing), passed 1")
+        self.assertIn("the task names folders: nothing is tried in their files", self.line(lines, "NOTE small-errors-toy-0002: "))
+        self.assertEqual(self.line(lines, "OK small-errors-toy-0001: "), "OK small-errors-toy-0001: lib.c: 3 small change(s) tried of the 3 its code can take: "
+                                                                        "2 refused (1 of them did not build, which shows nothing), 1 passed")
         self.assertIn("read each of the 1 change(s) the judge passed", self.line(lines, "NOTE small-errors: "))
         self.assertEqual([line for line in lines if line.startswith(("DECIDE", "OK figure"))], [], "no figure, no proposal")
 
@@ -29224,9 +29229,9 @@ class TestTheMeasure(Base):
             return ask(task, path, content)
         with mock.patch.object(hive, "fakes_clock", lambda: now[0]):
             late = said(lasting)
-        self.assertIn("OK small-errors-toy-0101: lib.c: 1 small change(s) tried of the 3 its code can take; the judge refused 0, passed 1", late)
-        self.assertIn("NOTE small-errors: more than 60 minutes gone, with lib.c not ended: the task(s) left, toy-0101 to toy-0103, are tried by the same command "
-                      "with --fakes-from toy-0101", late)
+        self.assertIn("OK small-errors-toy-0101: lib.c: 1 small change(s) tried of the 3 its code can take: 0 refused, 1 passed", late)
+        self.assertIn("NOTE small-errors: more than 60 minutes gone: toy-0101 is not ended (lib.c: 1 of its 3 change(s) tried, from its first line on); --fakes-from "
+                      "toy-0101 begins it again, and ends it with a smaller --small-errors; --fakes-from toy-0102 goes on with the 2 task(s) after it", late)
         self.assertEqual(now[0], 6 * 700)
 
         def breaks(task, path, content):
@@ -29234,6 +29239,19 @@ class TestTheMeasure(Base):
         for at_once in (1, 3):
             with self.assertRaises(hive.HiveError):
                 said(breaks, at_once=at_once)
+
+        # Stopped by the person as the first change is said, the others being judged: their judges, which do not hear the
+        # terminal's Ctrl-C, are told to stop, and none runs on.
+        def held(task, path, content):
+            if content == self.LOOP.encode() or b"<=" in content:
+                return {"code": 0}
+            hive.judge_process([sys.executable, "-c", "import time; time.sleep(60)"], 3600)
+            return {"code": 2}
+        start = time.monotonic()
+        with mock.patch.object(hive.Doctor, "say", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            said(held, at_once=3)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual(hive.judges_running, set())
 
     def test_the_words_of_small_errors_are_held_before_anything_is_judged(self):
         self.healthy()

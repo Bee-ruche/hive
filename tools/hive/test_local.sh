@@ -3483,8 +3483,9 @@ for signal in TERM:143 INT:130; do
       '[ "$CODE" -eq "${signal#*:}" ] && all_slept "$slow" && quiet_after && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ] && ! ran tool'
   done
   # (The status's own container runs in front as the gate is removed beside it, and bash drops an INT sent to it alone while
-  # a command in front runs, that command ending by itself: the stop is sent again a second later.)
-  STOP_AGAIN=1 stopped_amid "${signal%:*}" rm status --project Bee-ruche/toy --login alice
+  # a command in front runs, that command ending by itself: that stop, and it alone, is sent again a second later.)
+  again=; [ "${signal%:*}" != INT ] || again=1
+  STOP_AGAIN="$again" stopped_amid "${signal%:*}" rm status --project Bee-ruche/toy --login alice
   check "stopped (${signal%:*}) while the gate that served is removed, beside the status: removed as the launcher leaves, nothing left" eval \
     '[ "$CODE" -eq "${signal#*:}" ] && all_slept rm && quiet_after && [ -z "$ERR" ] && [ "$(grep -c "^rm -f hive-egress-[0-9]*-[0-9]*\$" "$STUB_DIR/calls")" -eq 2 ] && [ "$took" -lt 10 ]'
 done

@@ -673,14 +673,16 @@ proposed: the tip is judged once, to know that the judge works here.
 - `NOTE small-errors-<task>`: the judge passes this change; the line gives its place and the line of code. Read each.
   Many change no answer (a guard on a length no caller gives): no fault. One that does is a hole in the judge's cases:
   add the case that sees it, and try again.
-- `OK small-errors-<task>`: how many were tried of those the file could take, and how many the judge refused; those that
-  did not build show nothing.
+- `OK small-errors-<task>`: how many were tried of those the file could take, and how many were refused, by the judge or
+  by the project's requirements; those that did not build show nothing. A hole often shows by one change alone: twenty of
+  three hundred are a first look, all of them (N at 1000) the whole one, where a judgement takes seconds.
 - A file the judge refuses as the tip has it (its task not done yet) is said and left: each change of it would be
-  refused too.
+  refused too. The files of a folder a task names are not tried.
 
 A judge that draws its cases draws new ones each time: a change refused once may pass the next, where few cases see it.
-The command ends with 0 whatever passed. No judgement is begun past an hour: a `NOTE` then gives the `--fakes-from <id>`
-that goes on. For a `reference` project, `--at-once K` (up to 16) judges K at a time.
+The command ends with 0 whatever passed. No judgement is begun past an hour: a `NOTE` then says which task is not ended,
+and the `--fakes-from <id>` that goes on after it. For a `reference` project, `--at-once K` (up to 16) judges K at a
+time; more than the machine can hold makes judgements pass their time bounds, and count as refusals.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:

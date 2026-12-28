@@ -1281,8 +1281,10 @@ and after each change of the judge's cases: it tries twenty small errors in each
 one more or one less, a comparison turned) and lists, a `NOTE` each, those the judge passes. Read every one in the code,
 with what the project says of the file's inputs. Most change no answer: say how many in one sentence. For one that does,
 write the smallest input whose answer changes, show it to the architect, and propose the judge's case that holds it, by
-a pull request on the judge's files. Never say in public which hole is open before that case is merged. It measures
-nothing, and lasts up to an hour (`docs/hosting.md`, "Measuring a project").
+a pull request on the judge's files: that pull request is the first public word of the hole. Say how many
+were tried of those the files can take (the `OK` lines): a hole often shows by one change alone, so where a judgement
+takes seconds, propose them all (`--small-errors 1000`), an hour at a time. It measures nothing (`docs/hosting.md`,
+"Measuring a project").
 
 ## 6. The repository's settings: you prepare, the architect applies
 
