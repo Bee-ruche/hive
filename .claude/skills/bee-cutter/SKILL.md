@@ -161,7 +161,8 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   halves its goal, and no person may be watching: it is yours, as a `signalled` one is. Do one of three, as its
   codes and the tally say ("What members signalled"): close it and cut it again smaller ("Writing tasks"; `too_large`,
   `splits`, `goal_beyond`); close it and cut it again clearer, the same work said plainly (`unclear`, `cannot_hold`:
-  what does hold); or leave it open, and say in your report what you read that makes it right as it is. It is
+  what does hold); or leave it open, and say in your report what you read that makes it right as it is. (A probe the
+  tip already satisfies is the one exception, closed and not cut again: "What members signalled".) It is
   listed at every cycle while it stays open and is not dealt.
 - `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
@@ -182,7 +183,8 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   place of `--out`, is the architect's dry run on a backlog not published yet: it writes nothing, and nothing of it is
   ever yours to publish.)
 
-If `short` is 0, `for_the_cutter` is empty and the tally's `signalled` is empty, write nothing of your own: publish
+If `short` is 0, `for_the_cutter` is empty and the tally's `signalled` is empty (the probes closed because the
+tip already does what they ask left aside, here and below), write nothing of your own: publish
 the proposal if it changes anything, and report. The same if the charter or the judge leaves nothing you may write (a project whose judge
 checks no piece left to do): publish nothing that does not change, and say in your report what the architect or the
 judge's author must add.
@@ -198,7 +200,7 @@ asks).
 ## Writing tasks
 
 Write at most `short` new tasks, plus one cut for each task of `for_the_cutter` and of the tally's `signalled` (those
-first), and never more lines than `cutter.changes` (in `hive/project.json`, 10 if absent) with what `hive cut` already
+first, such closed probes aside), and never more lines than `cutter.changes` (in `hive/project.json`, 10 if absent) with what `hive cut` already
 added and closed. Fewer good tasks are worth more than many vague ones.
 
 **What a task is.** One line of JSON, written as `hive cut` writes one (the gate holds the bytes: docs/cutter.md, "The
@@ -336,8 +338,8 @@ writes its `goal`, whatever the published lines do.
   and never lower a work task's goal on a signal (the stuck rule's halving is the only rule that lowers one). On a
   probe, `cannot_hold` may say that the project's tip does already what it asks. On one member's word, leave the probe
   open and tell the architect, who can read the file; once several established members say it, close it, once nobody
-  holds it, and do not cut that idea again. The tally then keeps listing it (`signalled`), since no task names it as its
-  `parent`: that is no order to cut it, and no reason to report it twice. A task
+  holds it, and do not cut that idea again. The tally may then keep listing it (`signalled`), since no task names it as
+  its `parent`: that is no order to cut it; name it in one line of your report, as closed already. A task
   in `headroom` may get a **probe** on its files, never a work task with a threshold: that would be a guess.
   `alarms`: report them to the architect first, and write no task on those files in this run. `calibration`'s `felt`
   and `effort` by size explain the acceptance shares by size; they count distinct established members, each once

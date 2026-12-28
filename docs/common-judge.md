@@ -536,9 +536,11 @@ out of time, is a failure to judge as any other: the candidate is judged afresh 
 
 The second judgement runs on the same machine, right after the first. It answers chance alone, neither the processor nor the
 placement of the code. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates
-again and again is not chance. It is a slowdown to work on, or a timed bound to give up for a counted one (the
-instructions, the same on every machine). More repetitions (`judge.repetitions`) or fewer timed bounds help every
-candidate, not these alone.
+again and again is not chance. It is a slowdown to work on, or a timed bound to give up for a counted one: an
+exact figure of the plug-in, or the instructions, bounded as `gain_instructions_<scenario>` with a `min` just under 0
+(minizBee has -0.01), never as `worse_`, which is always 0 for them. Both sides are counted on the same inputs, and no
+clock enters; the inputs are drawn anew at each judgement, so the count itself moves a little. More repetitions
+(`judge.repetitions`) or fewer timed bounds help every candidate, not these alone.
 
 The key is a judge setting: adding it, even empty, makes a new judge version ("Changing the judge while deals run", below), and
 live deals keep the rule they were dealt under. A hive that does not know the key refuses the whole file: move the pin first.

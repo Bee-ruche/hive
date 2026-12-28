@@ -301,7 +301,7 @@ and the ledger's outcomes: a signal is its member's word, said at no cost beyond
   `splits` of a task tell how to cut it again; `unclear`, that its context needs rewriting; `cannot_hold`, that the task cannot hold as written
   (read its statement, its goal and its checks yourself: close it, and cut what does hold, never the same statement with
   a lower goal; on a probe it may say that the project's tip does already what it asks: said by several, close
-  it once nobody holds it, do not cut that idea again though the tally keeps listing it, and tell the architect); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
+  it once nobody holds it, do not cut that idea again though the tally may keep listing it, and tell the architect); `needs_first`, that a task should come before it; `duplicate`, that two tasks overlap (read both lines yourself). `headroom` sends an idea to a
   probe, never to a work task's threshold: that would be a guess; `goal_beyond` too sends the idea to a probe, or to the
   architect, and the stuck rule's halving stays the only rule that lowers a goal. An alarm is for the architect, who
   reads the task and its files; the AI cutter writes no task on those files until then. A later task states what was found in the cutter's own words and counts (« two members gave it back as
@@ -450,7 +450,8 @@ within `cutter.changes` lines added or closed:
    `signalled`, with how many established members said each such code, and never cut again with a lower goal by rule,
    since halving a goal mends no task that is unclear, too large, another's, or that needs something first. Such a
    task has no rule left to cut it: the AI cutter takes it first, in that cycle from `for_the_cutter` and later from
-   the tally's `signalled` (closed by C1, or left open as `unjudged`, no task cut from it yet), and the page and
+   the tally's `signalled` (closed by C1, or left open as `unjudged`, no task cut from it yet; a probe whose idea the
+   tip already holds is closed and not cut again, "Signals"), and the page and
    `health` show it to the architect.
    A judge that measures the whole program is not split by function: a smaller part of a file is not a smaller
    task when the figure is the program's. Asking less of the same part is.
