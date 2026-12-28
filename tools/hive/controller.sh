@@ -123,8 +123,8 @@ digest() {  # the tick's own reading: its digest line, or its CANNOT line and th
   local said ended=0
   said="$(bash "$tick" "$project" --print-digest 2>&1)" || ended=$?
   if [ "$ended" = 0 ] && [[ "${said##*$'\n'}" =~ ^digest\ ([0-9a-f]{64})$ ]]; then
-    printf '%s' "${BASH_REMATCH[1]}"
     [[ "$said" != *$'\n'* ]] || printf '%s\n' "${said%$'\n'*}" | head -n 3 >&2
+    printf '%s' "${said##*digest }"
     return 0
   fi
   printf '%s\n' "$said" | head -n 3 >&2
@@ -734,8 +734,8 @@ case "$command" in
     if [ -f "$conf" ]; then tr -d '\r' < "$conf" | grep -a -v '^#'; else echo "none: the bootstrap writes it"; fi
     echo "== its digest now"
     # (no terminal here, an AI's shell: the tick prints a digest at the person's terminal alone, which says nothing of the config)
-    if found="$(digest 2>&1)"; then echo "$found"
-    elif [[ "$found" == "CANNOT tty"* ]]; then echo "shown at your own terminal alone (controller.sh show there, or controller.sh digest)"
+    if found="$(digest 2>&1)"; then echo "${found##*$'\n'}"
+    elif [[ $'\n'"$found" == *$'\n'"CANNOT tty"* ]]; then echo "shown at your own terminal alone (controller.sh show there, or controller.sh digest)"
     else echo "$found"; echo "(the tick refuses this config)"; fi
     echo "== the orders, as the last tick read them on the published branch"
     if [ -f "$base.seen/orders" ]; then head -c 4096 "$base.seen/orders" | tr -c '\n\40-\176' '?'; else echo "none read yet"; fi

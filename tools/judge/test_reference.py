@@ -1428,16 +1428,19 @@ class TestTheJudgeInContainers(Base):
         fakes, notes = hive.fake_candidates(str(repo), tip, task)
         self.assertEqual(([name for name, *_ in fakes], notes), (["empty", "mutant", "mutant", "mutant"], []))
         self.assertIn("size_t i, k = 1;", fakes[1][2].decode())
-        out = io.StringIO()
+        out, reasons = io.StringIO(), []
+
+        def ask(task, path, content):  # (as measure asks it: the judge's own words with its answer)
+            answer = hive.judge_fake(str(repo), judge, tempfile.mkdtemp(dir=self.root / "trees"), tip, hive.tree_of(str(repo), tip), task,
+                                     path, content, read=lambda folder: reasons.append(hive.judges_reason(folder)), question=True)
+            return {**answer, "reason": reasons[-1]}
         with contextlib.redirect_stdout(out):
-            wrong = hive.fake_lines(hive.Doctor(), lambda task, path, content: hive.judge_fake(
-                str(repo), judge, tempfile.mkdtemp(dir=self.root / "trees"), tip, hive.tree_of(str(repo), tip), task, path, content,
-                question=True), str(repo), tip, [task])
+            wrong = hive.fake_lines(hive.Doctor(), ask, str(repo), tip, [task])
         lines = out.getvalue().splitlines()
         self.assertFalse(wrong, lines)
         self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0001-empty", "OK fake-toy-0001-mutant"], lines)
         self.assertTrue(all("refused, as it must be" in line for line in lines), lines)
-        self.assertEqual([bool(hive.FAKE_UNBUILT.search(line)) for line in lines], [True, False], lines)
+        self.assertEqual([bool(hive.FAKE_UNBUILT.match(reason)) for reason in reasons], [True, False], reasons)
         self.assertEqual((repo / "port/squeeze.c").read_text(), SQUEEZE)
         self.assertEqual(os.listdir(self.root / "trees"), [], "the trees are removed")
 

@@ -389,7 +389,8 @@ def only_the_case_is_new(tip, candidate, path, called="case file"):
     (the hive makes one of the base's tree for a project whose file names judge.history, never of a candidate's) could be
     equalled by no candidate: that is the project's fault, never a refusal."""
     if os.path.lexists(os.path.join(tip, ".git")) and not os.path.lexists(os.path.join(candidate, ".git")):
-        raise TipFault("the tip's tree is a repository (the project's file names a history): a project of this kind names none")
+        raise TipFault("the tip's tree is a repository and the candidate's is not: the project's file names a history, and a project of "
+                       "this kind names none (by hand, give two trees made alike)")
     if os.path.lexists(os.path.join(tip, path)):
         raise Refusal(f"the tip already holds {path}: a candidate's {called[:-5]} is a new file")
     ours = reference.snapshot(tip)

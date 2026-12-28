@@ -24005,7 +24005,7 @@ class TestTheCuttersGuide(unittest.TestCase):
                             ("or else the tasks file's first task not closed, a task done included, since neither reads the ledger", judge),
                             ("a key of `hive/project.json` (`hive/settings.json` is the catalogue of keys, not the project's settings)", architect),
                             ("fake candidates for each task not closed (a task done too: `measure` reads no ledger)", architect),
-                            ("two candidates are judged for each task not closed", hosting), ("a task done counts, for `measure` reads no ledger", hosting)):
+                            ("fake candidates are judged for each task not closed, ten tasks at most", hosting), ("a task done counts, for `measure` reads no ledger", hosting)):
             self.assertIn(words, text)
         self.assertNotIn("`hive measure` judges with no task's options", architect)
         self.assertEqual((hive.JUDGE_CHECK_EXAMPLE, hive.KNOWN_FAILURE), ("examples/project/.github/workflows/judge-check.yml", "bee/judge/known-failure"))
@@ -29046,6 +29046,7 @@ class TestTheMeasure(Base):
         no, ran, failed = {"code": 1}, {"code": 1, "reason": "judge: REFUSED: build 1, run 1 of unit lib: its answers are not the reference's"}, {"code": 2}
         built = {"code": 1, "reason": "judge: REFUSED: the build of unit lib: exit status 1. error"}
         relayed = {"code": 1, "reason": "judge: REFUSED: the candidate's build: exit status 1"}
+        common = {"code": 1, "reason": "judge: REFUSAL: the compilation of B failed: lib.c:2: error"}
         short = {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 1}}
         for at, (answers, judged, words, ends) in enumerate((
                 ({first: no}, [first], [("OK", f"refused, as it must be ({named[0]})")], 0),
@@ -29053,6 +29054,7 @@ class TestTheMeasure(Base):
                 ({last: ran}, [first, last], [("OK", f"refused, as it must be ({named[1]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
                 ({middle: no}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}; {named[1]}: read it")], 0),
                 ({last: built, middle: ran}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
+                ({last: common, middle: common}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}): ")], 1),
                 ({}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}; {named[1]}; {named[2]}): ")], 1),
                 ({last: failed}, [first, last, middle], [("WRONG", f"by what the judge ran: the judge failed on it ({named[1]})")], 1),
                 ({last: short, middle: relayed}, [first, last, middle],
@@ -48612,7 +48614,8 @@ EOF
                 if code:
                     self.assertEqual(self.file("conf"), before, "the config as it was")
                 else:
-                    self.found(r"new digest ([0-9a-f]{64})", out, err)
+                    new = self.found(r"new digest ([0-9a-f]{64})", out, err).group(1)
+                    self.assertIn(f"== its digest now\n{new}\n==", self.tool("show", self.P)[1])
                     shutil.copy(real, tick)
                     self.assertEqual(self.tool("set", self.P, "pace_minutes=20")[0], 0)
 

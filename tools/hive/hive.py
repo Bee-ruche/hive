@@ -17497,8 +17497,9 @@ FAKE_TASKS = 10  # the most open tasks measure --fakes makes fake candidates for
 # it runs that function. It never shows that the judge sees the first: the fifth was a boundary its cases missed.
 FAKE_MUTANTS = 3
 FAKE_LITERAL = re.compile(r"(?<![\w.])(\d{1,40})(?![\w.])")  # an integer written alone, the one a mutant changes
-# A refusal that says the candidate was not built, as the reference and the relay judges word it: nothing of it was run
-FAKE_UNBUILT = re.compile(r"\bthe (?:candidate's )?build\b")
+# A refusal that says the candidate was not built, as the reference, the relay and the common judges word it: nothing of
+# it was run
+FAKE_UNBUILT = re.compile(r"(?:judge: )?REFUS(?:ED|AL): the (?:build of unit|candidate's build|compilation of)\b")
 
 
 def mutants(text, suffix):
@@ -17602,7 +17603,7 @@ def fake_verdict(ask_fake, task, path, content, what, require):
     code, figures, _, reason = asked(lambda t: ask_fake(t, path, content), task)
     said = f"; the judge said: {reason}" if reason else ""
     if code == 1:
-        return "OK", f"refused, as it must be ({what}){said}", not (reason and FAKE_UNBUILT.search(reason))
+        return "OK", f"refused, as it must be ({what}){said}", not (reason and FAKE_UNBUILT.match(reason))
     if code == 2:
         return "NOTE", f"the judge failed on it ({what}): no verdict, not trialled{said}", False
     if not all(requirement_met(condition, figures) for condition in require):

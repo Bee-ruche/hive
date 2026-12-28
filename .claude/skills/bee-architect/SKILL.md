@@ -1264,9 +1264,10 @@ by id »; the others are not trialled: say so, and do not call the trial done fo
 first file emptied. The second has one integer changed in the code of its longest function, as the line says; where
 the judge would accept it, another integer of that function is tried, then a third.
 - `OK`: the judge refused the fake, or the project's requirements or the task's goal refused what it passed.
-- `WRONG`: a fake would be accepted (for an integer changed, none of those tried was refused). Read the changes with
-  the architect first: they may touch code no case reaches (a branch never taken). Otherwise the judge's cases miss
-  what that file does, or the goal asks too little: mend them with the architect before the first run.
+- `WRONG`: a fake would be accepted (for an integer changed, none of the others tried was refused by what the judge ran:
+  one that no longer builds shows nothing). Read the changes with the architect first: they may touch code no case
+  reaches (a branch never taken). Otherwise the judge's cases miss what that file does, or the goal asks too little:
+  mend them with the architect before the first run.
 - `NOTE`: no fake was made, or the judge failed on it: that task is not trialled that way; say so, and do not call the
   trial done. Where it names a change « the judge would have accepted » before it refused another, read that change: if
   no input can tell it from the original, say so in one sentence and go on; if it changes what the file does, the
