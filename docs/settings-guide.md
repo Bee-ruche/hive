@@ -360,7 +360,7 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **What it does:** For the common judge: the `worse_` figures for which a candidate is judged once more before it is refused. When they alone would refuse it, its goal and proof met, it is judged a second time, whole, and that answer stands.
 - **Default:** `[]`, by leaving the key out: every candidate is judged once. Writing it, even as `[]`, makes a new judge version for nothing. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** When the project holds candidates to a figure measured against a clock (a speed, a memory peak), and refusals name that figure alone. Name it here as `judge.require` does. Of no use for an exact figure, which comes out the same.
+- **When to change it:** When the project holds candidates to a figure measured against a clock (a speed, a memory peak), and refusals name that figure alone. Name it here as `judge.require` does. It answers chance alone: of no use for an exact figure, which comes out the same, nor against a slowdown that comes from the machine's processor.
 - **What changing it risks:** A small slowdown that is real passes a little more often, such a candidate takes the time of two judgements, and a run begins its last candidates earlier (it keeps the time of two). The file loads only where `limits.judging_seconds` holds two (twice `judge.timeout_seconds`, and 60), and only under a hive that knows the key: move the pin first.
 - **Where it is explained:** [common-judge.md](common-judge.md), "A measure that refuses alone".
 

@@ -510,9 +510,14 @@ What they cost:
 
 ## A measure that refuses alone
 
-A figure measured against a clock says « worse » now and then of a candidate that is not: about one time in a hundred by the
-sign test at ten repetitions, and more often in practice (on minizBee, 8 of 113 readings of a scenario whose instruction
-count had not moved). A project that bounds several such figures (`worse_<figure>` `max` 0 in `judge.require`) adds those
+A figure measured against a clock can say « worse » of sound work for three reasons:
+- **chance**: about one time in a hundred by the sign test at ten repetitions;
+- **the processor**: the same change is faster on one model and slower on another, and a run takes the machine it is given;
+- **the placement of the code**: a function nobody touched runs a little slower because its neighbour changed size.
+
+Measured on minizBee, one candidate judged 24 times on eight machines of five models: compression at level 1 was 0.9 to 1.8 %
+faster on one model in 6 judgements of 6, and 1.4 to 2.8 % slower on another in 3 of 3; decompression, whose instruction
+count had not moved, was slower in 21 of the 24. A project that bounds several such figures (`worse_<figure>` `max` 0 in `judge.require`) adds those
 chances up, and refuses sound work whose goal was met and proven.
 
 A project may name those figures in `judge.recheck`. A candidate they **alone** would refuse is then judged a second time
@@ -529,9 +534,10 @@ out of time, is a failure to judge as any other: the candidate is judged afresh 
   first candidate of a run is begun with the time for one. Where a second judgement no longer fits all the same, the
   first answer stands (rare: the file loads only where `limits.judging_seconds` holds two).
 
-The second judgement runs on the same machine, right after the first. It answers chance; it does not answer a cause that
-stays on that machine. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates again and
-again is a slowdown to work on, not chance. More repetitions (`judge.repetitions`) or fewer timed bounds help every
+The second judgement runs on the same machine, right after the first. It answers chance alone, neither the processor nor the
+placement of the code. Before you rely on it, look at your own refusals: a figure that refuses the same task's candidates
+again and again is not chance. It is a slowdown to work on, or a timed bound to give up for a counted one (the
+instructions, the same on every machine). More repetitions (`judge.repetitions`) or fewer timed bounds help every
 candidate, not these alone.
 
 The key is a judge setting: adding it, even empty, makes a new judge version ("Changing the judge while deals run", below), and
