@@ -52612,7 +52612,7 @@ if bare == repo + "/actions/workflows/hive.yml/runs":
 found = re.fullmatch(re.escape(repo) + r"/actions/runs/(\d+)/jobs", bare)
 if found:
     answer({"jobs": state["jobs"][found[1]]})
-if re.fullmatch(r"repositories/900/activity", bare):
+if bare in ("repositories/900/activity", "repositories/500/activity"):
     answer(state["pushes"])
 if re.fullmatch(re.escape(repo) + r"/actions/jobs/31/logs", bare):
     if "--allow-escape-sequences" in args and state.get("old_gh"):
@@ -52631,8 +52631,8 @@ no(404)
                                                            for step, begun, ended in steps]}
 
     def run_of(self, number, created, updated, pin, event="workflow_dispatch", **more):
-        return {"id": number, "event": event, "status": "completed", "created_at": f"2026-12-20T{created}Z", "updated_at": f"2026-12-20T{updated}Z",
-                "display_title": "PLANTED", "repository": {"full_name": self.P}, "head_repository": {"full_name": self.P},
+        return {"id": number, "event": event, "status": "completed", "conclusion": "success", "created_at": f"2026-12-20T{created}Z", "updated_at": f"2026-12-20T{updated}Z",
+                "display_title": "PLANTED", "repository": {"full_name": self.P, "id": 500}, "head_repository": {"full_name": self.P},
                 "referenced_workflows": [{"path": "Someone/hive/.github/workflows/next.yml@x", "sha": "e" * 40},
                                          {"path": "Someone/hive/.github/workflows/run.yml@x", "sha": pin}], **more}
 
@@ -52687,24 +52687,24 @@ no(404)
         self.assertEqual((code, err), (0, ""), out)
         self.has(out, f"# {self.P}: the facts as of {self.UNTIL}",
                  "The last verdict is 20.0 min old, the last line of the ledger 20.0 min. The hive at the commit its latest run ran: `bbbbbbb`.",
-                 "| an ask's push to its deal (the wait for a run, then its plan) | 2 | 2.0 min | 2.0 min | 10.0 min |",
+                 "| an ask's push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in) | 2 | 2.0 min | 10.0 min | 10.0 min |",
                  "| **a verdict to the same member's next deal, whole** | 1 | 40.0 min | 40.0 min | 40.0 min |",
-                 "| a deal to its hand-in (the session's start, the work, the member's own check) | 2 | 20.0 min | 20.0 min | 25.0 min |",
-                 "| a hand-in to its verdict (the wait for a run, then plan, record, judge, apply) | 2 | 5.0 min | 5.0 min | 10.0 min |",
+                 "| a deal to its hand-in (the session's start, the work, the member's own check) | 2 | 20.0 min | 25.0 min | 25.0 min |",
+                 "| a hand-in to its verdict (the wait for a run, then plan, record, judge, apply) | 2 | 5.0 min | 10.0 min | 10.0 min |",
                  "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
                  "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | 20.0 min | 10.0 min |",
                  "| 2026-12-20T11:40:00Z | toy-0002 | refused: goal_not_met | 40.0 min | 25.0 min | 5.0 min |",
                  "Among the last 3, those with the hive at `bbbbbbb`: started by schedule 1, workflow_dispatch 2; from the start of one to the next, "
-                 "median 7.0 min, nine in ten under 7.0 min.",
+                 "median 7.0 min, nine in ten under 10.0 min.",
                  "### The last runs in which a verdict was written: 2",
                  "They ran the hive at `aaaaaaa` 1, `bbbbbbb` 1: another commit than its latest run (`bbbbbbb`), so a step may have changed since.",
                  "| **the whole run** | 2 | 3.0 min | 3.0 min | 3.0 min |", "| **judge** | 2 | 100 s | 100 s | 100 s |",
-                 "| step judge: Judge the plan's candidates | 2 | 80 s | 80 s | 90 s |",
+                 "| step judge: Judge the plan's candidates | 2 | 80 s | 90 s | 90 s |",
                  "### Runs without a verdict: 2", "| **the whole run** | 2 | 60 s | 60 s | 60 s |", "| **judge** | 2 | 10 s | 10 s | 10 s |",
-                 "| **odd/n'ame** | 1 | 7 s | 7 s | 7 s |", "| judge | 4 | 2 s | 2 s | 4 s |",
+                 "| **odd/n'ame** | 1 | 7 s | 7 s | 7 s |", "| judge | 4 | 2 s | 4 s | 4 s |",
                  "| 65 s | judge: Judge the plan's candidates |",
                  "## 3. Its ledger: 4 lines, 2026-12-20T10:00:00Z to 2026-12-20T11:40:00Z",
-                 "- Lines: deal 2, verdict 2. Members dealt a task: 1.", "- Verdicts: accepted 1, refused (goal_not_met) 1.")
+                 "- Lines: deal 2, verdict 2. Members dealt a task: 1.", "- Verdicts: accepted 1, refused (goal_not_met) 1.", "- Deals left to run out, by task: none.")
         self.assertRegex(out, r"(?m)^\| a verdict to the same member's next ask \(.*\) \| 1 \| 30\.0 min \| 30\.0 min \| 30\.0 min \|$")
         self.assertNotIn("PLANTED", out, "no word a member wrote, and no line of a log")
         self.assertNotIn("Not read", out)
@@ -52713,12 +52713,38 @@ no(404)
             self.assertTrue(args[:3] == ["api", "--method", "GET"] or args[-1].endswith("/logs"), args)
             self.assertFalse({"-X", "-f", "-F", "--field", "--raw-field", "--input"} & set(args), "reads alone")
 
+    def test_each_thing_is_counted_once_and_where_it_belongs(self):
+        """A deal that ran out between two verdicts; the owner as their own bee, on the project's own branches; a run cancelled
+        while it waited behind the one that wrote a verdict; a branch deleted; a silence that begins as a step ends."""
+        day = "2026-12-20T"
+        ledger = [json.loads(line) for line in self.state["ledger"]]
+        ledger[2:2] = [{"type": "deal", "repo_id": 900, "member_id": 7, "task": "toy-0009", "at": day + "10:31:00Z"},
+                       {"type": "expired", "member_id": 7, "task": "toy-0009", "deal": day + "10:31:00Z", "at": day + "11:05:00Z", "fault": False}]
+        pushes = [*self.state["pushes"], {"timestamp": day + "11:09:00Z", "ref": "refs/heads/hive/ready", "activity_type": "branch_deletion"}]
+        runs = [*self.state["runs"], self.run_of(8, "11:39:00", "11:42:00", self.NEW, "schedule", conclusion="cancelled")]
+        runs.sort(key=lambda run: run["created_at"])
+        jobs = {**self.state["jobs"], "3": [self.job(3, "hive / judge", "11:38:10Z", "11:38:14Z", "11:39:54Z", ("The image", "11:38:14Z", "11:38:26Z"),
+                                                     ("The judging", "11:38:26Z", "11:39:40Z"))], "8": []}
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, ledger=[json.dumps(line) for line in ledger], pushes=pushes, runs=runs, jobs=jobs)
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, "| **a verdict to the same member's next deal, whole** | 1 | 60 s | 60 s | 60 s |",
+                 "| a deal left to run out, nothing handed in, whole | 1 | 34.0 min | 34.0 min | 34.0 min |", "- Deals left to run out, by task: toy-0009 1.",
+                 "| an ask's push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in) | 2 | 2.0 min | 10.0 min | 10.0 min |",
+                 "### The last runs in which a verdict was written: 2", "### Runs without a verdict: 2", "| 65 s | judge: The judging |")
+        ledger = [{**json.loads(line), "repo_id": 500} for line in self.state["ledger"]]
+        pushes = [{**push, "ref": push["ref"].replace("refs/heads/hive/", "refs/heads/hive-own/hive/")} for push in self.state["pushes"]]
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, ledger=[json.dumps(line) for line in ledger], pushes=pushes)
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, "| a hand-in to its verdict (the wait for a run, then plan, record, judge, apply) | 2 | 5.0 min | 10.0 min | 10.0 min |",
+                 "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | 20.0 min | 10.0 min |")
+        self.assertIn("repositories/500/activity?per_page=100&actor=Owner", (self.tmp / "gh.log").read_text(), "its owner's pushes alone")
+
     def test_what_github_does_not_answer_is_named_and_never_counted_as_nothing(self):
         code, out, err = self.facts(self.P, "--until", self.UNTIL, fail=["/activity", "/runs/4/jobs", "/logs"])
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("\n**Not read, GitHub having given no answer** (what rests on it above is missing, not zero):\n", out)
         self.has(out, "- the pushes to a member's fork", "- the jobs of a run", "- the last judging job's log (GitHub keeps one 90 days)",
-                 "| an ask's push to its deal (the wait for a run, then its plan) | 0 | - | - | - |", "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
+                 "| an ask's push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in) | 0 | - | - | - |", "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
                  "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | - | - |", "| - | nowhere, or no log read |")
         code, out, err = self.facts(self.P, "--until", self.UNTIL, old_gh=True)
         self.has(out, "| 65 s | judge: Judge the plan's candidates |")
@@ -52741,6 +52767,7 @@ no(404)
                 self.assertTrue(err.startswith(said), err)
 
 
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
 class TestTheMergeScript(unittest.TestCase):
     """tools/hive/merge.sh (docs/architect.md, "Merging what your AI prepares"): the person's merge of their project's pull
     requests with one yes typed at their terminal, each at the head it showed, in the order given, plainly, and the next

@@ -52,7 +52,7 @@ def word: if type == "string" and test("^[a-z][a-z_]{0,39}$") then . elif . == n
 def name: (. // "" | tostring | gsub("[^ -~]"; "") | gsub("\\|"; "/") | gsub("`"; "\u0027"))[0:100];
 def row: map(if . == null then "" else tostring end) | join("\t");
 def pin: (([.referenced_workflows[]? | select(.path | test("/run\\.yml@"))][0] // {}).sha // "")[0:7];
-def run(kind): [kind, .id, (.event | word), (.created_at | at), (.updated_at | at), pin, .status] | row;
+def run(kind): [kind, .id, (.event | word), (.created_at | at), (.updated_at | at), pin, (if .status == "completed" then .conclusion else "" end), .repository.id] | row;
 def own: select((.head_repository.full_name // "" | ascii_downcase) == (.repository.full_name // "" | ascii_downcase));'
 
 ask tree "the branch hive-state" "repos/$project/git/trees/hive-state" '[("'"$until_"'" | at), ([.tree[] | select(.path == "ledger.jsonl") | .sha][0])] | row' || stop "the branch hive-state of $project could not be read (is gh signed in? gh auth status; has a run worked there?)"
@@ -76,9 +76,14 @@ while IFS=$'\t' read -r from to seconds; do
   beside "judged.$count" "the run that wrote the verdict of $to" "repos/$project/actions/workflows/hive.yml/runs?per_page=100&created=$from..$to" \
     '[.workflow_runs[] | own | select((.updated_at | at) as $end | $end != "" and $end >= '"$seconds"')] | sort_by(.created_at) | .[0:1][] | run("O")'
 done < <(awk -F '\t' '$2 == "verdict" && !seen[$3]++ { print $10 "\t" $3 "\t" $4 }' "$scratch/ledger" | tail -n "$VERDICTS")
+# (A member's fork; or the project's own repository, whose owner is its own bee on branches hive-own/hive/…: there, that account's
+# pushes alone are asked for, never the thousands of the runs'.)
+own_id="$(head -n 1 "$scratch/latest" | cut -f8)"
 for fork in $(awk -F '\t' '$2 == "deal" && $5 ~ /^[0-9]+$/ { last[$5] = NR } END { for (one in last) print last[one], one }' "$scratch/ledger" | sort -rn | head -n "$FORKS" | cut -d' ' -f2); do
-  beside "pushes.$fork" "the pushes to a member's fork" "repositories/$fork/activity?per_page=100" \
-    '.[] | select(.timestamp <= "'"$until_"'") | select(.ref | test("^refs/heads/hive/(ready$|submit/)")) | ["P", '"$fork"', (.timestamp | at), (.ref | sub("^refs/heads/hive/"; "") | name)] | row'
+  if [ "$fork" = "$own_id" ]; then by="&actor=${project%%/*}"; else by=""; fi
+  beside "pushes.$fork" "the pushes to a member's fork" "repositories/$fork/activity?per_page=100$by" \
+    '.[] | select(.timestamp <= "'"$until_"'") | select(.activity_type != "branch_deletion") | select(.ref | test("^refs/heads/(hive-own/)?hive/(ready$|submit/)"))
+    | ["P", '"$fork"', (.timestamp | at), (.ref | sub("^refs/heads/(hive-own/)?hive/"; "") | name)] | row'
 done
 wait
 cat "$scratch"/judged.* 2>/dev/null | sort -u > "$scratch/older"
@@ -115,7 +120,7 @@ function sorted(key,   n, gap, i, k, v) { n = many[key] + 0; if (done[key]) retu
     for (k = i; k >= gap && value_of[key, k - gap] > v; k -= gap) value_of[key, k] = value_of[key, k - gap]
     value_of[key, k] = v }
   return n }
-function part(p, key,   n) { n = sorted(key); return n ? value_of[key, int(p * (n - 1))] : "" }
+function part(p, key,   n) { n = sorted(key); return n ? value_of[key, int(p * n + 0.999999) - 1] : "" }  # (the least value that a share p of them do not pass)
 function t(s) { return s == "" ? "-" : s < 120 ? sprintf("%d s", s) : s < 7200 ? sprintf("%.1f min", s / 60) : s < 172800 ? sprintf("%.1f h", s / 3600) : sprintf("%.0f days", s / 86400) }
 function line(label, key) { printf "| %s | %d | %s | %s | %s |\n", label, many[key], t(part(.5, key)), t(part(.9, key)), t(part(1, key)) }
 function header(first) { printf "| %s | Times seen | Median | Nine in ten under | Longest |\n| --- | --- | --- | --- | --- |\n", first }
@@ -131,31 +136,35 @@ $1 == "P" { sub(/^submit\//, "", $4); hand_at[$2, $4, hands[$2, $4]++] = $3; nex
 $1 == "L" { lines++; types[$2]++; if (lines == 1) first_line = $3; last_line = $3; last_line_at = $4; fork = $5 }
 $1 == "L" && $2 == "deal" && fork != "" { if (!(fork in dealt)) members++; dealt[fork] = 1; asked = ""
   for (i = 0; i < asks[fork]; i++) if (ask_at[fork, i] <= $4) asked = ask_at[fork, i]
-  if (asked != "" && $4 - asked < 86400 && (!(fork in verdict_of) || asked > verdict_of[fork] - 3600)) add("asked", $4 - asked)
-  if (fork in verdict_of) { add("between", $4 - verdict_of[fork]); if (asked != "" && asked >= verdict_of[fork]) add("to ask", asked - verdict_of[fork]) }
+  if (asked != "" && asked > last_deal[fork] + 0) add("asked", $4 - asked); last_deal[fork] = $4
+  if (fork in fresh) { delete fresh[fork]; add("between", $4 - verdict_of[fork]); if (asked != "" && asked >= verdict_of[fork]) add("to ask", asked - verdict_of[fork]) }
   next }
 $1 == "L" && $2 == "verdict" { verdict_at[verdicts++] = $4; results[$7 ($8 == "" ? "" : " (" $8 ")")]++; last_verdict_at = $4 }
 $1 == "L" && $2 == "verdict" && fork != "" && $9 != "" { handed = ""
   for (i = 0; i < hands[fork, $6]; i++) if (hand_at[fork, $6, i] >= $9 && hand_at[fork, $6, i] <= $4) handed = hand_at[fork, $6, i]
   add("whole", $4 - $9); if (handed != "") { add("work", handed - $9); add("wait", $4 - handed) }
   shown[rows++] = "| " $3 " | " $6 " | " $7 ($8 == "" ? "" : ": " $8) " | " t(fork in verdict_of ? $9 - verdict_of[fork] : "") " | " t(handed == "" ? "" : handed - $9) " | " t(handed == "" ? "" : $4 - handed) " |"
-  verdict_of[fork] = $4; next }
+  verdict_of[fork] = $4; fresh[fork] = 1; next }  # (fresh: the next deal is the first since that verdict)
+$1 == "L" && $2 == "expired" && $9 != "" { add("lost", $4 - $9); ran_out[$6]++ }
 $1 == "L" { next }
 
-$1 == "R" || $1 == "O" { runs[many_runs++] = $2; created[$2] = $4; updated[$2] = $5; pin[$2] = $6 == "" ? "?" : $6; ended[$2] = $7 == "completed"; if ($1 == "R") { event[$2] = $3; used = pin[$2] } next }
+$1 == "R" || $1 == "O" { runs[many_runs++] = $2; created[$2] = $4; updated[$2] = $5; pin[$2] = $6 == "" ? "?" : $6; ended[$2] = $7; if ($1 == "R") { event[$2] = $3; used = pin[$2] } next }
+# A verdict is written by the first run begun that spans it: the runs go one at a time, and a later one that spans it too was waiting.
 function read_runs(   i, k, id) { runs_read = 1
-  for (i = 0; i < many_runs; i++) { id = runs[i]; judged = 0
-    for (k = 0; k < verdicts; k++) if (verdict_at[k] >= created[id] - 5 && verdict_at[k] <= updated[id] + 5) judged = 1
+  for (k = 0; k < verdicts; k++) for (i = 0; i < many_runs; i++) { id = runs[i]; if (verdict_at[k] >= created[id] - 5 && verdict_at[k] <= updated[id] + 5) { wrote[id] = 1; break } }
+  for (i = 0; i < many_runs; i++) { id = runs[i]; judged = id in wrote; if (id in event) latest++; if (!judged && ended[id] == "cancelled") continue
     if (id in event && pin[id] == used) events[event[id]]++
-    if (id in event) { latest++; if (before != "" && pin[id] == used) add("apart", created[id] - before); before = created[id] }
-    if (!ended[id] || (!judged && pin[id] != used)) continue
+    if (id in event) { if (before != "" && pin[id] == used) add("apart", created[id] - before); before = created[id] }
+    if (ended[id] == "" || (!judged && pin[id] != used)) continue
     kind_of[id] = judged ? "judged" : "idle"; with[kind_of[id]]++; if (judged) pins["`" pin[id] "`"]++; if (judged && pin[id] != used) older = 1
     note(kind_of[id], "**the whole run**", updated[id] - created[id]) } }
 function note(kind, name, value) { if (!((kind, name) in met)) { met[kind, name] = 1; part_of[kind, parts[kind]++] = name } add(kind name, value) }
 $1 == "J" || $1 == "S" { if (!runs_read) read_runs(); if (!($2 in kind_of) || $4 == "skipped" || $5 == "" || $6 == "") next; sub(/^hive \/ /, "", $3) }
 $1 == "J" { if ($7 == "") next; note(kind_of[$2], "**" $3 "**", $7 - $6); if ($6 >= $5) { if (!($3 in queued)) { queued[$3] = 1; queue[queues++] = $3 } add("queue" $3, $6 - $5) } next }
 $1 == "S" { step_name[$2, steps[$2]] = $3 ": " $7; step_from[$2, steps[$2]] = $5; step_to[$2, steps[$2]++] = $6; note(kind_of[$2] " steps", "step " $3 ": " $7, $6 - $5); next }
-$1 == "G" { in_step = "?"; for (i = 0; i < steps[$2]; i++) if (step_name[$2, i] ~ /judge/ && step_from[$2, i] <= $3 + 1 && step_to[$2, i] >= $3) in_step = step_name[$2, i]
+$1 == "G" { in_step = "?"; most = -1  # (the step that held the most of that silence)
+  for (i = 0; i < steps[$2]; i++) if (step_name[$2, i] ~ /judge/) { from = step_from[$2, i] > $3 ? step_from[$2, i] : $3; to = step_to[$2, i] < $3 + $4 ? step_to[$2, i] : $3 + $4
+    if (to - from >= 0 && to - from > most) { most = to - from; in_step = step_name[$2, i] } }
   silence[silences++] = "| " t($4) " | " in_step " |"; next }
 $1 == "M" { missed[$2]++; misses++; next }
 
@@ -172,9 +181,9 @@ END { if (!runs_read) read_runs()
   printf "The last verdict is %s old, the last line of the ledger %s. The hive at the commit its latest run ran: `%s`.\n", last_verdict_at == "" ? "(none yet)" : t(now - last_verdict_at), t(now - last_line_at), used
   print "\n## 1. The path of a task, as the ledger and GitHub date it\n"; header("Stretch")
   line("a verdict to the same member\047s next ask (the member, or a wait for a task to be there: the hive\047s runs have no part in it)", "to ask")
-  line("an ask\047s push to its deal (the wait for a run, then its plan)", "asked"); line("**a verdict to the same member\047s next deal, whole**", "between")
+  line("an ask\047s push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in)", "asked"); line("**a verdict to the same member\047s next deal, whole**", "between")
   line("a deal to its hand-in (the session\047s start, the work, the member\047s own check)", "work"); line("a hand-in to its verdict (the wait for a run, then plan, record, judge, apply)", "wait")
-  line("**a deal to its verdict, whole**", "whole")
+  line("**a deal to its verdict, whole**", "whole"); line("a deal left to run out, nothing handed in, whole", "lost")
   print "\nThe last verdicts:\n\n| Verdict at | Task | Result | Before its deal, since the member\047s last verdict | Deal to hand-in | Hand-in to verdict |\n| --- | --- | --- | --- | --- | --- |"
   for (i = rows > verdicts_shown ? rows - verdicts_shown : 0; i < rows; i++) print shown[i]
   printf "\n## 2. Its runs\n\nAmong the last %d, those with the hive at `%s`: started by %s; from the start of one to the next, median %s, nine in ten under %s.\n", latest, used, told(events), t(part(.5, "apart")), t(part(.9, "apart"))
@@ -183,8 +192,8 @@ END { if (!runs_read) read_runs()
   print "\n### Waiting for a machine of GitHub\047s, by job\n"; header("Job"); by_name(queue, queues); for (i = 0; i < queues; i++) line(queue[i], "queue" queue[i])
   print "\n### Where the last judging job\047s log is silent for ten seconds or more\n\n| Silent for | The step it was in |\n| --- | --- |"
   for (i = 0; i < silences; i++) print silence[i]; if (!silences) print "| - | nowhere, or no log read |"
-  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n", lines, first_line, last_line, told(types), members, told(results)
+  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n- Deals left to run out, by task: %s.\n", lines, first_line, last_line, told(types), members, told(results), told(ran_out)
   print "\n## 4. What nothing here says\n\n- How a member\047s time goes between its deal and its hand-in: its work and its own check are not told apart. Time the check (the guide says how)."
   print "- What the judging does while its log is silent: `hive.py measure` times the phases it knows, and what they leave of the whole is worth finding."
   if (misses) { print "\n**Not read, GitHub having given no answer** (what rests on it above is missing, not zero):\n"; for (one in missed) printf "- %s%s\n", one, (missed[one] > 1 ? " (" missed[one] " times)" : "") } }
-' "$scratch/pushes" "$scratch/ledger" "$scratch/runs" "$scratch/apart" "$scratch/jobs" "$scratch/silences" <(sed "s/^/M$(printf '\t')/" "$scratch/missed") 
+' "$scratch/pushes" "$scratch/ledger" "$scratch/apart" "$scratch/runs" "$scratch/jobs" "$scratch/silences" <(sed "s/^/M$(printf '\t')/" "$scratch/missed") 

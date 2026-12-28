@@ -21,8 +21,8 @@ what you need.
    bash ~/.hive/architect/tools/hive/facts.sh <owner/name> > ~/.hive/facts.md
    ```
 
-   Read them whole, first. They say which commit of the hive each part comes from, and what they do not hold. To see what a
-   change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`.
+   Read them whole, first. They say which commit of the hive each part comes from, and what they do not hold. To see what
+   a change brought, make them again as of an earlier instant: `--until 2026-12-28T20:30:00Z`.
 2. **The project**, in the clone the architect named, at its published branch's tip: its charter (`hive/charter.md`: what
    the architect wants), its settings (`hive/project.json`), its tasks, and every script a task passes through: the
    member's own check (`bee/check.sh`), the sandbox's image, the judge's files (the paths under `protected`).
@@ -34,16 +34,17 @@ what you need.
 
 1. **Lay out the path of one task, end to end, with a time beside each step**: the time between two tasks, the ask, the
    deal, the work, the check, the hand-in, the wait for a run, the judging, the landing, the publication.
-2. **Time what nobody timed.** Where the machine lets you (it has Docker, and the architect says yes), run the member's
-   own check on a task already accepted, in the project's own sandbox and nowhere else, and note when each line comes, for
-   instance:
+2. **Time what nobody timed.** Where the machine has Docker and the architect says yes, run the member's own check (the
+   setting `check`) on a task already accepted, in the project's own sandbox and nowhere else, as its `AGENTS.md` starts
+   it, and note when each line comes, by adding to that command:
 
    ```bash
-   bee/sandbox/docker.sh sh bee/check.sh <unit> 2>&1 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "$l"; done
+   2>&1 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "$l"; done
    ```
 
-   and have the hive time the judge's phases (`hive.py measure`: [architect.md](../architect.md), "2. A judge", says what it
-   needs). Where the machine does not let you, propose the measure, with its command.
+   The hive times the judge's phases with `hive.py measure`. It needs the machine's administrator
+   ([architect.md](../architect.md), "5. The step and the bounds"): the architect runs it, or tells you to; you never set
+   that up yourself. What cannot be timed here, propose as a measure, with its command.
 3. **Look for what is not explained.** The whole of a step less the parts you can name is your best lead: a job that says
    nothing for minutes, a check slower than the programs it runs.
 4. **Take the longest first, and ask what is done in that time.**
