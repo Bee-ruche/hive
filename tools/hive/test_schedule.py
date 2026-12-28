@@ -345,10 +345,16 @@ class Schedule:
         return said
 
 
+def keys_of(seed):
+    """The keys the hive draws, the seed's own from the first: a seed gives the same runs alone, after others or beside them."""
+    drawn = iter(range(10 ** 6))
+    return mock.patch.object(hive.secrets, "token_hex", side_effect=lambda size: hashlib.sha256(f"{seed}:{next(drawn)}".encode()).hexdigest()[:2 * size])
+
+
 def each_seed(test, seeds, run):
     """[run(seed)] for these seeds, each its own subtest: one after the other, or HIVE_TEST_JOBS at once, each in a process
     forked for it. What fails there fails its subtest with the same words; one that ends without an answer fails too."""
-    jobs, answers, going = int(os.environ.get("HIVE_TEST_JOBS") or 1), [], []
+    jobs, answers, going = max(1, int(os.environ.get("HIVE_TEST_JOBS") or 1)), [], []
     if jobs == 1:
         for seed in seeds:
             with test.subTest(seed=seed):
@@ -386,10 +392,7 @@ class TestSchedule(unittest.TestCase):
     def test_what_holds_over_many_runs(self):
         def one_schedule(seed):
             with tempfile.TemporaryDirectory() as root:
-                drawn = iter(range(10 ** 6))
-                keys = mock.patch.object(hive.secrets, "token_hex",
-                                         side_effect=lambda size: hashlib.sha256(f"{seed}:{next(drawn)}".encode()).hexdigest()[:2 * size])
-                with keys, mock.patch.dict(os.environ, th.GIT_ENV):
+                with keys_of(seed), mock.patch.dict(os.environ, th.GIT_ENV):
                     schedule = Schedule(self, seed, root)
                     for _ in range(12):
                         schedule.members_act()
@@ -490,7 +493,7 @@ class TestTargetedSchedules(unittest.TestCase):
                 self.assertNotRegex(str(error), "does not bear out|as its tasks write them|unreadable", "the plan just made was refused")
 
         def one_seed(seed):
-            with tempfile.TemporaryDirectory() as root:
+            with keys_of(seed), tempfile.TemporaryDirectory() as root:
                 kept, rng, s, hour = 0, random.Random(seed), Sim(root), 12
                 forks = [s.w.fork(f"m{i}", 300 + i) for i in range(3)]
                 tasks_file, ledger_file = s.w.tasks_file, s.w.state / "ledger.jsonl"
