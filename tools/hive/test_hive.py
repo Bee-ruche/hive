@@ -52568,6 +52568,179 @@ STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat
 
 
 @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
+class TestTheFacts(unittest.TestCase):
+    """tools/hive/facts.sh (docs/roles/overseer.md): a project's figures on one page, from what GitHub and the ledger dated.
+    GitHub is a stand-in that answers gh's questions from a file, as GitHub's API does (the runs by the instants asked for,
+    --jq handed to jq), and logs each. Every figure expected here is worked out by hand from the instants below."""
+
+    P = "Owner/toyBee"
+    OLD, NEW = "a" * 40, "b" * 40
+    UNTIL = "2026-12-20T12:00:00Z"
+    GH = r'''#!/usr/bin/env python3
+import base64, json, os, re, subprocess, sys
+fake = os.environ["FAKE"]
+state = json.load(open(os.path.join(fake, "github.json")))
+args = sys.argv[1:]
+with open(os.path.join(fake, "gh.log"), "a") as log:
+    log.write(json.dumps(args) + "\n")
+jq = args[args.index("--jq") + 1] if "--jq" in args else None
+path = next(word for word in args[1:] if word.startswith("rep"))
+
+def no(code):
+    sys.stderr.write(f"gh: an error (HTTP {code})\n")
+    sys.exit(1)
+
+def answer(data):
+    done = subprocess.run(["jq", "-r", jq], input=json.dumps(data), capture_output=True, text=True)
+    sys.stderr.write(done.stderr)
+    sys.stdout.write(done.stdout)
+    sys.exit(done.returncode)
+
+if any(part in path for part in state["fail"]):
+    no(502)
+bare, _, query = path.partition("?")
+repo = "repos/" + state["repo"]
+if bare == repo + "/git/trees/hive-state":
+    answer({"tree": [{"path": "feed.json", "sha": "d" * 40}] + ([{"path": "ledger.jsonl", "sha": "c" * 40}] if state["ledger"] is not None else [])})
+if bare == repo + "/git/blobs/" + "c" * 40:
+    answer({"content": base64.encodebytes("".join(line + "\n" for line in state["ledger"]).encode()).decode()})
+if bare == repo + "/actions/workflows/hive.yml/runs":
+    before = re.search(r"created=%3C([0-9TZ:-]+)$", query)
+    between = re.search(r"created=([0-9TZ:-]+)\.\.([0-9TZ:-]+)$", query)
+    answer({"workflow_runs": [run for run in reversed(state["runs"])
+                              if (run["created_at"] < before[1] if before else between[1] <= run["created_at"] <= between[2]) and not (before and run.get("far"))]})
+found = re.fullmatch(re.escape(repo) + r"/actions/runs/(\d+)/jobs", bare)
+if found:
+    answer({"jobs": state["jobs"][found[1]]})
+if re.fullmatch(r"repositories/900/activity", bare):
+    answer(state["pushes"])
+if re.fullmatch(re.escape(repo) + r"/actions/jobs/31/logs", bare):
+    if "--allow-escape-sequences" in args and state.get("old_gh"):
+        sys.stderr.write("unknown flag: --allow-escape-sequences\n")
+        sys.exit(1)
+    sys.stdout.write(state["log"])
+    sys.exit(0)
+no(404)
+'''
+
+    @staticmethod
+    def job(run, name, created, started, completed, *steps, conclusion="success", number=1):
+        day = "2026-12-20T"
+        return {"id": run * 10 + number, "run_id": run, "name": name, "conclusion": conclusion, "created_at": day + created, "started_at": day + started,
+                "completed_at": day + completed, "steps": [{"name": step, "conclusion": "success", "started_at": day + begun, "completed_at": day + ended}
+                                                           for step, begun, ended in steps]}
+
+    def run_of(self, number, created, updated, pin, event="workflow_dispatch", **more):
+        return {"id": number, "event": event, "status": "completed", "created_at": f"2026-12-20T{created}Z", "updated_at": f"2026-12-20T{updated}Z",
+                "display_title": "PLANTED", "repository": {"full_name": self.P}, "head_repository": {"full_name": self.P},
+                "referenced_workflows": [{"path": "Someone/hive/.github/workflows/next.yml@x", "sha": "e" * 40},
+                                         {"path": "Someone/hive/.github/workflows/run.yml@x", "sha": pin}], **more}
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="facts-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin/gh").write_text(self.GH)
+        os.chmod(self.tmp / "bin/gh", 0o755)
+        day = "2026-12-20T"
+        deal = {"type": "deal", "repo_id": 900, "member": "PLANTED", "member_id": 7}
+        verdict = {"type": "verdict", "repo_id": 900, "member": "PLANTED", "member_id": 7, "model": "PLANTED", "report": {"runs": 4}}
+        ledger = [{**deal, "task": "toy-0001", "at": day + "10:00:00Z"},
+                  {**verdict, "task": "toy-0001", "deal": day + "10:00:00Z", "at": day + "10:30:00Z", "result": "accepted"},
+                  {**deal, "task": "toy-0002", "at": day + "11:10:00Z"},
+                  {**verdict, "task": "toy-0002", "deal": day + "11:10:00Z", "at": day + "11:40:00Z", "result": "refused", "reason": "goal_not_met"},
+                  {**deal, "task": "toy-0003", "at": day + "13:00:00Z"}]
+        judging = "Judge the plan's candidates"
+        self.state = {
+            "repo": self.P, "fail": [], "ledger": [json.dumps(line) for line in ledger],
+            "pushes": [{"timestamp": day + at, "ref": "refs/heads/" + ref} for at, ref in (
+                ("09:58:00Z", "hive/ready"), ("10:20:00Z", "hive/submit/toy-0001"), ("11:00:00Z", "hive/ready"), ("11:35:00Z", "hive/submit/toy-0002"),
+                ("11:36:00Z", "PLANTED"), ("12:30:00Z", "hive/ready"))],
+            # (1: a verdict's run, too old for the page of the last runs; 3: the other verdict's; 6: a fork's own run, never the project's)
+            "runs": [self.run_of(1, "10:28:00", "10:31:00", self.OLD, far=True), self.run_of(3, "11:38:00", "11:41:00", self.NEW),
+                     self.run_of(4, "11:45:00", "11:46:00", self.NEW, "schedule"), self.run_of(5, "11:55:00", "11:56:00", self.NEW),
+                     self.run_of(6, "11:57:00", "11:58:00", self.OLD, "pull_request", head_repository={"full_name": "mallory/toyBee"}),
+                     self.run_of(7, "12:20:00", "12:21:00", self.NEW)],
+            "jobs": {"1": [self.job(1, "hive / judge", "10:28:10Z", "10:28:12Z", "10:29:52Z", (judging, "10:28:20Z", "10:29:50Z"))],
+                     "3": [self.job(3, "hive / judge", "11:38:10Z", "11:38:14Z", "11:39:54Z", (judging, "11:38:20Z", "11:39:40Z")),
+                           self.job(3, "hive / page", "11:40:00Z", "11:40:00Z", "11:40:50Z", conclusion="skipped", number=2)],
+                     "4": [self.job(4, "hive / judge", "11:45:10Z", "11:45:12Z", "11:45:22Z")],
+                     "5": [self.job(5, "hive / judge", "11:55:10Z", "11:55:12Z", "11:55:22Z"), self.job(5, "odd|n\u00e9`ame", "11:55:10Z", "11:55:11Z", "11:55:18Z", number=2)]},
+            "log": f"{day}11:38:20.0000000Z PLANTED begins\n{day}11:38:21.1000000Z \x1b[36;1mecho PLANTED\n{day}11:38:25.0000000Z PLANTED\n"
+                   f"{day}11:39:30.0000000Z PLANTED\n{day}11:39:35.0000000Z PLANTED\n"}
+
+    def facts(self, *argv, **state):
+        (self.tmp / "github.json").write_text(json.dumps({**self.state, **state}))
+        (self.tmp / "gh.log").write_text("")
+        env = {"PATH": f"{self.tmp / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "TMPDIR": str(self.tmp)}
+        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/facts.sh"), *argv], env=env, capture_output=True, text=True, timeout=180,
+                             stdin=subprocess.DEVNULL)
+        self.assertEqual([path.name for path in self.tmp.glob("tmp.*")], [], "nothing left behind")
+        return ran.returncode, ran.stdout, ran.stderr
+
+    def has(self, out, *lines):
+        for line in lines:
+            self.assertIn(line, out.splitlines())
+
+    def test_the_path_of_a_task_the_runs_and_the_ledger_as_dated(self):
+        code, out, err = self.facts(self.P, "--until", self.UNTIL)
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, f"# {self.P}: the facts as of {self.UNTIL}",
+                 "The last verdict is 20.0 min old, the last line of the ledger 20.0 min. The hive at the commit its latest run ran: `bbbbbbb`.",
+                 "| an ask's push to its deal (the wait for a run, then its plan) | 2 | 2.0 min | 2.0 min | 10.0 min |",
+                 "| **a verdict to the same member's next deal, whole** | 1 | 40.0 min | 40.0 min | 40.0 min |",
+                 "| a deal to its hand-in (the session's start, the work, the member's own check) | 2 | 20.0 min | 20.0 min | 25.0 min |",
+                 "| a hand-in to its verdict (the wait for a run, then plan, record, judge, apply) | 2 | 5.0 min | 5.0 min | 10.0 min |",
+                 "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
+                 "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | 20.0 min | 10.0 min |",
+                 "| 2026-12-20T11:40:00Z | toy-0002 | refused: goal_not_met | 40.0 min | 25.0 min | 5.0 min |",
+                 "Among the last 3, those with the hive at `bbbbbbb`: started by schedule 1, workflow_dispatch 2; from the start of one to the next, "
+                 "median 7.0 min, nine in ten under 7.0 min.",
+                 "### The last runs in which a verdict was written: 2",
+                 "They ran the hive at `aaaaaaa` 1, `bbbbbbb` 1: another commit than its latest run (`bbbbbbb`), so a step may have changed since.",
+                 "| **the whole run** | 2 | 3.0 min | 3.0 min | 3.0 min |", "| **judge** | 2 | 100 s | 100 s | 100 s |",
+                 "| step judge: Judge the plan's candidates | 2 | 80 s | 80 s | 90 s |",
+                 "### Runs without a verdict: 2", "| **the whole run** | 2 | 60 s | 60 s | 60 s |", "| **judge** | 2 | 10 s | 10 s | 10 s |",
+                 "| **odd/n'ame** | 1 | 7 s | 7 s | 7 s |", "| judge | 4 | 2 s | 2 s | 4 s |",
+                 "| 65 s | judge: Judge the plan's candidates |",
+                 "## 3. Its ledger: 4 lines, 2026-12-20T10:00:00Z to 2026-12-20T11:40:00Z",
+                 "- Lines: deal 2, verdict 2. Members dealt a task: 1.", "- Verdicts: accepted 1, refused (goal_not_met) 1.")
+        self.assertRegex(out, r"(?m)^\| a verdict to the same member's next ask \(.*\) \| 1 \| 30\.0 min \| 30\.0 min \| 30\.0 min \|$")
+        self.assertNotIn("PLANTED", out, "no word a member wrote, and no line of a log")
+        self.assertNotIn("Not read", out)
+        self.assertNotIn("**page**", out, "a job left out is not one that ran")
+        for args in map(json.loads, (self.tmp / "gh.log").read_text().splitlines()):
+            self.assertTrue(args[:3] == ["api", "--method", "GET"] or args[-1].endswith("/logs"), args)
+            self.assertFalse({"-X", "-f", "-F", "--field", "--raw-field", "--input"} & set(args), "reads alone")
+
+    def test_what_github_does_not_answer_is_named_and_never_counted_as_nothing(self):
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, fail=["/activity", "/runs/4/jobs", "/logs"])
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("\n**Not read, GitHub having given no answer** (what rests on it above is missing, not zero):\n", out)
+        self.has(out, "- the pushes to a member's fork", "- the jobs of a run", "- the last judging job's log (GitHub keeps one 90 days)",
+                 "| an ask's push to its deal (the wait for a run, then its plan) | 0 | - | - | - |", "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
+                 "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | - | - |", "| - | nowhere, or no log read |")
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, old_gh=True)
+        self.has(out, "| 65 s | judge: Judge the plan's candidates |")
+        self.assertNotIn("Not read", out, "a gh with no such option is asked again without it")
+
+    def test_it_stops_with_a_reason_where_there_is_nothing_to_read(self):
+        usage = "facts.sh: facts.sh <owner/name> [--until <instant>]\n"
+        for argv, state, said in (((), {}, usage), (("toyBee",), {}, usage), ((self.P, "--since", self.UNTIL), {}, usage), ((self.P, "--until"), {}, usage),
+                                  ((self.P, "--until", "yesterday"), {}, "facts.sh: --until: an instant in UTC, as 2026-12-28T20:30:00Z\n"),
+                                  ((self.P,), {"ledger": None}, f"facts.sh: {self.P} has no ledger on its branch hive-state: no run has worked there yet\n"),
+                                  ((self.P,), {"fail": ["/git/trees/"]}, f"facts.sh: the branch hive-state of {self.P} could not be read (is gh signed in? gh auth status; "
+                                                                         "has a run worked there?)\n"),
+                                  ((self.P,), {"fail": ["/git/blobs/"]}, f"facts.sh: the ledger of {self.P} could not be read\n"),
+                                  ((self.P, "--until", "2026-12-01T00:00:00Z"), {}, f"facts.sh: the ledger of {self.P} holds no line before 2026-12-01T00:00:00Z\n"),
+                                  ((self.P,), {"runs": []}, f"facts.sh: {self.P}'s hive.yml has no run before "),
+                                  ((self.P,), {"fail": ["/hive.yml/runs"]}, f"facts.sh: the runs of {self.P}'s hive.yml could not be read\n")):
+            with self.subTest(argv=argv, state=sorted(state)):
+                code, out, err = self.facts(*argv, **state)
+                self.assertEqual((code, out), (2, ""))
+                self.assertTrue(err.startswith(said), err)
+
+
 class TestTheMergeScript(unittest.TestCase):
     """tools/hive/merge.sh (docs/architect.md, "Merging what your AI prepares"): the person's merge of their project's pull
     requests with one yes typed at their terminal, each at the head it showed, in the order given, plainly, and the next
@@ -53515,7 +53688,7 @@ class TestTheShards(unittest.TestCase):
         classes = [sorted(name for job in jobs for name in job) for jobs in held.values()]
         self.assertEqual(classes[0], classes[1], "the same classes on the two systems")
         self.assertEqual(classes[0], sorted(set(classes[0])), "each once")
-        self.assertEqual(len(classes[0]), 15, "a class more or less is written here too")
+        self.assertEqual(len(classes[0]), 16, "a class more or less is written here too")
         self.assertLessEqual(set(classes[0]), set(test_classes()))
 
     def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):

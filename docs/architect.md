@@ -625,6 +625,15 @@ itself and tells you the rest.
   judged by the current judge, a refusal at no cost to their members
   ([common-judge.md](common-judge.md), "Changing the judge while deals run").
 - Measure again once the project has moved far.
+- Have the project looked over as a whole, after its first ten verdicts or so and then when something seems slow: a fresh
+  session of your assistant reads its figures, its scripts and its settings, and proposes three changes at the most, with
+  what each should bring and what it could cost ([roles/overseer.md](roles/overseer.md)). It changes nothing: you decide,
+  and have your own AI do what you keep. Start it in a folder that holds no clone of your project, with this line:
+
+  > Look over <owner/project> for what would make it go better: take https://github.com/Bee-ruche/hive afresh into
+  > ~/.hive/architect and follow its docs/roles/overseer.md. The clone is at <path>.
+
+  Its figures alone, on one page, are yours to read too: `bash ~/.hive/architect/tools/hive/facts.sh <owner/project>`.
 - Take a newer hive by changing the lines that name its commit together (the caller's two `uses:` lines, a third where
   it has the page's job, the judge check's `ref:`, and the watchdog's `COMMIT:` line, its file first compared with
   `examples/project/.github/workflows/watchdog.yml` at the new commit and made that example again where it changed:

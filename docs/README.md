@@ -61,6 +61,7 @@ is told.
 | [trusted.md](trusted.md) | A volunteer's assistant, with local.md, for the project's owner or a member it trusts |
 | [roles/reviewer.md](roles/reviewer.md) | The controller's reviewer, which reads an acceptance before publication |
 | [roles/pin-reader.md](roles/pin-reader.md) | The controller's pin reader, which reads a new pin |
+| [roles/overseer.md](roles/overseer.md) | The overseer, a session the architect starts now and then: it reads the whole project and proposes what would make it go better |
 | [bee-worker](../.claude/skills/bee-worker/SKILL.md) | The worker's guide, which enter.md and local.md send the assistant to |
 | [bee-architect](../.claude/skills/bee-architect/SKILL.md) | The guide an architect's own AI follows to put a project in the hive |
 | [bee-cutter](../.claude/skills/bee-cutter/SKILL.md) | The guide of the AI that cuts a project's tasks |
