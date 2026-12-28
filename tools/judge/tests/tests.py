@@ -385,7 +385,11 @@ def tip_bugs(tip, manifest):
 
 def only_the_case_is_new(tip, candidate, path, called="case file"):
     """Refusal unless the candidate's tree is the tip's plus one plain file at `path`, which the tip does not hold (and
-    the folders that lead to it, where the tip holds none): a case is a new file, or nothing."""
+    the folders that lead to it, where the tip holds none): a case is a new file, or nothing. A tip made a repository
+    (the hive makes one of the base's tree for a project whose file names judge.history, never of a candidate's) could be
+    equalled by no candidate: that is the project's fault, never a refusal."""
+    if os.path.lexists(os.path.join(tip, ".git")) and not os.path.lexists(os.path.join(candidate, ".git")):
+        raise TipFault("the tip's tree is a repository (the project's file names a history): a project of this kind names none")
     if os.path.lexists(os.path.join(tip, path)):
         raise Refusal(f"the tip already holds {path}: a candidate's {called[:-5]} is a new file")
     ours = reference.snapshot(tip)

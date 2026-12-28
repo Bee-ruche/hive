@@ -401,7 +401,7 @@ under ([common-judge.md](common-judge.md), "Changing the judge while deals run")
 - **Default:** `[]`, sixteen full commit ids at most. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
 - **When to change it:** When the judge reads a commit of the project's past (a corpus as it stood) and that commit must be in the base's repository.
-- **What changing it risks:** A commit listed that the repository no longer holds stops the judging; each listed commit is fetched for every judgement.
+- **What changing it risks:** A commit listed that the repository no longer holds stops the judging; each listed commit is fetched for every judgement. A `reference`, `relay` or `tests` project names none: its judge judges nothing then, and says so.
 - **Where it is explained:** [common-judge.md](common-judge.md), "A project's plugin" ("Declared history"); [reference-judge.md](reference-judge.md), "One judgement".
 
 ## The cutter

@@ -189,6 +189,17 @@ class TestTheTree(unittest.TestCase):
                 with self.assertRaises(Refusal):
                     tests.only_the_case_is_new(str(self.tip), str(self.candidate), "cases/new.case")
 
+    def test_a_tip_made_a_repository_is_the_projects_fault_and_never_a_refusal(self):
+        """judge.history makes a repository of the base's tree alone (hive.py, with_history): every candidate would differ
+        from it, and be refused for what it did not do. Two checkouts judged by hand each hold theirs, and are compared."""
+        (self.candidate / "cases/new.case").write_bytes(case("5", "5\n"))
+        (self.tip / ".git").mkdir()
+        with self.assertRaises(tests.TipFault) as raised:
+            tests.only_the_case_is_new(str(self.tip), str(self.candidate), "cases/new.case")
+        self.assertIn("names a history", str(raised.exception))
+        (self.candidate / ".git").mkdir()
+        tests.only_the_case_is_new(str(self.tip), str(self.candidate), "cases/new.case")
+
     def test_a_case_the_tip_holds_already_is_refused(self):
         with self.assertRaises(Refusal):
             tests.only_the_case_is_new(str(self.tip), str(self.candidate), "cases/add.case")
