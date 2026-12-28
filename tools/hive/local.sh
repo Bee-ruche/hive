@@ -2659,10 +2659,12 @@ LINKS_MOST=2000       # how many links of the clone, and of the tip's, are held 
 
 tool_said() {  # the tool's lines, from the standard input, as the launcher passes them on: a command of the worker's that a
   # keyword line names (ASK, THEN) in the spelling the bee runs it here, local.sh hive <command> (the tool, hive.py, is
-  # run by the launcher alone), and hive.py needs as local.sh needs; admit, which the launcher does not run, as it is.
+  # run by the launcher alone), and hive.py needs as local.sh needs; admit, which the launcher does not run, as it is. The
+  # message goes through a file, as the card says: typed in the line, a quote or a $ of it is the shell's to read.
   # Data, between two === lines, begins with « | », and is passed on as it is.
   LC_ALL=C sed -E -e '/^(ASK|THEN): /s/hive\.py (setup|next|start|ready|submit|release|duty)([^A-Za-z0-9_-]|$)/local.sh hive \1\2/g' \
-    -e '/^(ASK|THEN): /s/hive\.py needs([^A-Za-z0-9_-]|$)/local.sh needs\1/g'
+    -e '/^(ASK|THEN): /s/hive\.py needs([^A-Za-z0-9_-]|$)/local.sh needs\1/g' \
+    -e '/^THEN: /s/ --message "<one line: what you changed>"/ --message-file hive-message.txt/g'
 }
 stash_said() {  # <the tool's lines>: after start's SET-ASIDE, what it means and what to do, in one line
   grep -q '^SET-ASIDE [1-9][0-9]* ' "$1" || return 0
