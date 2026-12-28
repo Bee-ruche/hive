@@ -638,9 +638,9 @@ It prints, in the doctor's form:
   say. The run judges on another machine.
 
 **Fake candidates** (`--fakes`). After the tip, fake candidates are judged for each task not closed, ten tasks at most
-(the first ten by id, as the plan line says); a task done counts, for `measure` reads no ledger, and a fake on it tries
-the judge as well as any. Each is made from a copy of the tip's tree, and nothing is written to the
-clone:
+(the first ten by id, as the plan line says; `--fakes-from <id>` begins at another); a task done counts, for `measure`
+reads no ledger, and a fake on it tries the judge as well as any. Each is made from a copy of the tip's tree, and
+nothing is written to the clone:
 - the task's first file emptied;
 - that file with one integer changed: the first written alone in the code of its longest function, never in a
   comment or a string. This one is made only for a UTF-8 file in a language the outline reads. Where it would be
@@ -648,11 +648,11 @@ clone:
   for what it ran (a change that no longer builds shows nothing): three judgements at most.
 
 A fake that several tasks share (the same change of the same file, the tasks' files and options the same) is judged
-once, and held to each task's goal. After an hour of them no other task's fakes are begun, and a `NOTE` names the tasks
-left (a relay judge may take minutes for each). A path that meets a link in the tip's tree is not written. No fake is
-judged when the judge failed on the tip. The fakes stand for a careless candidate (an empty file, a change that does
-nothing right); they do not stand for a gain earned on cases the task is not about, which only a goal on the task's own
-cases refuses ([practices.md](practices.md), P27).
+once, and held to each task's goal. After an hour of them no other task's fakes are begun (a relay judge may take
+minutes for each): a `NOTE` names the tasks left, and the `--fakes-from` that goes on with them. A path that meets a
+link in the tip's tree is not written. No fake is judged when the judge failed on the tip. The fakes stand for a
+careless candidate (an empty file, a change that does nothing right); they do not stand for a gain earned on cases the
+task is not about, which only a goal on the task's own cases refuses ([practices.md](practices.md), P27).
 
 The verdicts:
 - `OK fake-<task>-<empty|mutant>`: refused, as the run decides: by the judge, then by the project's requirements,

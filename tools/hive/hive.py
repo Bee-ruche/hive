@@ -17639,8 +17639,8 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
 
     for done, task in enumerate(tasks):
         if done and fakes_clock() - begun > FAKE_SECONDS:
-            out.say("NOTE", "fakes", f"{done} task(s) trialled in {FAKE_SECONDS // 60} minutes, the time given to fakes: {len(tasks) - done} other(s) "
-                                     f"not trialled that way, {task['id']} to {tasks[-1]['id']}")
+            out.say("NOTE", "fakes", f"{done} task(s) trialled, and more than {FAKE_SECONDS // 60} minutes gone: {len(tasks) - done} other(s) not trialled "
+                                     f"that way, {task['id']} to {tasks[-1]['id']} (measure --fakes --fakes-from {task['id']} goes on with them)")
             break
         fakes, notes = fake_candidates(repo, tip, task)
         for note in notes:
@@ -17874,6 +17874,19 @@ def measure_bounds(out, kind, module, manifest, settings, runs, factor, steps=No
     return lines
 
 
+def open_tasks_from(args, tasks):
+    """The tasks not closed, by id, from the one --fakes-from names where it is given."""
+    open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
+    if args.fakes_from is None:
+        return open_tasks
+    if not args.fakes:
+        raise HiveError("--fakes-from: with --fakes alone")
+    ids = [task["id"] for task in open_tasks]
+    if args.fakes_from not in ids:
+        raise HiveError("--fakes-from: no task not closed has this id" + (f" ({ids[0]} to {ids[-1]})" if ids else ": every task is closed"))
+    return open_tasks[ids.index(args.fakes_from):]
+
+
 def cmd_measure(args):
     """The project's tip judged by its own kind of judge, as the run judges it, --times times, on this machine with
     Docker; then the figures, their spread, the phases against their bounds and the judgements' duration (OK, NOTE,
@@ -17899,6 +17912,7 @@ def cmd_measure(args):
     if published is None:
         raise HiveError("--repo: the clone does not name the branch its origin publishes (refs/remotes/origin/HEAD)")
     config, tasks = settings_on(repo, branches[published], published, repository)
+    open_tasks_from(args, tasks)  # (said before anything is judged)
     tip = branches.get(config["branch"])
     if tip is None:
         raise HiveError(f"--repo: no branch {config['branch']} in the clone, the branch the hive writes, whose tip is judged")
@@ -17961,13 +17975,14 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
     question = {"question": True} if kind in ("relay", "reference") else {}
     as_a_candidate = {"question": True} if kind in TIP_BY_ITS_COMMIT else {}
     tree, history, chosen = tree_of(repo, tip), settings.get("history") or (), measure_tasks(kind, manifest, config, tasks)
-    open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
-    faked = open_tasks[:FAKE_TASKS] if getattr(args, "fakes", False) else []
+    open_tasks = open_tasks_from(args, tasks)
+    faked = open_tasks[:FAKE_TASKS] if args.fakes else []
     out.say("OK", "plan", f"{len(chosen) * args.times} judgement(s): {args.times} for each of {len(chosen)} task(s), each at most "
                           f"{settings.get('timeout_seconds', 3600)} s"
             + (f"; then up to {(1 + FAKE_MUTANTS) * len(faked)} of fake candidates, for the tasks not closed {faked[0]['id']} to {faked[-1]['id']}"
                " (a task done included: no ledger is read)"
-               + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id)" if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
+               + (f" (the first {FAKE_TASKS} of {len(open_tasks)} by id; --fakes-from {open_tasks[FAKE_TASKS]['id']}, another time, goes on with the next)"
+                  if len(open_tasks) > FAKE_TASKS else "") if faked else ""))
 
     canary_steps = []  # (the proof judge's steps, timed by its report: the canary's here, the project's proofs below)
 
@@ -17997,7 +18012,7 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
                 "proof": "against itself (the kind's canary)",
                 "tests": "against itself (a tip's case answered otherwise than it says, for instance)",
                 "common": "against itself"}[kind] + f", after {seconds:.0f} s (a refusal stops sooner than a whole judgement){said}")
-    if getattr(args, "fakes", False):
+    if args.fakes:
         def ask_fake(task, path, content):
             heard = []
             answer = judge_fake(repo, judge, Path(tempfile.mkdtemp(prefix="fake-", dir=work / "trees")), tip, tree, task, path, content, history,
@@ -25085,6 +25100,8 @@ def main(argv=None):
                                                                     "on this machine, as it does in the run")
     p.add_argument("--fakes", action="store_true", help="also judge fake candidates for each task: its file emptied, and changed by one "
                                                         "integer; a WRONG names what would be accepted (docs/architect.md)")
+    p.add_argument("--fakes-from", metavar="ID", help=f"with --fakes: begin at this task, by id ({FAKE_TASKS} tasks at most each time, none begun past "
+                                                      f"{FAKE_SECONDS // 60} minutes)")
     p.add_argument("--proofs", help="for a proof project: a folder of proofs of the project's statements, <statement>.lean, each judged "
                                     "as a candidate, to time real proofs (the tip's own proofs are judged too, the stubs aside)")
     p.set_defaults(run=cmd_measure)

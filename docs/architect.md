@@ -920,7 +920,8 @@ your project has a file, it reads your default branch instead. Its `READ` line s
 
 **A trial with fake bees.** Once the first tasks are in your project, `hive.py measure ... --fakes` (`docs/hosting.md`,
 "Measuring a project") also judges fake candidates for each open task, the first ten by id where there are more
-(its `plan` line then says « the first 10 of N by id »): its first file emptied, and changed by one integer. A `WRONG`
+(its `plan` line then says « the first 10 of N by id »; past an hour no other task's are begun, and `--fakes-from <id>`
+goes on with the tasks left): its first file emptied, and changed by one integer. A `WRONG`
 line means a careless worker would be accepted: read the change, then mend the judge's cases or the task's goal first.
 A `NOTE` says what was not tried, or a change your judge would have accepted: read that one too, and add a case if it
 changes what the file does. Fakes catch a careless

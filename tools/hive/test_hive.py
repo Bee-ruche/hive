@@ -29110,7 +29110,34 @@ class TestTheMeasure(Base):
         lines = out.getvalue().splitlines()
         self.assertEqual([line.split(":")[0] for line in lines], ["OK fake-toy-0100-empty", "OK fake-toy-0100-mutant", "OK fake-toy-0101-empty",
                                                                  "OK fake-toy-0101-mutant", "NOTE fakes"])
-        self.assertEqual(lines[-1], "NOTE fakes: 2 task(s) trialled in 60 minutes, the time given to fakes: 2 other(s) not trialled that way, toy-0102 to toy-0103")
+        self.assertEqual(lines[-1], "NOTE fakes: 2 task(s) trialled, and more than 60 minutes gone: 2 other(s) not trialled that way, toy-0102 to toy-0103 "
+                                    "(measure --fakes --fakes-from toy-0102 goes on with them)")
+
+    def test_the_fakes_of_the_tasks_left_are_judged_from_the_one_named(self):
+        """Ten tasks at most, and none begun past the hour: --fakes-from begins at another, and one that is no task not
+        closed is said before anything is judged."""
+        def answers(text, task):
+            return self.TIP if task["id"] == "toy-measure" else {"code": 1}
+        with mock.patch.object(hive, "FAKE_TASKS", 1), mock.patch.object(TestTheMeasure, "SOURCE", self.SOURCE + "// 1\n"):  # (a commit of its own)
+            code, lines, _ = self.fakes_measure(answers)
+            self.assertTrue(any("(the first 1 of " in line and "by id; --fakes-from toy-0002, another time, goes on with the next)" in line for line in lines), lines)
+            self.assertEqual({line.split()[1][:13] for line in lines if " fake-" in line}, {"fake-toy-0001"})
+        code, lines, _ = self.fakes_measure(answers, "--fakes-from", "toy-0004")
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(min(line.split()[1][5:13] for line in lines if " fake-" in line), "toy-0004")
+        self.assertTrue(any(line.startswith("OK plan: ") and "for the tasks not closed toy-0004 to " in line for line in lines), lines)
+        code, lines, said = self.measure([self.TIP], "--fakes", "--fakes-from", "toy-9999")
+        self.assertEqual((code, lines), (2, []))
+        self.assertIn("--fakes-from: no task not closed has this id (toy-", said)
+        self.assertIn("--fakes-from: with --fakes alone", self.measure([self.TIP], "--fakes-from", "toy-0004")[2])
+
+    def test_each_line_of_a_measure_is_written_as_it_comes(self):
+        """Its output goes to a file in the rehearsal, which stops it at its bound: what it judged by then is read there."""
+        file = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        self.assertFalse(file.line_buffering)
+        with mock.patch("sys.stdout", file), mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
+            hive.main(["measure", "--project", "Bee-ruche/toy", "--repo", self.tmp.name, "--times", "0"])
+        self.assertTrue(file.line_buffering)
 
     def test_two_changes_of_the_same_integer_on_a_line_are_told_apart(self):
         with mock.patch.object(TestTheMeasure, "SOURCE", "int lib(int *a, int *b) {\n  return a[0] == b[0];\n}\n"):
@@ -51754,7 +51781,7 @@ sys.exit(0)
             code, out, err = self.rehearse("--plugin-runs-here")
             self.assertEqual(code, ends, (out, err))
             self.assertIn("OK judge/fake-toy-0001-empty: refused", out)
-            self.assertIn("CANNOT judge: measure did not end within four hours here: what it judged is above, the rest is not read here;", out)
+            self.assertIn("CANNOT judge: measure did not end within four hours here: the lines it had said by then count, the rest of the judge is not read here;", out)
             self.assertEqual("WRONG judge/fake-toy-0001-mutant" in out, bool(more))
         self.state("docker", {"endpoint": "tcp://10.0.0.5:2376"})
         (self.tmp / "docker.log").unlink()

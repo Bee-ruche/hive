@@ -387,7 +387,7 @@ else
   if [ "$judged" != "$pin" ]; then
     say NOTE "judge: judged here with the hive of $(shown "$here")${judged:+ at ${judged:0:12}}, where the launch's check judges with the hive at ${pin:0:12}: a judge changed between the two may answer otherwise"
   fi
-  echo "  (judging $branch's tip once, then fake candidates for each of the first ten open tasks, as the run judges them, the fakes within an hour or so: four hours at most in all, most often well under one)"
+  echo "  (judging $branch's tip once, then fake candidates for each of the first ten open tasks, as the run judges them; past an hour of these, no other task's are begun: four hours at most in all, most often well under one)"
   code=0
   bounded_run 14400 "$python" -I -B "$here/hive.py" measure --project "$project" --repo "$view" --times 1 --fakes ${plugin_here:+--plugin-runs-here} \
     > "$scratch/measure" 2> "$scratch/measure.err" < /dev/null || code=$?
@@ -405,7 +405,7 @@ else
       esac
     done < "$scratch/measure"
     if [ "$code" -eq 124 ]; then
-      say CANNOT "judge: measure did not end within four hours here: what it judged is above, the rest is not read here; $not_here"
+      say CANNOT "judge: measure did not end within four hours here: the lines it had said by then count, the rest of the judge is not read here; $not_here"
     elif [ "$code" -eq 2 ]; then
       say WRONG "judge: measure could not judge the tip: $(last_lines "$scratch/measure.err")"
     elif [ "$code" -ne 0 ] && { [ "$code" -ne 1 ] || [ "$faults" -eq 0 ]; }; then
