@@ -1094,7 +1094,11 @@ it is.
   names, by the hive's code at that version's pin, which it fetches from `https://github.com/Bee-ruche/hive` into the
   job's `pins` folder when the pin is not the run's own (taken only where that commit is on the hive's main, before the
   run's own pin). The judging step reads that folder, without the network. Each kind's image is named by a digest of
-  what makes it: an older version that needs the current image makes nothing new.
+  what makes it: an older version that needs the current image makes nothing new. A run with nothing to judge (no
+  candidate, no acceptance to measure again, no question about the tip) makes no image: over 57 such runs of eight
+  projects, on 27 and 28 December 2026, it took 30 seconds of the 90 each of them worked, and the next run waits for
+  that end. A run GitHub's own schedule started, a few a day, makes it all the same: an image that can be made no more
+  is then seen before a candidate needs it.
 - **The state** is the branch `hive-state` as each job checks it out when it starts: `judge` and `apply` start after
   `record` and read what it wrote. A push of the state only adds to the branch; one that finds it moved takes what
   was saved there and pushes again, a bounded number of times, and stops where the same file was written by both

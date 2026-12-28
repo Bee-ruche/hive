@@ -9350,14 +9350,43 @@ def tip_inputs(repo, commit, config, tasks, registry, plan_):
     return tip_work("reading the backlog", (None, None), read)
 
 
+def nothing_to_judge(repo, state, registry, commit, config, tasks, made):
+    """Whether the judging step of this run will start no judge: its plan holds no candidate, no acceptance is to be measured
+    again (rebaselines_due) and no question to be asked about the tip (tip_questions), worked out as that step works them
+    out (judge_plan), from the same plan and the same state. False whenever it cannot be told: the image is then made."""
+    try:
+        now, plan_ = read_plan(made, config)
+        if plan_["queue"]:
+            return False
+        ledger = Ledger(state)
+        ledger.append(settle(ledger, now, landings(repo, plan_["tip"], ledger, now)), write=False)
+        if rebaselines_due(repo, ledger, plan_):
+            return False
+        if config["judge"]["kind"] not in TIP_KINDS or not quiet(plan_, ledger):
+            return True
+        backlog, identity = tip_inputs(repo, commit, config, tasks, registry, plan_)
+        if backlog is None:
+            return False  # (it could not be read here: the judging step reads it for itself)
+        return not backlog or not tip_questions(repo, config, tasks, backlog, ledger.done(), plan_["tip"], read_tip_answers(state), now, identity)
+    except Exception as error:  # noqa: BLE001 (whatever it is, the image is made, as for a run that judges)
+        log(f"whether this run has anything to judge could not be told ({type(error).__name__}): the judge's image is made")
+        return False
+
+
 def cmd_image(args):
     """The judging job's step with network, before any candidate's code is on the machine: makes the image of the
     kind of judge the project's settings name, at the commit the plan names, from the project's own tree (the clone's
-    work tree, at that very commit: judging_plan). A project that is paused, or a plan that says so, makes none."""
+    work tree, at that very commit: judging_plan). A project that is paused, or a plan that says so, makes none, nor does
+    a run with nothing to judge (nothing_to_judge), whose end the next run waits for; but one GitHub's schedule started
+    makes it: an image that can be made no more is then seen before a candidate needs it."""
     repository = repository_of(args)
     made, commit = judging_plan(args)
     config, tasks = settings_at(args.repo, commit, repository)
     if paused(config) or made.get("paused"):
+        return
+    if args.state and os.environ.get("GITHUB_EVENT_NAME") != "schedule" \
+            and nothing_to_judge(args.repo, args.state, args.registry, commit, config, tasks, made):
+        log("nothing to judge in this run: the judge's image is not made")
         return
     made_it = subprocess.run(judge_image(args.registry, config["judge"]["kind"], args.repo, judge_options(config, tasks)), stdin=subprocess.DEVNULL)
     if made_it.returncode != 0:

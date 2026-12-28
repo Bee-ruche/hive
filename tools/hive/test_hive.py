@@ -540,13 +540,23 @@ class World:
 
     def judge(self, judge=judge_by_content):
         """Step 3, in its own clone: returns (verdicts, the judging step's own view of the outcomes). What the step
-        says of its own run (was its machine down) is kept in self.notes."""
+        says of its own run (was its machine down) is kept in self.notes. In every run a test makes so, a judge that was
+        asked anything had its image made by the step before (nothing_to_judge); a question about the tip, which this step
+        is given no backlog for, is held by TestTheTipAsACandidate (commands)."""
         sh("git", "fetch", "--quiet", "origin", cwd=self.bench)
         config, tasks, ledger = self.load()
         hive.read_bundle(self.bench, self.made, self.bundle)
-        self.notes = {}
-        verdicts, outcomes, self.started = hive.judge_plan(self.bench, self.made, config, tasks, ledger, judge, self.work, notes=self.notes,
-                                                            older=lambda version, read: judge, repository=self.repository)
+        self.notes, asked = {}, []
+        idle = not self.made.get("queue") and hive.nothing_to_judge(self.bench, self.state, self.registry, self.made["settings"], config, tasks, self.made)
+
+        def judging(*given, **named):
+            asked.append(given[-1])
+            return judge(*given, **named)
+        judging.takes_recorded = getattr(judge, "takes_recorded", False)  # (what the hive reads of a judge before it calls it)
+        verdicts, outcomes, self.started = hive.judge_plan(self.bench, self.made, config, tasks, ledger, judging, self.work, notes=self.notes,
+                                                            older=lambda version, read: judging, repository=self.repository)
+        if idle and asked:
+            raise AssertionError(f"the image step would have made no image, and the judge was asked about {asked}")
         return json.loads(json.dumps(verdicts)), outcomes
 
     def sweep(self, judge=judge_by_content):
@@ -14540,6 +14550,42 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         self.assertRegex(said, r"\Ahive: git pull failed \(\d+\)")
         self.assertEqual(self.the_state(), written)
 
+    def test_a_run_with_nothing_to_judge_makes_no_image_but_when_githubs_schedule_started_it(self):
+        """The image took thirty seconds of the ninety a run without a candidate works, and the next run waits for its end.
+        It is made as before for a candidate, for an acceptance to measure again, where that cannot be told, for a step
+        given no state, and in the runs GitHub's schedule starts."""
+        made, real = [], subprocess.run
+
+        def run(command, **options):
+            if command[:1] == [sys.executable]:
+                made.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            return real(command, **options)
+
+        def images(job, digest, common=self.COMMON, event="workflow_dispatch"):
+            made.clear()
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": event}), mock.patch.object(hive.subprocess, "run", side_effect=run), \
+                    mock.patch.object(hive, "log") as said:
+                self.step(job, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest)
+            return len(made), [call.args[0] for call in said.call_args_list]
+        plan, judge = self.job("plan-of-nothing"), self.job("judge-of-nothing")
+        digest = self.plan_step(plan)
+        self.assertEqual(json.loads((plan / "plan.json").read_text())["queue"], [])
+        self.carry(plan, judge, candidates=False)
+        self.assertEqual(images(judge, digest), (0, ["nothing to judge in this run: the judge's image is not made"]))
+        self.assertEqual(images(judge, digest, event="schedule"), (1, []), "a few times a day: an image that can be made no more is seen")
+        self.assertEqual(images(judge, digest, common=self.COMMON[:6]), (1, []), "no state: it cannot be told")
+        with mock.patch.object(hive, "rebaselines_due", return_value=[{"commit": "a" * 40}]):
+            self.assertEqual(images(judge, digest)[0], 1, "an acceptance to measure again")
+        with mock.patch.object(hive, "rebaselines_due", side_effect=hive.HiveError("SECRET-WORDS")):
+            self.assertEqual(images(judge, digest), (1, ["whether this run has anything to judge could not be told (HiveError): the judge's image is made"]))
+        self.w.fork("bob", 102).submit("toy-0001", content=LIB + "/* FAST */\n")
+        plan, judge = self.job("plan-of-one"), self.job("judge-of-one")
+        digest = self.plan_step(plan)
+        self.assertEqual(len(json.loads((plan / "plan.json").read_text())["queue"]), 1)
+        self.carry(plan, judge)
+        self.assertEqual(images(judge, digest), (1, []), "a candidate")
+
     def test_the_judges_image_is_the_kind_the_settings_name_at_the_plans_commit(self):
         """The judging job makes its judge's image before any candidate's code is on its machine: the kind the
         project's settings name, read at the plan's commit, from the protocol's tree, on the project's own tree, which
@@ -21946,10 +21992,17 @@ class TestTheTipAsACandidate(Base):
         self.step(record, "record", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, world=self.v)
         (judge / "work").mkdir(), (judge / "judge-work").mkdir()
         sh("git", "checkout", "--quiet", "--detach", json.loads((plan / "plan.json").read_text())["settings"], cwd=judge / "project")
+        images, real, asked = [], subprocess.run, len(judge_of_leaves.asked)
+        with mock.patch.object(hive.subprocess, "run", side_effect=lambda command, **options: images.append(command) or subprocess.CompletedProcess(command, 0)
+                               if command[:1] == [sys.executable] else real(command, **options)):
+            self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, world=self.v)
+        self.imaged = len(images)
         with mock.patch.object(hive, "reference_judge", return_value=judge_of_leaves):
             judged, _ = self.step(judge, "judge", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
                                   "--bundle", "taken/candidates/candidates.bundle", "--workdir", "work", "--judge-workdir", "judge-work",
                                   "--out", "verdicts.json", world=self.v)
+        if len(judge_of_leaves.asked) > asked or json.loads((plan / "plan.json").read_text())["queue"]:
+            self.assertEqual(self.imaged, 1, "a judge that is asked anything has its image")
         (write / "taken/verdicts").mkdir()
         shutil.copy(judge / "verdicts.json", write / "taken/verdicts/verdicts.json")
         applied, _ = self.step(write, "apply", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest,
@@ -22647,6 +22700,9 @@ class TestTheTipAsACandidate(Base):
         self.assertEqual(handed["tip"], {"commit": plan["tip"], "answers": {"leaf-0002": "failing"}})
         self.assertEqual((self.entry()["tip"], self.entry()["answer"], self.entry()["runs"], self.entry()["run"]), (plan["tip"], "failing", 1, plan["key"]))
         self.assertEqual((self.entry()["tools"], self.entry()["settings"]), self.identity(), "what judged, as the registry the steps run holds it")
+        self.assertEqual(self.imaged, 1, "a question about the tip needs the judge's image")
+        judged, _, _ = self.commands()
+        self.assertEqual((judged, self.imaged), ("0 candidate(s), 0 judged, 0 accepted\n", 0), "answered, and not asked again so soon: no image")
 
 
 REGISTRY = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])  # the hive's own tree (a copy, in the tests' run)
