@@ -52989,8 +52989,7 @@ class TestTheShards(unittest.TestCase):
     def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):
         """tests.yml's job « already »: on main alone, and every job either saves the judges' images there, and never waits on
         it, or is left out where it says yes. A job with neither would be run twice; one that saves and is left out, never save."""
-        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow.split("\njobs:\n", 1)[1], re.M))
+        jobs = self.ci_jobs()
         self.assertIn("    if: github.event_name == 'push'\n", jobs.pop("already"))
         self.assertGreater(len(jobs), 9)
         left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
@@ -53004,19 +53003,32 @@ class TestTheShards(unittest.TestCase):
                 else:
                     self.assertRegex(job, r"^    needs: (?:already|\[already, (?:judges|proof)\]  # \(.*\))\n    " + re.escape(left_out))
 
+    @staticmethod
+    def ci_jobs():
+        """tests.yml's jobs, whatever their names: {name: its text}."""
+        parts = re.split(r"^  ([A-Za-z_][\w-]*):.*\n", (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8").split("\njobs:\n", 1)[1], flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
     def test_no_more_than_ten_long_jobs_run_at_once(self):
         """GitHub runs twenty jobs of the organization at once, whose projects' own judgements wait behind these (tests.yml says
-        what was measured): the jobs that begin at once, each part of a matrix one, are ten, and two of some seconds."""
-        workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*|  #.*)?\n)+)", workflow.split("\njobs:\n", 1)[1], re.M))
-        at_once = {}
-        for name, job in jobs.items():
-            needs = re.search(r"^    needs: \[?([a-z, -]+?)\]?(?:  #.*)?$", job, re.M)
-            if name == "already" or needs and set(needs[1].split(", ")) - {"already"}:
-                continue  # (it begins once another has ended)
-            shards = re.search(r"^        shard: \[(.*)\]", job, re.M)
-            at_once[name] = len(shards[1].split(",")) if shards else job.count("          - os: ") or 1
-        self.assertEqual(at_once, {"hive-shards": 2, "machines": 5, "judge-tests": 1, "judges": 1, "relay": 1, "bound-folders": 1, "archives-written": 1})
+        what was measured). Every job is written here, with what it waits for and the parts of its matrix: one more, or one
+        that waits for something else, is counted again before it is taken."""
+        alone = {"judges": 1, "judge-tests": 1, "relay": 1}
+        after_already = {"hive-shards": 2, "machines": 5, "bound-folders": 1, "archives-written": 1}  # (the last two take some seconds)
+        behind = {"launcher": "[already, judges]", "proof": "relay", "hive": "[already, proof]", "archives-taken": "archives-written"}
+        self.assertEqual(sum(alone.values()) + sum(after_already.values()) - 2, 10)
+        self.assertEqual(len(set(behind.values())), len(behind), "one behind another, never two behind one")
+        found = {}
+        for name, job in self.ci_jobs().items():
+            needs = re.search(r"^    needs: *(.*?)(?: +#.*)?$", job, re.M)
+            parts = 1
+            if "matrix" in job:  # (the two kinds of matrix there are: another is counted here first)
+                shards, systems = re.search(r"^      matrix:\n        shard: \[([0-9, ]+)\]\n    [a-z]", job, re.M), job.count("          - os: ")
+                self.assertTrue(shards or "      matrix:\n        include:\n" in job and systems, name)
+                parts = len(shards[1].split(",")) if shards else systems
+            found[name] = (needs and needs[1], parts)
+        self.assertEqual(found, {"already": (None, 1), **{name: (None, parts) for name, parts in alone.items()},
+                                 **{name: ("already", parts) for name, parts in after_already.items()}, **{name: (needs, 1) for name, needs in behind.items()}})
 
     def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
         """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a
