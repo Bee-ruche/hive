@@ -8759,7 +8759,9 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
-    rf"ASK: you hold no task\. If this worker runs at least every [0-9]+ hours, ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
+    rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|you asked for none in this session yet), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
+    rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; signals [a-z_=. 0-9-]+)?",
+    rf"ENDED [a-z0-9-]+ (ran out|given back \([a-z_]+\)) at {INSTANT}(, at the account's cost)?(; signals [a-z_=. 0-9-]+)?",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
     r"WAIT: the hive has not published a feed for this project yet",
@@ -8932,6 +8934,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
 UNMEASURED = ("DELAY unmeasured: no deal of the last 30 days in the project's ledger dates the push of an ask its member made owing no "
               "wait (a run of the hive before this rule wrote none)")  # (what status says last, and next --within, of a ledger that measures no wait yet)
 ASK = "ASK: you hold no task. If this worker runs at least every 2 hours, ask for one: hive.py ready --project Bee-ruche/toy --login Alice\n"
+ASK_ONCE = ASK.replace("this worker runs at least every 2 hours", "you asked for none in this session yet")  # (next --within)
 # What a command stops on when the clone's origin is not the fork the tool derives from the login and the project's repository.
 OTHER_FORK = ("this clone's origin is not https://github.com/{who}/toy, the fork this worker reads and pushes to (your login, and the project's "
               "own repository name): nothing was pushed. If the user's prompt gives your fork another name, give it: --fork <name>; take no name "
@@ -10779,6 +10782,16 @@ class TestVolunteerSide(Volunteer):
         lines = status("Alice")  # (a login's case is GitHub's own matter)
         self.assertEqual(lines[1], "NO-DEAL: this account holds no task of the project now")
         self.assertRegex(lines[2], rf"\AVERDICT toy-0001 accepted at \S+, candidate {candidate}, model claude-fable-5-2\Z")
+        # The worker that waited for it reads it from next itself, before ASK, while it is within its bound: the bee of
+        # 28 December 2026 was shown an invitation to ask again, and no verdict. Without --within, nothing of it.
+        looks = ("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice")
+        at = hive.parse_iso(re.search(r" at (\S+),", lines[2]).group(1))
+        for minutes, first in ((0, lines[2]), (90, lines[2]), (91, ASK_ONCE.rstrip("\n"))):
+            with mock.patch.object(hive, "now", lambda late=minutes: at + hive.dt.timedelta(minutes=late)):
+                code, said = self.run_cli(*looks, "--within", "90")
+            self.assertEqual((code, self.spoken(said)[0]), (0, first), f"{minutes} minutes after: {said}{self.err}")
+            self.assertEqual([line for line in said.splitlines() if line.startswith(("ASK", "WAIT"))], [ASK_ONCE.rstrip("\n")], said)
+        self.assertEqual(self.run_cli(*looks), (0, ASK))
         bob = self.w.fork("bob", 102)
         bob.submit("toy-0002", path="src/b.c", content="int b;\n", model="some-other-model", deal=self.w.deal(bob, "toy-0002"))
         self.w.run()
@@ -20209,9 +20222,11 @@ class TestTheWorkersGuide(unittest.TestCase):
         worker = source[source.index("# Volunteer side: setup, next, start, ready, submit"):source.index("def main(argv=None):")]
         calls = re.findall(r"\bprint\((.{3,30})", worker)
         self.assertGreater(len(calls), 20)
+        # (« line », in status and in next: a line of ending_lines, whose own keywords are held here)
+        self.assertEqual((calls.count("line)"), re.findall(r'\byield at, f"([A-Z-]+) ', source)), (2, ["VERDICT", "ENDED"]))
         for call in calls:
             found = re.match(r'f?"([A-Z|=][A-Z=|-]*)', call)
-            self.assertTrue(call.startswith("paused_now)") or (found and found.group(1) in keywords | LAUNCHER_LINES),
+            self.assertTrue(call in ("paused_now)", "line)") or (found and found.group(1) in keywords | LAUNCHER_LINES),
                             f"a line the worker commands print begins with a keyword of the list: {call}")
         for keyword in LAUNCHER_LINES:  # (the lines only the local bee's launcher reads: the tool's documentation says them, not the guide's list)
             self.assertIn(f"« {keyword} ", document[document.index("The local bee's side"):])
@@ -37695,7 +37710,7 @@ class TestTheEstimateLine(Volunteer):
                                                  "when GitHub's schedule or a person starts one, which nobody can foresee",
                                                  f"FREE: {hive.room_line(room)}", "PLACES unbounded: the project sets no bound on its active members",
                                                  UNMEASURED])
-        self.assertEqual((code, self.spoken(said)[:2]), (0, [ASK.rstrip("\n"), f"ESTIMATE unknown: {every} task(s) of tier 3 or below look free, but no "
+        self.assertEqual((code, self.spoken(said)[:2]), (0, [ASK_ONCE.rstrip("\n"), f"ESTIMATE unknown: {every} task(s) of tier 3 or below look free, but no "
                                                         "job of the project's caller asks for its next run after each run: its runs come when "
                                                         "GitHub's schedule or a person starts one, which nobody can foresee"]), self.err)
         example = (REGISTRY / "examples/project/.github/workflows/hive.yml").read_text(encoding="utf-8")
@@ -37892,7 +37907,7 @@ class TestTheWaitForetold(Volunteer):
         self.assertEqual((code, [line.split(":")[0] for line in self.spoken(said)]), (0, ["WAIT until 2027-01-30T00", "ELSEWHERE"]), said)
         self.assertTrue(said.startswith("WAIT until 2027-01-30T00:00:00Z: this account is younger than the 90 days the project asks "), said)
         code, said = self.run_cli(*young, "2016-05-04T10:00:00Z")
-        self.assertEqual((code, self.spoken(said)[0]), (0, ASK.rstrip("\n")), "old enough: the ask as always")
+        self.assertEqual((code, self.spoken(said)[0]), (0, ASK_ONCE.rstrip("\n")), "old enough: the ask as always")
         code, said = self.run_cli(*young[:-3], "--created", "2026-11-01T00:00:00Z")
         self.assertEqual((code, said), (0, "WAIT until 2027-01-30T00:00:00Z: this account is younger than the 90 days the project asks "
                                            "(members.min_account_age_days): the hive reads none of its forks before then\n"), "without --within: no other project")

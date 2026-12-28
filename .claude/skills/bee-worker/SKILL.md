@@ -179,7 +179,8 @@ NO-DEAL: <sentence>             status: the account holds no task now, and, if i
 VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; signals <code[=value]> …]
                                 status: a verdict on a candidate of the account's, newest first: accepted, or refused
                                 with the reason's code in brackets; the model the hive recorded (« undeclared »); the
-                                signals the hive kept on it
+                                signals the hive kept on it. next --within, no deal held and no ask waiting: the
+                                account's latest ending (this line or ENDED), if it fell within that bound
 ENDED <id> <how> at <instant>[, at the account's cost][; signals <code[=value]> …]
                                 status: a deal of the account's given back (the release's code) or run out, and at the
                                 account's cost where the hive charged it (said of nothing: at no cost, or not recorded)
@@ -1106,7 +1107,7 @@ or checks its address. Everything above holds, with these changes, and no others
    otherwise stop, and do not wait on it.
 3. **One task.** After `PUSHED`, do not ask for a next task: the paragraph after `PUSHED` above, and `submit`'s
    `THEN` line where it says to ask, are for a worker that runs again. Once `next` no longer says that your candidate is pushed and not
-   answered, look for its verdict (below), and stop there, whatever `next` says to do next (`ASK` included).
+   answered, its verdict is the `VERDICT` line it prints first (without one, look for it: below); stop there, whatever `next` says to do next (`ASK` included).
 4. **The bound.** The hive must run between your ask and the deal, and again between your candidate and its verdict.
    Where each run asks for the next (`docs/hosting.md`, "The next run, asked for by the run"), runs come at the
    project's pace, which the `ESTIMATE` line gives, or two or three minutes after a push where the project's hive looks for

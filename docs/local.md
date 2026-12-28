@@ -201,7 +201,7 @@ the first that does not end well.
     again, and stop (after `unlikely`, their later word may ask). Otherwise (`unknown`: no time can be given) ask, once:
     `local.sh hive ready --project <PROJECT> --login <LOGIN>` (with `--tier 1` as for `go`). `ASKED`: wait. An `ASK`
     after your `ASKED` is no reason to ask again: wait on, as on your ask, whatever its `ESTIMATE`. An `ASK` after
-    your `PUSHED`: look for the verdict (section 8) and stop.
+    your `PUSHED`: stop; the `VERDICT` line above it is your verdict (section 8).
   - `TASK <id>`: section 5.
   - `WAIT: your ask of … is pushed and the hive has not answered it yet`: wait, **only if you made that ask in this
     session**. Otherwise (or `ASK-UNANSWERED`), it may be your owner's own, or a scheduled worker's of theirs: tell

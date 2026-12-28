@@ -156,7 +156,8 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; signals <code[=value]> …]
                                   status: a verdict on a candidate of the account's, newest first: accepted, or refused
                                   with the reason's code in brackets; the model the hive recorded (« undeclared »); the
-                                  signals the hive kept on it
+                                  signals the hive kept on it. next --within, no deal held and no ask waiting: the
+                                  account's latest ending (this line or ENDED), if it fell within that bound
   ENDED <id> <how> at <instant>[, at the account's cost][; signals <code[=value]> …]
                                   status: a deal of the account's given back (the release's code) or run out, and at the
                                   account's cost where the hive charged it (said of nothing: at no cost, or not recorded)
@@ -22756,6 +22757,27 @@ def member_numbers(events, login):
             and isinstance(event.get("member"), str) and event["member"].casefold() == login}
 
 
+def ending_lines(events, login):
+    """What the ledger says of the endings of this login's deals, newest first: (its instant, the line that says it), a
+    VERDICT line for each verdict on a candidate, an ENDED line for each deal given back or run out (status, and next
+    --within). Ids, instants, codes and numbers alone, each held to its form: a line that is not to it is passed over."""
+    numbers = member_numbers(events, login)
+    for event in reversed(events):
+        task, at = event.get("task"), event.get("at")
+        if type(event.get("member_id")) is not int or event["member_id"] not in numbers or not (isinstance(task, str) and TASK_ID.match(task) and instant(at)):
+            continue
+        signals = status_signals(event.get("signals"))
+        said = f"; signals {' '.join(signals)}" if signals else ""
+        if event.get("type") == "verdict" and event.get("result") in ("accepted", "refused") and is_sha(event.get("sha")):
+            reason = f" ({event['reason']})" if event["result"] == "refused" and isinstance(event.get("reason"), str) and event["reason"] in REASONS else ""
+            model = event["model"] if isinstance(event.get("model"), str) and MODEL.match(event["model"]) else "undeclared"
+            yield at, f"VERDICT {task} {event['result']}{reason} at {at}, candidate {event['sha']}, model {model}{said}"
+        elif event.get("type") == "expired":
+            how = f"given back ({event['released']})" if isinstance(event.get("released"), str) and event["released"] in RELEASES else "ran out"
+            # (« fault » true: the hive's side or the project's ended it, at no cost to the account; false: at its cost.)
+            yield at, f"ENDED {task} {how} at {at}{', at the account' + chr(39) + 's cost' if event.get('fault') is False else ''}{said}"
+
+
 def cmd_status(args):
     """Where an account stands on a project, read from the project's public state alone (a clone of its branch
     hive-state, --state): no clone, no token, nothing written, nothing pushed. For a bee waiting on its task, and for
@@ -22793,27 +22815,9 @@ def cmd_status(args):
         # (A ledger this tool does not read says nothing of the endings: never « no ending ».)
         print("NO-ENDING-READ: " + state_unread(found, "the state's ledger") + ": its verdicts and endings are not shown")
         return
-    numbers = member_numbers(events, args.login)
-    shown = 0
-    for event in reversed(events):
-        if shown >= STATUS_ENDINGS:
-            break
-        task, at = event.get("task"), event.get("at")
-        if type(event.get("member_id")) is not int or event["member_id"] not in numbers or not (isinstance(task, str) and TASK_ID.match(task) and instant(at)):
-            continue
-        signals = status_signals(event.get("signals"))
-        said = f"; signals {' '.join(signals)}" if signals else ""
-        if event.get("type") == "verdict" and event.get("result") in ("accepted", "refused") and is_sha(event.get("sha")):
-            reason = f" ({event['reason']})" if event["result"] == "refused" and isinstance(event.get("reason"), str) and event["reason"] in REASONS else ""
-            model = event["model"] if isinstance(event.get("model"), str) and MODEL.match(event["model"]) else "undeclared"
-            print(f"VERDICT {task} {event['result']}{reason} at {at}, candidate {event['sha']}, model {model}{said}")
-        elif event.get("type") == "expired":
-            how = f"given back ({event['released']})" if isinstance(event.get("released"), str) and event["released"] in RELEASES else "ran out"
-            # (« fault » true: the hive's side or the project's ended it, at no cost to the account; false: at its cost.)
-            print(f"ENDED {task} {how} at {at}{', at the account' + chr(39) + 's cost' if event.get('fault') is False else ''}{said}")
-        else:
-            continue
-        shown += 1
+    shown = [line for _, (_, line) in zip(range(STATUS_ENDINGS), ending_lines(events, args.login))]
+    for line in shown:
+        print(line)
     if not shown:
         print("NO-ENDING: no candidate of this account has a verdict yet, and none of its deals has ended")
     # Last, how long the project's asks waited for their deal, from its ledger (delays): the project's, not the account's.
@@ -23838,7 +23842,9 @@ def cmd_next(args):
                        list as open; too little left of the deal to start.
     Beside an ask that waits (WAIT or ASK-UNANSWERED), a FREE line: the tasks that look free in the feed, by tier,
     those held and those left (feed_room); numbers alone, asking nothing.
-    With --within <minutes> (the bound of a worker that waits with its user: the local bee's launcher gives it), an
+    With --within <minutes> (the bound of a worker that waits with its user: the local bee's launcher gives it), with no
+    deal and no ask waiting, the account's latest ending first if it fell within that bound (ending_lines: the verdict
+    the worker waited for, with no second command to learn it), and an
     ESTIMATE line after ASK: what an ask made now may bring within that bound, for a worker of --tier (estimate, weighed
     against how long the project's asks waited: measured_estimate); then NEXT-RUN, FREE, PLACES and DELAY (run_line,
     room_line, places_line, delay_line), and ELSEWHERE where nothing is to be had (estimate « nothing » or « unlikely »,
@@ -23903,6 +23909,11 @@ def cmd_next(args):
         covered = None if wait or young or level != "unknown" or untold else base_full(feed, args.login)
         asked = None if wait or young or covered is not None else waiting_ask(clone, fork, args.login, state)
         since = asked if asked is None or now() - asked < dt.timedelta(hours=ASK_PATIENCE_HOURS) else ask_patience_from(state, args.login, asked, config)
+        if within is not None and asked is None:
+            # (The newest alone. One older than the bound is not what this worker waited for.)
+            at, line = next(ending_lines(state_ledger(state)[1], args.login), (None, None))
+            if at and now() - parse_iso(at) <= dt.timedelta(minutes=within):
+                print(line)
         if wait:
             print(f"WAIT until {wait}: your last deal ended without an accepted candidate; the hive deals you nothing before then")
         elif young:
@@ -23921,8 +23932,9 @@ def cmd_next(args):
             print("CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; "
                   "tell the user, who asks again (hive.py ready) once a machine runs it")
         elif asked is None:
-            print(f"ASK: you hold no task. If this worker runs at least every {again} hours, ask for one: hive.py ready --project "
-                  f"{config['repo']} {said_again(args)}{said_needs(args)}")
+            # (A worker that waits with its user runs on no schedule, and asks once: also what it reads after its verdict.)
+            print(f"ASK: you hold no task. If {f'this worker runs at least every {again} hours' if within is None else 'you asked for none in this session yet'}, "
+                  f"ask for one: hive.py ready --project {config['repo']} {said_again(args)}{said_needs(args)}")
             if within is not None:
                 # What an ask made now may bring within the bound of a worker that waits with its user (estimate), weighed
                 # against how long the project's asks waited (measured_estimate): said before the ask, so that no wait
