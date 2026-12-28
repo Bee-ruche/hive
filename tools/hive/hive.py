@@ -17618,8 +17618,20 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
     miss that change, or the goal asks too little. NOTE when the judge failed on it or none could be made: that task is
     not trialled that way. A mutant may change nothing a judge can see: when one would be accepted, the task's next is
     judged, and WRONG is said once none of them is refused by what the judge ran (`seen`); where one is, those before it
-    are a NOTE, to be read: the judge runs that function, and may still miss them. True when a fake is WRONG."""
-    wrong = False
+    are a NOTE, to be read: the judge runs that function, and may still miss them. A fake two tasks share (the same file,
+    the same change, and all a judge is given of a task the same: its files and options) is judged once, its figures held
+    to each one's goal; a judgement that failed is made again. True when a fake is WRONG."""
+    wrong, answers = False, {}
+
+    def ask_once(task, path, content):
+        same = (path, content, json.dumps([task.get("files"), task.get("options")], sort_keys=True))
+        if same not in answers:
+            answer = ask_fake(task, path, content)
+            if not (isinstance(answer, dict) and answer.get("code") in (0, 1)):
+                return answer
+            answers[same] = answer
+        return answers[same]
+
     for task in tasks:
         fakes, notes = fake_candidates(repo, tip, task)
         for note in notes:
@@ -17627,7 +17639,7 @@ def fake_lines(out, ask_fake, repo, tip, tasks, require=()):
         for name in ("empty", "mutant"):
             check, passed, others, seen = f"fake-{task['id']}-{name}", [], [], False
             for path, content, what in [fake[1:] for fake in fakes if fake[0] == name]:
-                word, text, seen = fake_verdict(ask_fake, task, path, content, what, require)
+                word, text, seen = fake_verdict(ask_once, task, path, content, what, require)
                 if word == "WRONG":
                     passed.append(text)
                     continue

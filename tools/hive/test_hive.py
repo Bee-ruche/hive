@@ -29026,7 +29026,8 @@ class TestTheMeasure(Base):
         self.assertTrue(any(line.startswith("WRONG fake-toy-0004-mutant: it would be accepted (lib.c line 2: 40 written 41)")
                             and "read the change first" in line for line in fakes), fakes)
         self.assertEqual(code, 1, "a fake that would be accepted fails the command")
-        self.assertEqual([text for task, text, base in seen if task == "toy-0004" and text not in (b"", base)], [mutant])
+        self.assertEqual([text for task, text, base in seen if task == "toy-0001" and text not in (b"", base)], [mutant])
+        self.assertEqual([task for task, _, _ in seen if task == "toy-0004"], [], "the same fakes as toy-0001's: judged once")
         self.assertTrue(all(base == self.SOURCE.encode() for _, _, base in seen if base is not None), "the tip's own tree is never changed")
         self.assertTrue(any(line.startswith("OK plan: ") and "then up to" in line and "fake candidates, for the tasks not closed toy-" in line
                             and "(a task done included: no ledger is read)" in line for line in lines), "a task done is not closed: measure reads no ledger")
@@ -29062,14 +29063,37 @@ class TestTheMeasure(Base):
             end = f"// {at}\n"  # (a commit of its own each time; past the function, where no mutant is made)
             with self.subTest(at=at), mock.patch.object(TestTheMeasure, "SOURCE", self.THREE + end):
                 code, lines, seen = self.fakes_measure(lambda text, task: tip if task["id"] == "toy-measure" else
-                                                       {"code": 1} if task["id"] != "toy-0004" or not text else
+                                                       {"code": 1} if task["id"] not in ("toy-0001", "toy-0004") or not text else
                                                        answers.get(text.decode()[:-len(end)], better))
                 said = [line for line in lines if " fake-toy-0004-mutant: " in line]
                 self.assertEqual(len(said), len(words), said)
                 for line, (word, text) in zip(said, words):
                     self.assertTrue(line.startswith(f"{word} fake-toy-0004-mutant: ") and text in line, (line, word, text))
-                self.assertEqual([text.decode() for task, text, _ in seen if task == "toy-0004" and text], [change + end for change in judged])
+                asked = [text.decode() for task, text, _ in seen if task in ("toy-0001", "toy-0004") and text]
+                self.assertEqual(asked[:len(judged)], [change + end for change in judged])
+                self.assertEqual(asked[len(judged):], [last + end] if answers.get(last) is failed else [], "asked again for toy-0004 where the judge failed alone")
                 self.assertEqual(code, ends, lines)
+
+    def test_a_fake_two_tasks_share_is_judged_once_and_held_to_each_ones_goal(self):
+        """Tasks on one file and the same options make the same fakes (minizBee: ten tasks, three files; a judgement there
+        takes a minute or more): one judgement each, its figures held to each task's goal. Other options, another judgement."""
+        tasks = [{"id": f"toy-010{n}", "title": "x", "files": ["lib.c"], "tier": 2, **more} for n, more in enumerate((
+            {}, {"goal": PROVED_GAIN}, {"options": {"level": "1"}}))]
+        answers = {b"": {"code": 1}, self.SOURCE.replace("40", "41").encode(): {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 1}}}
+        seen, out = [], io.StringIO()
+
+        def ask(task, path, content):
+            seen.append((task["id"], content))
+            return answers[content]
+        self.w.upstream_commit("lib.c", self.SOURCE)
+        repo = str(self.clone())
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(hive.fake_lines(hive.Doctor(), ask, repo, sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip(), tasks))
+        self.assertEqual(seen, [(name, content) for name in ("toy-0100", "toy-0102") for content in answers])
+        said = {line.split(":")[0]: line for line in out.getvalue().splitlines()}
+        self.assertIn("WRONG fake-toy-0100-mutant", said)
+        self.assertIn("short of the task's goal", said["OK fake-toy-0101-mutant"])
+        self.assertIn("WRONG fake-toy-0102-mutant", said)
 
     def test_two_changes_of_the_same_integer_on_a_line_are_told_apart(self):
         with mock.patch.object(TestTheMeasure, "SOURCE", "int lib(int *a, int *b) {\n  return a[0] == b[0];\n}\n"):
