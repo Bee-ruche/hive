@@ -59,7 +59,8 @@ ask tree "the branch hive-state" "repos/$project/git/trees/hive-state" '[("'"$un
 IFS=$'\t' read -r now blob < "$scratch/tree"
 [[ "$blob" =~ ^[0-9a-f]{40}$ ]] || stop "$project has no ledger on its branch hive-state: no run has worked there yet"
 ask ledger "the ledger" "repos/$project/git/blobs/$blob" '.content | gsub("\n"; "") | @base64d | split("\n")[] | select(length > 0) | (try fromjson catch empty) | select(type == "object")
-  | select((.at | at) != "" and .at <= "'"$until_"'") | ["L", (.type | word), .at, (.at | at), .repo_id, (.task | name), (.result | word), (.reason | word), (.deal | at),
+  | select((.at | at) != "" and .at <= "'"$until_"'") | ["L", (.type | word), .at, (.at | at), .repo_id, (.task | name),
+    (if .type != "expired" then (.result | word) elif has("released") then "given_back" elif .fault == true then "ended_by_the_hive" else "run_out" end), (.reason | word), (.deal | at),
     (if .type == "verdict" then ((.at | at) - 2700 | todateiso8601) else "" end)] | row' || stop "the ledger of $project could not be read"
 [ -s "$scratch/ledger" ] || stop "the ledger of $project holds no line before $until_"
 # (one page of the runs, never more: --paginate would go through them all)
@@ -145,7 +146,8 @@ $1 == "L" && $2 == "verdict" && fork != "" && $9 != "" { handed = ""
   add("whole", $4 - $9); if (handed != "") { add("work", handed - $9); add("wait", $4 - handed) }
   shown[rows++] = "| " $3 " | " $6 " | " $7 ($8 == "" ? "" : ": " $8) " | " t(fork in verdict_of ? $9 - verdict_of[fork] : "") " | " t(handed == "" ? "" : handed - $9) " | " t(handed == "" ? "" : $4 - handed) " |"
   verdict_of[fork] = $4; fresh[fork] = 1; next }  # (fresh: the next deal is the first since that verdict)
-$1 == "L" && $2 == "expired" && $9 != "" { add("lost", $4 - $9); ran_out[$6]++ }
+# (an « expired » line ends a deal in one of three ways: its time ran out, its member gave it back, or the hive ended it at no fault of the member)
+$1 == "L" && $2 == "expired" && $9 != "" { add($7, $4 - $9); if ($7 == "run_out") ran_out[$6]++; if ($7 == "given_back") given_back[$6]++ }
 $1 == "L" { next }
 
 $1 == "R" || $1 == "O" { runs[many_runs++] = $2; created[$2] = $4; updated[$2] = $5; pin[$2] = $6 == "" ? "?" : $6; ended[$2] = $7; if ($1 == "R") { event[$2] = $3; used = pin[$2] } next }
@@ -183,7 +185,7 @@ END { if (!runs_read) read_runs()
   line("a verdict to the same member\047s next ask (the member, or a wait for a task to be there: the hive\047s runs have no part in it)", "to ask")
   line("an ask\047s push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in)", "asked"); line("**a verdict to the same member\047s next deal, whole**", "between")
   line("a deal to its hand-in (the session\047s start, the work, the member\047s own check)", "work"); line("a hand-in to its verdict (the wait for a run, then plan, record, judge, apply)", "wait")
-  line("**a deal to its verdict, whole**", "whole"); line("a deal left to run out, nothing handed in, whole", "lost")
+  line("**a deal to its verdict, whole**", "whole"); line("a deal left to run out, nothing handed in, whole", "run_out"); line("a deal its member gave back, whole", "given_back")
   print "\nThe last verdicts:\n\n| Verdict at | Task | Result | Before its deal, since the member\047s last verdict | Deal to hand-in | Hand-in to verdict |\n| --- | --- | --- | --- | --- | --- |"
   for (i = rows > verdicts_shown ? rows - verdicts_shown : 0; i < rows; i++) print shown[i]
   printf "\n## 2. Its runs\n\nAmong the last %d, those with the hive at `%s`: started by %s; from the start of one to the next, median %s, nine in ten under %s.\n", latest, used, told(events), t(part(.5, "apart")), t(part(.9, "apart"))
@@ -192,7 +194,7 @@ END { if (!runs_read) read_runs()
   print "\n### Waiting for a machine of GitHub\047s, by job\n"; header("Job"); by_name(queue, queues); for (i = 0; i < queues; i++) line(queue[i], "queue" queue[i])
   print "\n### Where the last judging job\047s log is silent for ten seconds or more\n\n| Silent for | The step it was in |\n| --- | --- |"
   for (i = 0; i < silences; i++) print silence[i]; if (!silences) print "| - | nowhere, or no log read |"
-  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n- Deals left to run out, by task: %s.\n", lines, first_line, last_line, told(types), members, told(results), told(ran_out)
+  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n- Deals left to run out, by task: %s.\n- Deals given back, by task: %s.\n- Deals the hive ended itself (a task closed, a pause, a fork it could not read): %d.\n", lines, first_line, last_line, told(types), members, told(results), told(ran_out), told(given_back), many["ended_by_the_hive"]
   print "\n## 4. What nothing here says\n\n- How a member\047s time goes between its deal and its hand-in: its work and its own check are not told apart. Time the check (the guide says how)."
   print "- What the judging does while its log is silent: `hive.py measure` times the phases it knows, and what they leave of the whole is worth finding."
   if (misses) { print "\n**Not read, GitHub having given no answer** (what rests on it above is missing, not zero):\n"; for (one in missed) printf "- %s%s\n", one, (missed[one] > 1 ? " (" missed[one] " times)" : "") } }

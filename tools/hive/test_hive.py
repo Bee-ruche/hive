@@ -52714,12 +52714,15 @@ no(404)
             self.assertFalse({"-X", "-f", "-F", "--field", "--raw-field", "--input"} & set(args), "reads alone")
 
     def test_each_thing_is_counted_once_and_where_it_belongs(self):
-        """A deal that ran out between two verdicts; the owner as their own bee, on the project's own branches; a run cancelled
+        """A deal that ran out between two verdicts, one given back, one the hive ended; the owner as their own bee, on the project's own branches; a run cancelled
         while it waited behind the one that wrote a verdict; a branch deleted; a silence that begins as a step ends."""
         day = "2026-12-20T"
         ledger = [json.loads(line) for line in self.state["ledger"]]
         ledger[2:2] = [{"type": "deal", "repo_id": 900, "member_id": 7, "task": "toy-0009", "at": day + "10:31:00Z"},
-                       {"type": "expired", "member_id": 7, "task": "toy-0009", "deal": day + "10:31:00Z", "at": day + "11:05:00Z", "fault": False}]
+                       {"type": "expired", "member_id": 7, "task": "toy-0009", "deal": day + "10:31:00Z", "at": day + "11:05:00Z", "fault": False},
+                       {"type": "expired", "member_id": 8, "task": "toy-0008", "deal": day + "10:00:00Z", "at": day + "11:06:00Z", "fault": False,
+                        "released": "out_of_reach", "release": "f" * 40},
+                       {"type": "expired", "member_id": 9, "task": "toy-0007", "deal": day + "10:00:00Z", "at": day + "11:07:00Z", "fault": True}]
         pushes = [*self.state["pushes"], {"timestamp": day + "11:09:00Z", "ref": "refs/heads/hive/ready", "activity_type": "branch_deletion"}]
         runs = [*self.state["runs"], self.run_of(8, "11:39:00", "11:42:00", self.NEW, "schedule", conclusion="cancelled")]
         runs.sort(key=lambda run: run["created_at"])
@@ -52729,6 +52732,8 @@ no(404)
         self.assertEqual((code, err), (0, ""), out)
         self.has(out, "| **a verdict to the same member's next deal, whole** | 1 | 60 s | 60 s | 60 s |",
                  "| a deal left to run out, nothing handed in, whole | 1 | 34.0 min | 34.0 min | 34.0 min |", "- Deals left to run out, by task: toy-0009 1.",
+                 "| a deal its member gave back, whole | 1 | 66.0 min | 66.0 min | 66.0 min |", "- Deals given back, by task: toy-0008 1.",
+                 "- Deals the hive ended itself (a task closed, a pause, a fork it could not read): 1.",
                  "| an ask's push to its deal (the wait for a run, then its plan; and a judging, where the ask was pushed with a hand-in) | 2 | 2.0 min | 10.0 min | 10.0 min |",
                  "### The last runs in which a verdict was written: 2", "### Runs without a verdict: 2", "| 65 s | judge: The judging |")
         ledger = [{**json.loads(line), "repo_id": 500} for line in self.state["ledger"]]

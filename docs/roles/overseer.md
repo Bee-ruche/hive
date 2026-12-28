@@ -34,9 +34,10 @@ what you need.
 
 1. **Lay out the path of one task, end to end, with a time beside each step**: the time between two tasks, the ask, the
    deal, the work, the check, the hand-in, the wait for a run, the judging, the landing, the publication.
-2. **Time what nobody timed.** Where the machine has Docker and the architect says yes, run the member's own check (the
-   setting `check`) on a task already accepted, in the project's own sandbox and nowhere else, as its `AGENTS.md` starts
-   it, and note when each line comes, by adding to that command:
+2. **Time what nobody timed.** Where this machine can run the project's own sandbox and the architect says yes, run the
+   member's own check (the setting `check`) on a task already accepted, through that sandbox and nowhere else: its
+   launcher `bee/sandbox/sans-docker.sh`, which needs Linux with user namespaces, or the `docker.sh` some projects keep
+   beside it, which needs Docker alone. Note when each line comes, by adding to that command:
 
    ```bash
    2>&1 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "$l"; done
