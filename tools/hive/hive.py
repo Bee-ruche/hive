@@ -8878,6 +8878,7 @@ def tests_judge(registry_root, workdir=None, timeout=3600):
     against itself is asked with --tip-itself (the library and its mutants built, the tip's cases played, and its bug files:
     the machine works and the tip's cases are sound). The kind answers no question about the tip as a candidate (it is not of
     TIP_KINDS: a case the tip does not hold is never one it passes): a new task's case rests on the architect's word.
+    `question` serves a fake of measure's alone, which stands on the tip's commit (TIP_BY_ITS_COMMIT).
     Run by judge_process: at its time the judge is told to stop, and unmounts its memory file systems on the way."""
     judge_py = Path(registry_root) / "tools/judge/tests/tests.py"
 
@@ -12512,6 +12513,10 @@ HOLDS = "docs/hosting.md, \"What a project holds\""
 # Each kind's module in the hive's tools/judge; a kind with a folder of its own names its module by its path there
 # (tests/tests: tools/judge/tests/tests.py), which judge_module loads by that path.
 JUDGE_MODULES = {"common": "judge", "reference": "reference", "relay": "relay", "proof": "proof", "tests": "tests/tests"}
+# The kinds whose judge, asked of the tip's own commit, judges the tip against itself and never reads the candidate's tree,
+# unless it is asked with `question` (their judge functions, above): a fake of measure's stands on that commit, so each of
+# these is asked so (TestTheMeasure holds every kind to its judge's command). The common judge always takes both trees.
+TIP_BY_ITS_COMMIT = ("reference", "relay", "proof", "tests")
 # What each kind's judge mounts for its containers (container.mount_point: as root, or through sudo -n), and so why measure
 # tries a mount before it starts (mount_trial); a kind whose judge mounts nothing is not named (TestTheMeasure reads the judges'
 # code for the calls).
@@ -17895,9 +17900,9 @@ def measure(args, config, tasks, tip, published, kind, settings, module, manifes
         materialize(repo, tree_of(repo, tip), work / "gate-tip")
         gate_lines(out, *statements_gate(args.registry, work / "gate-tip", work / "judge"))
     # (a proof tip holds stubs the judge refuses as a candidate: it is measured against itself, the kind's canary through every step;
-    # a fake is a candidate all the same, and the kinds that take `question` judge it as one, never as the tip itself)
+    # a fake is a candidate all the same: TIP_BY_ITS_COMMIT)
     question = {"question": True} if kind in ("relay", "reference") else {}
-    as_a_candidate = {"question": True} if kind in ("relay", "reference", "proof") else {}
+    as_a_candidate = {"question": True} if kind in TIP_BY_ITS_COMMIT else {}
     tree, history, chosen = tree_of(repo, tip), settings.get("history") or (), measure_tasks(kind, manifest, config, tasks)
     open_tasks = [task for _, task in sorted(tasks.items()) if not task.get("closed")]
     faked = open_tasks[:FAKE_TASKS] if getattr(args, "fakes", False) else []

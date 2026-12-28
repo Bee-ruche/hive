@@ -28665,7 +28665,7 @@ class TestTheMeasure(Base):
         TestTheDoctor.hives_clone, TestTheDoctor.published_file, TestTheDoctor.caller, TestTheDoctor.state_branch, TestTheDoctor.healthy,
         TestTheDoctor.tip_change, TestTheDoctor.clone)
     reference_project, manifest, relay_project = TestTheDoctor.reference_project, TestTheDoctor.manifest, TestTheDoctor.relay_project
-    proof_project = TestTheDoctor.proof_project
+    proof_project, tests_project = TestTheDoctor.proof_project, TestTheDoctor.tests_project
     RELAY = {"message_bytes": 1000, "program_bytes": 2000, "total_bytes": 3000, "tip_total_bytes": 3000, "gain_total_bytes": 0.0,
              "sure_total_bytes": 0, "decode_seconds": 1.2, "encode_memory_kb": 50000, "decode_memory_kb": 40000, "builds": 2, "runs": 7,
              "tip_retried": 0}
@@ -29209,6 +29209,35 @@ class TestTheMeasure(Base):
                          [(["Proofs/add_comm.lean"], {}, True), (["Proofs/add_comm.lean"], {"question": True}, True)])
         self.assertTrue(any(line.startswith("OK fake-toy-0001-empty: refused, as it must be") for line in lines), lines)
         self.assertIn("CANNOT steps: the proof judge's reports said the time of no step", lines, "the stand-in judge writes no report")
+
+    def test_a_tests_tip_is_measured_against_itself_and_its_fakes_as_candidates(self):
+        """A tests project's tip is no candidate (it adds no case): measure judges it against itself. A fake is one: the
+        first rehearsal of such a project beside a real Docker (28 December 2026) asked the tip itself in its place, which
+        passes, and said of an empty case that it would be accepted."""
+        self.tests_project()
+        code, lines, err = self.measure([{"code": 0, "report": {"cases": 3}}, {"code": 1, "report": {}}], "--times", "1", "--fakes")
+        self.assertEqual((code, err), (0, ""), lines)
+        self.assertEqual([(asked["task"]["files"], asked["named"]) for asked in self.asked],
+                         [(["cases/toy-measure.case"], {}), (["cases/overflow.case"], {"question": True})])
+        self.assertTrue(any(line.startswith("OK fake-toy-0001-empty: refused, as it must be") for line in lines), lines)
+
+    def test_each_kind_of_judge_reads_the_fakes_tree_and_never_the_tip_in_its_place(self):
+        """A fake stands on the tip's commit (judge_fake), and the judge functions of four kinds take that commit for the
+        tip itself. Each kind's own function, asked as measure asks it of a fake, gives its judge the candidate's tree."""
+        self.assertEqual(sorted(hive.JUDGES), sorted(hive.JUDGE_MODULES))
+        for kind in sorted(hive.JUDGES):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as folder:
+                base, candidate, commands = Path(folder) / "base", Path(folder) / "candidate", []
+                for tree in (base, candidate):
+                    tree.mkdir()
+                judge = hive.judge_of(REGISTRY, {**JUDGE, "kind": kind, "timeout_seconds": 900}, None)
+                named = {"question": True} if kind in hive.TIP_BY_ITS_COMMIT else {}
+                with mock.patch.object(hive, "judge_process", side_effect=lambda command, timeout: commands.append(command)):
+                    self.assertEqual(judge(base, candidate, {"id": "toy-0001", "files": ["cases/a.case"], "options": {"unit": "upper"}},
+                                           "T" * 40, "T" * 40, **named)["code"], 2, "the judge stopped at its time")
+                (command,) = commands
+                self.assertIn(str(candidate), command)
+                self.assertNotIn("--tip-itself", command)
 
     PROOF_GATE_OK = (0, {"code": 0, "gate": [{"statement": "add_comm", "word": "OK", "what": "no hypothesis: no witness needed"},
                                              {"statement": "double", "word": "OK", "what": "its hypotheses are shown satisfiable by its witness"},
