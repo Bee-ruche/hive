@@ -130,24 +130,32 @@ function by_median(list, n, kind,   i, k, v) { by_name(list, n)
   for (i = 1; i < n; i++) { v = list[i]; for (k = i; k > 0 && part(.5, kind list[k - 1]) + 0 < part(.5, kind v) + 0; k--) list[k] = list[k - 1]; list[k] = v } }
 function told(count_of,   one, n, i, list, said) { n = 0; for (one in count_of) list[n++] = one; by_name(list, n)
   for (i = 0; i < n; i++) said = said (i ? ", " : "") list[i] " " count_of[list[i]]; return n ? said : "none" }
+function ended_as(task, how) { if (!((task, how) in ends)) hows[task] = hows[task] (hows[task] == "" ? "" : "|") how; ends[task, how]++ }
+function dealt_often(   one, n, i, k, most, list, how, parts_, text, said) { n = 0; for (one in deals_of) if (deals_of[one] >= 3) list[n++] = one; by_name(list, n)
+  for (k = 0; k < n && k < 10; k++) { most = -1; for (i = 0; i < n; i++) if (list[i] != "" && (most < 0 || deals_of[list[i]] > deals_of[list[most]])) most = i
+    one = list[most]; list[most] = ""; text = ""; parts_ = split(hows[one], how, "|"); for (i = 1; i <= parts_; i++) text = text (i > 1 ? ", " : "") how[i] " " ends[one, how[i]]
+    said = said (k ? "; " : "") one " " deals_of[one] (text == "" ? "" : ": " text) }
+  return n ? said : "none" }
 
 $1 == "P" && $4 == "ready" { ask_at[$2, asks[$2]++] = $3; next }
 $1 == "P" { sub(/^submit\//, "", $4); hand_at[$2, $4, hands[$2, $4]++] = $3; next }
 
 $1 == "L" { lines++; types[$2]++; if (lines == 1) first_line = $3; last_line = $3; last_line_at = $4; fork = $5 }
+$1 == "L" && $2 == "deal" { deals_of[$6]++ }
 $1 == "L" && $2 == "deal" && fork != "" { if (!(fork in dealt)) members++; dealt[fork] = 1; asked = ""
   for (i = 0; i < asks[fork]; i++) if (ask_at[fork, i] <= $4) asked = ask_at[fork, i]
   if (asked != "" && asked > last_deal[fork] + 0) add("asked", $4 - asked); last_deal[fork] = $4
   if (fork in fresh) { delete fresh[fork]; add("between", $4 - verdict_of[fork]); if (asked != "" && asked >= verdict_of[fork]) add("to ask", asked - verdict_of[fork]) }
   next }
-$1 == "L" && $2 == "verdict" { verdict_at[verdicts++] = $4; results[$7 ($8 == "" ? "" : " (" $8 ")")]++; last_verdict_at = $4 }
+$1 == "L" && $2 == "verdict" { verdict_at[verdicts++] = $4; results[$7 ($8 == "" ? "" : " (" $8 ")")]++; ended_as($6, $7 ($8 == "" ? "" : " (" $8 ")")); last_verdict_at = $4 }
 $1 == "L" && $2 == "verdict" && fork != "" && $9 != "" { handed = ""
   for (i = 0; i < hands[fork, $6]; i++) if (hand_at[fork, $6, i] >= $9 && hand_at[fork, $6, i] <= $4) handed = hand_at[fork, $6, i]
   add("whole", $4 - $9); if (handed != "") { add("work", handed - $9); add("wait", $4 - handed) }
   shown[rows++] = "| " $3 " | " $6 " | " $7 ($8 == "" ? "" : ": " $8) " | " t(fork in verdict_of ? $9 - verdict_of[fork] : "") " | " t(handed == "" ? "" : handed - $9) " | " t(handed == "" ? "" : $4 - handed) " |"
   verdict_of[fork] = $4; fresh[fork] = 1; next }  # (fresh: the next deal is the first since that verdict)
 # (an « expired » line ends a deal in one of three ways: its time ran out, its member gave it back, or the hive ended it at no fault of the member)
-$1 == "L" && $2 == "expired" && $9 != "" { add($7, $4 - $9); if ($7 == "run_out") ran_out[$6]++; if ($7 == "given_back") given_back[$6]++ }
+$1 == "L" && $2 == "expired" && $9 != "" { add($7, $4 - $9); if ($7 == "run_out") ran_out[$6]++; if ($7 == "given_back") given_back[$6]++
+  ended_as($6, $7 == "run_out" ? "run out" : $7 == "given_back" ? "given back" : "ended by the hive") }
 $1 == "L" { next }
 
 $1 == "R" || $1 == "O" { runs[many_runs++] = $2; created[$2] = $4; updated[$2] = $5; pin[$2] = $6 == "" ? "?" : $6; ended[$2] = $7; if ($1 == "R") { event[$2] = $3; used = pin[$2] } next }
@@ -194,7 +202,7 @@ END { if (!runs_read) read_runs()
   print "\n### Waiting for a machine of GitHub\047s, by job\n"; header("Job"); by_name(queue, queues); for (i = 0; i < queues; i++) line(queue[i], "queue" queue[i])
   print "\n### Where the last judging job\047s log is silent for ten seconds or more\n\n| Silent for | The step it was in |\n| --- | --- |"
   for (i = 0; i < silences; i++) print silence[i]; if (!silences) print "| - | nowhere, or no log read |"
-  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n- Deals left to run out, by task: %s.\n- Deals given back, by task: %s.\n- Deals the hive ended itself (a task closed, a pause, a fork it could not read): %d.\n", lines, first_line, last_line, told(types), members, told(results), told(ran_out), told(given_back), many["ended_by_the_hive"]
+  printf "\n## 3. Its ledger: %d lines, %s to %s\n\n- Lines: %s. Members dealt a task: %d.\n- Verdicts: %s.\n- Tasks dealt three times or more, with what came of them (ten at most): %s.\n- Deals left to run out, by task: %s.\n- Deals given back, by task: %s.\n- Deals the hive ended itself (a task closed, a pause, a fork it could not read): %d.\n", lines, first_line, last_line, told(types), members, told(results), dealt_often(), told(ran_out), told(given_back), many["ended_by_the_hive"]
   print "\n## 4. What nothing here says\n\n- How a member\047s time goes between its deal and its hand-in: its work and its own check are not told apart. Time the check (the guide says how)."
   print "- What the judging does while its log is silent: `hive.py measure` times the phases it knows, and what they leave of the whole is worth finding."
   if (misses) { print "\n**Not read, GitHub having given no answer** (what rests on it above is missing, not zero):\n"; for (one in missed) printf "- %s%s\n", one, (missed[one] > 1 ? " (" missed[one] " times)" : "") } }

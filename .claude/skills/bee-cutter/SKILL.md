@@ -341,7 +341,10 @@ writes its `goal`, whatever the published lines do.
 - **Probes** (`"kind": "probe"`, docs/cutter.md, "Probes"): for an idea whose worth is unknown and cheap to try,
   cut a probe instead of betting a threshold. Its title and context name the one thing to try, in your words; its
   goal is a goal on a figure, written as any other (floors included). A correct candidate short of the goal is its
-  answer: the judge's figures, recorded, at no cost to the member.
+  answer: the judge's figures, recorded, at no cost to the member. One that reaches the goal's figure and lacks only its
+  proof (`not_proven`) is no answer: the probe stays open, for the same member too. Promise no more than that in its
+  context, and when it happens again and again, read the figures: a goal reached each time with a proof that never comes
+  may count the wrong thing. Close the probe then, and say so to the architect.
   **A threshold you would have to guess makes the task a probe.** A `work` task's bound comes from a measure of
   that very change: a figure the charter gives for it, or one the tally holds on the goal's own figure for the task's
   own files (an accepted task's report, a probe's answer). Likeness alone (« the same change gained 1.4 % in the

@@ -52747,6 +52747,21 @@ no(404)
                  "| 2026-12-20T10:30:00Z | toy-0001 | accepted | - | 20.0 min | 10.0 min |")
         self.assertIn("repositories/500/activity?per_page=100&actor=Owner", (self.tmp / "gh.log").read_text(), "its owner's pushes alone")
 
+    def test_the_tasks_dealt_most_and_how_each_deal_ended(self):
+        """The one most dealt first; a task dealt twice is not listed."""
+        day, ledger = "2026-12-20T", []
+        for minute, (task, reason) in enumerate([("toy-0005", "not_proven"), ("toy-0004", "goal_not_met"), ("toy-0005", None), ("toy-0004", "accepted"), ("toy-0005", "not_proven"),
+                                                 ("toy-0006", None), ("toy-0005", "requirement_not_met"), ("toy-0006", None), ("toy-0004", None)]):
+            deal = {"repo_id": 900, "member_id": 7, "task": task}
+            ledger.append({"type": "deal", **deal, "at": f"{day}10:{minute}0:00Z" if minute < 6 else f"{day}11:{minute - 6}0:00Z"})
+            ended = {**deal, "deal": ledger[-1]["at"], "at": ledger[-1]["at"].replace("0:00Z", "5:00Z")}
+            ledger.append({**ended, "type": "expired", "fault": False} if reason is None else {**ended, "type": "verdict", "result": "accepted"} if reason == "accepted"
+                          else {**ended, "type": "verdict", "result": "refused", "reason": reason})
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, ledger=[json.dumps(line) for line in ledger])
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, "- Tasks dealt three times or more, with what came of them (ten at most): toy-0005 4: refused (not_proven) 2, run out 1, refused (requirement_not_met) 1; "
+                      "toy-0004 3: refused (goal_not_met) 1, accepted 1, run out 1.", "- Deals left to run out, by task: toy-0004 1, toy-0005 1, toy-0006 2.")
+
     def test_what_github_does_not_answer_is_named_and_never_counted_as_nothing(self):
         code, out, err = self.facts(self.P, "--until", self.UNTIL, fail=["/activity", "/runs/4/jobs", "/logs"])
         self.assertEqual((code, err), (0, ""), out)
