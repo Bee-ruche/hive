@@ -6457,11 +6457,13 @@ def only_slower(task, report, settings, waived=()):
     measured (never an exact figure whose value_ the project keeps: it would come out the same), and the task's goal is met, its
     proof included. [] otherwise: a candidate short of anything else is refused on its first judgement, as in a project
     that names none. `settings`: the judge settings its verdict is held to; `waived`: as requirement_met takes it."""
-    named = settings.get("recheck") or ()
-    short = [c for c in settings["require"] if not requirement_met(c, report, waived)] if named else []
+    named = settings.get("recheck")
+    if not named:
+        return []  # (nothing more is read of the report here: such a project is served as before this rule)
+    short = [c for c in settings["require"] if not requirement_met(c, report, waived)]
     measured = all(c["name"] in named and not c.get("and") and number(report.get(c["name"]))
                    and f"value_{c['name'][len(WORSE):]}" not in report for c in short)
-    return [c["name"] for c in short] if measured and goal_met(task, report) else []
+    return [c["name"] for c in short] if short and measured and goal_met(task, report) else []
 
 
 def established_since(events):

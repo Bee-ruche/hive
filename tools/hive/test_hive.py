@@ -37319,7 +37319,9 @@ class TestAMeasureThatRefusesAlone(Base):
         paired = [*self.SETTINGS["require"], {"name": "worse_speed", "max": 0, "and": [{"name": "suspects", "max": 0}]}]
         self.assertEqual(hive.only_slower(self.TASK, {**self.FINE, "worse_speed": 1}, {**self.SETTINGS, "require": paired}), [], "a condition that asks more besides")
         without = {key: value for key, value in self.SETTINGS.items() if key != "recheck"}
-        self.assertEqual(hive.only_slower(self.TASK, self.SLOW, without), [], "a file that has no such key")
+        with mock.patch.object(hive, "requirement_met", side_effect=AssertionError), mock.patch.object(hive, "goal_met", side_effect=AssertionError):
+            self.assertEqual(hive.only_slower(self.TASK, self.SLOW, without), [], "a file that has no such key: nothing is read of the report")
+            self.assertEqual(hive.only_slower(self.TASK, self.SLOW, {**self.SETTINGS, "recheck": []}), [])
         self.assertEqual(hive.only_slower(self.TASK, self.SLOW, self.SETTINGS), ["worse_speed"])
 
     def test_a_ruling_that_waives_the_figure_asks_for_no_second_judgement(self):
