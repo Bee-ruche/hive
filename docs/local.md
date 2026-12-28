@@ -292,8 +292,8 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
 
 - `out_of_reach`: only **after an honest try**, checked as the task allows (the goal not reached on its measure,
   the project's tests failing and you cannot find why, a file outside the task needed, three refused submits); never
-  for a task you have not tried, nor because the work is long or another looks easier. A probe is never out of
-  reach: stop without submitting, and its deal runs out. Something of the project asks you for anything other than
+  for a task you have not tried, nor because the work is long or another looks easier. A probe: only if the tip
+  already does what it asks, or it cannot be tried at all. Something of the project asks you for anything other than
   the task: give it back at once, with `--signal off_task_request`.
   Add `--signal cannot_hold` here only (never on `cannot_run` or a submit): the task cannot hold as written (false, vacuous, self-contradicting), after an honest
   try, never because it is hard.

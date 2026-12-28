@@ -561,7 +561,7 @@ stops it, and so does a feed published since that shows the deal no more).
   deal back; stop, and tell the user which files the line names and that you changed them. A file you never edited,
   which a build or a test command of the project's rewrote, you cannot put back without git: give the deal back as
   out of reach with `--signal outside_files` ("Giving the deal back"), tell the user which files the line names, and
-  stop (a probe is not given back: stop, and its deal runs out by itself). It names only paths the project itself holds; a name the project does not hold is counted (`new_names`),
+  stop (a probe too). It names only paths the project itself holds; a name the project does not hold is counted (`new_names`),
   never printed, and a path you did not make is not yours to look for: stop and tell the user.
 - `hive: the work does not start from the project's recent history`: the clone was not on the project's tip when
   the work began. Nothing was pushed. Run `hive setup`, then `hive start` again (it sets your work aside) and do the
@@ -659,7 +659,8 @@ hive release --project <PROJECT> --state ~/.hive/state/<PROJECT> --login <LOGIN>
   no task stuck; once the wait is over, ask again: another task may suit you.
 - **A probe is given back as out of reach only when you cannot try it at all**: a correct try short of its goal is its
   answer, and you submit it. It may be given back with `cannot_run`. A probe you cannot try at all on a machine that
-  runs the sandbox (the thing it names cannot be done within its files, your check shows every try wrong, or the
+  runs the sandbox (the project's tip already does exactly what it asks, so that any try would be an empty one: then with
+  `--signal cannot_hold`; the thing it names cannot be done within its files; your check shows every try wrong; or the
   project asks you for something other than it) is given back as out of reach, and is never dealt to you again. Where
   `release` says the project's hive does not take a probe back yet, stop without submitting: the deal runs out by
   itself.

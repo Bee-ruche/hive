@@ -99,8 +99,8 @@ Hive-Because: out_of_reach
   them either. Like `cannot_run`, it says nothing of the task: neither counts toward « stuck ». `hive.py release` writes nothing else
   in it, and the hive takes nothing else from it. `Hive-Task` and `Hive-Deal` name the deal it gives back, as on a
   candidate: a release of another deal than the one its member holds, or of a deal that is over, is nothing, and is
-  not read again. A probe is given back as out of reach only when its member cannot try it at all (a correct try short
-  of its goal is its answer, and is submitted); a hive whose feed does not say `probe_releases` reads such a release
+  not read again. A probe is given back as out of reach only when its member cannot try it at all, as when the
+  project's tip already does what it asks (a correct try short of its goal is its answer, and is submitted); a hive whose feed does not say `probe_releases` reads such a release
   as nothing. A hive at an
   older commit knows no such action: for it the commit holds no marker, and the deal runs out as it always did.
 
