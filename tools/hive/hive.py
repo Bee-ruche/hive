@@ -579,7 +579,7 @@ LIMITS_MOST = {
                                # within them (PLAN_SECONDS): forks are begun for 15 minutes at most, and only while the last one
                                # begun (FORK_MOST), one candidate weighed (WEIGH_ONE) and the writing (WRITE_SECONDS) still fit
     "judging_seconds": 14_400,  # the judging job has 330 minutes: 4 h of judging, one more judgement of the project's tip
-                                # (judge.timeout_seconds, 1 h at most), and half an hour to set up
+                                # (judge.timeout_seconds, 1 h at most), and half an hour for the images and to set up (image_seconds)
     "queue": 10_000,  # what a plan lists: each candidate is weighed in WEIGH_SECONDS, and the plan carries BUNDLE_OBJECTS at most
 }
 LIMITS_LEAST = 1
@@ -644,9 +644,11 @@ REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run mea
 REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
 # How long the image step gives the run's own judge's image, a try each (image_code). Made in half a minute as a rule, and once in
 # 21 minutes: a slow try is given up, past what a relay project's data may take to come (ten minutes), and the program run again.
-# Half an hour in all, what the judging job keeps for all that comes before the judging (`judging_seconds`).
-IMAGE_TRIES = (720, 1080)
-OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image)
+# Both fit what the judging job has left for its images at the least (image_seconds).
+IMAGE_TRIES = (720, 780)
+OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image, image_seconds)
+JUDGING_JOB_SECONDS = 19_800  # what the judging job has: the workflow's timeout-minutes (run.yml), 330 minutes
+JUDGING_SETUP_SECONDS = 300  # what it keeps of them for its checkouts, its clone of the project and its downloads
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
 REPETITIONS_MOST = 1_000  # how many times the common judge may take each measure (judge.repetitions)
@@ -9442,6 +9444,14 @@ def nothing_to_judge(repo, state, registry, commit, config, tasks, made):
         return False
 
 
+def image_seconds(config):
+    """What the judging job has for its images, the run's own judge's and the older versions' together: its whole time less its
+    setting up, the judging (limits.judging_seconds) and the one check of the tip that may follow the last judgement
+    (judge.timeout_seconds). 25 minutes at the least, where a project's settings ask the most."""
+    return (JUDGING_JOB_SECONDS - JUDGING_SETUP_SECONDS - config["limits"]["judging_seconds"]
+            - config["judge"].get("timeout_seconds", JUDGEMENT_SECONDS_MOST))
+
+
 def image_code(command, tries=IMAGE_TRIES):
     """The exit code of the program that makes the judge's image, or None when no try ended in its time. A try past its
     time is killed with all it started (a session of its own: docker drops the build of a client that is gone, so that the
@@ -9478,12 +9488,13 @@ def cmd_image(args):
             and nothing_to_judge(args.repo, args.state, args.registry, commit, config, tasks, made):
         log("nothing to judge in this run: the judge's image is not made")
         return
+    whole = time.monotonic() + image_seconds(config)
     code = image_code(judge_image(args.registry, config["judge"]["kind"], args.repo, judge_options(config, tasks)))
     if code != 0:
         why = f"code {code}" if code is not None else f"not made in time, {len(IMAGE_TRIES)} tries"
         raise HiveError(f"the judge's image could not be made ({config['judge']['kind']}, {why}): nothing is judged")
     checked = read_plan(made, config)[1]
-    until = time.monotonic() + OLDER_IMAGE_SECONDS  # (one time for all of them: the judging comes after, in the same job)
+    until = min(whole, time.monotonic() + OLDER_IMAGE_SECONDS)  # (one time for all of them: the judging comes after, in the same job)
     if args.state and checked.get("judge"):
         ledger = Ledger(args.state)  # (counted as the judging step counts it: the pushes the plan promised and found landed)
         try:

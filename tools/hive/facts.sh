@@ -61,7 +61,7 @@ IFS=$'\t' read -r now blob < "$scratch/tree"
 ask ledger "the ledger" "repos/$project/git/blobs/$blob" '.content | gsub("\n"; "") | @base64d | split("\n")[] | select(length > 0) | (try fromjson catch empty) | select(type == "object")
   | select((.at | at) != "" and .at <= "'"$until_"'") | ["L", (.type | word), .at, (.at | at), .repo_id, (.task | name),
     (if .type != "expired" then (.result | word) elif has("released") then "given_back" elif .fault == true then "ended_by_the_hive" else "run_out" end), (.reason | word), (.deal | at),
-    (if .type == "verdict" then ((.at | at) - 2700 | todateiso8601) else "" end)] | row' || stop "the ledger of $project could not be read"
+    (if .type == "verdict" then ((.at | at) - 21600 | todateiso8601) else "" end)] | row' || stop "the ledger of $project could not be read"
 [ -s "$scratch/ledger" ] || stop "the ledger of $project holds no line before $until_"
 # (one page of the runs, never more: --paginate would go through them all)
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=$RUNS&created=%3C$until_" --jq "$JQ .workflow_runs[] | own | run(\"R\")" \
@@ -70,7 +70,8 @@ MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$gh" api --method GET "repos/$projec
 
 JOBS='.jobs[] | (.run_id | tostring) as $run | (.name | name) as $job | (["J", $run, $job, .conclusion, (.created_at | at), (.started_at | at), (.completed_at | at), .id] | row),
   (.steps[]? | ["S", $run, $job, .conclusion, (.started_at | at), (.completed_at | at), (.name | name)] | row)'
-# The runs that wrote the last verdicts: for each, the first one begun in the 45 minutes before it that ended after it.
+# The runs that wrote the last verdicts: for each, the first one begun in the six hours before it that ended after it
+# (a verdict is dated as its run writes it, after the whole judging; GitHub ends a job after six hours).
 count=0
 while IFS=$'\t' read -r from to seconds; do
   count=$((count + 1))

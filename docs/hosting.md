@@ -565,7 +565,7 @@ python3 tools/hive/hive.py measure --project <owner/name> --repo <a full clone o
 It judges as the run's judging job does:
 
 1. The judge's image is made from the published branch, as the run's image step makes it: the one step with the
-   network. (The run gives it 12 minutes, then 18 for a second and last try, `IMAGE_TRIES`; `measure` waits for it,
+   network. (The run gives it 12 minutes, then 13 for a second and last try, `IMAGE_TRIES`; `measure` waits for it,
    under your eyes.) As in the run, a judge may make its image again while it judges, with the network, if the tip it judges
    asks for other packages than the published branch.
 2. The tip of the branch the hive writes is written out as the run writes a tree, and judged by the judge the run

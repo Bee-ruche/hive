@@ -12186,6 +12186,10 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
         with mock.patch.object(hive, "image_code", return_value=0), mock.patch.object(hive, "older_image", side_effect=older_image), \
                 mock.patch.object(hive, "older_judges", return_value=[{"id": "a" * 12, "tip": sha, "settings": sha, "hive": older}]):
             self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
+            with mock.patch.object(hive, "image_seconds", return_value=30), mock.patch.object(hive, "log") as said:
+                self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
+        self.assertIn(f"judge version {'a' * 12}: no time left for its image: its candidates end at no cost", [call.args[0] for call in said.call_args_list],
+                      "the run's own image and the older ones' share one time, so that the judging keeps its own")
         self.assertEqual(fetched, [judge / "pins" / older], "the older pin's tree is in the job's own folder for pins")
         self.assertTrue((judge / "pins" / older / "tools/hive/hive.py").is_file())
         self.assertFalse((judge / "pins/pins").exists(), "and git, run inside that folder, made no second one under it")
@@ -12753,7 +12757,8 @@ class TestTheRunWorkflow(unittest.TestCase):
         last. GitHub ends a job after six hours."""
         self.assertEqual({name: job["timeout-minutes"] for name, job in self.jobs.items()}, {"plan": 30, "record": 10, "judge": 330, "apply": 30})
         allowed, one = hive.LIMITS_MOST["judging_seconds"], hive.JUDGEMENT_SECONDS_MOST
-        self.assertGreaterEqual(self.jobs["judge"]["timeout-minutes"] * 60, allowed + one + 1800)
+        self.assertEqual(self.jobs["judge"]["timeout-minutes"] * 60, hive.JUDGING_JOB_SECONDS)
+        self.assertGreaterEqual(hive.JUDGING_JOB_SECONDS, allowed + one + sum(hive.IMAGE_TRIES) + hive.JUDGING_SETUP_SECONDS)
         self.assertLessEqual(self.jobs["judge"]["timeout-minutes"], 360, "GitHub's own limit for a job")
 
     def test_the_example_caller_runs_it_thrice_hourly_on_the_default_branch_pinned_and_no_wider_than_its_jobs(self):
@@ -14651,7 +14656,9 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         with mock.patch.object(hive, "log") as said:
             self.assertIsNone(hive.image_code(["sleep", "120"], tries=(1, 1)))
             self.assertEqual(said.call_count, 2)
-        self.assertEqual((len(hive.IMAGE_TRIES), sum(hive.IMAGE_TRIES)), (2, 1800), "two tries, half an hour in all")
+        most = {"limits": {"judging_seconds": hive.LIMITS_MOST["judging_seconds"]}, "judge": {}}
+        self.assertEqual((len(hive.IMAGE_TRIES), sum(hive.IMAGE_TRIES), hive.image_seconds(most)), (2, 1500, 1500), "two tries, in the least the images are left")
+        self.assertEqual(hive.image_seconds({"limits": {"judging_seconds": 3600}, "judge": {"timeout_seconds": 600}}), 15300, "more where the settings ask less")
 
     def test_the_judges_image_is_the_kind_the_settings_name_at_the_plans_commit(self):
         """The judging job makes its judge's image before any candidate's code is on its machine: the kind the
@@ -52885,6 +52892,16 @@ no(404)
         for args in map(json.loads, (self.tmp / "gh.log").read_text().splitlines()):
             self.assertTrue(args[:3] == ["api", "--method", "GET"] or args[-1].endswith("/logs"), args)
             self.assertFalse({"-X", "-f", "-F", "--field", "--raw-field", "--input"} & set(args), "reads alone")
+
+    def test_a_verdict_written_long_after_its_run_began_is_still_that_runs(self):
+        """A judging of two hours: the run that wrote the verdict was begun long before it, and another was begun and waited meanwhile."""
+        runs = [self.run_of(1, "08:20:00", "10:31:00", self.OLD, far=True), self.run_of(2, "10:05:00", "10:33:00", self.NEW, far=True), *self.state["runs"][1:]]
+        jobs = {**self.state["jobs"], "1": [self.job(1, "hive / judge", "08:20:10Z", "08:20:12Z", "10:29:52Z", ("The judging", "08:20:20Z", "10:29:50Z"))],
+                "2": [self.job(2, "hive / judge", "10:31:10Z", "10:31:12Z", "10:31:22Z")]}
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, runs=runs, jobs=jobs)
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, "### The last runs in which a verdict was written: 2", "| **the whole run** | 2 | 3.0 min | 2.2 h | 2.2 h |",
+                 "They ran the hive at `aaaaaaa` 1, `bbbbbbb` 1: another commit than its latest run (`bbbbbbb`), so a step may have changed since.")
 
     def test_each_thing_is_counted_once_and_where_it_belongs(self):
         """A deal that ran out between two verdicts, one given back, one the hive ended; the owner as their own bee, on the project's own branches; a run cancelled
