@@ -77,7 +77,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   member new to the project: no probe), stuck, short of members. A project with nothing left to do starves: MISSING.
   So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
   nothing. `tasks-unread`, a NOTE: tasks left to do, or planned, whose words name a file agents read as their
-  instructions (`AGENTS.md`, `CLAUDE.md`…): the hive's launcher sets it aside, and a stranger's bee never reads it.
+  instructions (`AGENTS.md`, `CLAUDE.md`…): the hive's launcher sets it aside, and its bees never read it.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
   "Changing the plan"). `backlog-needs`, a NOTE for each line not published yet that needs a task closed without being

@@ -954,8 +954,8 @@ repeat most (a search's inner loop, a build, a run of the tests), have your AI r
 with no network, and time it. Would a tool the image lacks, a compiler or a library, make it ten times faster? Then add
 it to the image, on both branches, and say so where a worker reads it, with a command you have run in that image: in the
 tasks' words, or in a file those words name, as `bee/README.md`. Not in `AGENTS.md`: the hive's launcher sets it aside
-unread for every bee but yours and a trusted member's, so your own trial would not show the lack (the doctor's NOTE
-`tasks-unread` names the tasks that send there). In sphereBee the image held Python alone: the loop of its searches
+unread. While the project is closed it leaves it to your own bee, so your trial would not show the lack (the doctor's
+NOTE `tasks-unread` names the tasks that send there). In sphereBee the image held Python alone: the loop of its searches
 takes sixty times less in C, nobody had timed it, and three of its first eight deals ended without a candidate.
 
 **A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7

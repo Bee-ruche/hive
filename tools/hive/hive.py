@@ -14738,7 +14738,7 @@ def doctor_tasks(out, seen):
 
 def unread_words(out, seen, result):
     """The tasks left to do by the tally, and the lines of the backlog not published yet, whose title or context names a file
-    that a stranger's bee does not read (SET_ASIDE_NAMES: AGENTS.md, CLAUDE.md…, which the hive's launcher sets aside
+    that a bee of the hive's launcher does not read (SET_ASIDE_NAMES: AGENTS.md, CLAUDE.md…, which it sets aside
     unread, docs/local.md, rule 4; the owner's own bee may read it on a closed project, docs/trusted.md): what such a file
     says never reaches the bee the task is dealt to. A NOTE, « tasks-unread », which names the files and the tasks (eight,
     then how many more); nothing when there is none. By the files' names alone: a folder set aside (.claude/) is not
@@ -14756,8 +14756,8 @@ def unread_words(out, seen, result):
     if named:
         out.say("NOTE", "tasks-unread", f"{len(named)} task(s) still to do or planned name {', '.join(sorted(files))} ({', '.join(named[:8])}"
                                         f"{' and more' if len(named) > 8 else ''}): the hive's launcher sets such a file aside unread (docs/local.md, "
-                                        "rule 4). Does a bee need what it says? Then write it in a file the words name too (bee/README.md, bee/check.sh), and in the "
-                                        "words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")
+                                        "rule 4). Does a bee need what it says? Then write it where it looks, in bee/README.md or at the head of "
+                                        "bee/check.sh, and in the words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")
 
 
 def planned_lines(seen, result):

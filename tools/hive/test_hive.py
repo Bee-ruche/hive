@@ -28237,8 +28237,8 @@ class TestTheDoctor(Base):
 
         def note(count, files, ids):
             return [("NOTE", f"{count} task(s) still to do or planned name {files} ({ids}): the hive's launcher sets such a file aside unread "
-                             "(docs/local.md, rule 4). Does a bee need what it says? Then write it in a file the words name too (bee/README.md, "
-                             "bee/check.sh), and in the words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")]
+                             "(docs/local.md, rule 4). Does a bee need what it says? Then write it where it looks, in bee/README.md "
+                             "or at the head of bee/check.sh, and in the words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")]
 
         def words(at, **changes):
             self.w.tasks_file.write_text("".join(json.dumps({**t, **changes} if i == at else t) + "\n" for i, t in enumerate(TASKS)))
