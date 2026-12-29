@@ -29440,6 +29440,129 @@ class TestTheMeasure(Base):
         self.assertLess(time.monotonic() - start, 30)
         self.assertEqual(hive.judges_begun(), set())
 
+    ALTERED = {"kind": "altered", "code": 0, "unit": "lib", "seed": "00" * 32, "inputs": 1000, "answered": 900, "same": 900, "differ": 0, "stopped": 0,
+               "own": [], "errors": []}
+
+    def test_what_altered_inputs_show_is_said_with_the_input_and_never_fails_the_command(self):
+        """altered.py's report in lines: an input that shows the accepted unit wrong, then one for each change it tells, the
+        input in hexadecimal on lines of its own, whole up to a bound; what no input tells, and what was not tried, counted."""
+        def unit(name):
+            return {"id": f"toy-{name}", "files": ["lib.c"], "options": {"unit": name}}
+        change, told = ("lib.c", 2, 12, "<", "<="), {"input": "2b" * 300, "reference": {"answer": "41" * 50}, "unit": {"refused": True}}
+        units = [(unit("0001"), [change, change, change, change]), (unit("0002"), []), (unit("0003"), []), (unit("0004"), []), (unit("0005"), [])]
+        reports = [{**self.ALTERED, "same": 890, "differ": 3, "stopped": 1, "own": [
+                       {"input": "225c", "reference": {"answer": ""}, "unit": {"stopped": 134}}, {"together": "differ"}],
+                    "errors": [{"told": told}, {"inputs": 700, "together": True}, {"inputs": 800}, {"left": True}]},
+                   {**self.ALTERED, "answered": 0, "same": 0}, {"code": 2, "reason": "stopped at its time"},
+                   {**self.ALTERED, "own": [{"input": "61" * (hive.ALTERED_SHOWN + 1), "reference": {"refused": True}, "unit": {"stopped": 137}}]}, None]
+        out, doctor = io.StringIO(), hive.Doctor()
+        with contextlib.redirect_stdout(out):
+            hive.altered_lines(doctor, units, iter(reports))
+        lines = out.getvalue().splitlines()
+        self.assertFalse(doctor.failed)
+        together = "among other inputs, and no input alone shows it: it keeps something from one input to the next, or its time was short"
+        self.assertEqual(lines[:9], [
+            "NOTE altered-toy-0001: unit 0001, which the judge accepts, differs from the reference. Given alone the 2 byte(s) below, the reference answers "
+            "nothing, and the unit stops (exit status 134)",
+            "NOTE altered-toy-0001: input, in hexadecimal: 225c",
+            f"NOTE altered-toy-0001: unit 0001, which the judge accepts, answers otherwise {together}",
+            "NOTE altered-toy-0001: lib.c line 2, character 12, < written <=, which the judge passes, differs from the reference. Given alone the 300 byte(s) "
+            f"below, the reference answers (in hexadecimal) {'41' * 40}... (50 bytes), and the unit refuses it",
+            "NOTE altered-toy-0001: input, in hexadecimal: " + "2b" * 240,
+            "NOTE altered-toy-0001: input, continued: " + "2b" * 60,
+            f"NOTE altered-toy-0001: lib.c line 2, character 12, < written <=, which the judge passes, answers otherwise {together}",
+            "OK altered-toy-0001: unit 0001: 1000 altered inputs, 900 of them answered by the reference, 890 the same way by the unit, 3 otherwise; the unit "
+            "stopped on 1 file(s) of them. Of the 4 small change(s) the judge passed, 1 shown by an input, 2 by none (700 inputs or more tried on each), 1 not tried",
+            "NOTE altered-toy-0002: unit 0002: 1000 altered inputs, 0 of them answered by the reference, 0 the same way by the unit"])
+        self.assertEqual(lines[9], "NOTE altered-toy-0003: unit 0003: no altered input was tried (stopped at its time)")
+        shown = [line.rpartition(": ")[2] for line in lines if line.startswith("NOTE altered-toy-0004: input, ")]
+        self.assertEqual("".join(shown), "61" * hive.ALTERED_SHOWN)
+        self.assertIn(f"NOTE altered-toy-0004: input: cut there, at {hive.ALTERED_SHOWN} bytes", lines)
+        self.assertTrue(any("the reference refuses it, and the unit stops at its time" in line for line in lines), lines)
+        self.assertFalse(any(line.endswith("[cut]") for line in lines), lines)
+        self.assertEqual(lines[-2], "NOTE altered: more than 60 minutes gone: no altered input tried for 1 unit(s), toy-0005 to toy-0005 (--fakes-from toy-0005 "
+                                    "goes on with them)")
+        self.assertTrue(lines[-1].startswith("NOTE altered: read each input above against what the project says its unit takes. "), lines[-1])
+
+    def test_altered_inputs_are_asked_once_of_each_unit_the_judge_takes_with_the_changes_it_passed(self):
+        """After the small errors, each unit whose files the judge takes as the tip has them is searched once, with the changes
+        of all its files the judge passed; one the judge refuses is not. The same side by side; none is begun past an hour of
+        its own; and a search under way is told to stop with the rest."""
+        tasks = [{"id": f"toy-010{n}", "title": "x", "files": ["lib.c"], "options": {"unit": f"u{n}"}} for n in range(3)]
+        tasks.append({**tasks[1], "id": "toy-0103"})  # (another task on the same unit)
+        self.w.upstream_commit("lib.c", self.LOOP)
+        repo = str(self.clone())
+        tip, passed = sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip(), self.LOOP.replace("<", "<=").encode()
+        now = [0.0]
+
+        def ask(task, path, content):
+            return {"code": 0 if task["options"]["unit"] != "u0" and content in (self.LOOP.encode(), passed) else 1}
+
+        def said(search, **more):
+            out, searched = io.StringIO(), []
+
+            def seen(task, changes):
+                searched.append((task["id"], changes))
+                return search(task, changes)
+            with contextlib.redirect_stdout(out), mock.patch.object(hive, "fakes_clock", lambda: now[0]):
+                hive.small_error_lines(hive.Doctor(), ask, repo, tip, tasks, 20, search=seen, **more)
+            return sorted(searched), out.getvalue().splitlines()
+
+        def search(task, changes):
+            return {**self.ALTERED, "errors": [{"inputs": 900}] * len(changes)}
+        searched, alone = said(search)
+        self.assertEqual(searched, [("toy-0101", [("lib.c", passed)]), ("toy-0102", [("lib.c", passed)])])
+        self.assertEqual([line.split(":")[0] for line in alone if "altered" in line], ["OK altered-toy-0101", "OK altered-toy-0102"], "nothing shown: nothing to read")
+        self.assertTrue(alone[-1].startswith("NOTE small-errors: read each of the 2 change(s)"), alone)
+        self.assertEqual(said(search, at_once=3), (searched, alone))
+
+        def lasting(task, changes):
+            now[0] += hive.FAKE_SECONDS + 1
+            return search(task, changes)
+        searched, late = said(lasting)
+        self.assertEqual([task for task, _ in searched], ["toy-0101"])
+        self.assertIn("no altered input tried for 1 unit(s), toy-0102 to toy-0102", late[-2])
+
+        def held(task, changes):
+            hive.judge_process([sys.executable, "-c", "import time; time.sleep(60)"], 3600)
+            return search(task, changes)
+
+        def interrupted(doctor, units, reports):
+            until = time.monotonic() + 20
+            while not hive.judges_begun() and time.monotonic() < until:
+                time.sleep(0.05)
+            raise KeyboardInterrupt
+        start = time.monotonic()
+        with mock.patch.object(hive, "altered_lines", interrupted), self.assertRaises(KeyboardInterrupt):
+            said(held, at_once=2)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual(hive.judges_begun(), set())
+
+    def test_the_search_is_given_the_tips_tree_and_each_change_and_its_report_or_its_failure_is_read(self):
+        """altered_search: altered.py run as a judge is, on the tip's tree written out and a folder for each change; the report
+        it wrote where its exit says the same, else a reason; its folder removed whatever happens."""
+        self.w.upstream_commit("lib.c", self.LOOP)
+        repo, registry, work = str(self.clone()), Path(tempfile.mkdtemp(dir=self.w.root)), Path(tempfile.mkdtemp(dir=self.w.root))
+        tree = hive.tree_of(repo, sh("git", "rev-parse", "origin/main", cwd=repo).stdout.strip())
+        (work / "trees").mkdir(), (registry / "tools/hive").mkdir(parents=True)
+        program = registry / "tools/hive/altered.py"
+        task = {"id": "toy-0001", "files": ["lib.c", "deep/other.c"], "options": {"unit": "lib"}}
+        for text, asserted in (
+                ("import json, sys\nfrom pathlib import Path\ngiven = dict(zip(sys.argv[1::2], sys.argv[2::2]))\nerrors = Path(given['--errors'])\n"
+                 "found = {str(p.relative_to(errors)): p.read_text() for p in errors.rglob('*') if p.is_file()}\n"
+                 "Path(given['--json']).write_text(json.dumps({'code': 0, 'tip': Path(given['--tip'], 'lib.c').read_text(), 'found': found,\n"
+                 "    'said': [given['--unit'], given['--seconds'], given['--workdir']]}))\n",
+                 {"code": 0, "tip": self.LOOP, "found": {"0/lib.c": "one", "1/deep/other.c": "two"}, "said": ["lib", str(hive.ALTERED_SECONDS), str(work / "judge")]}),
+                ("import json, sys\nopen(sys.argv[-1], 'w').write(json.dumps({'code': 2, 'reason': 'no unit'}))\nsys.exit(2)\n", {"code": 2, "reason": "no unit"}),
+                ("import json, sys\nopen(sys.argv[-1], 'w').write(json.dumps({'code': 0}))\nsys.exit('broken')\n",
+                 {"code": 2, "reason": "altered.py ended with 1 and no report: broken"}),
+                ("import time\ntime.sleep(60)\n", {"code": 2, "reason": "stopped at its time"})):
+            program.write_text(text)
+            with self.subTest(asserted=asserted), mock.patch.object(hive, "JUDGE_STOP_SECONDS", 1), \
+                    mock.patch.object(hive, "ALTERED_SECONDS", 3 if "sleep" in text else hive.ALTERED_SECONDS):
+                self.assertEqual(hive.altered_search(str(registry), repo, tree, work, 1)(task, [("lib.c", b"one"), ("deep/other.c", b"two")]), asserted)
+            self.assertEqual(os.listdir(work / "trees"), [])
+
     def test_the_words_of_small_errors_are_held_before_anything_is_judged(self):
         self.healthy()
         for words, said in ((("--small-errors", "0"), "--small-errors: from 1 to 1000"), (("--small-errors", "1001"), "--small-errors: from 1 to 1000"),

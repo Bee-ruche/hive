@@ -686,6 +686,25 @@ The command ends with 0 whatever passed. No judgement is begun past an hour: a `
 and the `--fakes-from <id>` that goes on after it. For a `reference` project, `--at-once K` (up to 16) judges K at a
 time; more than the machine can hold makes judgements pass their time bounds, and count as refusals.
 
+**Altered inputs** (the same command, a `reference` project alone). Once the small errors are judged, each unit the judge
+takes as the tip has it is asked inputs no judgement draws: the cases of the project's own generator, each changed at
+random in one to four places (a byte, a bit, a piece repeated, moved in from another case or cut), a million at most. The
+reference answers them, then the unit, then the unit with each small error the judge passed (300,000 or so for each).
+Everything runs in the judge's containers; no judge file changes, and no verdict comes of it.
+- `NOTE altered-<task>`, "which the judge accepts, differs from the reference": the unit itself is wrong on that input, or
+  the input is one your project never promised to answer. The lines under it give the input, in hexadecimal.
+- `NOTE altered-<task>`, "which the judge passes, differs from the reference": this small error changes an answer; the
+  input shows it. The others passed too, and none of the inputs told them: most change nothing, so read these last.
+- `OK altered-<task>`: how many inputs were tried, how many the reference answered (it may stop on some: they are left
+  out), and how many small errors an input showed.
+
+Read each input against what your project says its units take. One a unit must answer is a hole in the judge's cases: add
+it to the generator's fixed cases, and, where the unit at the tip fails on it, publish a task that mends the unit. One no
+caller gives is no fault. No step of a unit's search is begun past ten minutes, and no unit's past an hour in all. To
+search the units alone, `--small-errors 1` is enough. On cjsonRustBee this found two accepted units that stop where cJSON
+answers, on about one altered input in 150,000, when every small error the judge passed had been read and found harmless:
+a small error shows what is missed near the code as written, an altered input also what the code forgot.
+
 A judge that draws its cases draws new ones each time: a change refused once may pass the next time, when few cases tell
 it. So once you have added the cases that tell a change, count them. Have your AI build the file twice, as it is and with
 the change, run both on the same few thousand cases drawn by the project's own generator, and count the answers that

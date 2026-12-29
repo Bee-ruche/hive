@@ -33,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "hive"))
 
+import altered  # noqa: E402
 import reference  # noqa: E402
 from reading import JudgeError, MachineFailure, Refusal  # noqa: E402
 
@@ -985,6 +986,117 @@ class TestToldToStop(Base):
         self.assertEqual(seen, [reference.stopped])
 
 
+class Program:
+    """A stand-in for a program of the project's, asked by a search in the place of its container: `answer(case)` gives
+    (status, bytes) or an exit status it stops with. `together`: what it does with a case given after another one."""
+
+    def __init__(self, answer, together=None):
+        self.answer, self.together, self.asked = answer, together or answer, []
+
+    def run(self, groups, stops):
+        self.asked.append([len(group) for group in groups])
+        got = []
+        for group in groups:
+            answers = [(self.together if at else self.answer)(case) for at, case in enumerate(group)]
+            stopped = next((a for a in answers if isinstance(a, int)), None)
+            got.append(reference.frame_answers(answers) if stopped is None else stopped)
+            stops -= stopped is not None
+            if not stops:
+                break
+        return got + [None] * (len(groups) - len(got))
+
+
+class TestTheAlteredInputs(unittest.TestCase):
+    """tools/hive/altered.py without a container: the inputs it makes, the files it reads, and what it takes for a
+    difference (hive.py measure --small-errors)."""
+
+    CASES = [b"", b"a", b"abc", b"Hello, World", bytes(range(60))]
+
+    def search(self, unit_cases=300):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        search = altered.Search("no-image", {**MANIFEST, "units": {"upper": {**MANIFEST["units"]["upper"], "cases": unit_cases}}}, work.name, "upper")
+        search.ask = lambda command, binary, where, groups, seconds, stops, processes, what: binary.run(groups, stops)
+        return search
+
+    def test_the_same_seed_makes_the_same_inputs_each_once_and_within_the_units_bound(self):
+        made = altered.altered_inputs(self.CASES, 4000, b"one", 64)
+        self.assertEqual(made, altered.altered_inputs(self.CASES, 4000, b"one", 64))
+        self.assertNotEqual(made, altered.altered_inputs(self.CASES, 4000, b"two", 64))
+        self.assertEqual(len(made), len(set(made)))
+        self.assertGreater(len(made), 2000)
+        self.assertEqual((max(map(len, made)) <= 64, min(map(len, made))), (True, 0))
+        # of one case: half or more keep its length, the others grow, shrink or are cut; every one is near it
+        long = bytes(range(60))
+        changed = altered.altered_inputs([long], 4000, b"three", 64)
+        self.assertGreater(sum(len(case) == 60 for case in changed), 1800)
+        self.assertTrue({len(case) for case in changed} >= {0, 59, 61, 64}, sorted({len(case) for case in changed}))
+        self.assertEqual(altered.altered_inputs([b""], 500, b"four", 0), [b""], "no room, and nothing to change")
+
+    def test_a_file_of_answers_is_read_or_is_none(self):
+        answers = [(0, b"ab"), (1, b""), (0, b"")]
+        data = reference.frame_answers(answers)
+        self.assertEqual(altered.read_answers(data, 3), answers)
+        for broken in (data[:-1], data + b"x", b"", data.replace(b"\x01\x00\x00\x00", b"\x02\x00\x00\x00", 1), data[:4] + b"\x02" + data[5:],
+                       reference.frame_answers([(1, b"x"), (0, b""), (0, b"")])):
+            with self.subTest(broken=broken):
+                self.assertIsNone(altered.read_answers(broken, 3))
+        self.assertIsNone(altered.read_answers(data, 2))
+
+    def test_the_inputs_the_reference_stops_on_are_left_out_and_the_others_of_their_files_asked_again(self):
+        inputs = [b"%05d" % n for n in range(2000)]
+        stops_on = {b"%05d" % n for n in range(0, 2000, 100)}  # (five in each file of 500: every file stops)
+        box = Program(lambda case: 134 if case in stops_on else (0, case))
+        answered, count = self.search().ask_reference(box, inputs)
+        self.assertEqual(box.asked, [[500] * 4, [25] * 80], "smaller files, as long as less than half are answered")
+        self.assertEqual((count, sum(len(group) for group, _ in answered)), (2000 - 20 * 25, 1500))
+        self.assertTrue(all(altered.read_answers(data, len(group)) == [(0, case) for case in group] for group, data in answered))
+        box = Program(lambda case: 134 if case == b"00007" else (0, case))
+        self.assertEqual((self.search().ask_reference(box, inputs)[1], box.asked), (1500, [[500] * 4]), "one file lost: the others are enough")
+        self.assertEqual(self.search().ask_reference(Program(lambda case: 1), inputs[:30])[1], 0)
+
+    def test_what_the_tips_unit_does_otherwise_is_taken_out_of_what_the_small_changes_are_asked(self):
+        """The unit's own differences are its own: the inputs it answers otherwise, and the files it stops on (asked again in
+        smaller ones as the reference's are), go to its own finding and to no small change."""
+        inputs = [b"%05d" % n for n in range(2000)]
+
+        def files(size):
+            return [(group, reference.frame_answers([(0, case) for case in group])) for group in altered.groups_of(inputs, size)]
+        unit = Program(lambda case: (0, b"?") if case == b"00001" else (0, case))
+        agreed, wrong, stopped = self.search().ask_tip(unit, files(500))
+        self.assertEqual((unit.asked, wrong, stopped), ([[500] * 4], [(b"00001", (0, b"00001"))], []))
+        self.assertEqual([len(group) for group, _ in agreed], [499, 500, 500, 500])
+        self.assertTrue(all(altered.read_answers(data, len(group)) == [(0, case) for case in group] for group, data in agreed))
+        unit = Program(lambda case: 134 if case.endswith(b"00") else (0, case))
+        agreed, wrong, stopped = self.search().ask_tip(unit, files(500))
+        self.assertEqual((unit.asked, wrong, sum(len(group) for group, _ in agreed)), ([[500] * 4, [25] * 80], [], 1500))
+        self.assertEqual([file[0] for file in stopped], [(b"%05d" % n, (0, b"%05d" % n)) for n in range(0, 2000, 100)])
+        self.assertEqual({len(file) for file in stopped}, {25})
+        agreed, wrong, stopped = self.search().ask_tip(Program(lambda case: 134), files(500))
+        self.assertEqual((agreed, wrong, {len(file) for file in stopped}), ([], [], {1}))
+
+    def test_a_small_change_is_told_by_the_shortest_input_that_shows_it_alone(self):
+        def right(case):
+            return 0, case.upper()
+
+        def pool(*groups):
+            return [[(group, reference.frame_answers([right(case) for case in group])) for group in groups]]
+        search, inputs = self.search(), [b"ab", b"longer (", b"(", b"cd", b"x(y"]
+        wrong = Program(lambda case: (0, b"?") if b"(" in case else right(case))
+        self.assertEqual(altered.small_change(search, wrong, pool([b"ab"], inputs), ""),
+                         {"told": {"input": b"(".hex(), "reference": {"answer": b"(".hex()}, "unit": {"answer": b"?".hex()}}})
+        stops = Program(lambda case: 134 if b"(" in case and len(case) > 1 else right(case))
+        self.assertEqual(altered.small_change(search, stops, pool(inputs), ""),
+                         {"told": {"input": b"x(y".hex(), "reference": {"answer": b"X(Y".hex()}, "unit": {"stopped": 134}}})
+        self.assertEqual(altered.small_change(search, Program(right), pool(inputs, [b"z"]), ""), {"inputs": 6})
+        keeps = Program(right, lambda case: (1, b""))
+        self.assertEqual(altered.small_change(search, keeps, pool([b"z"], inputs), ""), {"inputs": 1, "together": True})
+
+    def test_a_file_of_cases_has_its_share_of_a_runs_time(self):
+        search = self.search(unit_cases=16000)
+        self.assertEqual([search.seconds_of(*given) for given in ((10, 500), (10, 1), (300, 500), (10, 16000), (1, 1))], [3, 3, 12, 10, 1])
+
+
 @unittest.skipUnless(CONTAINERS, "the whole judge: BEE_JUDGE_INTEGRATION=1 and Docker")
 class TestTheJudgeInContainers(Base):
     """The whole judge, in containers, on the toy project: honest units, then hostile ones."""
@@ -1403,6 +1515,94 @@ class TestTheJudgeInContainers(Base):
         self.assertIn("CANNOT phases: the reference judge bounds each container's time", out.getvalue())
         timeout = int(next(line for line in lines if line.startswith("judge.timeout_seconds: propose ")).split("propose ")[1].split(".")[0])
         self.assertGreaterEqual(timeout, reference.budget(manifest) + hive.REFERENCE_MARGIN)
+
+    def test_altered_inputs_show_what_no_drawn_case_does(self):
+        """tools/hive/altered.py on the toy: the generator draws letters and spaces, so the judge accepts a unit wrong on a
+        parenthesis, or one that stops on a quotation mark. Altered inputs show both, each by one short input, given alone;
+        a right unit answers all of them as the reference; a small change that shows is told by an input, one that changes
+        no answer by none; and nothing of the search stays on the machine."""
+        def search(text, *errors, unit="upper"):
+            self.count = getattr(self, "count", 0) + 1
+            tip, out = write_tree(self.root / f"searched-{self.count}", {f"port/{unit}.c": text}), self.root / f"altered-{self.count}.json"
+            folder = self.root / f"errors-{self.count}"
+            folder.mkdir()
+            for number, changed in enumerate(errors):
+                (folder / str(number) / "port").mkdir(parents=True)
+                (folder / str(number) / "port" / f"{unit}.c").write_text(changed)
+            ran = subprocess.run([sys.executable, "-B", str(HERE.parent / "hive/altered.py"), "--tip", str(tip), "--unit", unit, "--errors", str(folder),
+                                  "--inputs", "6000", "--seed", "5a" * 32, "--workdir", str(self.root / "work"), "--json", str(out)],
+                                 capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+            self.assertEqual(ran.returncode, 0, ran.stderr + (out.read_text() if out.is_file() else ""))
+            self.assertEqual(os.listdir(self.root / "work"), [], "nothing of a search stays")
+            self.assertNotIn(str(self.root), Path("/proc/mounts").read_text(), "nothing stays mounted")
+            self.assertEqual((tip / f"port/{unit}.c").read_text(), text, "the tip's tree is left as it was")
+            return json.loads(out.read_text())
+
+        loose = UPPER.replace("size_t i;", "size_t i, unused = 7;").replace("*len = n;", "(void)unused; *len = n;")
+        report = search(UPPER, UPPER.replace("in[i] > 127", "in[i] > 126"), loose, UPPER.replace("in[i] - 32", "in[i] - 31"))
+        self.assertEqual((report["own"], report["differ"], report["stopped"]), ([], 0, 0), report)
+        self.assertGreater(report["inputs"], 4000)
+        self.assertEqual((report["answered"], report["same"]), (report["inputs"], report["inputs"]), "the reference answers any bytes")
+        told, quiet, other = report["errors"]
+        self.assertEqual((told["told"]["unit"], "7f" in told["told"]["input"], "answer" in told["told"]["reference"]), ({"refused": True}, True, True), report)
+        self.assertEqual(quiet, {"inputs": report["same"]})
+        self.assertIn("answer", other["told"]["unit"])
+
+        for wrong, byte, did in ((hostile(after_loop="    if (n && memchr(in, '(', n)) out[0] ^= 1;\n"), "28", "answer"),
+                                 (hostile(after_loop="    if (n && memchr(in, '\"', n)) abort();\n"), "22", "stopped")):
+            with self.subTest(did=did):
+                self.assertEqual(self.judge(self.candidate({"port/upper.c": wrong}))[0], 0, "no case drawn shows it: accepted")
+                report = search(wrong, wrong.replace("in[i] - 32", "in[i] - 31"))
+                shown = report["own"][0]
+                self.assertIn(byte, [shown["input"][at:at + 2] for at in range(0, len(shown["input"]), 2)], report["own"])
+                self.assertLess(len(shown["input"]), 40, "a short one")
+                self.assertIn("answer", shown["reference"])
+                self.assertEqual(list(shown["unit"]), [did])
+                self.assertGreater(report["same"], 0)
+                # the small change is told by an input the accepted unit answers rightly, never by its own fault
+                self.assertNotIn(byte, [report["errors"][0]["told"]["input"][at:at + 2] for at in range(0, len(report["errors"][0]["told"]["input"]), 2)])
+
+        ran = subprocess.run([sys.executable, "-B", str(HERE.parent / "hive/altered.py"), "--tip", str(self.tip), "--unit", "none", "--json",
+                              str(self.root / "none.json")], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+        self.assertEqual((ran.returncode, json.loads((self.root / "none.json").read_text())["reason"]), (2, "altered: no unit of this name in the project's manifest"))
+
+    def test_the_small_errors_and_the_altered_inputs_of_a_measure_together(self):
+        """hive.py measure --small-errors on the toy, from a real clone: the judge passes « > 127 » written « >= 127 », for no
+        case drawn holds the byte 127; the altered inputs then name one, and the unit itself is said right."""
+        import hive
+
+        def git(*words, at=None):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *words],
+                                  cwd=at or repo, check=True, capture_output=True, text=True).stdout.strip()
+
+        repo = write_tree(self.root / "repo", {"port/upper.c": UPPER})
+        git("init", "-q", "-b", "main")
+        git("add", "-A")
+        git("commit", "-q", "-m", "the project, its unit written")
+        tip, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+        for folder in ("trees", "judge"):
+            (self.root / "work" / folder).mkdir(parents=True)
+        judge = hive.judge_of(str(HERE.parent.parent), {"kind": "reference", "timeout_seconds": 1200}, str(self.root / "work/judge"))
+        task, out = {"id": "toy-0001", "files": ["port/upper.c"], "options": {"unit": "upper"}}, io.StringIO()
+
+        def ask(task, path, content):
+            return hive.judge_fake(str(repo), judge, tempfile.mkdtemp(dir=self.root / "work/trees"), tip, tree, task, path, content, question=True)
+        # (the one sign of the line « if (in[i] > 127) » alone: the other changes are the judge's own tests' matter)
+        kept = hive.small_errors
+
+        def signs(text, suffix, most):
+            changes = [change for change in kept(text, suffix, 1000)[1] if change[3:] == (">", ">=") and "127" in text.split("\n")[change[1] - 1]]
+            return len(changes), changes
+        with mock.patch.object(hive, "small_errors", signs), mock.patch.object(hive, "ALTERED_SECONDS", 40), contextlib.redirect_stdout(out):
+            hive.small_error_lines(hive.Doctor(), ask, str(repo), tip, [task], 20, at_once=2,
+                                   search=hive.altered_search(str(HERE.parent.parent), str(repo), tree, self.root / "work", 1200))
+        lines = out.getvalue().splitlines()
+        self.assertEqual([line.split(":")[0] for line in lines], ["NOTE small-errors-toy-0001", "OK small-errors-toy-0001", "NOTE altered-toy-0001",
+                                                                 "NOTE altered-toy-0001", "OK altered-toy-0001", "NOTE altered", "NOTE small-errors"], lines)
+        self.assertIn("> written >=, which the judge passes, differs from the reference. Given alone the ", lines[2])
+        self.assertIn("7f", lines[3].rpartition(": ")[2])
+        self.assertIn("1 shown by an input, 0 by none", lines[4])
+        self.assertEqual((os.listdir(self.root / "work/trees"), os.listdir(self.root / "work/judge")), ([], []))
 
     def test_fake_bees_are_refused_by_the_judge_itself(self):
         """hive.py measure --fakes on the toy, with the reference judge in its containers: the unit squeeze's file emptied

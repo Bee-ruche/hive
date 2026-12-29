@@ -942,9 +942,10 @@ goes on with the tasks left): its first file emptied, and changed by one integer
 line means a careless worker would be accepted: read the change, then mend the judge's cases or the task's goal first.
 A `NOTE` says what was not tried, or a change your judge would have accepted: read that one too, and add a case if it
 changes what the file does. Later, with a few files accepted, `--small-errors 20` in the place of `--fakes` tries twenty
-small errors in each and lists those your judge passes: read them the same way. Fakes catch a careless
-worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
-on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
+small errors in each and lists those your judge passes: read them the same way. For a `reference` project it then looks for
+inputs your judge never asks on which an accepted file answers wrongly ([hosting.md](hosting.md), "Altered inputs"). Fakes
+catch a careless worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject
+meets a goal on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
 
 **The work itself, timed in the workers' sandbox.** With Docker, a worker computes in the image of
 `bee/sandbox/Dockerfile`, which holds what that file installs and nothing else; on Linux without Docker, among the
