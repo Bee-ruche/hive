@@ -858,8 +858,8 @@ accepted while its subject stays undone. So a task's goal measures its subject:
 - `judge.metrics` keeps them (`gain_`, `sure_` and `worse_<figure>_<case>`; `value_` and `base_` too for a counted
   one), `judge.confirm` takes each `sure_<figure>_<case>` as a proof, and `judge.require` bounds each case with no
   regression (`worse_<figure>_<case>` `max` 0), so that no case pays for another. A counted case carries no noise; on
-  a timed one, each such bound adds the sign test's false alarms (about 2 % of unchanged candidates refused per
-  case), so group timed cases, or bound the counted ones alone, or name the timed bounds in `judge.recheck`: a
+  a timed one, each such bound adds the sign test's false alarms (about 1 % of unchanged candidates refused per
+  case at ten repetitions, 2 % at most), so group timed cases, or bound the counted ones alone, or name the timed bounds in `judge.recheck`: a
   candidate they alone would refuse is then judged once more first (`docs/common-judge.md`, "A measure that refuses alone");
 - each task's goal names its subject's cases, each with its own proof: `gain_<figure>_<case>` with
   `sure_<figure>_<case>`, never the sum's `sure_<figure>`, which a gain on other cases meets (an instruction count,
@@ -1847,6 +1847,9 @@ The details of each way:
   it again).
 - **The cutter's report**, at each cycle: what waits for the architect.
 - **The step and the bounds again**, with `hive measure`, once the tip has moved far.
+- **The project looked over as a whole**, after its first ten verdicts or so and then when something seems slow: tell the
+  architect that a fresh session can do it, the overseer, and give them the line to paste (`docs/architect.md`, "Your
+  regular work"). It proposes, and changes nothing; you do what they keep.
 - **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
   the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`; a fourth, `page.yml`'s, where the caller has the
   page's job; in a project with the watchdog, the `COMMIT:` line of `.github/workflows/watchdog.yml` as well,

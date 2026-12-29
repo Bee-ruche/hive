@@ -350,7 +350,14 @@ probes had measured what ideas gave.
 A `reference` project has no step to measure (its goals are « correct »), and the doctor already holds its manifest's
 bounds against the time of a judgement: it may open without `measure` where you cannot run it, on your word, written
 in your charter. Its first runs on the hosted runner then show the judge's times, and your judge check's known failure
-stands in part for the fakes `measure --fakes` would judge; run `measure` once you can.
+stands in part for the fakes `measure --fakes` would judge; run `measure` once you can. One number there is yours to
+choose: `cases`, how many cases a judgement draws, says how rare an error is still seen, and often costs almost nothing
+to raise ([reference-judge.md](reference-judge.md), "The manifest").
+
+With the `common` judge, a bound on a figure read against a clock (a speed, a memory peak) refuses sound work now and
+then, by chance or by the machine it is given: bound what is counted where you can, and know `judge.recheck`, which has a
+candidate judged once more where such a bound alone would refuse it ([common-judge.md](common-judge.md), "A measure that
+refuses alone").
 
 ## 6. The repository's settings
 

@@ -30,9 +30,16 @@ what you need.
    git -C <clone> fetch -q origin hive-state && git -C <clone> show FETCH_HEAD:ledger.jsonl > ~/.hive/ledger.jsonl
    ```
 
-2. **The project**, in the clone the architect named, at its published branch's tip: its charter (`hive/charter.md`: what
-   the architect wants), its settings (`hive/project.json`), its tasks, and every script a task passes through: the
-   member's own check (`bee/check.sh`), the sandbox's image, the judge's files (the paths under `protected`).
+2. **The project**, at its published branch's tip, in a copy of your own (`<copy>`, a new folder): the files of the
+   architect's clone stay as they are, whatever branch it stands on, and what you run may write in the folder it runs in.
+   `<published>` is the branch the clone's `hive/project.json` names, else `main`.
+
+   ```bash
+   git clone -q --branch <published> "$(git -C <clone> remote get-url origin)" <copy>
+   ```
+
+   Read its charter (`hive/charter.md`: what the architect wants), its settings (`hive/project.json`), its tasks, and
+   every script a task passes through: the member's own check (`bee/check.sh`), the sandbox's image, the judge's files (the paths under `protected`).
 3. **The hive's code and guides** at the commit the project uses (the facts name it; `git -C ~/.hive/architect show
    <commit>:<path>` reads a file there): what the settings do (`docs/settings-guide.md`), the judge's kind
    (`docs/<kind>-judge.md`), and the workflows and scripts its runs go through.
@@ -42,7 +49,7 @@ what you need.
 1. **Lay out the path of one task, end to end, with a time beside each step**: the time between two tasks, the ask, the
    deal, the work, the check, the hand-in, the wait for a run, the judging, the landing, the publication.
 2. **Time what nobody timed.** Where this machine can run the project's own sandbox and the architect says yes, run the
-   member's own check (the setting `check`) on a task already accepted, through that sandbox and nowhere else: its
+   member's own check (the setting `check`) on a task already accepted, in your copy, through that sandbox and nowhere else: its
    launcher `bee/sandbox/sans-docker.sh`, which needs Linux with user namespaces, or the `docker.sh` some projects keep
    beside it, which needs Docker alone. Note when each line comes, by adding to that command:
 
@@ -50,8 +57,8 @@ what you need.
    2>&1 | while IFS= read -r l; do printf '%s %s\n' "$(date +%T)" "$l"; done
    ```
 
-   The hive times the judge's phases with `hive.py measure`. It needs the machine's administrator
-   ([architect.md](../architect.md), "5. The step and the bounds"): the architect runs it, or tells you to; you never set
+   The hive times a judgement with `hive.py measure`, and, for the `relay`, `proof` and `tests` judges, its phases. It
+   needs the machine's administrator ([architect.md](../architect.md), "5. The step and the bounds"): the architect runs it, or tells you to; you never set
    that up yourself. What cannot be timed here, propose as a measure, with its command.
 3. **Look for what is not explained.** The whole of a step less the parts you can name is your best lead: a job that says
    nothing for minutes, a check slower than the programs it runs.
