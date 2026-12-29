@@ -1057,6 +1057,12 @@ class TestTheAlteredInputs(unittest.TestCase):
         box = Program(lambda case: 1 if case[-1:] in b"02468" else (0, case))
         self.assertEqual((self.search().ask_reference(box, inputs[:30])[1:], box.asked), ((15, 30), [[30], [25, 5], [1] * 30]))
         self.assertEqual(self.search().ask_reference(Program(lambda case: 1), inputs[:30])[1:], (0, 30))
+        # an answer longer than the manifest allows: its input is left out, and the others keep their own answers
+        most = MANIFEST["units"]["upper"]["answer_bytes"]
+        box = Program(lambda case: (0, b"x" * (most + (case == b"00007"))) if case in (b"00007", b"00008") else (0, case))
+        answered, count, asked = self.search().ask_reference(box, inputs[:10])
+        self.assertEqual((count, asked, [group for group, _ in answered]), (9, 10, [inputs[:7] + inputs[8:10]]))
+        self.assertEqual(altered.read_answers(answered[0][1], 9), [(0, b"x" * most if case == b"00008" else case) for case in answered[0][0]])
 
     def test_the_files_a_container_does_not_come_to_go_to_another_and_what_was_never_asked_is_not_counted(self):
         inputs = [b"%05d" % n for n in range(2000)]
@@ -1127,10 +1133,47 @@ class TestTheAlteredInputs(unittest.TestCase):
         keeps.asked.clear()
         many = [pool([b"%d" % n, b"y%d" % n])[0] for n in range(50)]
         self.assertEqual((altered.small_change(search, keeps, many, ""), len(keeps.asked)), ({"inputs": 0, "together": True}, 2 * altered.FRUITLESS))
+        # a difference seen as the time ends is still looked at, once
+        ends, late = Program(lambda case: 134 if case == b"cd" else right(case)), self.search()
+
+        def last(groups, stops, run=ends.run):
+            late.until = 0
+            return run(groups, stops)
+        ends.run = last
+        self.assertEqual(altered.small_change(late, ends, pool(inputs), "")["told"]["input"], b"cd".hex())
         long, answer = b"x" * (altered.INPUT_SHOWN + 5), b"X" * (altered.INPUT_SHOWN + 5)
         told = altered.small_change(search, Program(lambda case: 1), [[([long], reference.frame_answers([(0, answer)]))]], "")["told"]
         self.assertEqual((told["input"], told["bytes"], told["reference"]),
                          ("78" * altered.INPUT_SHOWN, len(long), {"answer": "58" * altered.ANSWER_SHOWN, "bytes": len(answer)}))
+
+    def test_what_a_container_left_is_read_within_its_bounds_and_up_to_the_last_stop(self):
+        """A unit writes in the folder of its answers: a file longer than its group's answers may be, one that is no plain file, or
+        more of them than `room` allows, is no file of answers; and nothing past the stop that ends the loop is taken as asked."""
+        search = self.search()
+        del search.ask_once  # (the real one, over a folder already filled)
+        one, most = reference.frame_answers([(0, b"A")]), 9 + MANIFEST["units"]["upper"]["answer_bytes"]
+
+        @contextlib.contextmanager
+        def folder(path, megabytes):
+            os.mkdir(path)
+            yield path
+
+        def read(files, room=reference.STREAM_BYTES, stops=9):
+            def launch(docker, command, mounts, *rest):
+                answers = next(outside for outside, inside, _ in mounts if inside == "/answers")
+                for name, data in files.items():
+                    if data is None:
+                        os.symlink("/etc/passwd", os.path.join(answers, name))
+                        continue
+                    with open(os.path.join(answers, name), "wb") as f:
+                        f.write(data) if isinstance(data, bytes) else f.truncate(data)
+            with mock.patch.object(reference, "bounded_folder", folder), mock.patch.object(reference, "launch", launch):
+                return search.ask_once(["/unit/driver"], "unit", "/unit", [[b"a"], [b"b"], [b"c"], [b"d"]], room, 5, stops, 16, "")
+        self.assertEqual(read({"a00000": one, "a00001": 64 << 20, "a00002": None, "s00003": b"134\n"}), [one, b"", b"", 134])
+        self.assertEqual(read({"a00000": b"x" * most, "a00001": b"x" * (most + 1), "s00002": b"what"}), [b"x" * most, b"", 1])
+        self.assertEqual(read({"a00000": one, "a00001": one}, room=len(one)), [one, b""])
+        self.assertEqual(read({"a00000": one, "s00001": b"137\n", "a00002": one, "a00003": one}, stops=1), [one, 137])
+        self.assertEqual((read({}), read({"a00001": one})), ([], []), "none, or none in its turn")
 
     def test_a_file_of_cases_has_its_share_of_a_runs_time(self):
         search = self.search(unit_cases=16000)

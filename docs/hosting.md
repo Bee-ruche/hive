@@ -689,7 +689,7 @@ time; more than the machine can hold makes judgements pass their time bounds, an
 **Altered inputs** (the same command, a `reference` project alone). Once the small errors are judged, each unit the judge
 takes as the tip has it is asked inputs no judgement draws: the cases of the project's own generator, each changed at
 random in one to four places (a byte, a bit, a piece repeated, moved in from another case or cut), a million at most. The
-reference answers them, then the unit, then the unit with each small error the judge passed (300,000 or so for each).
+reference answers them, then the unit, then the unit with each small error the judge passed (up to 300,000 or so for each).
 Everything runs in the judge's containers; no judge file changes, and no verdict comes of it. Where the hour of the small
 errors ended first, `--fakes-from <id>` searches the other units too.
 - `NOTE altered-<task>`, "which the judge accepts, differs from the reference": the unit itself is wrong on that input, or
@@ -698,15 +698,17 @@ errors ended first, `--fakes-from <id>` searches the other units too.
   input shows it. The others passed too, and none of the inputs told them: most change nothing, so read these last.
 - "answers otherwise", or "stops", "among other inputs": given many inputs in a row it differs, and none of those tried
   alone shows it. No input is named: look in the file for what stays from one call to the next.
-- `OK altered-<task>`: how many inputs were tried, how many the reference answered (one it stops on is left out, with the
-  few asked with it), and how many small errors an input showed. It is a `NOTE` where fewer than half were compared.
+- `OK altered-<task>`: how many inputs were tried (one drawn twice may count twice), how many the reference answered (one
+  it stops on is left out, with the few asked with it, and one it answers with more bytes than the manifest allows), and
+  how many small errors an input showed. It is a `NOTE` where fewer than half were compared.
 
 Read each input against what your project says its units take. One a unit must answer is a hole in the judge's cases: add
 it to the generator's fixed cases, and, where the unit at the tip fails on it, publish a task that mends the unit. One no
-caller gives is no fault. A unit's search ends soon after ten minutes at the latest, and none is begun past an hour in all.
-To search the units alone, `--small-errors 1` is enough. On cjsonRustBee this found two accepted units that stop where cJSON
-answers, on about one altered input in 150,000, when every small error the judge passed had been read and found harmless:
-a small error shows what is missed near the code as written, an altered input also what the code forgot.
+caller gives is no fault. A unit is asked nothing more ten minutes after it is built, but to name an input a difference was just
+seen among; and no search is begun past an hour in all. To search little but the units themselves, `--small-errors 1` is enough. On cjsonRustBee this found two accepted
+units that stop where cJSON answers, on about one altered input in 150,000, when every small error the judge passed had
+been read and found harmless: a small error shows what is missed near the code as written, an altered input also what
+the code forgot.
 
 A judge that draws its cases draws new ones each time: a change refused once may pass the next time, when few cases tell
 it. So once you have added the cases that tell a change, count them. Have your AI build the file twice, as it is and with

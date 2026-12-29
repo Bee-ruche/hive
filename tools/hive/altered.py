@@ -46,8 +46,8 @@ from reading import JudgeError, Refusal, clean, log, plain, read_output  # noqa:
 INPUTS = 1_000_000
 ERROR_INPUTS = 300_000    # those asked of each small change: a change often shows on many more inputs than a fault left in
 POOL_BYTES = 64 << 20     # and no more are kept for them past this many bytes, their answers counted
-SECONDS = 600             # no container that asks is begun past this, counted once the tip's reference and unit are built; but one or two
-                          # that ask, one by one, the inputs the tip's own unit differs on
+SECONDS = 600             # no container that asks is begun past this, counted once the tip's reference and unit are built; but those that
+                          # ask, one by one, the inputs a difference was just seen among: one for each
 FIRST, ROUND = 10_000, 100_000  # the inputs of the first round, which says how long they and their answers are; the most of the next ones
 ROUND_BYTES = 32 << 20    # the most bytes of inputs in one round, and of answers as the rounds before it foretell them
 GROUPS = (500, 25, 1)     # the inputs of one file of cases; the smaller ones where a program stops on most of the files
@@ -66,7 +66,7 @@ LOOP = """most=$1 seconds=$2 stops=0
 shift 2
 for given in /given/*; do
   number=${given##*/}
-  rm -f /answers/answers
+  rm -f /answers/answers "/answers/a$number" "/answers/s$number"
   cp "$given" /cases/cases || exit 9
   timeout -s KILL "$seconds" "$@" </dev/null >/dev/null 2>&1
   code=$?
@@ -209,13 +209,17 @@ class Search(reference.Judgement):
                     break
                 got.append(data if stop is None else int(stop) if stop.strip().isdigit() else 1)
                 room -= len(data or b"")
+                stops -= stop is not None
+                if not stops:  # (the loop ended there: nothing after it was asked)
+                    break
         shutil.rmtree(given, ignore_errors=True)
         return got
 
     def ask_reference(self, folder, inputs):
         """([(group, its file of answers)], how many inputs these hold, how many the reference was asked) of the inputs it answers.
         They are asked in files of 500; where it stops on one, the inputs of that file are asked again by 25, then one by one as
-        long as less than half are answered: an input it does not take costs the few asked with it."""
+        long as less than half are answered: an input it does not take costs the few asked with it. One it answers with more
+        bytes than the manifest allows is left out: a judgement takes no such answer, and nothing here reads one whole."""
         answered, count, asked, left_over = [], 0, 0, inputs
         for size in GROUPS:
             groups = groups_of(left_over, size)[:FILES_MOST]
@@ -227,9 +231,12 @@ class Search(reference.Judgement):
                 asked = sum(len(group) for group, answers in zip(groups, got) if answers is not None)
             left_over = []
             for group, answers in zip(groups, got):
-                if isinstance(answers, bytes) and read_answers(answers, len(group)) is not None:
-                    answered.append((group, answers))
-                    count += len(group)
+                right = read_answers(answers, len(group)) if isinstance(answers, bytes) else None
+                if right is not None:
+                    kept = [pair for pair in zip(group, right) if len(pair[1][1]) <= self.unit["answer_bytes"]]
+                    if kept:
+                        answered.append((group, answers) if len(kept) == len(group) else framed(kept))
+                    count += len(kept)
                 elif answers is not None:
                     left_over += group
         return answered, count, asked
@@ -247,8 +254,8 @@ class Search(reference.Judgement):
         agreed, wrong, stopped, count, whole = [], [], [], 0, sum(len(group) for group, _ in files)
         for size in (*GROUPS[1:], None):
             stops = []
-            for (group, expected), answers in zip(files, self.ask_unit(folder, [group for group, _ in files], len(files) + 1,
-                                                                       "the tip's unit, on altered inputs")):
+            got = self.ask_unit(folder, [group for group, _ in files], len(files) + 1, "the tip's unit, on altered inputs")
+            for (group, expected), answers in zip(files, got):
                 if answers is None:
                     break
                 if isinstance(answers, int):
@@ -267,7 +274,7 @@ class Search(reference.Judgement):
             stopped = stops or stopped
             if size is None or not stops or (size == GROUPS[-1] and 2 * count >= whole):
                 break
-            files = [framed(part) for pairs in stops for part in groups_of(pairs, size)][:FILES_MOST]
+            files = [framed(part) for file in stops for part in groups_of(file, size)][:FILES_MOST]
         return agreed, wrong, stopped
 
     def alone(self, folder, suspects, what, late=False):
@@ -339,7 +346,7 @@ def small_change(search, folder, pool, what):
                 count += len(group)
                 continue
             suspects = list(zip(group, read_answers(expected, len(group)))) if isinstance(answers, int) else differing(group, expected, answers)
-            found = search.alone(folder, suspects, what)
+            found = search.alone(folder, suspects, what, late=not fruitless)  # (a difference is looked at once, the time over or not)
             if found is not None:
                 return {"told": found}
             fruitless += 1
