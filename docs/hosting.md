@@ -1300,6 +1300,11 @@ The second:
    (or for the end of the run under way, then those),
    not a run's whole time (measured on 27 December 2026 on one bee's task, from the ask to the verdict: 41 minutes, of
    which the hive worked one and a half in each of its two runs):
+   - **a run asked for by hand ends it too** (from the workflow's page, or `gh workflow run`). It waits behind this one,
+     since the caller runs one at a time (`concurrency`): before 29 December 2026 it waited for the end of this job's own
+     wait, up to three hours at `next_minutes` 180. Every 30 seconds, from two minutes after the job began, it asks which
+     runs of the caller's workflow started by hand wait on this branch since this run began, and ends at the first,
+     asking for none (step 3). One the schedule started waits as before: it asks for no more than this job does;
    - every 30 seconds it asks GitHub which of the project's forks was pushed to last, and when (one GraphQL question,
      `forks` ordered by `PUSHED_AT`, one of them; it is not counted with the runs' other questions). A push after this
      run began ends the wait. The run may have read it already: that costs one run too many, never one too few. A fork
@@ -1319,7 +1324,7 @@ The second:
      `next_minutes`, as before, and the log says so;
    - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
      answered. A run whose start could not be read looks at nothing;
-   - a job's token that holds `actions: write` alone may ask all three questions (tried in a job of `Bee-ruche/hive` on
+   - a job's token that holds `actions: write` alone may ask all these questions (the three about pushes tried in a job of `Bee-ruche/hive` on
      27 December 2026, of that repository and of another public one).
 3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
    schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
