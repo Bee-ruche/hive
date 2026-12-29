@@ -12177,15 +12177,13 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
         older = sh("git", "rev-parse", "HEAD", cwd=place).stdout.strip()
         sh("git", "commit", "--quiet", "--allow-empty", "-m", "the run's pin", cwd=place)
         current = sh("git", "rev-parse", "HEAD", cwd=place).stdout.strip()
-        fetched, given, real_run, real_older = [], [], subprocess.run, hive.older_judge
-
-        def run(command, **options):  # (the image's own command is not run here: the tests hold no Docker)
-            return subprocess.CompletedProcess(command, 0) if command[:1] == [sys.executable] else real_run(command, **options)
+        fetched, given, real_older = [], [], hive.older_judge
 
         def older_image(registry, pins, *rest, **named):
             fetched.append(hive.fetch_pin(pins, older, current, address=str(place), allow_local=True))
             return True
-        with mock.patch.object(hive.subprocess, "run", side_effect=run), mock.patch.object(hive, "older_image", side_effect=older_image), \
+        # (the image's own command is not run here: the tests hold no Docker)
+        with mock.patch.object(hive, "image_code", return_value=0), mock.patch.object(hive, "older_image", side_effect=older_image), \
                 mock.patch.object(hive, "older_judges", return_value=[{"id": "a" * 12, "tip": sha, "settings": sha, "hive": older}]):
             self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
         self.assertEqual(fetched, [judge / "pins" / older], "the older pin's tree is in the job's own folder for pins")
@@ -14591,17 +14589,12 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         """The image took thirty seconds of the ninety a run without a candidate works, and the next run waits for its end.
         It is made as before for a candidate, for an acceptance to measure again, where that cannot be told, for a step
         given no state, and in the runs GitHub's schedule starts."""
-        made, real = [], subprocess.run
-
-        def run(command, **options):
-            if command[:1] == [sys.executable]:
-                made.append(command)
-                return subprocess.CompletedProcess(command, 0)
-            return real(command, **options)
+        made = []
 
         def images(job, digest, common=self.COMMON, event="workflow_dispatch"):
             made.clear()
-            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": event}), mock.patch.object(hive.subprocess, "run", side_effect=run), \
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": event}), \
+                    mock.patch.object(hive, "image_code", side_effect=lambda command: made.append(command) or 0), \
                     mock.patch.object(hive, "log") as said:
                 self.step(job, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest)
             return len(made), [call.args[0] for call in said.call_args_list]
@@ -14623,6 +14616,44 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         self.carry(plan, judge)
         self.assertEqual(images(judge, digest), (1, []), "a candidate")
 
+    @unittest.skipUnless(sys.platform == "linux", "the judging job's own system")
+    def test_an_image_that_is_not_made_in_time_is_tried_again_and_leaves_nothing_running(self):
+        """A mirror that hardly answers kept a run on the image for 21 minutes, half a minute being the rule, and nothing
+        bounded it but the job's own time. A try past its time is stopped with the build it started, then the program is run
+        again; a try that ends is the answer, made or failed, and is not run twice."""
+        program = ("import pathlib, subprocess, sys\n"
+                   "said = pathlib.Path(sys.argv[1])\n"
+                   "if not said.exists():\n"
+                   "    slow = subprocess.Popen(['sleep', '120'])\n"  # (the docker client, waiting for its build)
+                   "    said.write_text(str(slow.pid))\n"
+                   "    slow.wait()\n"
+                   "with open(sys.argv[1], 'a') as again:\n"
+                   "    again.write(' again')\n"
+                   "sys.exit(int(sys.argv[2]))\n")
+
+        def running(pid):  # (a process ended and not yet waited for by its new parent runs no more)
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+            except OSError:
+                return False
+        for code in (0, 3):
+            with self.subTest(code=code), mock.patch.object(hive, "log") as said:
+                file = Path(self.tmp.name) / f"said-{code}"
+                self.assertEqual(hive.image_code([sys.executable, "-c", program, str(file), str(code)], tries=(6, 60)), code)
+                pid, *again = file.read_text().split()
+                self.assertEqual(again, ["again"], "the second try, and no third")
+                for _ in range(100):
+                    if not running(pid):
+                        break
+                    time.sleep(0.05)
+                self.assertFalse(running(pid), "the build of the first is stopped with it")
+                self.assertEqual([call.args[0] for call in said.call_args_list], ["the judge's image was not made in 6 s: this try is stopped"])
+        with mock.patch.object(hive, "log") as said:
+            self.assertIsNone(hive.image_code(["sleep", "120"], tries=(1, 1)))
+            self.assertEqual(said.call_count, 2)
+        self.assertEqual(len(hive.IMAGE_TRIES), 2)
+        self.assertLess(sum(hive.IMAGE_TRIES), hive.OLDER_IMAGE_SECONDS, "both tries, with room left in the job for the judging")
+
     def test_the_judges_image_is_the_kind_the_settings_name_at_the_plans_commit(self):
         """The judging job makes its judge's image before any candidate's code is on its machine: the kind the
         project's settings name, read at the plan's commit, from the protocol's tree, on the project's own tree, which
@@ -14639,13 +14670,10 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         digest = self.plan_step(plan)
         self.carry(plan, judge, candidates=False)
         made = []
-        real = subprocess.run
 
-        def run(command, **options):
-            if command[:1] == [sys.executable]:
-                made.append(command)
-                return subprocess.CompletedProcess(command, int(self.code))
-            return real(command, **options)
+        def code(command):
+            made.append(command)
+            return self.code
 
         def image(published):
             return ("image", "--registry", "protocol", "--project", "Bee-ruche/toy", "--repo", "project", "--plan", "taken/plan/plan.json",
@@ -14653,12 +14681,15 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         common = [sys.executable, str(judge / "protocol/tools/judge/judge.py"), "--tooling", str(judge / "project"), "--image-only"]
         reference = [sys.executable, str(judge / "protocol/tools/judge/reference.py"), "--tip", str(judge / "project"), "--image-only"]
         self.code = 0
-        with mock.patch.object(hive.subprocess, "run", side_effect=run):
+        with mock.patch.object(hive, "image_code", side_effect=code):
             self.step(judge, *image(digest))
             self.assertEqual(made, [common], "the clone at the plan's commit: the kind its settings name")
             self.code = 1
             self.assertEqual(self.failing_step(judge, *image(digest)),
                              (2, "hive: the judge's image could not be made (common, code 1): nothing is judged\n"))
+            self.code = None
+            self.assertEqual(self.failing_step(judge, *image(digest)),
+                             (2, "hive: the judge's image could not be made (common, not made in time, 2 tries): nothing is judged\n"))
             self.code, made[:] = 0, []
             self.assertEqual(self.failing_step(judge, *image("0" * 64)), (2, "hive: the plan is not the one the first step published: nothing is done\n"))
             # The project moves on, its settings naming another kind: the judging job of the plan made before finds its
@@ -14723,14 +14754,8 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         plan, judge = self.job("plan"), self.job("judge")
         digest = self.plan_step(plan)
         self.carry(plan, judge, candidates=False)
-        made, real = [], subprocess.run
-
-        def run(command, **options):
-            if command[:1] == [sys.executable]:
-                made.append(command)
-                return subprocess.CompletedProcess(command, 0)
-            return real(command, **options)
-        with mock.patch.object(hive.subprocess, "run", side_effect=run):
+        made = []
+        with mock.patch.object(hive, "image_code", side_effect=lambda command: made.append(command) or 0):
             self.step(judge, "image", "--registry", "protocol", "--project", "Bee-ruche/toy", "--repo", "project", "--plan", "taken/plan/plan.json",
                       "--plan-sha256", digest)
         self.assertEqual(made, [[sys.executable, str(judge / "protocol/tools/judge/judge.py"), "--tooling", str(judge / "project"), "--image-only",
@@ -22032,9 +22057,8 @@ class TestTheTipAsACandidate(Base):
         self.step(record, "record", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, world=self.v)
         (judge / "work").mkdir(), (judge / "judge-work").mkdir()
         sh("git", "checkout", "--quiet", "--detach", json.loads((plan / "plan.json").read_text())["settings"], cwd=judge / "project")
-        images, real, asked = [], subprocess.run, len(judge_of_leaves.asked)
-        with mock.patch.object(hive.subprocess, "run", side_effect=lambda command, **options: images.append(command) or subprocess.CompletedProcess(command, 0)
-                               if command[:1] == [sys.executable] else real(command, **options)):
+        images, asked = [], len(judge_of_leaves.asked)
+        with mock.patch.object(hive, "image_code", side_effect=lambda command: images.append(command) or 0):
             self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, world=self.v)
         self.imaged = len(images)
         with mock.patch.object(hive, "reference_judge", return_value=judge_of_leaves):

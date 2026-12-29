@@ -138,8 +138,12 @@ Of the judge's report the base keeps numbers only: `cases_compared`, `builds`, `
 
 `reference`: what the reference's container is given. `skeleton`: what a unit's build is given beside the
 unit's own files. `blank`: for each of the unit's files, the project's file that stands in its place in the
-control. `refuses`: whether the unit refuses some inputs (the cases drawn must then hold a refusal and
-an answer). `variants`: builds per candidate; `runs`: runs per build; both at least 2. A unit's file is a plain
+control. `cases`: how many cases one judgement draws, 100000 at most; every build and every run gets those same cases,
+in another order, so this number, with the way the generator draws, says how rare an error is still seen. An error on one
+drawn input in N passes N cases 37 times in 100, three times as many 5 times in 100, ten times as many once in 20,000.
+More cases cost the time their answers take: raise it as far as `run_seconds`, `reference_seconds` and 64 MB of cases or
+answers allow, and compare the time before and after (`hive.py measure`). `refuses`: whether the unit refuses some inputs
+(the cases drawn must then hold a refusal and an answer). `variants`: builds per candidate; `runs`: runs per build; both at least 2. A unit's file is a plain
 file, never a path of `reference` or `skeleton`, never under `bee/`, never another unit's; a blank file is never
 a unit's.
 
@@ -249,7 +253,10 @@ refusal expected by its code and its reason). Its reference to copy is
 judge at the commit the caller runs, each unit of the manifest asked of the tip with `--tip-itself` as the run asks it
 (the reference built, the control, the draw: does the machine work?), and a known failure refused. Add to it the workers'
 own check, `sh bee/check.sh <unit>`, in the workers' sandbox, for each unit the tip already answers as the reference does
-(the same section there; a unit still to be written passes none). The judge is given
+(the same section there; a unit still to be written passes none).
+That check draws its own cases, so it may show everything of a failure: let it print the first case whose answer differs,
+the answer given and the one expected (as tcpdumpRustBee's does). An offset in a file of answers tells a worker nothing,
+and each round spent on finding the case is one less on the work. The judge is given
 what the run gives it: `judge.timeout_seconds` less the 120 seconds the hive keeps for its own copies and checks.
 
 The known failure is the files of one unit, exactly those the manifest lists for it, under `bee/judge/known-failure/`

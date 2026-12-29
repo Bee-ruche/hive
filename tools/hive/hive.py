@@ -642,6 +642,9 @@ OLDER_JUDGES_MOST = 3  # the most older versions one run rebuilds for its candid
 RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.retire)
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run measures again under the current judge (rebaselines_due)
 REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
+# How long the image step gives the run's own judge's image, a try each (image_code). Made in half a minute as a rule, and once in
+# 21 minutes, a mirror that hardly answered: a slow try is given up early, and the second leaves room for an image that is long to make.
+IMAGE_TRIES = (600, 2400)
 OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image)
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
@@ -9438,12 +9441,33 @@ def nothing_to_judge(repo, state, registry, commit, config, tasks, made):
         return False
 
 
+def image_code(command, tries=IMAGE_TRIES):
+    """The exit code of the program that makes the judge's image, or None when no try ended in its time. A try past its
+    time is killed with all it started (a session of its own: docker drops the build of a client that is gone, so that the
+    next try does not wait behind it), and the program is run again. A try that ends, made or failed, is the answer: the
+    program tries a failed build again by itself (container.docker_build)."""
+    for seconds in tries:
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
+        try:
+            return process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            log(f"the judge's image was not made in {seconds} s: this try is stopped")
+        finally:
+            if process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                process.wait()
+    return None
+
+
 def cmd_image(args):
     """The judging job's step with network, before any candidate's code is on the machine: makes the image of the
     kind of judge the project's settings name, at the commit the plan names, from the project's own tree (the clone's
     work tree, at that very commit: judging_plan). A project that is paused, or a plan that says so, makes none, nor does
     a run with nothing to judge (nothing_to_judge), whose end the next run waits for; but one GitHub's schedule started
-    makes it: an image that can be made no more is then seen before a candidate needs it."""
+    makes it: an image that can be made no more is then seen before a candidate needs it. Its time is bounded (image_code)."""
     repository = repository_of(args)
     made, commit = judging_plan(args)
     config, tasks = settings_at(args.repo, commit, repository)
@@ -9453,9 +9477,10 @@ def cmd_image(args):
             and nothing_to_judge(args.repo, args.state, args.registry, commit, config, tasks, made):
         log("nothing to judge in this run: the judge's image is not made")
         return
-    made_it = subprocess.run(judge_image(args.registry, config["judge"]["kind"], args.repo, judge_options(config, tasks)), stdin=subprocess.DEVNULL)
-    if made_it.returncode != 0:
-        raise HiveError(f"the judge's image could not be made ({config['judge']['kind']}, code {made_it.returncode}): nothing is judged")
+    code = image_code(judge_image(args.registry, config["judge"]["kind"], args.repo, judge_options(config, tasks)))
+    if code != 0:
+        why = f"code {code}" if code is not None else f"not made in time, {len(IMAGE_TRIES)} tries"
+        raise HiveError(f"the judge's image could not be made ({config['judge']['kind']}, {why}): nothing is judged")
     checked = read_plan(made, config)[1]
     until = time.monotonic() + OLDER_IMAGE_SECONDS  # (one time for all of them: the judging comes after, in the same job)
     if args.state and checked.get("judge"):
