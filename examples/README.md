@@ -35,8 +35,8 @@
   - `bee/judge/known-failure/` with one case of yours whose answer is wrong, on a new input that no case of the tip
     holds and that adds nothing to them (check: with the right answer, the judge refuses it because it covers nothing
     new); `known-failure.reason` stays;
-  - `AGENTS.md` with your library's words (it serves a person: a bee of the hive's launcher never reads it); in `.github/workflows/judge-check.yml`, your two branches under `push`
-    (its forty zeros stay until the pin).
+  - `AGENTS.md` with your library's words (it serves a person: a bee of the hive's launcher never reads it); in
+    `.github/workflows/judge-check.yml`, your two branches under `push` (its forty zeros stay until the pin).
 
   Write yourself what it does not hold: `hive/charter.md` and your `LICENSE`. Commit `bee/sandbox/sans-docker.sh`
   executable (`git update-index --chmod=+x`, on Windows).
