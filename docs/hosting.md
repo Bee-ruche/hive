@@ -682,6 +682,9 @@ proposed: the tip is judged once, to know that the judge works here.
   refused too. The files of a folder a task names are not tried.
 
 A judge that draws its cases draws new ones each time: a change refused once may pass the next, where few cases see it.
+So once you have added what sees a change, count: build your reference with that change in it, give both the same few
+thousand drawn cases, and see how many answers differ. Five for as many cases as one judgement draws, and a judgement
+misses it less than once in a hundred; one, and it misses it more than once in three.
 The command ends with 0 whatever passed. No judgement is begun past an hour: a `NOTE` then says which task is not ended,
 and the `--fakes-from <id>` that goes on after it. For a `reference` project, `--at-once K` (up to 16) judges K at a
 time; more than the machine can hold makes judgements pass their time bounds, and count as refusals.
