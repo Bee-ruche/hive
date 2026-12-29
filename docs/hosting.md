@@ -76,7 +76,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   tasks are counted as the cutter's tally counts them on the ledger: listed, left to do, open, dealable now (to a
   member new to the project: no probe), stuck, short of members. A project with nothing left to do starves: MISSING.
   So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
-  nothing.
+  nothing. `tasks-unread`, a NOTE: tasks left to do, or planned, whose words send to a file agents read as their
+  instructions (`AGENTS.md`, `CLAUDE.md`…): the hive's launcher sets it aside, and its bees never read it.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
   "Changing the plan"). `backlog-needs`, a NOTE for each line not published yet that needs a task closed without being
@@ -681,13 +682,15 @@ proposed: the tip is judged once, to know that the judge works here.
 - A file the judge refuses as the tip has it (its task not done yet) is said and left: each change of it would be
   refused too. The files of a folder a task names are not tried.
 
-A judge that draws its cases draws new ones each time: a change refused once may pass the next, where few cases see it.
-So once you have added what sees a change, count: build your reference with that change in it, give both the same few
-thousand drawn cases, and see how many answers differ. Five for as many cases as one judgement draws, and a judgement
-misses it less than once in a hundred; one, and it misses it more than once in three.
 The command ends with 0 whatever passed. No judgement is begun past an hour: a `NOTE` then says which task is not ended,
 and the `--fakes-from <id>` that goes on after it. For a `reference` project, `--at-once K` (up to 16) judges K at a
 time; more than the machine can hold makes judgements pass their time bounds, and count as refusals.
+
+A judge that draws its cases draws new ones each time: a change refused once may pass the next time, when few cases tell
+it. So once you have added the cases that tell a change, count them. Have your AI build the file twice, as it is and with
+the change, run both on the same few thousand drawn cases, and count the answers that differ; all of it inside the
+sandbox, the project's code being never run elsewhere. Where as many cases as one judgement draws give five answers that
+differ, a judgement misses the change less than once in a hundred; where they give one, more than once in three.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:

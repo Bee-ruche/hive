@@ -14476,7 +14476,7 @@ def cmd_doctor(args):
     2 when it cannot start (another system than Linux, a --project that is not owner/name, a clone git cannot read, the
     hive's own list of settings unreadable, a --plan that is not a plain file it can read). --plan: the backlog as the
     architect means to publish it, read in place of the published one by every check that reads the backlog (backlog,
-    backlog-changed, backlog-needs, backlog-dry, goals-require, goals-cases, goals-tip, exact); the settings, the tasks and the rest
+    backlog-changed, backlog-needs, backlog-dry, tasks-unread, goals-require, goals-cases, goals-tip, exact); the settings, the tasks and the rest
     are still the published branch's, as the clone's last fetch left it (docs/cutter.md, "Changing the plan")."""
     if not sys.platform.startswith("linux"):
         raise HiveError(ONLY_ON_LINUX_DOCTOR)
@@ -14733,6 +14733,29 @@ def doctor_tasks(out, seen):
                                            "the published task of the same id, and a change made after a line is published does nothing (the "
                                            "cut skips it): close the task and cut it again, and put the backlog's line back to the published words or take it out "
                                            "(docs/cutter.md, \"Changing the plan\")")
+    guarded(out, "tasks-unread", lambda o, s: unread_words(o, s, result), seen)
+
+
+def unread_words(out, seen, result):
+    """The tasks left to do, and the lines of the backlog not published yet, whose words name a file the bees of the
+    hive's launcher are never shown (SET_ASIDE_NAMES: AGENTS.md, CLAUDE.md…, set aside unread out of every clone,
+    docs/local.md, rule 4): what such a file says never reaches the bee the task is dealt to. A NOTE, « tasks-unread »,
+    which names the files and the tasks (eight, then how many more); nothing when there is none."""
+    rows = result["tasks"]
+    lines = {task_id: line for task_id, line in seen.tasks.items() if rows[task_id]["status"] not in ("done", "closed")}
+    lines.update((task_id, line) for task_id, line in seen.backlog.items() if task_id not in seen.tasks)
+    named, files = [], set()
+    for task_id, line in lines.items():
+        words = re.findall(r"[A-Za-z0-9_.-]+", f"{line.get('title', '')} {line.get('context', '')}")
+        found = {word for word in (word.rstrip(".") for word in words) if word.lower() in SET_ASIDE_NAMES}
+        if found:
+            named.append(task_id)
+            files |= found
+    if named:
+        out.say("NOTE", "tasks-unread", f"{len(named)} task(s) still to do or planned name {', '.join(sorted(files))} ({', '.join(named[:8])}"
+                                        f"{' and more' if len(named) > 8 else ''}): the hive's launcher sets such a file aside, and no bee of its reads "
+                                        "it (docs/local.md, rule 4). Is what it says of use to a bee? Then write it in the task's words, at the head of "
+                                        "bee/check.sh, or in a file those words name, as bee/README.md (docs/architect.md, \"The work itself, timed\")")
 
 
 def planned_lines(seen, result):

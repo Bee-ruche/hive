@@ -758,7 +758,7 @@ What to weigh:
   proof at the tip"). Its play containers start as root with no capability but `SETUID` and `SETGID`, so that each run
   is a user of its own (`docs/tests-judge.md`, "Who writes what"). The kind brings no check for the sandbox (the `proof`
   kind's `/hive/proof-check.sh` has no counterpart here): the project holds its own, `bee/check.sh`,
-  and `AGENTS.md`, which tells the bees how, meant for every volunteer (above, « Write no file for an agent »). **Start
+  whose head tells the bees how, as a hive bee never reads `AGENTS.md` (above, « Write no file for an agent »). **Start
   by copying `examples/tests-project/`**: a small C library of its own with its manifest, driver, first cases, `check.sh`,
   `AGENTS.md`, sandbox and known failure; `examples/README.md` says what to replace.
 - **A library whose bugs should be found** (the same library and driver): the `tests` kind with `bugs` in its manifest

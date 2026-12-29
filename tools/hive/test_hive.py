@@ -28225,6 +28225,41 @@ class TestTheDoctor(Base):
                     "it out (docs/cutter.md, \"Changing the plan\")")]), lines)
         backlog.unlink()
 
+    def test_words_that_send_to_a_file_no_bee_reads_are_a_note(self):
+        """The hive's launcher sets aside, unread, what agents read as their instructions (SET_ASIDE_NAMES): a task whose words
+        send to AGENTS.md sends its bee nowhere. The doctor names the tasks still to do, and the lines still planned, whose
+        title or context names such a file, at the end of a sentence or in a path; not a task done or closed, a line already
+        published, nor a name that only looks like one."""
+        self.healthy()
+        backlog = self.w.published / hive.BACKLOG_FILE
+        code, lines = self.doctor()
+        self.assertEqual((code, self.said(lines, "tasks-unread")), (0, []), lines)
+
+        def note(count, files, ids):
+            return [("NOTE", f"{count} task(s) still to do or planned name {files} ({ids}): the hive's launcher sets such a file aside, and no bee "
+                             "of its reads it (docs/local.md, rule 4). Is what it says of use to a bee? Then write it in the task's words, at the head "
+                             "of bee/check.sh, or in a file those words name, as bee/README.md (docs/architect.md, \"The work itself, timed\")")]
+
+        def words(at, **changes):
+            self.w.tasks_file.write_text("".join(json.dumps({**t, **changes} if i == at else t) + "\n" for i, t in enumerate(TASKS)))
+            return self.said(self.doctor()[1], "tasks-unread")
+        try:
+            for said in ("The forms are in AGENTS.md.", "See docs/AGENTS.md, section 2", "Check it (AGENTS.md says how)"):
+                self.assertEqual(words(3, context=said), note(1, "AGENTS.md", "toy-0004"), said)
+            self.assertEqual(words(3, title="Do as claude.md says"), note(1, "claude.md", "toy-0004"))
+            self.assertEqual(words(3, context="Read bee/README.md, MYAGENTS.md, AGENTS.mdx and what agents do"), [])
+            self.assertEqual(words(3, context="The forms are in AGENTS.md", closed=True), [], "a task closed is dealt to nobody")
+            self.w.tasks_file.write_text("".join(json.dumps({**t, "context": "AGENTS.md says how"}) + "\n" for t in TASKS))
+            left = [t["id"] for t in TASKS if not t.get("closed")]
+            self.assertEqual(self.said(self.doctor()[1], "tasks-unread"), note(len(left), "AGENTS.md", ", ".join(left)))
+            self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
+            backlog.write_text("".join(json.dumps({**line, "context": "As SKILL.md and AGENTS.md say"}) + "\n" for line in (
+                TASKS[3], {"id": "toy-0009", "title": "Later", "files": ["lib.c"]})))
+            self.assertEqual(self.said(self.doctor()[1], "tasks-unread"), note(1, "AGENTS.md, SKILL.md", "toy-0009"))
+        finally:
+            self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
+            backlog.unlink(missing_ok=True)
+
     def test_a_backlog_with_nothing_left_to_publish_is_a_note(self):
         """« starving » says nothing while a task is still open or dealt: the doctor says « backlog-dry » (a NOTE) when fewer tasks
         are left than the cutter keeps open (cutter.open) and the backlog holds no line a cut could publish after them: none not
