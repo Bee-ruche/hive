@@ -70,9 +70,10 @@ what you need.
      cost? Multiply. What is done anew for each small piece could often be done once.
    - Is it done when nothing needs it? Is it done twice? Could two steps run side by side? Does a mistake cost the whole
      time before it is said?
-5. **Then look past time.** What is refused, given back or left to run out, and why? Do the tasks fit the members? Do
-   the settings fit what the figures show, or were they chosen before anybody knew? Does what the judge measures still
-   say what the charter wants, and what would it let through?
+5. **Then look past time.** What is refused, given back or left to run out, and why? Do the tasks fit the members? Does
+   the workers' sandbox hold the tools the work wants, and not only what the check needs? Do the settings fit what the
+   figures show, or were they chosen before anybody knew? Does what the judge measures still say what the charter
+   wants, and what would it let through?
 6. **Name the cause, file and line, and work the gain out**: so many times this, at so much each. Where a figure is
    missing, propose the measure that would settle it, with the command, and not the change.
 7. **Try to refute each one before you write it.** Does a comment or a guide say why it is so? Does the hive's code at

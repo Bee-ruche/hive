@@ -946,6 +946,14 @@ small errors in each and lists those your judge passes: read them the same way. 
 worker, not a gain earned elsewhere: a candidate that raises a sum by work outside its task's subject meets a goal
 on the sum, and only a goal on the subject's own cases stops it (`docs/practices.md`, P27).
 
+**The work itself, timed in the workers' sandbox.** A worker computes in the image of `bee/sandbox/Dockerfile`, and
+nothing says when that image lacks a tool: the hive sees a deal that ends without a candidate, not that its search was
+slow. So before the first deal, take the computation your tasks repeat most (a search's inner loop, a build, a run of the
+tests), have your AI run it in that image as a worker would, and time it. Would a tool the image lacks, a compiler or a
+library, make it ten times faster? Then add it to the image, and give in your `AGENTS.md` a line that uses it, tried
+there. In sphereBee the image held Python alone: the loop of its searches takes sixty times less in C, nobody had timed
+it, and three of its first eight deals ended without a candidate.
+
 **A trial with real bees.** Your first run is a trial: one account, yours, many deals a day and no wait (section 7
 above). Let workers of several models take the first tasks there, each declaring its model. Then
 `hive.py bootstrap --kind <kind> --project <owner/project> --repo <clone> --state <a clone of your branch hive-state>`
