@@ -1291,7 +1291,7 @@ nothing (`docs/hosting.md`, "Measuring a project").
 
 For a `reference` project the same command then asks each accepted unit up to a million altered inputs, and names, in
 `NOTE altered-<task>` lines, an input on which the unit itself, or one of the small errors the judge passed, answers
-otherwise than the reference. Read those first: the input is found, so the only question is whether the project says its
+otherwise than the reference. Read those first: where the input is given, the only question is whether the project says its
 unit takes it. Ask the architect where the project's files do not say. If it does, propose the case as above; where the
 accepted unit itself fails on it, also propose a task that mends the unit, published once the judge asks that case. If it
 does not, say so in one sentence.

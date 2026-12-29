@@ -17651,8 +17651,7 @@ SMALL_SIGN = re.compile(r"(?<!\S)(?:[<>]=?|[=!]=|&&|\|\|)(?!\S)")
 SMALL_TURNS = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "==", "&&": "||", "||": "&&"}
 SMALL_ERRORS_MOST = 1000
 SMALL_AT_ONCE_MOST = 16
-ALTERED_SECONDS = 600  # what altered.py is given for one unit: none of its steps is begun past it
-ALTERED_SHOWN = 4096  # the most bytes of an input the lines show
+ALTERED_INPUTS, ALTERED_SECONDS = 1_000_000, 600  # what altered.py is given for one unit: it asks no more inputs of it, and nothing past this time
 
 
 def function_code(text, suffix, functions):
@@ -17888,8 +17887,8 @@ def stop_judges(going):
 def altered_search(registry, repo, tree, work, timeout):
     """altered.py (a reference project alone) as a function of a task and the changes of its unit's files the judge passed,
     [(path, content)]: the report it writes, or {"code": 2, "reason"} where it made none. Run as a judge is (judge_process),
-    on the tip's tree written out, with the time of a judgement beyond its own ALTERED_SECONDS: a build or a run it began
-    just before them ends. It reads tools/judge's modules and changes none."""
+    on the tip's tree written out, with the time of a judgement beyond its own ALTERED_SECONDS: for its builds, and for what
+    it began just before their end. It reads tools/judge's modules and changes none."""
     def search(task, changes):
         folder = Path(tempfile.mkdtemp(prefix="altered-", dir=work / "trees"))
         try:
@@ -17900,8 +17899,9 @@ def altered_search(registry, repo, tree, work, timeout):
                 place.parent.mkdir(parents=True)
                 place.write_bytes(content)
             ran = judge_process([sys.executable, str(Path(registry) / "tools/hive/altered.py"), "--tip", str(folder / "tip"), "--unit",
-                                 str((task.get("options") or {}).get("unit", "")), "--errors", str(folder / "errors"), "--seconds", str(ALTERED_SECONDS),
-                                 "--workdir", str(work / "judge"), "--json", str(folder / "altered.json")], ALTERED_SECONDS + timeout)
+                                 str((task.get("options") or {}).get("unit", "")), "--errors", str(folder / "errors"), "--inputs", str(ALTERED_INPUTS),
+                                 "--seconds", str(ALTERED_SECONDS), "--workdir", str(work / "judge"), "--json", str(folder / "altered.json")],
+                                ALTERED_SECONDS + timeout)
             if ran is None:
                 return {"code": 2, "reason": "stopped at its time"}
             status, report = read_untrusted(folder / "altered.json", STATE_BYTES)
@@ -17925,25 +17925,25 @@ def altered_lines(out, units, reports):
     def did(answer):
         """What a program did with one input, in a few words."""
         if "stopped" in answer:
-            return "stops " + ("at its time" if answer["stopped"] == 137 else f"(exit status {answer['stopped']})")
+            return "is killed (its time, or its memory)" if answer["stopped"] == 137 else f"stops (exit status {answer['stopped']})"
         if answer.get("refused"):
             return "refuses it"
         data = answer.get("answer")
         if data is None:
             return "gives no answer to read"
-        return f"answers (in hexadecimal) {data[:80]}" + (f"... ({len(data) // 2} bytes)" if len(data) > 80 else "") if data else "answers nothing"
+        return f"answers (in hexadecimal) {data}" + (f"... ({answer['bytes']} bytes)" if answer["bytes"] > len(data) // 2 else "") if data else "answers nothing"
 
     def show(check, what, found):
         """One input and what each side does with it, the input on lines of its own."""
         given = found["input"]
-        out.say("NOTE", check, f"{what}. Given alone the {len(given) // 2} byte(s) below, the reference {did(found['reference'])}, and the unit {did(found['unit'])}")
-        whole = given[:2 * ALTERED_SHOWN]
-        for at in range(0, len(whole) or 1, 480):
-            out.say("NOTE", check, f"input{', continued' if at else ', in hexadecimal'}: {whole[at:at + 480] or 'no byte'}")
-        if len(given) > len(whole):
-            out.say("NOTE", check, f"input: cut there, at {ALTERED_SHOWN} bytes")
+        out.say("NOTE", check, f"{what}. Given alone the {found['bytes']} byte(s) below, the reference {did(found['reference'])}, and the unit {did(found['unit'])}")
+        for at in range(0, len(given) or 1, 480):
+            out.say("NOTE", check, f"input{', continued' if at else ', in hexadecimal'}: {given[at:at + 480] or 'no byte'}")
+        if found["bytes"] > len(given) // 2:
+            out.say("NOTE", check, f"input: cut there, at {len(given) // 2} bytes")
 
-    together = "among other inputs, and no input alone shows it: it keeps something from one input to the next, or its time was short"
+    together = ("among other inputs, and none of those tried alone shows it: it may keep something from one input to the next, or take too long "
+                "on many")
     for (task, changes), report in zip(units, reports):
         check, unit = f"altered-{task['id']}", (task.get("options") or {}).get("unit", "")
         if report is None:
@@ -17958,25 +17958,30 @@ def altered_lines(out, units, reports):
                 show(check, f"unit {unit}, which the judge accepts, differs from the reference", found)
             else:
                 out.say("NOTE", check, f"unit {unit}, which the judge accepts, {'stops' if found['together'] == 'stopped' else 'answers otherwise'} {together}")
-        told, quiet, untried = 0, [], 0
+        told, quiet, among, untried = 0, [], 0, 0
         for (path, line, column, before, after), found in zip(changes, report["errors"]):
             named = f"{path} line {line}, character {column}, {before} written {after}, which the judge passes"
             if "told" in found:
                 told += 1
                 show(check, f"{named}, differs from the reference", found["told"])
+            elif found.get("together"):
+                among += 1
+                out.say("NOTE", check, f"{named}, answers otherwise {together}")
             elif "inputs" in found:
                 quiet.append(found["inputs"])
-                if found.get("together"):
-                    out.say("NOTE", check, f"{named}, answers otherwise {together}")
             else:
                 untried += 1
-        shown += told
-        out.say("OK" if report["answered"] else "NOTE", check,
+        shown += told + among
+        compared = report["same"] + report["differ"]
+        enough = compared > 0 and 2 * compared >= report["inputs"]
+        out.say("OK" if enough else "NOTE", check,
                 f"unit {unit}: {report['inputs']} altered inputs, {report['answered']} of them answered by the reference, {report['same']} the same way by the unit"
                 + (f", {report['differ']} otherwise" if report["differ"] else "")
-                + (f"; the unit stopped on {report['stopped']} file(s) of them" if report["stopped"] else "")
+                + (f"; {report['answered'] - compared} not compared (asked with one the unit stops on, or not in time)" if report["answered"] > compared else "")
+                + ("" if enough else "; fewer than half were compared, so little was looked at")
                 + (f". Of the {len(changes)} small change(s) the judge passed, {told} shown by an input, {len(quiet)} by none"
-                   + (f" ({min(quiet)} inputs or more tried on each)" if quiet else "") + (f", {untried} not tried" if untried else "") if changes else ""))
+                   + (f" ({min(quiet)} inputs or more tried on each)" if quiet else "") + (f", {among} only among other inputs" if among else "")
+                   + (f", {untried} not tried" if untried else "") if changes else ""))
     if left:
         out.say("NOTE", "altered", f"more than {FAKE_SECONDS // 60} minutes gone: no altered input tried for {len(left)} unit(s), {left[0]} to {left[-1]} "
                                    f"(--fakes-from {left[0]} goes on with them)")
@@ -17996,7 +18001,8 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
     then asked of each unit whose files the judge takes as they are, with the changes of them it passed (altered_lines), none
     begun past FAKE_SECONDS of its own. `at_once`: how many judgements, or searches, side by side; where
     this is stopped, those begun are told to stop (stop_judges), and no other begins."""
-    begun, seen, files, working, stopped, units = fakes_clock(), set(), [], set(), threading.Event(), {}
+    begun, seen, files, working, stopped = fakes_clock(), set(), [], set(), threading.Event()
+    units, unchanged, refused = {}, {}, set()  # (by the files and the options their tasks name: what the search is asked of)
     for task in tasks:
         if any(path.endswith("/") for path in task.get("files", ())):
             out.say("NOTE", f"small-errors-{task['id']}", "the task names folders: nothing is tried in their files, but for one it names itself")
@@ -18025,37 +18031,47 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
         code, figures, _, reason = answer
         return code, code == 0 and all(requirement_met(condition, figures) for condition in require), reason
 
+    def unit_of(task):
+        return json.dumps([sorted(task["files"]), task.get("options")], sort_keys=True)
+
     def read(task, path):
-        """(the file at the tip as text, None) or (None, why no change of it is made)."""
+        """(the file at the tip, as text or None, why no change of it is made or None)."""
         try:
             data = blob_at(repo, tip, path, most=OUTLINE_FILE_BYTES)
             text = None if data is None else data.decode("utf-8")
-        except (HiveError, UnicodeDecodeError):
-            return None, "no plain file of UTF-8 text the outline reads"
+        except HiveError:
+            return None, None, "no plain file of UTF-8 text the outline reads"
+        except UnicodeDecodeError:
+            return data, None, "no plain file of UTF-8 text the outline reads"
         if text is None:
-            return None, "the tip holds no such file"
-        return (text, None) if small_errors(text, os.path.splitext(path)[1].lower(), 1)[0] else (None, "no code the outline reads that such a change could touch")
+            return None, None, "the tip holds no such file"
+        if not small_errors(text, os.path.splitext(path)[1].lower(), 1)[0]:
+            return data, None, "no code the outline reads that such a change could touch"
+        return data, text, None
 
     texts = [read(task, path) for task, path in files]
     pool, passed_in_all = ThreadPoolExecutor(at_once) if at_once > 1 else None, 0
     each = pool.map if pool else map  # (without a pool one at a time, begun as its turn comes)
     try:
-        own = iter(each(judged, [(task, path, text.encode("utf-8")) for (task, path), (text, _) in zip(files, texts) if text is not None]))
-        for (task, path), (text, why) in zip(files, texts):
+        own = iter(each(judged, [(task, path, data) for (task, path), (data, text, _) in zip(files, texts) if text is not None]))
+        for (task, path), (data, text, why) in zip(files, texts):
             check = f"small-errors-{task['id']}"
             if text is None:
                 out.say("NOTE", check, f"{path}: {why}: nothing tried there")
+                if data is not None:
+                    unchanged.setdefault(unit_of(task), (task, path, data))
                 continue
             answer, changes = next(own), []
             tried, passed, unbuilt, failed = 0, 0, 0, 0
             if answer is not None and not answer[1]:
                 out.say("NOTE", check, f"{path}: the judge {'failed on' if answer[0] == 2 else 'refuses'} the file as the tip has it (not written yet, for "
                                        "instance): nothing tried there" + (f"; the judge said: {answer[2]}" if answer[2] else ""))
+                refused.add(unit_of(task))
                 continue
             count, changes = small_errors(text, os.path.splitext(path)[1].lower(), most)
             lines, passing = text.split("\n"), []
             if answer is not None:  # (the unit's files, all of them as the tip has them, are what the judge took)
-                passing = units.setdefault(json.dumps([sorted(task["files"]), task.get("options")], sort_keys=True), (task, []))[1]
+                passing = units.setdefault(unit_of(task), (task, []))[1]
             for (changed, line, column, before, after), answer in zip(changes, each(judged, [(task, path, change[0].encode("utf-8")) for change in changes])
                                                                 if answer is not None else ()):
                 if answer is None:
@@ -18079,7 +18095,15 @@ def small_error_lines(out, ask_fake, repo, tip, tasks, most, at_once=1, require=
                         + ("and needs a smaller --small-errors to end it, having had the whole time" if task is files[0][0] else "with the whole time for it")
                         + (f"; --fakes-from {left[0]} goes on with the {len(left)} task(s) after it" if left else ""))
                 break
-        if search is not None and units:
+        if search is not None:  # (a unit whose files take no such change is searched too, once the judge takes it as the tip has it)
+            left_out = [(unit, job) for unit, job in unchanged.items() if unit not in units and unit not in refused]
+            for (unit, (task, _, _)), answer in zip(left_out, each(judged, [job for _, job in left_out])):
+                if answer is not None and answer[1]:
+                    units[unit] = (task, [])
+                else:
+                    out.say("NOTE", f"altered-{task['id']}", "no altered input tried: the judge " + ("was not asked of the file as the tip has it, the time over"
+                            if answer is None else f"{'failed on' if answer[0] == 2 else 'refuses'} the file as the tip has it"))
+        if units and search is not None:
             now = fakes_clock()
             altered_lines(out, [(task, [change[:5] for change in changes]) for task, changes in units.values()],
                           each(lambda unit: at_work(now, search, unit[0], [(change[0], change[5]) for change in unit[1]]), list(units.values())))

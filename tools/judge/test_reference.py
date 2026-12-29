@@ -988,22 +988,23 @@ class TestToldToStop(Base):
 
 class Program:
     """A stand-in for a program of the project's, asked by a search in the place of its container: `answer(case)` gives
-    (status, bytes) or an exit status it stops with. `together`: what it does with a case given after another one."""
+    (status, bytes) or an exit status it stops with. `together`: what it does with a case given after another one; `reached`:
+    how many files one container comes to before its time."""
 
-    def __init__(self, answer, together=None):
-        self.answer, self.together, self.asked = answer, together or answer, []
+    def __init__(self, answer, together=None, reached=10**6):
+        self.answer, self.together, self.reached, self.asked = answer, together or answer, reached, []
 
     def run(self, groups, stops):
         self.asked.append([len(group) for group in groups])
         got = []
-        for group in groups:
+        for group in groups[:self.reached]:
             answers = [(self.together if at else self.answer)(case) for at, case in enumerate(group)]
             stopped = next((a for a in answers if isinstance(a, int)), None)
             got.append(reference.frame_answers(answers) if stopped is None else stopped)
             stops -= stopped is not None
             if not stops:
                 break
-        return got + [None] * (len(groups) - len(got))
+        return got
 
 
 class TestTheAlteredInputs(unittest.TestCase):
@@ -1016,7 +1017,7 @@ class TestTheAlteredInputs(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         search = altered.Search("no-image", {**MANIFEST, "units": {"upper": {**MANIFEST["units"]["upper"], "cases": unit_cases}}}, work.name, "upper")
-        search.ask = lambda command, binary, where, groups, seconds, stops, processes, what: binary.run(groups, stops)
+        search.ask_once = lambda command, binary, where, groups, room, seconds, stops, processes, what: binary.run(groups, stops)
         return search
 
     def test_the_same_seed_makes_the_same_inputs_each_once_and_within_the_units_bound(self):
@@ -1047,13 +1048,33 @@ class TestTheAlteredInputs(unittest.TestCase):
         inputs = [b"%05d" % n for n in range(2000)]
         stops_on = {b"%05d" % n for n in range(0, 2000, 100)}  # (five in each file of 500: every file stops)
         box = Program(lambda case: 134 if case in stops_on else (0, case))
-        answered, count = self.search().ask_reference(box, inputs)
-        self.assertEqual(box.asked, [[500] * 4, [25] * 80], "smaller files, as long as less than half are answered")
-        self.assertEqual((count, sum(len(group) for group, _ in answered)), (2000 - 20 * 25, 1500))
+        answered, count, asked = self.search().ask_reference(box, inputs)
+        self.assertEqual(box.asked, [[500] * 4, [25] * 80], "in smaller files; one by one only where less than half are answered")
+        self.assertEqual((count, sum(len(group) for group, _ in answered), asked), (2000 - 20 * 25, 1500, 2000))
         self.assertTrue(all(altered.read_answers(data, len(group)) == [(0, case) for case in group] for group, data in answered))
         box = Program(lambda case: 134 if case == b"00007" else (0, case))
-        self.assertEqual((self.search().ask_reference(box, inputs)[1], box.asked), (1500, [[500] * 4]), "one file lost: the others are enough")
-        self.assertEqual(self.search().ask_reference(Program(lambda case: 1), inputs[:30])[1], 0)
+        self.assertEqual((self.search().ask_reference(box, inputs)[1], box.asked), (1975, [[500] * 4, [25] * 20]), "one stop costs the few asked with it")
+        box = Program(lambda case: 1 if case[-1:] in b"02468" else (0, case))
+        self.assertEqual((self.search().ask_reference(box, inputs[:30])[1:], box.asked), ((15, 30), [[30], [25, 5], [1] * 30]))
+        self.assertEqual(self.search().ask_reference(Program(lambda case: 1), inputs[:30])[1:], (0, 30))
+
+    def test_the_files_a_container_does_not_come_to_go_to_another_and_what_was_never_asked_is_not_counted(self):
+        inputs = [b"%05d" % n for n in range(2000)]
+        box = Program(lambda case: (0, case), reached=3)
+        answered, count, asked = self.search().ask_reference(box, inputs)
+        self.assertEqual((box.asked, count, asked), ([[500] * 4, [500]], 2000, 2000))
+        self.assertEqual([group[0] for group, _ in answered], [b"00000", b"00500", b"01000", b"01500"], "each answer with its own inputs")
+        self.assertEqual(self.search().ask_reference(Program(lambda case: (0, case), reached=0), inputs)[1:], (0, 0), "no file in a whole container")
+        # the search's time over: nothing begins, but for the inputs a difference was found on, in one container
+        search = self.search()
+        search.until = 0
+        box = Program(lambda case: 134 if case == b"00003" else (0, case), reached=3)
+        self.assertEqual((search.ask_reference(box, inputs)[1:], box.asked), ((0, 0), []))
+        self.assertEqual(altered.small_change(search, box, [[(inputs[:2], reference.frame_answers([(0, case) for case in inputs[:2]]))]], ""), {"left": True})
+        pairs = [(case, (0, case)) for case in inputs[:5]]
+        self.assertEqual((search.alone(box, pairs, ""), box.asked), (None, []))
+        self.assertEqual((search.alone(box, pairs, "", late=True), box.asked), (None, [[1] * 5]), "one container came to three of them")
+        self.assertEqual(search.alone(box, pairs[1:], "", late=True)["unit"], {"stopped": 134})
 
     def test_what_the_tips_unit_does_otherwise_is_taken_out_of_what_the_small_changes_are_asked(self):
         """The unit's own differences are its own: the inputs it answers otherwise, and the files it stops on (asked again in
@@ -1074,6 +1095,17 @@ class TestTheAlteredInputs(unittest.TestCase):
         self.assertEqual({len(file) for file in stopped}, {25})
         agreed, wrong, stopped = self.search().ask_tip(Program(lambda case: 134), files(500))
         self.assertEqual((agreed, wrong, {len(file) for file in stopped}), ([], [], {1}))
+        self.assertEqual([len(file) for file in altered.smallest(stopped + [[(b"", None)] * 25] * 9)], [1] * 500)
+        # a stop only a long file shows is kept with that file, though its inputs are answered in smaller ones
+        unit, asked = Program(lambda case: (0, case)), []
+
+        def long_ones(groups, stops):
+            asked.append(len(groups))
+            return [134 if len(group) > 25 else reference.frame_answers([(0, case) for case in group]) for group in groups]
+        unit.run = long_ones
+        agreed, wrong, stopped = self.search().ask_tip(unit, files(500))
+        self.assertEqual((sum(len(group) for group, _ in agreed), wrong, [len(file) for file in stopped], asked), (2000, [], [500] * 4, [4, 80]))
+        self.assertEqual(len(altered.smallest(stopped)), 1)
 
     def test_a_small_change_is_told_by_the_shortest_input_that_shows_it_alone(self):
         def right(case):
@@ -1084,13 +1116,21 @@ class TestTheAlteredInputs(unittest.TestCase):
         search, inputs = self.search(), [b"ab", b"longer (", b"(", b"cd", b"x(y"]
         wrong = Program(lambda case: (0, b"?") if b"(" in case else right(case))
         self.assertEqual(altered.small_change(search, wrong, pool([b"ab"], inputs), ""),
-                         {"told": {"input": b"(".hex(), "reference": {"answer": b"(".hex()}, "unit": {"answer": b"?".hex()}}})
+                         {"told": {"input": b"(".hex(), "bytes": 1, "reference": {"answer": b"(".hex(), "bytes": 1}, "unit": {"answer": b"?".hex(), "bytes": 1}}})
         stops = Program(lambda case: 134 if b"(" in case and len(case) > 1 else right(case))
         self.assertEqual(altered.small_change(search, stops, pool(inputs), ""),
-                         {"told": {"input": b"x(y".hex(), "reference": {"answer": b"X(Y".hex()}, "unit": {"stopped": 134}}})
+                         {"told": {"input": b"x(y".hex(), "bytes": 3, "reference": {"answer": b"X(Y".hex(), "bytes": 3}, "unit": {"stopped": 134}}})
         self.assertEqual(altered.small_change(search, Program(right), pool(inputs, [b"z"]), ""), {"inputs": 6})
         keeps = Program(right, lambda case: (1, b""))
         self.assertEqual(altered.small_change(search, keeps, pool([b"z"], inputs), ""), {"inputs": 1, "together": True})
+        # one that differs in every file and never alone is not looked at for ever
+        keeps.asked.clear()
+        many = [pool([b"%d" % n, b"y%d" % n])[0] for n in range(50)]
+        self.assertEqual((altered.small_change(search, keeps, many, ""), len(keeps.asked)), ({"inputs": 0, "together": True}, 2 * altered.FRUITLESS))
+        long, answer = b"x" * (altered.INPUT_SHOWN + 5), b"X" * (altered.INPUT_SHOWN + 5)
+        told = altered.small_change(search, Program(lambda case: 1), [[([long], reference.frame_answers([(0, answer)]))]], "")["told"]
+        self.assertEqual((told["input"], told["bytes"], told["reference"]),
+                         ("78" * altered.INPUT_SHOWN, len(long), {"answer": "58" * altered.ANSWER_SHOWN, "bytes": len(answer)}))
 
     def test_a_file_of_cases_has_its_share_of_a_runs_time(self):
         search = self.search(unit_cases=16000)
@@ -1557,10 +1597,28 @@ class TestTheJudgeInContainers(Base):
                 self.assertIn(byte, [shown["input"][at:at + 2] for at in range(0, len(shown["input"]), 2)], report["own"])
                 self.assertLess(len(shown["input"]), 40, "a short one")
                 self.assertIn("answer", shown["reference"])
-                self.assertEqual(list(shown["unit"]), [did])
+                self.assertEqual([key for key in shown["unit"] if key != "bytes"], [did])
                 self.assertGreater(report["same"], 0)
                 # the small change is told by an input the accepted unit answers rightly, never by its own fault
                 self.assertNotIn(byte, [report["errors"][0]["told"]["input"][at:at + 2] for at in range(0, len(report["errors"][0]["told"]["input"]), 2)])
+
+        # a unit that leaves two thousand files in the place of other answers before it stops, each 64 MB long and holding nothing:
+        # the search reads none of them whole, and still names the input
+        report = search(hostile(includes="#include <fcntl.h>\n", after_loop="""    if (n && memchr(in, '%', n)) {
+        char name[40];
+        int k, f;
+        for (k = 0; k < 2000; k++) {
+            snprintf(name, sizeof name, "/answers/a%05d", k);
+            f = open(name, O_CREAT | O_EXCL | O_WRONLY, 0644);
+            if (f >= 0 && ftruncate(f, 64L << 20) == 0)
+                close(f);
+        }
+        _exit(3);
+    }
+"""))
+        shown = [found for found in report["own"] if "input" in found]
+        self.assertEqual([found["unit"] for found in shown], [{"stopped": 3}], report["own"])
+        self.assertIn("25", [shown[0]["input"][at:at + 2] for at in range(0, len(shown[0]["input"]), 2)])
 
         ran = subprocess.run([sys.executable, "-B", str(HERE.parent / "hive/altered.py"), "--tip", str(self.tip), "--unit", "none", "--json",
                               str(self.root / "none.json")], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
@@ -1593,7 +1651,7 @@ class TestTheJudgeInContainers(Base):
         def signs(text, suffix, most):
             changes = [change for change in kept(text, suffix, 1000)[1] if change[3:] == (">", ">=") and "127" in text.split("\n")[change[1] - 1]]
             return len(changes), changes
-        with mock.patch.object(hive, "small_errors", signs), mock.patch.object(hive, "ALTERED_SECONDS", 40), contextlib.redirect_stdout(out):
+        with mock.patch.object(hive, "small_errors", signs), mock.patch.object(hive, "ALTERED_INPUTS", 20000), contextlib.redirect_stdout(out):
             hive.small_error_lines(hive.Doctor(), ask, str(repo), tip, [task], 20, at_once=2,
                                    search=hive.altered_search(str(HERE.parent.parent), str(repo), tree, self.root / "work", 1200))
         lines = out.getvalue().splitlines()

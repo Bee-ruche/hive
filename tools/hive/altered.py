@@ -11,7 +11,7 @@ reference does: an input it answers otherwise tells it from the unit.
 
 It judges nothing: no verdict reads its report. An altered input may be one the project never promised to answer, so a
 person reads each difference before calling it a fault. Where the reference itself stops on an input (its sanitizer, a
-time bound), the input is left out and counted.
+time bound), it is left out with the few asked beside it, and counted.
 
 Everything of the project (its scripts, its programs, the unit) runs in the judge's containers, as at a judgement
 (tools/judge/reference.py: Judgement), but for one thing: a program is asked many files of cases in one container, by a
@@ -45,13 +45,18 @@ from reading import JudgeError, Refusal, clean, log, plain, read_output  # noqa:
 # unit accepted that stops where the original answers) showed on one altered input in 150,000: missed once in 800 at this many.
 INPUTS = 1_000_000
 ERROR_INPUTS = 300_000    # those asked of each small change: a change often shows on many more inputs than a fault left in
-SECONDS = 600             # no step of the search is begun past this
+POOL_BYTES = 64 << 20     # and no more are kept for them past this many bytes, their answers counted
+SECONDS = 600             # no container that asks is begun past this, counted once the tip's reference and unit are built; but one or two
+                          # that ask, one by one, the inputs the tip's own unit differs on
 FIRST, ROUND = 10_000, 100_000  # the inputs of the first round, which says how long they and their answers are; the most of the next ones
 ROUND_BYTES = 32 << 20    # the most bytes of inputs in one round, and of answers as the rounds before it foretell them
 GROUPS = (500, 25, 1)     # the inputs of one file of cases; the smaller ones where a program stops on most of the files
 FILES_MOST = 4000         # the most files of cases one container is given
-ASK_SECONDS = 60          # one container that asks
+ASK_SECONDS = 60          # one container that asks, or a file's own bound where that is longer; what one round should take
 ALONE_MOST = 500          # the most inputs asked one by one, the shortest first, to find one that shows a difference by itself (a file's, whole)
+FRUITLESS = 2             # the files a small change may differ on with no input that shows it alone, before it is left at that
+INPUT_SHOWN = 4096        # the most bytes of an input the report holds
+ANSWER_SHOWN = 40         # and of an answer
 PROCESSES = 16            # what a unit's container has room for: the shell's loop, the clock and the driver
 # What a changed byte becomes, half the time or so: the bounds of a byte, and what texts and formats are made of.
 WORTH = bytes([0, 1, 2, 3, 4, 7, 8, 0x0A, 0x1F, 0x20, 0x3F, 0x40, 0x7F, 0x80, 0x81, 0xC0, 0xFE, 0xFF]) + b"-+019azA()[]{}\"'=,.\\;:*/%<>&#"
@@ -77,7 +82,8 @@ done
 
 
 class Cut(Exception):
-    """A container that asks ended before its last file (its time, its memory): what it left until then stands."""
+    """A container that asks ended before its last file (its time, its memory): what it left until then stands, and the files it
+    did not come to go to another one."""
 
 
 # ---------------------------------------------------------------- the inputs
@@ -153,122 +159,139 @@ class Search(reference.Judgement):
     def __init__(self, image, manifest, work, name):
         super().__init__(image, manifest, work)
         self.name, self.unit = name, manifest["units"][name]
+        self.until = math.inf  # (time.monotonic(): no container that asks is begun past it, once the search's time is set)
 
     def seconds_of(self, bound, size):
         """The seconds a file of `size` cases has, where all of a judgement's have `bound`: its share, two more to start in."""
         return min(bound, math.ceil(bound * size / self.unit["cases"]) + 2)
 
-    def ask(self, command, binary, where, groups, seconds, stops, processes, what):
-        """What a program does with each group of inputs, as a file of cases of its own: its file of answers (bytes), the exit
-        status it stopped with (a whole number), or None where the loop ended before that group."""
+    def ask(self, command, binary, where, groups, seconds, stops, processes, what, late=False):
+        """What a program does with each group of inputs, as a file of cases of its own: its file of answers (bytes; none at all,
+        which no file of answers is, where it is longer than the unit's answers may be or not a plain file), the exit status it
+        stopped with (a whole number), or None where it was not asked. The files one container does not come to go to another,
+        until the program has stopped `stops` times or the search's time is over; `late`: one container, whatever the time."""
+        got, stopped, room = [], 0, 2 * reference.STREAM_BYTES
+        while len(got) < len(groups) and stopped < stops and (time.monotonic() < self.until or (late and not got)):
+            reached = self.ask_once(command, binary, where, groups[len(got):], room, seconds, stops - stopped, processes, what)
+            if not reached:  # (not one file in a whole container: another would do no better)
+                break
+            stopped += sum(isinstance(answers, int) for answers in reached)
+            room -= sum(len(answers) for answers in reached if isinstance(answers, bytes))
+            got += reached
+        return got + [None] * (len(groups) - len(got))
+
+    def ask_once(self, command, binary, where, groups, room, seconds, stops, processes, what):
+        """What the program did with the files one container came to, the first ones of `groups`, each as `ask` says; `room`: the
+        most bytes of answers read here."""
         given = self.folder("given")
         os.mkdir(given)
         for number, group in enumerate(groups):
             reference.keep_file(given, f"{number:05d}", reference.frame_cases(group))
-        most = max((sum(4 + len(case) for case in group) for group in groups), default=0)
-        got = []
+        got, most = [], max(sum(4 + len(case) for case in group) for group in groups)
         with reference.bounded_folder(self.folder("cases"), reference.megabytes(most)) as cases, \
                 reference.bounded_folder(self.folder("answers"), reference.megabytes(reference.STREAM_BYTES)) as answers:
             try:
                 reference.launch(self.docker, ["sh", "-c", LOOP, "ask", str(stops), str(seconds), *command],
                                  [(binary, where, True), (given, "/given", True), (cases, "/cases", False), (answers, "/answers", False)],
-                                 processes, ASK_SECONDS, Cut, what)
+                                 processes, max(ASK_SECONDS, seconds + 5), Cut, what)
             except Cut as cut:
                 log(f"{cut}: what it answered until then stands")
-            for number in range(len(groups)):
-                stopped = self.left_by(answers, f"s{number:05d}", 16)
-                if stopped is not None:
-                    got.append(int(stopped) if stopped.strip().isdigit() else 1)
-                else:
-                    got.append(self.left_by(answers, f"a{number:05d}", reference.STREAM_BYTES))
+            for number, group in enumerate(groups):
+                # The program writes in this folder itself, and could leave there files it was not asked for, long ones that take no
+                # room: each is read up to what its group's answers can be, and all of them up to `room`.
+                most = min(room, reference.STREAM_BYTES, len(group) * (9 + self.unit["answer_bytes"]))
+                try:
+                    stop = read_output(answers, f"s{number:05d}", 16)
+                    data = read_output(answers, f"a{number:05d}", most) if stop is None else None
+                except (Refusal, OSError):
+                    stop, data = None, b""
+                if stop is None and data is None:
+                    break
+                got.append(data if stop is None else int(stop) if stop.strip().isdigit() else 1)
+                room -= len(data or b"")
         shutil.rmtree(given, ignore_errors=True)
         return got
 
-    @staticmethod
-    def left_by(folder, name, most):
-        """A file the loop left, or None (none there, or not a plain file within its bound)."""
-        try:
-            return read_output(folder, name, most)
-        except (Refusal, OSError):
-            return None
-
     def ask_reference(self, folder, inputs):
-        """([(group, its file of answers)], how many inputs these hold) of the inputs the reference answers. It is asked files
-        of 500, then the inputs of those it stopped on again by 25, then one by one, as long as less than half are answered:
-        a file is lost for one input the reference does not take."""
-        answered, count, left_over = [], 0, inputs
+        """([(group, its file of answers)], how many inputs these hold, how many the reference was asked) of the inputs it answers.
+        They are asked in files of 500; where it stops on one, the inputs of that file are asked again by 25, then one by one as
+        long as less than half are answered: an input it does not take costs the few asked with it."""
+        answered, count, asked, left_over = [], 0, 0, inputs
         for size in GROUPS:
             groups = groups_of(left_over, size)[:FILES_MOST]
-            if not groups:
+            if not groups or (size == GROUPS[-1] and 2 * count >= len(inputs)):
                 break
             got = self.ask(["/ref/reference", self.name], folder, "/ref", groups, self.seconds_of(self.manifest["reference_seconds"], size),
                            len(groups) + 1, self.manifest["build_processes"] + 4, "the reference, on altered inputs")
+            if size == GROUPS[0]:
+                asked = sum(len(group) for group, answers in zip(groups, got) if answers is not None)
             left_over = []
             for group, answers in zip(groups, got):
                 if isinstance(answers, bytes) and read_answers(answers, len(group)) is not None:
                     answered.append((group, answers))
                     count += len(group)
-                elif isinstance(answers, int):
+                elif answers is not None:
                     left_over += group
-            if 2 * count >= len(inputs):
-                break
-        return answered, count
+        return answered, count, asked
 
-    def ask_unit(self, folder, groups, stops, what):
-        size = max((len(group) for group in groups), default=1)
-        return self.ask(["/unit/driver"], folder, "/unit", groups, self.seconds_of(self.manifest["run_seconds"], size), stops, PROCESSES, what)
+    def ask_unit(self, folder, groups, stops, what, late=False):
+        """What a unit's driver does with each of these groups of inputs, as `ask` says."""
+        return self.ask(["/unit/driver"], folder, "/unit", groups, self.seconds_of(self.manifest["run_seconds"], max(map(len, groups), default=1)),
+                        stops, PROCESSES, what, late)
 
     def ask_tip(self, folder, files):
         """What the tip's own unit does with the files the reference answered, [(group, the reference's file of answers)]: those it
         answers the same way, without the inputs it answers otherwise; these inputs, each with the reference's answer; and the
-        files it stopped on, each a list of the same pairs. They are asked again in smaller files, as the reference's are, as
-        long as less than half of the inputs are answered."""
-        agreed, wrong, count, whole = [], [], 0, sum(len(group) for group, _ in files)
+        files it stopped on, each a list of the same pairs. The inputs of these are asked again in smaller files, as the
+        reference's are; where no smaller file stops it, the larger ones are what it stopped on."""
+        agreed, wrong, stopped, count, whole = [], [], [], 0, sum(len(group) for group, _ in files)
         for size in (*GROUPS[1:], None):
-            stopped = []
+            stops = []
             for (group, expected), answers in zip(files, self.ask_unit(folder, [group for group, _ in files], len(files) + 1,
                                                                        "the tip's unit, on altered inputs")):
-                if answers == expected:
-                    agreed.append((group, expected))
-                elif isinstance(answers, bytes):
-                    others = differing(group, expected, answers)
-                    wrong += others
-                    shown = {case for case, _ in others}
-                    kept = [pair for pair in zip(group, read_answers(expected, len(group))) if pair[0] not in shown]
-                    if kept:
-                        agreed.append(framed(kept))
-                else:
-                    if answers is not None:
-                        stopped.append(list(zip(group, read_answers(expected, len(group)))))
+                if answers is None:
+                    break
+                if isinstance(answers, int):
+                    stops.append(list(zip(group, read_answers(expected, len(group)))))
                     continue
                 count += len(group)
-            if size is None or not stopped or 2 * count >= whole:
-                return agreed, wrong, stopped
-            files = [framed(part) for pairs in stopped for part in groups_of(pairs, size)][:FILES_MOST]
+                if answers == expected:
+                    agreed.append((group, expected))
+                    continue
+                others = differing(group, expected, answers)
+                wrong += others
+                shown = {case for case, _ in others}
+                kept = [pair for pair in zip(group, read_answers(expected, len(group))) if pair[0] not in shown]
+                if kept:
+                    agreed.append(framed(kept))
+            stopped = stops or stopped
+            if size is None or not stops or (size == GROUPS[-1] and 2 * count >= whole):
+                break
+            files = [framed(part) for pairs in stops for part in groups_of(pairs, size)][:FILES_MOST]
+        return agreed, wrong, stopped
 
-    def alone(self, folder, suspects, what):
+    def alone(self, folder, suspects, what, late=False):
         """The shortest of these inputs, (input, the reference's (status, bytes)), that a unit's driver answers otherwise when it
-        is given that input alone, with what it did; or None. ALONE_MOST of them are asked, in one container that ends at the
-        first stop: each before it was answered."""
+        is given that input alone, with what it did; or None. ALONE_MOST of them are asked, until the first stop: each before
+        it was answered."""
         suspects = by_length(suspects)[:ALONE_MOST]
-        got = self.ask_unit(folder, [[case] for case, _ in suspects], 1, what)
-        for (case, expected), answers in zip(suspects, got):
+        for (case, expected), answers in zip(suspects, self.ask_unit(folder, [[case] for case, _ in suspects], 1, what, late)):
             if answers is None:
                 break
             if answers != reference.frame_answers([expected]):
                 own = answers if isinstance(answers, int) else (read_answers(answers, 1) or [None])[0]
-                return {"input": case.hex(), "reference": said(expected), "unit": said(own)}
+                return {"input": case[:INPUT_SHOWN].hex(), "bytes": len(case), "reference": said(expected), "unit": said(own)}
         return None
 
 
 def said(answer):
-    """What a program did with one input, for the report."""
+    """What a program did with one input, for the report: of an answer its first bytes, and how many it has."""
     if isinstance(answer, int):
         return {"stopped": answer}
     if answer is None:
         return {"unread": True}
     status, data = answer
-    return {"refused": True} if status else {"answer": data.hex()}
+    return {"refused": True} if status else {"answer": data[:ANSWER_SHOWN].hex(), "bytes": len(data)}
 
 
 def framed(pairs):
@@ -279,6 +302,18 @@ def framed(pairs):
 def by_length(suspects):
     """[(input, the reference's answer)], the shortest inputs first."""
     return sorted(suspects, key=lambda suspect: (len(suspect[0]), suspect[0]))
+
+
+def smallest(files):
+    """Of files a unit stopped on, [(input, the reference's answer)] each, those with the fewest inputs, as many as hold
+    ALONE_MOST of them together; the first one whatever it holds."""
+    kept, count = [], 0
+    for file in sorted(files, key=lambda file: (len(file), sum(len(case) for case, _ in file))):
+        count += len(file)
+        if kept and count > ALONE_MOST:
+            break
+        kept.append(file)
+    return kept
 
 
 def differing(group, expected, answers):
@@ -292,11 +327,12 @@ def differing(group, expected, answers):
 
 def small_change(search, folder, pool, what):
     """What tells a built small change from the tip's unit, over the inputs of `pool` that both the reference and that unit
-    answer the same: {"told": one input it answers otherwise, alone}, or {"inputs": how many it answered as they do}, with
-    "together": true where it answered otherwise among other inputs and never alone."""
-    count, together = 0, False
-    for groups in pool:
-        for (group, expected), answers in zip(groups, search.ask_unit(folder, [group for group, _ in groups], 1, what)):
+    answer the same: {"told": one input it answers otherwise, alone}; {"inputs": how many it answered as they do}, with
+    "together": true where it answered otherwise among other inputs and none was found that shows it alone (FRUITLESS files
+    looked at); or {"left": true}, asked nothing."""
+    count, fruitless = 0, 0
+    for files in pool:
+        for (group, expected), answers in zip(files, search.ask_unit(folder, [group for group, _ in files], 1, what)):
             if answers is None:
                 break
             if answers == expected:
@@ -306,14 +342,17 @@ def small_change(search, folder, pool, what):
             found = search.alone(folder, suspects, what)
             if found is not None:
                 return {"told": found}
-            together = True
-    return {"inputs": count, **({"together": True} if together else {})}
+            fruitless += 1
+            if fruitless == FRUITLESS:
+                return {"inputs": count, "together": True}
+    if not count and not fruitless:
+        return {"left": True}
+    return {"inputs": count, **({"together": True} if fruitless else {})}
 
 
 def search_unit(args, work):
     """The whole search: the report's fields."""
     container.new_judgement()  # (its host name, the same in every container of it)
-    began = time.monotonic()
     manifest = reference.read_manifest(args.tip)
     if args.unit not in manifest["units"]:
         raise JudgeError("no unit of this name in the project's manifest")
@@ -332,42 +371,41 @@ def search_unit(args, work):
     seed = bytes.fromhex(args.seed) if args.seed else reference.draw_seed()
     report = {"unit": args.unit, "seed": seed.hex(), "inputs": 0, "answered": 0, "same": 0, "differ": 0, "stopped": 0, "own": [], "errors": []}
     size = max(1, min(FIRST, args.inputs, reference.STREAM_BYTES // (9 + unit["answer_bytes"]), ROUND_BYTES // (4 + unit["case_bytes"])))
-    pool, pooled, differs, stops, bytes_in, bytes_out, number = [], 0, [], [], 0, 0, 0
-    # (half of the time for the tip's own unit where small changes wait behind it)
-    until = args.seconds / 2 if errors else args.seconds
-    while report["inputs"] < args.inputs and (number == 0 or time.monotonic() - began < until):
-        drawn = reference.parse_cases(search.generate(folder, args.unit, unit["cases"], hashlib.sha256(seed + f"/cases/{number}".encode()).digest()), unit)
-        inputs = altered_inputs(drawn, min(size, args.inputs - report["inputs"]), hashlib.sha256(seed + f"/altered/{number}".encode()).digest(), unit["case_bytes"])
-        number += 1
-        report["inputs"] += len(inputs)
-        answered, count = search.ask_reference(folder, inputs)
-        report["answered"] += count
+    pool, pooled, held, differs, stops, bytes_in, bytes_out, number, drawn = [], 0, 0, [], [], 0, 0, 0, 0
+    began = time.monotonic()
+    search.until = began + args.seconds
+    # (no other round past half of the time where small changes wait behind the tip's own unit; else near its end)
+    rounds_until = began + args.seconds * (0.5 if errors else 0.9)
+    while drawn < args.inputs and (number == 0 or time.monotonic() < rounds_until):
+        start, wanted = time.monotonic(), min(size, args.inputs - drawn)
+        cases = reference.parse_cases(search.generate(folder, args.unit, unit["cases"], hashlib.sha256(seed + f"/cases/{number}".encode()).digest()), unit)
+        inputs = altered_inputs(cases, wanted, hashlib.sha256(seed + f"/altered/{number}".encode()).digest(), unit["case_bytes"])
+        number, drawn = number + 1, drawn + wanted
+        answered, count, asked = search.ask_reference(folder, inputs)
+        report["inputs"], report["answered"] = report["inputs"] + asked, report["answered"] + count
         agreed, wrong, stopped = search.ask_tip(own, answered) if answered else ([], [], [])
         report["same"] += sum(len(group) for group, _ in agreed)
         report["differ"], report["stopped"] = report["differ"] + len(wrong), report["stopped"] + len(stopped)
-        differs = by_length(differs + wrong)[:ALONE_MOST]
-        stops = sorted(stops + stopped, key=lambda file: (len(file), sum(len(case) for case, _ in file)))[:ALONE_MOST]
-        if errors and pooled < ERROR_INPUTS and agreed:
+        differs, stops = by_length(differs + wrong)[:ALONE_MOST], smallest(stops + stopped)
+        if errors and agreed and pooled < ERROR_INPUTS and held < POOL_BYTES:
             pool.append(agreed)
             pooled += sum(len(group) for group, _ in agreed)
+            held += sum(len(expected) + sum(map(len, group)) for group, expected in agreed)
         if not agreed and not wrong:  # (the reference, or the unit, stops on every input: other draws would do the same)
             break
         bytes_in += sum(4 + len(case) for group, _ in answered for case in group)
         bytes_out += sum(len(expected) for _, expected in answered)
-        size = max(1, min(ROUND, 10 * size, ROUND_BYTES * report["answered"] // bytes_in, ROUND_BYTES * report["answered"] // bytes_out))
+        # (the next one: ten times this one at most, a minute's work, and no more bytes than one round may hold)
+        size = max(1, min(ROUND, 10 * wanted, int(wanted * ASK_SECONDS / max(0.001, time.monotonic() - start)),
+                          ROUND_BYTES * report["answered"] // bytes_in, ROUND_BYTES * report["answered"] // bytes_out))
 
-    stopping = []
-    for file in stops:  # (the smallest files it stopped on, as many as are asked whole)
-        if stopping and len(stopping) + len(file) > ALONE_MOST:
-            break
-        stopping += file
-    for suspects, what in ((differs, "differ"), (stopping, "stopped")):
+    for suspects, what in ((differs, "differ"), ([pair for file in stops for pair in file], "stopped")):
         if suspects:
-            found = search.alone(own, suspects, "the tip's unit, one altered input at a time")
+            found = search.alone(own, suspects, "the tip's unit, one altered input at a time", late=True)
             report["own"].append(found if found is not None else {"together": what})
 
     for name in errors:
-        if time.monotonic() - began >= args.seconds or not pool:
+        if time.monotonic() >= search.until or not pool:
             report["errors"].append({"left": True})
             continue
         changed = {}
@@ -408,7 +446,7 @@ def main(argv=None):
     parser.add_argument("--unit", required=True, help="a unit the tip holds written")
     parser.add_argument("--errors", help="a folder of small changes of the unit's files: 0/<path>, 1/<path>, ...")
     parser.add_argument("--inputs", type=int, default=INPUTS, help="the altered inputs asked of the tip's own unit")
-    parser.add_argument("--seconds", type=int, default=SECONDS, help="no step is begun past this")
+    parser.add_argument("--seconds", type=int, default=SECONDS, help="nothing is asked past this, once the first programs are built")
     parser.add_argument("--seed", help="64 hexadecimal digits instead of a seed drawn here: the same inputs again")
     parser.add_argument("--workdir", help="where the search's folders are made")
     parser.add_argument("--json", required=True, help="where the report is written")
