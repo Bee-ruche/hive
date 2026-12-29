@@ -702,13 +702,15 @@ errors ended first, `--fakes-from <id>` searches the other units too.
   it stops on is left out, with the few asked with it, and one it answers with more bytes than the manifest allows), and
   how many small errors an input showed. It is a `NOTE` where fewer than half were compared.
 
-Read each input against what your project says its units take. One a unit must answer is a hole in the judge's cases: add
-it to the generator's fixed cases, and, where the unit at the tip fails on it, publish a task that mends the unit. One no
-caller gives is no fault. A unit is asked nothing more ten minutes after it is built, but to name an input a difference was just
-seen among; and no search is begun past an hour in all. To search little but the units themselves, `--small-errors 1` is enough. On cjsonRustBee this found two accepted
-units that stop where cJSON answers, on about one altered input in 150,000, when every small error the judge passed had
-been read and found harmless: a small error shows what is missed near the code as written, an altered input also what
-the code forgot.
+Read each input against what your project says its units take. One a unit must answer is a hole in the judge's
+cases: add it to the generator's fixed cases, and, where the unit at the tip fails on it, publish a task that
+mends the unit. One no caller gives is no fault. A unit is asked nothing more ten minutes after it is built, but to
+name an input a difference was just seen among; and no search is begun past an hour in all. To search little but
+the units themselves, `--small-errors 1` is enough. On cjsonRustBee this found two accepted units that stop where
+cJSON answers, one on about one altered input in 100,000, the other nearer one in 500,000, when every small error
+the judge passed had been read and found harmless: a small error shows what is missed near the code as written,
+an altered input also what the code forgot. Each run draws other inputs, and one run can miss a fault this rare:
+run it again before you call a project's units right.
 
 A judge that draws its cases draws new ones each time: a change refused once may pass the next time, when few cases tell
 it. So once you have added the cases that tell a change, count them. Have your AI build the file twice, as it is and with

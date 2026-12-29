@@ -42,7 +42,8 @@ import reference  # noqa: E402
 from reading import JudgeError, Refusal, clean, log, plain, read_output  # noqa: E402
 
 # The altered inputs asked of the tip's own unit. The rarest fault this search has found (cjsonRustBee, 29 December 2026: a
-# unit accepted that stops where the original answers) showed on one altered input in 150,000: missed once in 800 at this many.
+# unit accepted that stops where the original answers) showed on two altered inputs in a million: missed about once in seven
+# at this many.
 INPUTS = 1_000_000
 ERROR_INPUTS = 300_000    # those asked of each small change: a change often shows on many more inputs than a fault left in
 POOL_BYTES = 64 << 20     # and no more are kept for them past this many bytes, their answers counted

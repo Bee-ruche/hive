@@ -61,7 +61,7 @@ IFS=$'\t' read -r now blob < "$scratch/tree"
 ask ledger "the ledger" "repos/$project/git/blobs/$blob" '.content | gsub("\n"; "") | @base64d | split("\n")[] | select(length > 0) | (try fromjson catch empty) | select(type == "object")
   | select((.at | at) != "" and .at <= "'"$until_"'") | ["L", (.type | word), .at, (.at | at), .repo_id, (.task | name),
     (if .type != "expired" then (.result | word) elif has("released") then "given_back" elif .fault == true then "ended_by_the_hive" else "run_out" end), (.reason | word), (.deal | at),
-    (if .type == "verdict" then ((.at | at) - 21600 | todateiso8601) else "" end)] | row' || stop "the ledger of $project could not be read"
+    (if .type == "verdict" then ((.at | at) - 21600 | todateiso8601) else "" end), (if .type == "verdict" and .ruling != null then " (by a ruling)" else "" end)] | row' || stop "the ledger of $project could not be read"
 [ -s "$scratch/ledger" ] || stop "the ledger of $project holds no line before $until_"
 # (one page of the runs, never more: --paginate would go through them all)
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$gh" api --method GET "repos/$project/actions/workflows/hive.yml/runs?per_page=$RUNS&created=%3C$until_" --jq "$JQ .workflow_runs[] | own | run(\"R\")" \
@@ -148,7 +148,9 @@ $1 == "L" && $2 == "deal" && fork != "" { if (!(fork in dealt)) members++; dealt
   if (asked != "" && asked > last_deal[fork] + 0) add("asked", $4 - asked); last_deal[fork] = $4
   if (fork in fresh) { delete fresh[fork]; add("between", $4 - verdict_of[fork]); if (asked != "" && asked >= verdict_of[fork]) add("to ask", asked - verdict_of[fork]) }
   next }
-$1 == "L" && $2 == "verdict" { verdict_at[verdicts++] = $4; results[$7 ($8 == "" ? "" : " (" $8 ")")]++; ended_as($6, $7 ($8 == "" ? "" : " (" $8 ")")); last_verdict_at = $4 }
+$1 == "L" && $2 == "verdict" { verdict_at[verdicts++] = $4; results[$7 ($8 == "" ? "" : " (" $8 ")") $11]++; ended_as($6, $7 ($8 == "" ? "" : " (" $8 ")") $11); last_verdict_at = $4 }
+# (the verdict of a ruling is a second one, on a hand-in that has its own: how long that one took is counted once, with the first)
+$1 == "L" && $2 == "verdict" && $11 != "" { shown[rows++] = "| " $3 " | " $6 " | " $7 ($8 == "" ? "" : ": " $8) $11 " | - | - | - |"; next }
 $1 == "L" && $2 == "verdict" && fork != "" && $9 != "" { handed = ""
   for (i = 0; i < hands[fork, $6]; i++) if (hand_at[fork, $6, i] >= $9 && hand_at[fork, $6, i] <= $4) handed = hand_at[fork, $6, i]
   add("whole", $4 - $9); if (handed != "") { add("work", handed - $9); add("wait", $4 - handed) }

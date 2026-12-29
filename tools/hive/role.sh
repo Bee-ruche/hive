@@ -395,6 +395,11 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
         "https://github.com/$project" "+refs/heads/$published:refs/heads/published" < /dev/null > /dev/null 2>&1 || cannot "the project could not be fetched"
       pins="$(plain --git-dir="$clone" grep -h -o -i -E "(^|[^A-Za-z0-9_.-])${HIVE_REPOSITORY//./\\.}/\.github/workflows/[A-Za-z0-9._-]+@[0-9a-f]{40}" refs/heads/published \
         -- .github/workflows 2> /dev/null | sed 's/.*@//' | sort -u | head -n 5)"
+      # (a pin that somebody moved to --to, or past it, since the tick read it: said apart, for controller-step.sh, that item being
+      # done; no role failed, so nothing goes to .role-errors)
+      if [ "$pins" != "$from" ] && [[ "$pins" =~ ^[0-9a-f]{40}$ ]] && plain -C "$hive_dir" merge-base --is-ancestor "$to" "$pins" 2> /dev/null; then
+        printf 'CANNOT role pin-reader: %s\n' "the project's pin has moved to --to or past it since the tick read it: nothing to read"; exit 2
+      fi
       [ "$pins" = "$from" ] || cannot "--from is not the project's pin (the « uses: » lines of its published branch name: $(printf '%s' "${pins:-none}" | tr '\n' ' '))"
       plain -C "$hive_dir" merge-base --is-ancestor "$from" "$to" 2> /dev/null || cannot "--to is not a later commit of the hive than --from (the DUE line's to=)"
       plain -C "$hive_dir" merge-base --is-ancestor "$to" FETCH_HEAD 2> /dev/null \

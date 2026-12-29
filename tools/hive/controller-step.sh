@@ -88,6 +88,7 @@ role() {
   case "$code:$last" in
     "0:ROLE $1 "*) ROLE="${last#ROLE "$1" }"; return 0 ;;
     "11:WAIT role $1:"*) ROLE=WAIT ;;
+    "2:CANNOT role pin-reader: the project's pin has moved to --to or past it"*) ROLE=MOVED ;;  # (role.sh's own words, before any AI)
     *) ROLE=CANNOT ;;
   esac
   return 1
@@ -261,7 +262,11 @@ pin_item() {
       || tell "The pin is ready to take, by a pull request you open and merge: every 'uses:' line of .github/workflows/ that names the hive, the judge check's 'ref:', and the watchdog's 'COMMIT:' where there is one, moved together to $to."
     word told
   else
-    case "$ROLE" in WAIT|LATER) ;; *) tell "$WHAT: the pin reader's answer could not be read (role.sh CANNOT)."; word failed ;; esac
+    case "$ROLE" in
+      WAIT|LATER) ;;
+      MOVED) tell "$WHAT: the project's pin was moved there meanwhile: nothing is left to do."; word told ;;
+      *) tell "$WHAT: the pin reader's answer could not be read (role.sh CANNOT)."; word failed ;;
+    esac
   fi
 }
 

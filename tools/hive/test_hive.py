@@ -45329,6 +45329,20 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         code, told = self.role(said % (pin, big), "pin-reader", "--project", self.P, "--from", pin, "--to", big, "--why", "advised",
                                "--pin", "ask", script=script)
         self.assertEqual((code, told), (2, "CANNOT role pin-reader: the hive's diff between the two is larger than the pin reader reads (4194304 bytes)"))
+        # (the pin moved since the tick read it: to that commit or a later one, there is nothing left to do; anywhere else, the refusal stands)
+        for moved, said_of_it in ((advised, "the project's pin has moved to --to or past it since the tick read it: nothing to read"),
+                                  (big, "the project's pin has moved to --to or past it since the tick read it: nothing to read"),
+                                  (aside, f"--from is not the project's pin (the « uses: » lines of its published branch name: {aside})")):
+            with self.subTest(moved=said_of_it):
+                (work / ".github/workflows/hive.yml").write_text(f"jobs:\n  hive:\n    uses: Bee-ruche/hive/.github/workflows/hive.yml@{moved}\n")
+                sh("git", "commit", "--quiet", "-am", "the pin moved", cwd=work)
+                sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
+                code, told = self.role(said % (pin, advised), "pin-reader", "--project", self.P, "--from", pin, "--to", advised, "--why", "advised",
+                                       "--pin", "ask", script=script)
+                self.assertEqual(code, 2, told)
+                self.assertIn(said_of_it, told)
+                errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
+                self.assertEqual((errors.exists() and said_of_it in errors.read_text()), moved == aside, "a role failed, or none did")
 
     def test_the_pin_reader_reads_the_workflows_a_caller_calls_and_never_the_hives_own(self):
         """A simulated trial of 19 December 2026: the pin reader said concern, workflow-changed, for a change of the hive's
@@ -46532,6 +46546,11 @@ sys.exit(code)
             self.assertNotIn("?", told, "every sentence of its own in printable ASCII")
         _, calls, journal, _ = self.step(self.fixture("pin.out"), role_pin_reader=(safe.replace(to, "a" * 40), 0))
         self.assertEqual((len(calls), journal), (1, "pin:advised:2cde1a046ebf failed"), "an answer on other commits")
+        gone = re.search(r'"(the project\'s pin has moved [^"]*)"; exit 2', (REGISTRY / "tools/hive/role.sh").read_text()).group(1)
+        for words, ends, said in ((gone, "told", "nothing is left to do"), ("the project could not be fetched", "failed", "could not be read")):
+            _, calls, journal, told = self.step(self.fixture("pin.out"), role_pin_reader=(f"CANNOT role pin-reader: {words}", 2))
+            self.assertEqual((len(calls), journal), (1, f"pin:advised:2cde1a046ebf {ends}"), words)
+            self.assertIn(said, told)
         _, calls, journal, told = self.step(self.fixture("pin.out").replace(f" to={to}", ""))
         self.assertEqual((calls, journal), ([], "pin:advised:2cde1a046ebf told"), "no commit to read up to: told, no role")
         self.assertIn("naming no two commits to read", told)
@@ -53172,6 +53191,18 @@ no(404)
         self.assertEqual((code, err), (0, ""), out)
         self.has(out, "- Tasks dealt three times or more, with what came of them (ten at most): toy-0005 4: refused (not_proven) 2, run out 1, refused (requirement_not_met) 1; "
                       "toy-0004 3: refused (goal_not_met) 1, accepted 1, run out 1.", "- Deals left to run out, by task: toy-0004 1, toy-0005 1, toy-0006 2.")
+
+    def test_a_rulings_verdict_is_a_second_one_whose_hand_in_is_timed_once(self):
+        """A refusal the project's guardian waived: the deal's times are the refusal's, and the later verdict is named as the ruling's."""
+        ruled = {**json.loads(self.state["ledger"][3]), "at": "2026-12-20T11:55:00Z", "result": "accepted", "ruling": "f" * 40}
+        del ruled["reason"]
+        code, out, err = self.facts(self.P, "--until", self.UNTIL, ledger=[*self.state["ledger"][:4], json.dumps(ruled)])
+        self.assertEqual((code, err), (0, ""), out)
+        self.has(out, "| **a deal to its verdict, whole** | 2 | 30.0 min | 30.0 min | 30.0 min |",
+                 "| a hand-in to its verdict (the wait for a run, then plan, record, judge, apply) | 2 | 5.0 min | 10.0 min | 10.0 min |",
+                 "| 2026-12-20T11:40:00Z | toy-0002 | refused: goal_not_met | 40.0 min | 25.0 min | 5.0 min |",
+                 "| 2026-12-20T11:55:00Z | toy-0002 | accepted (by a ruling) | - | - | - |",
+                 "- Verdicts: accepted 1, accepted (by a ruling) 1, refused (goal_not_met) 1.")
 
     def test_what_github_does_not_answer_is_named_and_never_counted_as_nothing(self):
         code, out, err = self.facts(self.P, "--until", self.UNTIL, fail=["/activity", "/runs/4/jobs", "/logs"])
