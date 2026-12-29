@@ -12188,7 +12188,7 @@ class TestTheStepsAsTheWorkflowRunsThem(Base):
             self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
             with mock.patch.object(hive, "image_seconds", return_value=30), mock.patch.object(hive, "log") as said:
                 self.step(judge, "image", *common, "--plan", "taken/plan/plan.json", "--plan-sha256", digest, "--pins", "pins")
-        self.assertIn(f"judge version {'a' * 12}: no time left for its image: its candidates end at no cost", [call.args[0] for call in said.call_args_list],
+        self.assertIn(f"judge version {'a' * 12}: no time left for its image here: its judge makes it in the judging's time, or its candidates end at no cost", [call.args[0] for call in said.call_args_list],
                       "the run's own image and the older ones' share one time, so that the judging keeps its own")
         self.assertEqual(fetched, [judge / "pins" / older], "the older pin's tree is in the job's own folder for pins")
         self.assertTrue((judge / "pins" / older / "tools/hive/hive.py").is_file())

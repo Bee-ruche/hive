@@ -9504,7 +9504,7 @@ def cmd_image(args):
         for version in older_judges(ledger, checked, config, tasks):
             left = until - time.monotonic()
             if left < 60:
-                log(f"judge version {version['id']}: no time left for its image: its candidates end at no cost")
+                log(f"judge version {version['id']}: no time left for its image here: its judge makes it in the judging's time, or its candidates end at no cost")
                 continue
             older_image(args.registry, args.pins, args.repo, repository, version, checked["judge"], seconds=left)
 
@@ -9514,8 +9514,9 @@ def older_image(registry, pins, repo, repository, version, current, address=HIVE
     that version runs (the run's own, or its pin's tree, fetched here: fetch_pin) from the project's tree at the commit
     of the published branch the version names, as the image of the run's own judge is made from the published branch.
     Each kind names its image by what makes it (the common judge: a digest of its Dockerfile's whole text, its packages
-    included): a version whose image is the current one's makes nothing new. What fails is said, and the candidates
-    under that version are answered at no cost (judge_retired: their judge fails on the tip, or cannot be made)."""
+    included): a version whose image is the current one's makes nothing new. What fails is said: that
+    version's judge makes its image itself, in the judging's time, and where it cannot, or the pin is not at hand, the
+    candidates under it are answered at no cost (judge_retired)."""
     work = Path(tempfile.mkdtemp(prefix="older-judge-"))
     try:
         read = version_settings(repo, version, repository)
@@ -9534,7 +9535,7 @@ def older_image(registry, pins, repo, repository, version, current, address=HIVE
             raise HiveError(f"code {made_it.returncode}")
         return True
     except (Exception, SystemExit) as error:  # noqa: BLE001 (an older version's image that cannot be made stops nothing else: its candidates end at no cost)
-        log(f"judge version {version['id']}: its image could not be made ({type(error).__name__}: {error}): its candidates end at no cost")
+        log(f"judge version {version['id']}: its image could not be made here ({type(error).__name__}: {error}): its judge makes it in the judging's time, or its candidates end at no cost")
         return False
     finally:
         shutil.rmtree(work, ignore_errors=True)
