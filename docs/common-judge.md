@@ -618,7 +618,8 @@ each run that judges a candidate of that version, and a judgement of the tip und
 to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most three older versions (`OLDER_JUDGES_MOST`),
 those of the latest deals first. Only candidates that reach the judge count: one refused before it (its task closed or done, too
 many marks, too long or too heavy) needs no judge rebuilt. The older versions' images get one hour in all
-(`OLDER_IMAGE_SECONDS`); a version whose image is not made in it ends its candidates at no cost.
+(`OLDER_IMAGE_SECONDS`), or less where the judging needs the job's time (`image_seconds`); a version whose image is not made
+in it has it made by its own judge, in the judging's time, and ends its candidates at no cost where that fails too.
 
 **A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
 files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
@@ -626,8 +627,8 @@ files that cannot be put in a tree, its pin's code that cannot be fetched or doe
 the current judge does not: the judging step answers « stale », and the write step refuses the candidate as
 `judge_retired`, at no cost to its member (the hive's side: no wait, and the task is not counted as held in vain). A
 failure of an older judge on the tip stops no other candidate: the machine is taken as down only when the current
-judge fails there too. A rebuilding that fails once (a pin that cannot be fetched in that run, an image that
-is not made in time) ends that run's candidates under the version: there is no second try.
+judge fails there too. A rebuilding that fails (a pin that cannot be fetched in that run, an image that its
+judge cannot make either) ends that run's candidates under the version: no later run tries again.
 
 **An acceptance under an older version is measured again by the current judge.** It became the tip, and every later
 candidate is measured against it by the current judge. At the next run, after the members' candidates and in the time
