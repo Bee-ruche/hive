@@ -6975,6 +6975,10 @@ def older_judge(registry, pins, workdir, current):
     return make
 
 
+# What the judging's log says of each judgement, by the judge's exit code
+JUDGED = {0: "found correct by its judge", 1: "refused by its judge", 2: "not judged (a failure to judge)"}
+
+
 def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, save=None, started=None, history=(), judges=None):
     """The judging step's verdict_of: writes the two trees to disk, runs the judge, removes them, and keeps the
     answer under the judged commit's id. Whatever the judge function throws is a failure to judge (code 2).
@@ -7022,7 +7026,7 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
                 return dict(stale)
         if getattr(function, "takes_recorded", False):  # (the relay kind's call; an older pin's, which knows none, is given none)
             named = {**named, "recorded": recorded_totals(judges.ledger.events if judges.ledger is not None else (), verdicts.values())}
-        folder = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir))
+        folder, begun = Path(tempfile.mkdtemp(prefix="judge-", dir=workdir)), time.monotonic()
         try:
             answer = judge_trees(repo, function, folder, tip, tree, task, commit, settings.get("history", history), base=base, read=read, **named)  # (the trees written, judged, the folder removed)
         except HiveError:
@@ -7032,6 +7036,9 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
             answer = {"code": 2}
         code = answer.get("code") if isinstance(answer, dict) else 2
         code = code if code in (0, 1) and type(code) is int else 2
+        # (one line for each judgement as it ends: a job that judges for an hour is followed in its log, and what each took
+        # is known without its judge's report. The judge's word alone: the project's settings decide after it.)
+        log(f"{label}: {JUDGED[code]}, in {time.monotonic() - begun:.0f} s")
         said = {"code": code, "report": clean_report(answer.get("report") if isinstance(answer, dict) else None, kept_figures(settings))}
         if code == 2 and isinstance(answer, dict) and answer.get("fault") == TIP_FAULT:
             said["fault"] = TIP_FAULT  # (on a failure to judge alone, and in that one spelling: never kept with an answer)
@@ -9534,7 +9541,7 @@ def older_image(registry, pins, repo, repository, version, current, address=HIVE
         if made_it.returncode != 0:
             raise HiveError(f"code {made_it.returncode}")
         return True
-    except (Exception, SystemExit) as error:  # noqa: BLE001 (an older version's image that cannot be made stops nothing else: its candidates end at no cost)
+    except (Exception, SystemExit) as error:  # noqa: BLE001 (an older version's image that cannot be made here stops nothing else: its judge makes it, or its candidates end at no cost)
         log(f"judge version {version['id']}: its image could not be made here ({type(error).__name__}: {error}): its judge makes it in the judging's time, or its candidates end at no cost")
         return False
     finally:
@@ -17603,9 +17610,11 @@ fakes_clock = time.monotonic
 # it runs that function. It never shows that the judge sees the first: the fifth was a boundary its cases missed.
 FAKE_MUTANTS = 3
 FAKE_LITERAL = re.compile(r"(?<![\w.])(\d{1,40})(?![\w.])")  # an integer written alone, the one a mutant changes
-# A refusal that says the candidate was not built, as the reference, the relay and the common judges word it: nothing of
-# it was run
-FAKE_UNBUILT = re.compile(r"(?:judge: )?REFUS(?:ED|AL): the (?:build of unit|candidate's build|compilation of)\b")
+# A refusal that says the candidate was not built, as the reference, the relay and the common judges word it (the common
+# one also when its build leaves no object, or not one for each source: judge.py, build): nothing of it was run
+FAKE_UNBUILT = re.compile(r"(?:judge: )?REFUS(?:ED|AL): (?:the (?:build of unit|candidate's build|compilation of)\b"
+                          r"|B: (?:no obj/ folder after the build|no object in obj/|source file\(s\) without an object in obj/"
+                          r"|translation units of the same name|invalid object in obj/|obj/ cannot be read))")
 
 
 # measure --small-errors: the integers its changes move by one (a literal's suffix may follow: 1u64, 1ULL; a range's dots

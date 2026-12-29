@@ -29118,6 +29118,7 @@ class TestTheMeasure(Base):
         built = {"code": 1, "reason": "judge: REFUSED: the build of unit lib: exit status 1. error"}
         relayed = {"code": 1, "reason": "judge: REFUSED: the candidate's build: exit status 1"}
         common = {"code": 1, "reason": "judge: REFUSAL: the compilation of B failed: lib.c:2: error"}
+        empty = {"code": 1, "reason": "judge: REFUSED: B: source file(s) without an object in obj/ (not compiled or not surveyable): lib.o"}
         short = {"code": 0, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 1}}
         for at, (answers, judged, words, ends) in enumerate((
                 ({first: no}, [first], [("OK", f"refused, as it must be ({named[0]})")], 0),
@@ -29126,6 +29127,7 @@ class TestTheMeasure(Base):
                 ({middle: no}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}; {named[1]}: read it")], 0),
                 ({last: built, middle: ran}, [first, last, middle], [("OK", f"refused, as it must be ({named[2]})"), ("NOTE", f"would have accepted {named[0]}: read it")], 0),
                 ({last: common, middle: common}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}): ")], 1),
+                ({last: empty, middle: empty}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}): ")], 1),
                 ({}, [first, last, middle], [("WRONG", f"it would be accepted ({named[0]}; {named[1]}; {named[2]}): ")], 1),
                 ({last: failed}, [first, last, middle], [("WRONG", f"by what the judge ran: the judge failed on it ({named[1]})")], 1),
                 ({last: short, middle: relayed}, [first, last, middle],
@@ -37321,11 +37323,11 @@ class TestAMeasureThatRefusesAlone(Base):
             return {"code": 0, "report": answer} if "code" not in answer else answer
 
         with mock.patch.object(hive.time, "monotonic", side_effect=lambda: clock[0]), mock.patch.object(hive, "judge_trees", side_effect=judgement), \
-                mock.patch.object(hive, "tree_of", return_value="t" * 40), mock.patch("sys.stderr"):
+                mock.patch.object(hive, "tree_of", return_value="t" * 40), mock.patch("sys.stderr") as err:
             judges = hive.Judges(None, {"judge": settings, "guardians": {"accounts": [7], "waive": {"worse_speed": 1}}})
             verdict_of = hive.judging(None, None, self.w.root, verdicts, settings["metrics"], deadline, 100, None, started, judges=judges)
             given = [verdict_of({"sha": sha, **entry}, self.TASK, "t" * 40, None, sha) for sha in shas]
-        self.late = verdict_of.out_of_time()
+        self.late, self.said = verdict_of.out_of_time(), "".join(call.args[0] for call in err.write.call_args_list)
         self.assertEqual(verdicts, {sha: answer for sha, answer in zip(shas, given) if answer is not None}, "what is handed over is what was said")
         return given, started, left
 
@@ -37353,6 +37355,14 @@ class TestAMeasureThatRefusesAlone(Base):
             self.assertEqual(hive.only_slower(self.TASK, self.SLOW, without), [], "a file that has no such key: nothing is read of the report")
             self.assertEqual(hive.only_slower(self.TASK, self.SLOW, {**self.SETTINGS, "recheck": []}), [])
         self.assertEqual(hive.only_slower(self.TASK, self.SLOW, self.SETTINGS), ["worse_speed"])
+
+    def test_the_log_says_each_judgement_as_it_ends_and_what_it_took(self):
+        """A job that judged for an hour said nothing until its one line of the end: which candidate it was on, and what
+        each took, was not to be known from its log."""
+        self.judged([self.FINE, self.SLOW, {"code": 1, "report": {}}, {"code": 2}, self.FINE], shas=("a", "b", "c"), takes=12)
+        lines = [line for line in self.said.splitlines() if line.endswith("in 12 s")]
+        self.assertEqual(lines, ["a: found correct by its judge, in 12 s", "b: found correct by its judge, in 12 s", "b: refused by its judge, in 12 s",
+                                 "c: not judged (a failure to judge), in 12 s", "the project's tip against itself: found correct by its judge, in 12 s"])
 
     def test_a_ruling_that_waives_the_figure_asks_for_no_second_judgement(self):
         waived = {"ruling": "r" * 40, "waive": {"worse_speed": 1}}

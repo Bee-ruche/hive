@@ -450,7 +450,7 @@ one task over them, the task the project's file names (`judge.options_task` in `
 file, or the file does not load), or else the tasks file's first task not closed, a task done included, since neither
 reads the ledger (its first task when all are closed: `hive.judge_options`, `options_task`). A plugin
 that needs no option is given only options it already takes when it judges. The image is made once, for those options: a
-plugin's `PACKAGES` must not depend on a task's options (judging has no network to make another image).
+plugin's `PACKAGES` must not depend on a task's options (another image would be made in the judging's time).
 
 ## Held-out cases
 
@@ -609,7 +609,7 @@ a figure now at 0): run `hive doctor` after it.
 **What an older version costs, and how it is kept.** For as long as a version has a live deal with a candidate to
 judge, each run that judges such a candidate rebuilds it: its settings read at their commit, its judge's files put in
 the two trees (an index of the hive's own, no checkout), its pin's tree fetched once into the job's `pins` folder, and
-its judge's image made in the image step, the judging job's one step with the network. Each kind names its image by
+its judge's image made in the image step, the judging job's step for what the network gives. Each kind names its image by
 what makes it, so the cache is keyed by content: the common, reference and relay kinds by a digest of the Dockerfile
 they build, its packages included (`bee-common-judge:<digest>`), the proof kind by a digest of its image files. A
 version whose image is the current one's makes nothing new; one whose plug-in asks other packages, or whose pin changed
@@ -619,7 +619,8 @@ to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most th
 those of the latest deals first. Only candidates that reach the judge count: one refused before it (its task closed or done, too
 many marks, too long or too heavy) needs no judge rebuilt. The older versions' images get one hour in all
 (`OLDER_IMAGE_SECONDS`), or less where the judging needs the job's time (`image_seconds`); a version whose image is not made
-in it has it made by its own judge, in the judging's time, and ends its candidates at no cost where that fails too.
+in it has it made by its own judge, in the judging's time, where its pin's code is at hand (the same step fetches it), and
+ends its candidates at no cost where it is not, or where that fails too.
 
 **A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
 files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
@@ -628,7 +629,8 @@ the current judge does not: the judging step answers « stale », and the write 
 `judge_retired`, at no cost to its member (the hive's side: no wait, and the task is not counted as held in vain). A
 failure of an older judge on the tip stops no other candidate: the machine is taken as down only when the current
 judge fails there too. A rebuilding that fails (a pin that cannot be fetched in that run, an image that its
-judge cannot make either) ends that run's candidates under the version: no later run tries again.
+judge cannot make either) ends that run's candidates under the version; a later run that has another
+candidate under it tries again.
 
 **An acceptance under an older version is measured again by the current judge.** It became the tip, and every later
 candidate is measured against it by the current judge. At the next run, after the members' candidates and in the time
