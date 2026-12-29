@@ -1304,7 +1304,8 @@ The second:
      since the caller runs one at a time (`concurrency`): before 29 December 2026 it waited for the end of this job's own
      wait, up to three hours at `next_minutes` 180. Every 30 seconds, from two minutes after the job began, it asks which
      runs of the caller's workflow started by hand wait on this branch since this run began, and ends at the first,
-     asking for none (step 3). One the schedule started waits as before: it asks for no more than this job does;
+     asking for none (step 3). One the schedule started waits as before: it asks for no more than this job does. GitHub
+     keeps one waiting run in the group, the latest: a scheduled one made after it takes its place, and waits;
    - every 30 seconds it asks GitHub which of the project's forks was pushed to last, and when (one GraphQL question,
      `forks` ordered by `PUSHED_AT`, one of them; it is not counted with the runs' other questions). A push after this
      run began ends the wait. The run may have read it already: that costs one run too many, never one too few. A fork
@@ -1319,13 +1320,15 @@ The second:
      and never closes that window;
    - **half of the hour's questions stay free.** GitHub answers a repository's runs so many questions an hour (1,000 by
      its documentation; 5,000 in the job that asked it, below),
-     and a run asks some thirty. With less than half of them left (`rate_limit`, a question that is free), or when
+     and a run asks some thirty; the wait asks 120 an hour for the runs started by hand, always, and as many for the pushes
+     to `hive-own/` where there are such branches. With less than half of them left (`rate_limit`, a question that is free), or when
      GitHub does not say, a push waits for
      `next_minutes`, as before, and the log says so;
    - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
-     answered. A run whose start could not be read looks at nothing;
-   - a job's token that holds `actions: write` alone may ask all these questions (the three about pushes tried in a job of `Bee-ruche/hive` on
-     27 December 2026, of that repository and of another public one).
+     answered about the pushes. A run whose start could not be read looks at nothing;
+   - a job's token that holds `actions: write` alone may ask all these questions (the three about pushes tried in a job
+     of `Bee-ruche/hive` on 27 December 2026, of that repository and of another public one; the one about runs is of the
+     kind step 3 asks).
 3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
    schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
    counts for nothing), and asks for nothing if a run other than its own, on the same

@@ -619,8 +619,9 @@ to judge, for at most `deal_hours` plus `grace_hours`. A run rebuilds at most th
 those of the latest deals first. Only candidates that reach the judge count: one refused before it (its task closed or done, too
 many marks, too long or too heavy) needs no judge rebuilt. The older versions' images get one hour in all
 (`OLDER_IMAGE_SECONDS`), or less where the judging needs the job's time (`image_seconds`); a version whose image is not made
-in it has it made by its own judge, in the judging's time, where its pin's code is at hand (the same step fetches it), and
-ends its candidates at no cost where it is not, or where that fails too.
+in it has it made by its own judge, in the judging's time, where its pin's code is at hand (this step
+fetches it as it takes the version up: one it had no minute left for has it only when its pin is the run's own), and ends
+its candidates at no cost where it is not, or where that fails too.
 
 **A version that cannot be rebuilt ends its deals at no cost.** Its settings that no longer read at their commit, its
 files that cannot be put in a tree, its pin's code that cannot be fetched or does not hold the calls the run makes of it
