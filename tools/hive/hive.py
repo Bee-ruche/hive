@@ -11188,6 +11188,7 @@ JUDGE_READERS_APART = {
     "with_judge_files": "puts an older judge version's own files in those trees (that version's files are in its own digest)",
     "tree_of": "a commit's tree, as git has it",
     "log": "the run's log",
+    "JUDGED": "the words the run's log says an answer in",
     "remove_judge_containers": "removes what a judge left running, after its answer",
 }
 

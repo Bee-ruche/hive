@@ -3542,9 +3542,14 @@ class TestASlowGitHub(Base):
         self.pauses, self.said = [], []
         for patch in (mock.patch.object(hive, "network_pause", side_effect=self.pauses.append),
                       mock.patch.object(hive, "NETWORK_RETRY_LEFT", hive.NETWORK_RETRY_SECONDS),
-                      mock.patch.object(hive, "log", side_effect=self.said.append)):
+                      mock.patch.object(hive, "log", side_effect=self.hear)):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def hear(self, line):
+        """The log's lines, but for the one each judgement of these tests' candidates ends on."""
+        if not re.fullmatch(r"[0-9a-f]{12}: found correct by its judge, in \d+ s", line):
+            self.said.append(line)
 
     def scripted(self, verb, outcomes):
         """subprocess.run as it is, but for the git commands `verb` of the hive's own: each answered, in turn, by the
@@ -7795,7 +7800,7 @@ class TestDealing(Base):
             with mock.patch.object(hive, "log", wraps=hive.log) as logged:
                 self.w.judge(judge)
         said = [call.args[0] for call in logged.call_args_list]
-        itself = [line for line in said if line.startswith("the project's tip against itself")]
+        itself = [line for line in said if line.startswith("the project's tip against itself, ")]
         self.assertEqual(len(itself), 1, said)
         self.assertRegex(itself[0], r"^the project's tip against itself, task toy-0002: the judge failed; it said: the judgement's time is used up "
                                     r"\(--budget\)\S*$")

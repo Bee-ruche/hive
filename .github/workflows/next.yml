@@ -8,7 +8,7 @@
 # says in its log and its summary). It waits until next_minutes have passed since this run began, or until somebody
 # pushed to a fork (or the owner's own bee to its branches) after it began, or asked for a run by hand, which waits behind
 # this one (the caller's concurrency group), two minutes after the run's work ended at the soonest: each half minute it
-# asks GitHub for both. Then it asks for a run of the caller's workflow, on the
+# asks GitHub who pushed last, and which runs wait. Then it asks for a run of the caller's workflow, on the
 # branch this run ran on (a workflow_dispatch, which starts a run even when a run's own token makes it), unless a
 # run of that workflow on that branch, made in the last six hours, already waits or runs (a run is made when GitHub
 # makes it, or last re-runs it: the later of created_at and run_started_at). A ghost is said, in the log and the
