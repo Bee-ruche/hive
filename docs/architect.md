@@ -952,8 +952,9 @@ programs of its own machine (`bee/sandbox/sans-docker.sh`). Nothing says when a 
 that ends without a candidate, not that its search was slow. So before the first deal, take the computation your tasks
 repeat most (a search's inner loop, a build, a run of the tests), have your AI run it in that image as a worker would,
 with no network, and time it. Would a tool the image lacks, a compiler or a library, make it ten times faster? Then add
-it to the image, and say so where a worker reads it, with a line tried there: in the tasks' words, or in a file those
-words name, as `bee/README.md`. Not in `AGENTS.md`: the hive's launcher sets it aside unread (the doctor's NOTE
+it to the image, on both branches, and say so where a worker reads it, with a command you have run in that image: in the
+tasks' words, or in a file those words name, as `bee/README.md`. Not in `AGENTS.md`: the hive's launcher sets it aside
+unread for every bee but yours and a trusted member's, so your own trial would not show the lack (the doctor's NOTE
 `tasks-unread` names the tasks that send there). In sphereBee the image held Python alone: the loop of its searches
 takes sixty times less in C, nobody had timed it, and three of its first eight deals ended without a candidate.
 

@@ -758,7 +758,7 @@ What to weigh:
   proof at the tip"). Its play containers start as root with no capability but `SETUID` and `SETGID`, so that each run
   is a user of its own (`docs/tests-judge.md`, "Who writes what"). The kind brings no check for the sandbox (the `proof`
   kind's `/hive/proof-check.sh` has no counterpart here): the project holds its own, `bee/check.sh`,
-  whose head tells the bees how, as a hive bee never reads `AGENTS.md` (above, « Write no file for an agent »). **Start
+  whose head tells the bees how, as a stranger's bee never reads `AGENTS.md` (above, « Write no file for an agent »). **Start
   by copying `examples/tests-project/`**: a small C library of its own with its manifest, driver, first cases, `check.sh`,
   `AGENTS.md`, sandbox and known failure; `examples/README.md` says what to replace.
 - **A library whose bugs should be found** (the same library and driver): the `tests` kind with `bugs` in its manifest
@@ -1025,7 +1025,7 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    volunteer's machine must hold). Test the image, the compiler included, in a container before the
    launch; a later change of the recipe goes into both branches as any change of the judge's files, and each bee's
    launcher builds the new image itself.
-   A text of the project's for its bees (`bee/README.md`, `AGENTS.md`) that gives the image's commands by hand
+   A text of the project's for its bees (`bee/README.md`) that gives the image's commands by hand
    (`docker build -t … bee/sandbox`, `docker run …`) speaks to a worker without the launcher: say beside them that a
    worker through the local launcher runs none of them (`local.sh sandbox` builds the image itself, from the project's
    commit). **The project's `check`** (`hive/project.json`), one command for the sandbox: a reference project's names
@@ -1638,7 +1638,10 @@ The architect runs `settings.sh` and tells you when it is done. Do not run it, n
    folder outside the clone:
    `rm -rf ~/.hive/architect-state && git clone --quiet --depth 1 --branch hive-state https://github.com/<PROJECT> ~/.hive/architect-state`,
    then `hive tally --project <PROJECT> --repo <CLONE> --state ~/.hive/architect-state`.
-7. **The trial with real bees**: the architect's workers, of several models each declaring its own, take more first
+7. **The work itself, timed**: before those bees, offer the architect to time, in the image of `bee/sandbox/Dockerfile` and
+   with no network, the computation the tasks repeat most, and to add the tool that would make it much faster
+   (`docs/architect.md`, « The work itself, timed in the workers' sandbox »).
+   **The trial with real bees**: the architect's workers, of several models each declaring its own, take more first
    tasks the same way, as the architect chooses. Then `hive bootstrap --kind <kind> --project <PROJECT> --repo <CLONE>
    --state ~/.hive/architect-state` prints what the ledger says (`TRIAL` lines) and proposes `deal_hours` where deals
    ran close to their time (`PROPOSE`). Read them with the architect, as data: they are proposals like the rest.

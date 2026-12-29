@@ -76,8 +76,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   tasks are counted as the cutter's tally counts them on the ledger: listed, left to do, open, dealable now (to a
   member new to the project: no probe), stuck, short of members. A project with nothing left to do starves: MISSING.
   So is one whose tasks left are all probes, which only members with an acceptance are dealt: a newcomer is dealt
-  nothing. `tasks-unread`, a NOTE: tasks left to do, or planned, whose words send to a file agents read as their
-  instructions (`AGENTS.md`, `CLAUDE.md`…): the hive's launcher sets it aside, and its bees never read it.
+  nothing. `tasks-unread`, a NOTE: tasks left to do, or planned, whose words name a file agents read as their
+  instructions (`AGENTS.md`, `CLAUDE.md`…): the hive's launcher sets it aside, and a stranger's bee never reads it.
 - `backlog`: `hive/backlog.jsonl`, if there is one, reads as the cutter reads it. `backlog-changed`, a NOTE: a line of it whose
   id is published with other words (changed after it was published, or while it was; [cutter.md](cutter.md),
   "Changing the plan"). `backlog-needs`, a NOTE for each line not published yet that needs a task closed without being
@@ -688,9 +688,11 @@ time; more than the machine can hold makes judgements pass their time bounds, an
 
 A judge that draws its cases draws new ones each time: a change refused once may pass the next time, when few cases tell
 it. So once you have added the cases that tell a change, count them. Have your AI build the file twice, as it is and with
-the change, run both on the same few thousand drawn cases, and count the answers that differ; all of it inside the
-sandbox, the project's code being never run elsewhere. Where as many cases as one judgement draws give five answers that
-differ, a judgement misses the change less than once in a hundred; where they give one, more than once in three.
+the change, run both on the same few thousand cases drawn by the project's own generator, and count the answers that
+differ; all of it inside the sandbox, as the project's code is never run elsewhere. Then bring the count to one judgement:
+divide it by the cases you drew and multiply it by those one judgement draws (`cases`, in a `reference` project's
+manifest). At five, a judgement misses the change less than once in a hundred; at one, more than once in three.
+Example: 15 answers differ over 3000 cases, and a judgement draws 300: that is 1.5, missed about once in five.
 
 Then, as `DECIDE` lines, its proposals. Each says the rule it used and the numbers it came from; the architect
 decides:

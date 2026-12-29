@@ -7,7 +7,8 @@
 #   sh bee/check.sh try INPUT           the answer and status of the library on INPUT, plain and sanitized
 #   sh bee/check.sh case INPUT NAME     writes cases/NAME.case: INPUT and the library's answer to it
 #
-# INPUT is a file holding the input's bytes and nothing else.
+# INPUT is a file holding the input's bytes and nothing else. The sandbox's /tmp is emptied after each command, so make it and
+# use it in one: sh -c 'printf %s "1 + 2" > /tmp/in && sh bee/check.sh try /tmp/in'
 # ARCHITECT: keep the next lines as bee/tests/project.json has them; the rest serves any library. For a manifest
 # that names bugs, add their build and their files (docs/tests-judge.md, "A task that asks for a bug").
 LIBRARY="lib/calc.c"

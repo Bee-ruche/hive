@@ -14737,25 +14737,27 @@ def doctor_tasks(out, seen):
 
 
 def unread_words(out, seen, result):
-    """The tasks left to do, and the lines of the backlog not published yet, whose words name a file the bees of the
-    hive's launcher are never shown (SET_ASIDE_NAMES: AGENTS.md, CLAUDE.md…, set aside unread out of every clone,
-    docs/local.md, rule 4): what such a file says never reaches the bee the task is dealt to. A NOTE, « tasks-unread »,
-    which names the files and the tasks (eight, then how many more); nothing when there is none."""
+    """The tasks left to do by the tally, and the lines of the backlog not published yet, whose title or context names a file
+    that a stranger's bee does not read (SET_ASIDE_NAMES: AGENTS.md, CLAUDE.md…, which the hive's launcher sets aside
+    unread, docs/local.md, rule 4; the owner's own bee may read it on a closed project, docs/trusted.md): what such a file
+    says never reaches the bee the task is dealt to. A NOTE, « tasks-unread », which names the files and the tasks (eight,
+    then how many more); nothing when there is none. By the files' names alone: a folder set aside (.claude/) is not
+    looked for, since a task may name one to say it is not to be changed."""
     rows = result["tasks"]
     lines = {task_id: line for task_id, line in seen.tasks.items() if rows[task_id]["status"] not in ("done", "closed")}
     lines.update((task_id, line) for task_id, line in seen.backlog.items() if task_id not in seen.tasks)
     named, files = [], set()
     for task_id, line in lines.items():
         words = re.findall(r"[A-Za-z0-9_.-]+", f"{line.get('title', '')} {line.get('context', '')}")
-        found = {word for word in (word.rstrip(".") for word in words) if word.lower() in SET_ASIDE_NAMES}
+        found = {word for word in (word.strip("_-").rstrip("._-") for word in words) if word.lower() in SET_ASIDE_NAMES}
         if found:
             named.append(task_id)
             files |= found
     if named:
         out.say("NOTE", "tasks-unread", f"{len(named)} task(s) still to do or planned name {', '.join(sorted(files))} ({', '.join(named[:8])}"
-                                        f"{' and more' if len(named) > 8 else ''}): the hive's launcher sets such a file aside, and no bee of its reads "
-                                        "it (docs/local.md, rule 4). Is what it says of use to a bee? Then write it in the task's words, at the head of "
-                                        "bee/check.sh, or in a file those words name, as bee/README.md (docs/architect.md, \"The work itself, timed\")")
+                                        f"{' and more' if len(named) > 8 else ''}): the hive's launcher sets such a file aside unread (docs/local.md, "
+                                        "rule 4). Does a bee need what it says? Then write it in a file the words name too (bee/README.md, bee/check.sh), and in the "
+                                        "words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")
 
 
 def planned_lines(seen, result):

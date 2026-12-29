@@ -28236,22 +28236,25 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.said(lines, "tasks-unread")), (0, []), lines)
 
         def note(count, files, ids):
-            return [("NOTE", f"{count} task(s) still to do or planned name {files} ({ids}): the hive's launcher sets such a file aside, and no bee "
-                             "of its reads it (docs/local.md, rule 4). Is what it says of use to a bee? Then write it in the task's words, at the head "
-                             "of bee/check.sh, or in a file those words name, as bee/README.md (docs/architect.md, \"The work itself, timed\")")]
+            return [("NOTE", f"{count} task(s) still to do or planned name {files} ({ids}): the hive's launcher sets such a file aside unread "
+                             "(docs/local.md, rule 4). Does a bee need what it says? Then write it in a file the words name too (bee/README.md, "
+                             "bee/check.sh), and in the words of the tasks still to cut (docs/architect.md, \"The work itself, timed\")")]
 
         def words(at, **changes):
             self.w.tasks_file.write_text("".join(json.dumps({**t, **changes} if i == at else t) + "\n" for i, t in enumerate(TASKS)))
             return self.said(self.doctor()[1], "tasks-unread")
         try:
-            for said in ("The forms are in AGENTS.md.", "See docs/AGENTS.md, section 2", "Check it (AGENTS.md says how)"):
+            for said in ("The forms are in AGENTS.md.", "See docs/AGENTS.md, section 2", "Check it (AGENTS.md says how)", "As _AGENTS.md_ says"):
                 self.assertEqual(words(3, context=said), note(1, "AGENTS.md", "toy-0004"), said)
             self.assertEqual(words(3, title="Do as claude.md says"), note(1, "claude.md", "toy-0004"))
-            self.assertEqual(words(3, context="Read bee/README.md, MYAGENTS.md, AGENTS.mdx and what agents do"), [])
+            self.assertEqual(words(3, context="Read bee/README.md, MYAGENTS.md, AGENTS.mdx, .gitattributes and what agents do"), [])
             self.assertEqual(words(3, context="The forms are in AGENTS.md", closed=True), [], "a task closed is dealt to nobody")
             self.w.tasks_file.write_text("".join(json.dumps({**t, "context": "AGENTS.md says how"}) + "\n" for t in TASKS))
             left = [t["id"] for t in TASKS if not t.get("closed")]
             self.assertEqual(self.said(self.doctor()[1], "tasks-unread"), note(len(left), "AGENTS.md", ", ".join(left)))
+            self.w.tasks_file.write_text("".join(json.dumps({"id": f"toy-{i:04}", "title": "See AGENTS.md", "files": ["lib.c"]}) + "\n" for i in range(1, 11)))
+            self.assertEqual(self.said(self.doctor()[1], "tasks-unread"),
+                             note(10, "AGENTS.md", ", ".join(f"toy-{i:04}" for i in range(1, 9)) + " and more"))
             self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
             backlog.write_text("".join(json.dumps({**line, "context": "As SKILL.md and AGENTS.md say"}) + "\n" for line in (
                 TASKS[3], {"id": "toy-0009", "title": "Later", "files": ["lib.c"]})))
