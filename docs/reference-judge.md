@@ -141,8 +141,9 @@ unit's own files. `blank`: for each of the unit's files, the project's file that
 control. `cases`: how many cases one judgement draws, 100000 at most; every build and every run gets those same cases,
 in another order, so this number, with the way the generator draws, says how rare an error is still seen. An error on one
 drawn input in N passes N cases 37 times in 100, three times as many 5 times in 100, ten times as many once in 20,000.
-More cases cost the time their answers take: raise it as far as `run_seconds`, `reference_seconds` and 64 MB of cases or
-answers allow, and compare the time before and after (`hive.py measure`). `refuses`: whether the unit refuses some inputs
+More cases cost the time their answers take. Two bounds: `cases` times `case_bytes`, and times `answer_bytes`, stay under
+64 MB; and a unit whose run passes `run_seconds` is refused, however right it is, so keep a run far under it. Measure a
+judgement before and after (`hive.py measure`). `refuses`: whether the unit refuses some inputs
 (the cases drawn must then hold a refusal and an answer). `variants`: builds per candidate; `runs`: runs per build; both at least 2. A unit's file is a plain
 file, never a path of `reference` or `skeleton`, never under `bee/`, never another unit's; a blank file is never
 a unit's.

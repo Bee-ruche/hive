@@ -14651,8 +14651,7 @@ class TestTheProjectHoldsItsSettingsAndItsState(Base):
         with mock.patch.object(hive, "log") as said:
             self.assertIsNone(hive.image_code(["sleep", "120"], tries=(1, 1)))
             self.assertEqual(said.call_count, 2)
-        self.assertEqual(len(hive.IMAGE_TRIES), 2)
-        self.assertLess(sum(hive.IMAGE_TRIES), hive.OLDER_IMAGE_SECONDS, "both tries, with room left in the job for the judging")
+        self.assertEqual((len(hive.IMAGE_TRIES), sum(hive.IMAGE_TRIES)), (2, 1800), "two tries, half an hour in all")
 
     def test_the_judges_image_is_the_kind_the_settings_name_at_the_plans_commit(self):
         """The judging job makes its judge's image before any candidate's code is on its machine: the kind the

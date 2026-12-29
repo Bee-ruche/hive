@@ -643,8 +643,9 @@ RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.re
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a run measures again under the current judge (rebaselines_due)
 REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
 # How long the image step gives the run's own judge's image, a try each (image_code). Made in half a minute as a rule, and once in
-# 21 minutes, a mirror that hardly answered: a slow try is given up early, and the second leaves room for an image that is long to make.
-IMAGE_TRIES = (600, 2400)
+# 21 minutes: a slow try is given up, past what a relay project's data may take to come (ten minutes), and the program run again.
+# Half an hour in all, what the judging job keeps for all that comes before the judging (`judging_seconds`).
+IMAGE_TRIES = (720, 1080)
 OLDER_IMAGE_SECONDS = 3600  # the longest the image step gives the older versions' images, all of them together (older_image)
 ACCOUNT_AGE_MOST = 3650  # the oldest a project may ask an account to be (members.min_account_age_days): ten years
 MEMBERS_NAMED_MOST = 1000  # the most accounts a project's file names in members.only and members.banned together (members_named_refusal)
