@@ -899,6 +899,7 @@ check "a failed build's log: 4000 bytes at most, printable ASCII alone, its end 
 # apt's error line among the build's last lines, for a file an archive did not serve: said plainly, for the hive's own image.
 for tail in "E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/pool/main/g/git/git.deb  503  Service Unavailable [IP: 0.0.0.0 443]" \
             "E: Failed to fetch https://archive.ubuntu.com/ubuntu/dists/noble/InRelease  502  Bad Gateway [IP: 0.0.0.0 443]" \
+            "E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/pool/main/p/perl/p.deb  500  Internal Server Error [IP: 0.0.0.0 443]" \
             "E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/x.deb  504  Gateway Time-out [IP: 0.0.0.0 443]" \
             "E: Failed to fetch https://archive.ubuntu.com/ubuntu/dists/noble/InRelease  Temporary failure resolving 'archive.ubuntu.com'"; do
   rm -f "$STUB_DIR/built"
