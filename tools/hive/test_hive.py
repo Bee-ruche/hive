@@ -54191,18 +54191,32 @@ class TestTheShards(unittest.TestCase):
         self.assertEqual(len(classes[0]), 16, "a class more or less is written here too")
         self.assertLessEqual(set(classes[0]), set(test_classes()))
 
-    def test_main_runs_again_only_the_jobs_that_save_images_for_a_commit_a_pull_request_passed(self):
-        """tests.yml's job « already »: on main alone, and every job either saves the judges' images there, and never waits on
-        it, or is left out where it says yes. A job with neither would be run twice; one that saves and is left out, never save."""
+    def test_main_runs_again_only_the_jobs_whose_images_are_not_kept_for_a_commit_a_pull_request_passed(self):
+        """tests.yml's job « already »: on main alone, and every job is left out where it says yes, but one that saves the
+        judges' images, left out only where they are kept as well, under the very key it would save them by. One left out
+        whatever is kept would never save; one never left out is run twice."""
         jobs = self.ci_jobs()
-        self.assertIn("    if: github.event_name == 'push'\n", jobs.pop("already"))
+        already = jobs.pop("already")
+        self.assertIn("    if: github.event_name == 'push'\n", already)
+        files = re.findall(r"\$\{\{ hashFiles\(.*?\) \}\}", already)
+        self.assertEqual(len(files), 1)
+        self.assertIn(f"          FILES: {files[0]}\n        run: echo \"rest=$(date -u +%Y-%m)-$FILES\" >> \"$GITHUB_OUTPUT\"\n", already)
+        saving = sorted(name for name, job in jobs.items() if "actions/cache/save@" in job)
+        self.assertEqual(saving, ["judge-tests", "judges", "proof", "relay"])
         self.assertGreater(len(jobs), 9)
         left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
         for name, job in jobs.items():
             with self.subTest(job=name):
-                if "actions/cache/save@" in job:  # (behind another that saves, whatever became of it: never behind one left out)
-                    self.assertIn(re.findall(r"^    needs: .*\n    if: .*$", job, re.M) or re.findall(r"^    needs: .*$", job, re.M),
-                                  ([], ["    needs: relay  # (after it, not for it: no more than ten long jobs at once)\n    if: ${{ !cancelled() }}"]))
+                if name in saving:
+                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, relay\]  # \(.*\))\n    " + re.escape(
+                        f"if: ${{{{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.{name} != 'true') }}}}") + "$")
+                    self.assertIn('run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"\n', job)
+                    self.assertIn(f"          key: images-${{{{ github.job }}}}-${{{{ steps.month.outputs.month }}}}-{files[0]}\n", job)
+                    self.assertIn("          path: ${{ runner.temp }}/images\n", job)
+                    self.assertIn(f"      {name}: ${{{{ steps.{name}.outputs.cache-hit }}}}\n", already)
+                    self.assertRegex(already, rf"(?m)^      - id: {name}\n        if: steps\.asked\.outputs\.passed == 'yes'\n        continue-on-error: true\n"
+                                              r"        uses: actions/cache/restore@[0-9a-f]{40} # v[0-9.]+\n        with:\n          path: \$\{\{ runner\.temp \}\}/images\n"
+                                              rf"          key: images-{name}-\$\{{\{{ steps\.key\.outputs\.rest \}}\}}\n          lookup-only: true$")
                 elif name == "archives-taken":
                     self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
                 else:
@@ -54218,10 +54232,9 @@ class TestTheShards(unittest.TestCase):
         """GitHub runs twenty jobs of the organization at once, whose projects' own judgements wait behind these (tests.yml says
         what was measured). Every job is written here, with what it waits for and the parts of its matrix: one more, or one
         that waits for something else, is counted again before it is taken."""
-        alone = {"judges": 1, "judge-tests": 1, "relay": 1}
-        after_already = {"hive-shards": 2, "machines": 5, "bound-folders": 1, "archives-written": 1}  # (the last two take some seconds)
-        behind = {"launcher": "[already, judges]", "proof": "relay", "hive": "[already, proof]", "archives-taken": "archives-written"}
-        self.assertEqual(sum(alone.values()) + sum(after_already.values()) - 2, 10)
+        after_already = {"judges": 1, "judge-tests": 1, "relay": 1, "hive-shards": 2, "machines": 5, "bound-folders": 1, "archives-written": 1}  # (the last two take some seconds)
+        behind = {"launcher": "[already, judges]", "proof": "[already, relay]", "hive": "[already, proof]", "archives-taken": "archives-written"}
+        self.assertEqual(sum(after_already.values()) - 2, 10)
         self.assertEqual(len(set(behind.values())), len(behind), "one behind another, never two behind one")
         found = {}
         for name, job in self.ci_jobs().items():
@@ -54232,8 +54245,7 @@ class TestTheShards(unittest.TestCase):
                 self.assertTrue(shards or "      matrix:\n        include:\n" in job and systems, name)
                 parts = len(shards[1].split(",")) if shards else systems
             found[name] = (needs and needs[1], parts)
-        self.assertEqual(found, {"already": (None, 1), **{name: (None, parts) for name, parts in alone.items()},
-                                 **{name: ("already", parts) for name, parts in after_already.items()}, **{name: (needs, 1) for name, needs in behind.items()}})
+        self.assertEqual(found, {"already": (None, 1), **{name: ("already", parts) for name, parts in after_already.items()}, **{name: (needs, 1) for name, needs in behind.items()}})
 
     def test_on_windows_a_fork_msys2_could_not_make_is_tried_again_and_nowhere_else(self):
         """The Windows job's flake (lots K and L, six times): MSYS2's fork failing with EAGAIN in Python's _fork_exec. There a

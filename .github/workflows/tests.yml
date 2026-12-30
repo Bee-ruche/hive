@@ -44,8 +44,10 @@ jobs:
   # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
   # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
   # 2026 these held fifteen of them while the projects' own runs waited behind. Where this very commit has a pull request's
-  # run that passed whole, from a branch of this repository, main's run keeps the judges' jobs alone, which save the images;
-  # a merge that makes a commit of its own finds none, and runs everything, as does a question GitHub does not answer.
+  # run that passed whole, from a branch of this repository, main's run keeps, of the judges' jobs, those whose images are
+  # not kept yet under this commit's key, which they save (none, most often: they held four machines up to 17 minutes after
+  # each merge, to repeat what had passed); a merge that makes a commit of its own finds no such run, and runs everything,
+  # as does a question GitHub does not answer.
   already:
     name: Whether this very commit has passed already
     if: github.event_name == 'push'
@@ -53,8 +55,13 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       passed: ${{ steps.asked.outputs.passed }}
+      judges: ${{ steps.judges.outputs.cache-hit }}
+      judge-tests: ${{ steps.judge-tests.outputs.cache-hit }}
+      relay: ${{ steps.relay.outputs.cache-hit }}
+      proof: ${{ steps.proof.outputs.cache-hit }}
     steps:
       - name: A pull request's run of these tests on this commit, passed whole
         id: asked
@@ -65,8 +72,52 @@ jobs:
           export own
           passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=pull_request&status=success&per_page=100" \
             --jq '[.workflow_runs[] | select((.workflow_id | tostring) == env.own and .head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")] | length')" || passed=""
-          if [[ "$passed" =~ ^[1-9][0-9]*$ ]]; then echo "passed=yes" >> "$GITHUB_OUTPUT"; echo "this commit passed as a pull request's: only the judges' jobs run again"
+          if [[ "$passed" =~ ^[1-9][0-9]*$ ]]; then echo "passed=yes" >> "$GITHUB_OUTPUT"; echo "this commit passed as a pull request's: only the judges' jobs whose images are not kept run again"
           else echo "no such run: everything runs"; fi
+      # Whether each judge job's images are kept under the key it would save them by (looked up, not fetched). One GitHub
+      # does not answer for is as one not kept: its job runs.
+      - if: steps.asked.outputs.passed == 'yes'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: What the judge jobs' keys end with
+        id: key
+        if: steps.asked.outputs.passed == 'yes'
+        env:
+          FILES: ${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
+        run: echo "rest=$(date -u +%Y-%m)-$FILES" >> "$GITHUB_OUTPUT"
+      - id: judges
+        if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-judges-${{ steps.key.outputs.rest }}
+          lookup-only: true
+      - id: judge-tests
+        if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-judge-tests-${{ steps.key.outputs.rest }}
+          lookup-only: true
+      - id: relay
+        if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-relay-${{ steps.key.outputs.rest }}
+          lookup-only: true
+      - id: proof
+        if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-proof-${{ steps.key.outputs.rest }}
+          lookup-only: true
 
   # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
   # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at 6fb536e;
@@ -279,6 +330,8 @@ jobs:
 
   judges:
     name: The judges
+    needs: already
+    if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.judges != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -327,6 +380,8 @@ jobs:
 
   judge-tests:
     name: The judge's fifth kind (tests)
+    needs: already
+    if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.judge-tests != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -371,6 +426,8 @@ jobs:
 
   relay:
     name: The judge's third kind
+    needs: already
+    if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.relay != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -412,8 +469,8 @@ jobs:
 
   proof:
     name: The proof judge's checker
-    needs: relay  # (after it, not for it: no more than ten long jobs at once)
-    if: ${{ !cancelled() }}
+    needs: [already, relay]  # (after it, not for it: no more than ten long jobs at once)
+    if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.proof != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
