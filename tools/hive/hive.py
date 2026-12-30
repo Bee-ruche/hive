@@ -671,7 +671,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "history_too_big": "the candidate's commits, taken together, weigh more than the project allows",
     "conflict": "the candidate does not merge on the project's tip: start again from it",
     "empty": "the candidate changes nothing",
-    "bad_path": "a changed path is not a plain, printable path",
+    "bad_path": "a changed path is not a plain, printable path, or a new name is one some disk cannot hold (a name Windows keeps for a device, as aux.c, "
+                "or a name of its folder in other letter case)",
     "special_file": "a symbolic link, a submodule or another special entry",
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
@@ -9901,11 +9902,16 @@ def clashes_on_the_tip(path, paths):
 
 def never_added(path, paths):
     """True if a file a task creates is one no candidate may add, whatever it holds (check_structure): a part of its path that is no
-    identifier (ADDED_PART), or a name that Windows keeps for a device (aux.c), of the file or of a folder the tip (`paths`) lacks. A
-    file the tip holds already is not added."""
+    identifier (ADDED_PART), or, of the file or of a folder the tip (`paths`) lacks, a name that Windows keeps for a device (aux.c) or one
+    its folder holds in other letter case (Lib.c beside lib.c). A file the tip holds already is not added."""
+    if path in paths:
+        return False
     parts = path.split("/")
-    new = [part for end, part in enumerate(parts, start=1) if not any(held.startswith("/".join(parts[:end]) + "/") for held in paths)]
-    return path not in paths and (not all(ADDED_PART.match(part) for part in parts) or bool(names_not_held([part.encode() for part in new], "windows")))
+    names = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+    new = [name for name in names if not any(held == name or held.startswith(name + "/") for held in paths)]
+    return (not all(ADDED_PART.match(part) for part in parts)
+            or any((held + "/").casefold().startswith((name + "/").casefold()) for name in new[:1] for held in paths)
+            or bool(names_not_held([name.rpartition("/")[2].encode() for name in new], "windows")))
 
 
 def files_wait(task, config, paths):
