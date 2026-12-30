@@ -1710,7 +1710,7 @@ own settings still decide which accounts it takes.
 The page is built once a day by `.github/workflows/home.yml` of `Bee-ruche/hive`, and when a maintainer starts it by
 hand; in the repository its `tools/hive/address` names alone (a copy of the hive that names itself there builds its
 own: [fork.md](fork.md)). A run started by hand always deploys; the daily one deploys only while that repository's variable `HOME_PAGES`
-is `true`, and neither deploys anything until a maintainer has enabled the repository's GitHub Pages.
+is `true` (it says so in a warning when it is not), and neither deploys anything until a maintainer has enabled the repository's GitHub Pages.
 
 ## Notes on the file
 

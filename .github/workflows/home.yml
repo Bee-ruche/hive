@@ -16,10 +16,12 @@
 #
 # Once a day on its schedule (only once this file is on the default branch), and by hand (workflow_dispatch). The
 # scheduled deploy runs only while the repository's variable HOME_PAGES is « true » (Settings, Secrets and variables,
-# Actions, Variables); a run started by hand always deploys. Until a maintainer enables GitHub Pages with the source
-# « GitHub Actions » (Settings, Pages) and sets that variable, nothing is deployed on the schedule, and a deploy started
-# by hand simply fails: enabling Pages is the founder's act, never this workflow's. Where the actions a repository
-# allows are limited, actions/upload-pages-artifact and actions/deploy-pages are added at these commits.
+# Actions, Variables), and a daily run that deploys nothing for want of it says so in a warning (the hive's own page stayed
+# at 19 December 2026 for eleven days, every run green); a run started by hand always deploys. Until a maintainer enables
+# GitHub Pages with the source « GitHub Actions » (Settings, Pages) and sets that variable, nothing is deployed on the
+# schedule, and a deploy started by hand simply fails: enabling Pages is the founder's act, never this workflow's. Where
+# the actions a repository allows are limited, actions/upload-pages-artifact and actions/deploy-pages are added at these
+# commits.
 name: Hive home page
 
 on:
@@ -50,10 +52,15 @@ jobs:
         id: address
         env:
           REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          HOME_PAGES: ${{ vars.HOME_PAGES }}
         run: |
           address="$(head -c 256 tools/hive/address 2> /dev/null)" || address=""
           if [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]]; then
             echo "home=yes" >> "$GITHUB_OUTPUT"
+            if [[ "$EVENT" == schedule && "$HOME_PAGES" != true ]]; then
+              echo "::warning title=The home page is made and not published::the repository's variable HOME_PAGES is not « true »: this daily run deploys nothing and the site stays as it was (docs/hosting.md, Being listed on the hive's home page)"
+            fi
           else
             echo "home: tools/hive/address does not name this repository, $REPOSITORY: no page is made here (docs/fork.md)"
           fi

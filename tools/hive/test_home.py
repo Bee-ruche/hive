@@ -988,7 +988,8 @@ class TestTheHomeWorkflow(unittest.TestCase):
         steps = build.split("    steps:\n")[1].split("      - ")[1:]
         self.assertTrue(steps[0].startswith("uses: actions/checkout@"), steps[0])
         self.assertTrue(steps[1].startswith("name: This repository is the hive its tools/hive/address names (another makes no page)\n"
-                                            "        id: address\n        env:\n          REPOSITORY: ${{ github.repository }}\n"), steps[1])
+                                            "        id: address\n        env:\n          REPOSITORY: ${{ github.repository }}\n          EVENT: "
+                                            "${{ github.event_name }}\n          HOME_PAGES: ${{ vars.HOME_PAGES }}\n        run: |\n"), steps[1])
         self.assertEqual([step.split("\n")[1] for step in steps[2:]], ["        if: steps.address.outputs.home == 'yes'"] * 2,
                          "the page and its upload, only there")
         run = steps[1].split("        run: |\n")[1]
@@ -1003,6 +1004,17 @@ class TestTheHomeWorkflow(unittest.TestCase):
                 ran = subprocess.run(["bash", "-e", "-c", run], cwd=folder, capture_output=True, text=True, timeout=60,
                                      env={"PATH": os.environ["PATH"], "REPOSITORY": repository, "GITHUB_OUTPUT": str(Path(folder) / "out")})
                 self.assertEqual((ran.returncode, (Path(folder) / "out").read_text()), (0, "home=yes\n" if made else ""), ran.stdout + ran.stderr)
+                self.assertNotIn("::warning", ran.stdout, "no event said: no daily run")
+        # (a daily run that makes the page and deploys nothing says so: the hive's own site stayed eleven days old, every run green)
+        for event, variable, named, warned in (("schedule", "", True, True), ("schedule", "false", True, True), ("schedule", "true", True, False),
+                                               ("workflow_dispatch", "", True, False), ("schedule", "", False, False)):
+            with self.subTest(event=event, variable=variable, named=named), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / "tools/hive").mkdir(parents=True)
+                (Path(folder) / "tools/hive/address").write_bytes(b"Bee-ruche/hive\n")
+                ran = subprocess.run(["bash", "-e", "-c", run], cwd=folder, capture_output=True, text=True, timeout=60,
+                                     env={"PATH": os.environ["PATH"], "REPOSITORY": "Bee-ruche/hive" if named else "someone/hive", "EVENT": event,
+                                          "HOME_PAGES": variable, "GITHUB_OUTPUT": str(Path(folder) / "out")})
+                self.assertEqual((ran.returncode, "::warning title=The home page is made and not published::" in ran.stdout), (0, warned), ran.stdout)
         self.assertEqual(body.count("github.ref == 'refs/heads/main'"), 2, "both jobs")
         for use in re.findall(r"uses: (\S+)", body):
             self.assertRegex(use, r"\Aactions/(checkout|upload-pages-artifact|deploy-pages)@[0-9a-f]{40}\Z")
