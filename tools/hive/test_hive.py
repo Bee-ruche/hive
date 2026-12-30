@@ -1242,6 +1242,11 @@ class TestIntegration(Base):
             self.w.set_config({"judge": {"metrics": ["gain"], "history": bad}})
             with self.subTest(bad=bad), self.assertRaisesRegex(hive.HiveError, "judge.history"):
                 self.w.load()
+        # (a project of the kind tests names none: its judge takes the base the hive would make a repository for no tree of a candidate's)
+        self.w.set_config({"judge": {"kind": "tests", "metrics": ["gain"], "history": [old]}})
+        self.assertRaisesRegex(hive.HiveError, "judge.history: a project of the kind tests names none", self.w.load)
+        self.w.set_config({"judge": {"kind": "tests", "metrics": ["gain"], "history": []}})
+        self.w.load()
 
     def test_a_goal_on_a_metric(self):
         self.alice.submit("toy-0004")
@@ -40256,6 +40261,10 @@ sys.exit(done.returncode)
             f"commit_message=The hive's branch (main) at {self.S}, published after the architect's private check of that commit; merged by "
             "tools/hive/publish.sh.", f"commit_title=Merge pull request #12: publish the hive's branch at {self.S[:12]}", "merge_method=merge",
             f"sha={self.S}"]), ("DELETE", f"repos/{self.P}/git/refs/heads/publish/{self.S}", [])])
+        # (the window read last, after the whole gate, whose questions take their time: nothing is asked between it and the merge)
+        paths = [next(word for word in words if word.startswith(("repos/", "user"))) for words in asked]
+        merge = paths.index(f"repos/{self.P}/pulls/12/merge")
+        self.assertTrue(all("/actions/workflows/hive.yml/runs?" in path for path in paths[merge - 3:merge]), paths[merge - 6:merge])
         judging = {f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
                        {"id": 8, "status": "in_progress", "created_at": "2026-11-12T11:55:00Z", "run_started_at": "2026-11-12T11:55:00Z"}]},
                    f"GET repos/{self.P}/actions/runs/8/jobs?per_page=100": {"jobs": [{"name": "hive / plan", "status": "completed"},

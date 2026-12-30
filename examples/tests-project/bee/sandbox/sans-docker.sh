@@ -30,7 +30,7 @@
 # The work tree is the folder this launcher sits in (<work tree>/bee/sandbox/): git is not asked.
 # Needs bash, util-linux 2.33 or later, coreutils 8.31 or later, findutils, and user namespaces
 # (unshare --user).
-# It is not a virtual machine: it guards what AGENTS.md lists.
+# It is not a virtual machine: it guards what « guarded » lists, below.
 # This script itself runs on your machine, outside the sandbox, and takes nothing from the work tree nor
 # from the caller's settings: bash is named by its path and started with -p (it reads no file named by
 # BASH_ENV and no function of the environment), and the tools are found in the system's own folders.

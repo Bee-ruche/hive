@@ -1272,6 +1272,8 @@ def config_of(raw, path, repository=None):
     judge.setdefault("kind", "common")
     if not (isinstance(judge["kind"], str) and judge["kind"] in JUDGES):
         raise HiveError(f"{path}: judge.kind: a kind of judge this tool holds ({', '.join(sorted(JUDGES))})")
+    if judge["kind"] == "tests" and judge["history"]:  # (its judge would refuse every tree the hive gives it: only_the_case_is_new)
+        raise HiveError(f"{path}: judge.history: a project of the kind tests names none (its judge reads no commit)")
     # Read by the judge's own functions when the judging step makes them (the_common_judge, the_reference_judge):
     # held here, so that a file that gives them otherwise stops every step, not the judging alone.
     # The time of a judgement: every kind's judge is given it less REFERENCE_MARGIN (--budget), and JUDGE_SECONDS_LEAST of

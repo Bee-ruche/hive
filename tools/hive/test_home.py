@@ -299,8 +299,12 @@ class TestTheChecks(Case):
 
     def test_a_feed_larger_than_an_api_answer_is_read_under_the_states_own_bound(self):
         self.p.feed = {"generated_at": "2026-12-02T11:00:00Z", "tasks": ["x" * 1000] * 2000}
-        self.assertGreater(len(json.dumps(self.p.feed)), listing.HTTP_BYTES)
+        feed = json.dumps(self.p.feed).encode()
+        self.assertGreater(len(feed), listing.HTTP_BYTES)
         self.assertEqual(self.failed(self.check()), [])
+        for bound, read in ((len(feed), True), (len(feed) - 1, False)):
+            with self.subTest(bound=bound - len(feed)), mock.patch.object(hive, "STATE_BYTES", bound):
+                self.assertEqual(listing.written_of(feed) is not None, read, "past the state's bound it says no instant")
 
     def test_the_warning_beside_the_line_in_one_walk_and_the_nearest_pair(self):
         repeated = ("Before you paste this line" + "y" * 100 + "\n") * 20000 + "z" * 3000 + f"\n{ENTRY}\n"
@@ -1055,6 +1059,8 @@ class TestTheStateReadFromGit(test_hive.Base):
                             ("push", "--quiet", "origin", f"HEAD:refs/heads/{self.w.published_branch}")):
                 test_hive.leads_git(*command, cwd=self.w.published)
             read, feed, cadence = listing.public_state("Bee-ruche/toy")
+            with mock.patch.object(hive, "STATE_BYTES", len(feed) - 1):
+                self.assertIsNone(listing.public_state("Bee-ruche/toy")[1], "a feed past the state's bound is not read")
             # git that cannot list the workflows' folder: no workflow read, never « every one read and none calling ».
             real = hive.git_raw
 

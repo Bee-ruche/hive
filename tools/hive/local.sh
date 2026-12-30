@@ -1436,7 +1436,8 @@ until take_lock; do
   # (A process number is 1 or more: kill -0 0 asks this very group, and would hold a lock of pid 0 for live.)
   if [[ $holder =~ ^[0-9]{1,10}$ ]] && [ "$((10#$holder))" -ge 1 ]; then holder=$((10#$holder)); else holder=""; fi
   if [[ $since =~ ^[0-9]{1,12}$ ]]; then since=$((10#$since)); else since=""; fi  # (an older launcher's lock holds its pid alone)
-  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
+  # (This run holds no lock yet: one that names its very number is a dead run's, whose number the system gave again.)
+  if [ -n "$holder" ] && [ "$holder" != "$$" ] && kill -0 "$holder" 2>/dev/null && { [ -z "$since" ] || [ $(( $(date -u +%s) - since )) -lt "$LOCK_SECONDS" ]; }; then
     die "another run of local.sh is going on this project (process $holder${since:+, for $(( ($(date -u +%s) - since) / 60 )) minute(s)}; its lock is $LOCK): wait for it to end, then run the command again. If no run of local.sh is going on this machine, remove that folder, then run the command again"
   fi
   tries=$((tries + 1))

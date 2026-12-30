@@ -401,6 +401,11 @@ jobs:
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/tests/test_tests.py -v  # (a line a test: the log dates each, and says which was slow)
+      - name: The same kind's runner as root gives each run a user of its own (the tests that ask root, left out above)
+        if: ${{ !cancelled() }}
+        run: |
+          sudo python3 -B tools/judge/tests/test_tests.py -v -k test_as_root 2>&1 | tee "$RUNNER_TEMP/as-root.log"
+          grep -qx OK "$RUNNER_TEMP/as-root.log"  # (« OK (skipped=...) » is not every one of them)
       - name: What the machine was doing, where a judge's tests failed
         if: failure() || cancelled()
         run: uptime; free -m; df -h /tmp; ps -eo comm= | sort | uniq -c | sort -rn | head -n 8; ps -eo pid,ppid,user,etimes,time,pcpu,rss,args --sort=-time | cut -c1-160 | head -n 25; docker ps

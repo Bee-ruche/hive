@@ -3266,6 +3266,12 @@ check "refused: another run going on the project" eval 'refused 2 "another run o
 echo 999999 > "$HOME/.hive/locks/Bee-ruche/toy/pid"
 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 check "a lock whose run has ended taken over, and given back" eval '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]'
+# (A dead run's young lock whose number the system gave to this very run, exec keeping it: no other run goes.)
+mkdir -p "$HOME/.hive/locks/Bee-ruche/toy" && : > "$STUB_DIR/calls"
+(cd "$T/desk" && PATH="$BASE_PATH" STUB_TOOL_OUT="$(said "WAIT")" timeout 120 bash -c 'echo $$ > "$1/pid" && date -u +%s > "$1/since" && shift && exec bash "$@"' - \
+  "$HOME/.hive/locks/Bee-ruche/toy" "$LAUNCHER" hive next --project Bee-ruche/toy --login alice < /dev/null > "$T/out" 2> "$T/err")
+CODE=$? OUT=$(cat "$T/out") ERR=$(cat "$T/err")
+check "a dead run's lock that names this run's own number taken over, and given back" eval '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/locks/Bee-ruche/toy" ]'
 # A lock's time, written beside its pid: one held by a live process for longer than any run lasts (the tests' copy:
 # its bounds summed, 3606 s) is taken over, its number another program's by then; a younger one is refused, its folder
 # named, with what to do.

@@ -9,7 +9,7 @@ is the data level's. The kind (`tools/judge/tests/tests.py`), its commands in th
 (`tools/judge/tests/tests_play.sh`), its runner (`tools/judge/tests/tests_run.c`), its step budget
 (`tools/judge/tests/tests_steps.c`), its toy project (`tools/judge/tests/tests_toy/`) and its tests
 (`tools/judge/tests/test_tests.py`). A project names it with `"kind": "tests"` under `judge` in its file; a project of
-kind K2 (build) may take it (`hive/settings.json`).
+kind K2 (build) may take it (`hive/settings.json`). Its file names no `judge.history`: this judge reads no commit.
 
 The kind serves a project whose progress is **its tests**: a library in C, and a growing set of cases that pin what
 it does. A bee's work is one new case. The judge accepts it when it pins something the tip's cases do not, measured

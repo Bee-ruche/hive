@@ -297,14 +297,14 @@ step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine'
   case "$state" in
     ready)
       [ "$merge" = 1 ] || line READY "$item" "pr=$pr commit=$head" "green, mergeable, the window open: call again with --merge to merge it" 10
-      window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again right before the merge)
-      # (the gate too, run whole once more right before the merge: the orders read live, and where they are there the
+      # (the gate, run whole once more before the merge: the orders read live, and where they are there the
       # check's pass, its proof and the reviewer's; a merge of publish no a moment ago stops it, and orders merged since a
       # gate that found none (GitHub's 404) are read as the next call would read them, on a machine with the controller's
       # config or without. And, where the controller runs the project here, the orders are read for the published branch
       # brought to the hive's, which under publish no or paused yes the person merges)
       if [ "$item" = publish ]; then ORDERS_NONE=""; controller_gate "$head"
       elif [ -n "${HOME:-}" ] && [ -f "$CONTROLLER_BASE.conf" ]; then orders_live sync "$head"; fi
+      window || line WAIT "$item" "pr=$pr commit=$head state=window" "a run began: call again at the next tick" 11  # (read again last: the gate takes its time)
       # (GitHub's plain refusal (it moved, a rule refused) is CANNOT; no answer is a WAIT: the next call reads the pull request
       # and the branches again, and finds it merged if it was)
       github merged --method PUT "repos/$project/pulls/$pr/merge" -f merge_method=merge -f "sha=$head" -f "commit_title=$title" -f "commit_message=$message" --jq .merged \

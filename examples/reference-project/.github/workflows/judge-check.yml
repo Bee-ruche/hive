@@ -109,6 +109,7 @@ jobs:
             code=0
             python3 -B protocol/tools/judge/reference.py --tip tip --unit "$name" --budget "$budget" --tip-itself "${arguments[@]}" --json "itself-$name.json" < /dev/null || code=$?
             if [ "$code" -ne 0 ]; then
+              if [ -s "itself-$name.json" ]; then cat "itself-$name.json"; fi  # (with its seed: --seed draws the same cases again)
               echo "::error::the machine does not work for the tip's unit $name (code $code)"
               exit 1
             fi
@@ -126,6 +127,7 @@ jobs:
           code=0
           python3 -B protocol/tools/judge/reference.py --tip tip --candidate refused --unit "$name" --budget "$budget" "${arguments[@]}" --json refused.json || code=$?
           if [ "$code" -ne 1 ]; then
+            if [ -s refused.json ]; then cat refused.json; fi
             echo "::error::the known failure was not refused (code $code; the judge refuses with 1)"
             exit 1
           fi
@@ -135,7 +137,7 @@ jobs:
               report = json.load(f)
           with open(sys.argv[2], encoding="utf-8") as f:
               expected = f.read().strip()
-          print("the judge's reason:", report.get("reason"))
+          print("the judge's reason:", report.get("reason"), "(its seed:", report.get("seed"), "to draw the same cases again: --seed)")
           if report.get("code") != 1 or not expected or expected not in str(report.get("reason", "")):
               sys.exit(f"the known failure was not refused for its own reason, which {sys.argv[2]} says: {expected!r}")
           print("the known failure was refused for its own reason, as it must be")
