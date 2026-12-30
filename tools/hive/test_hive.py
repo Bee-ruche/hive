@@ -155,7 +155,10 @@ def on_tty(argv, env, answer="", timeout=180):
     os.close(said_ready)
     os.read(ready, 1)
     os.close(ready)
-    os.write(master, answer.encode())
+    try:
+        os.write(master, answer.encode())
+    except OSError:  # (macOS takes the terminal away as the command that holds it ends: one that refused before it asked anything)
+        ran.wait(timeout=30)
     os.set_blocking(master, False)
     done, shown = threading.Event(), []
 
