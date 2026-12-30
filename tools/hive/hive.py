@@ -9900,10 +9900,11 @@ def clashes_on_the_tip(path, paths):
     return any(p.startswith(path + "/") for p in paths) or any("/".join(folders[:end]) in paths for end in range(1, len(folders) + 1))
 
 
-def never_added(path, paths):
+def never_added(path, paths, made=()):
     """True if a file a task creates is one no candidate may add, whatever it holds (check_structure): a part of its path that is no
     identifier (ADDED_PART), or, of the file or of a folder the tip (`paths`) lacks, a name that Windows keeps for a device (aux.c) or one
-    its folder holds in other letter case (Lib.c beside lib.c). A file the tip holds already is not added."""
+    its folder holds, or gets from the task's other created files (`made`), in other letter case (Lib.c beside lib.c). A file the tip
+    holds already is not added."""
     if path in paths:
         return False
     parts = path.split("/")
@@ -9911,6 +9912,7 @@ def never_added(path, paths):
     new = [name for name in names if not any(held == name or held.startswith(name + "/") for held in paths)]
     return (not all(ADDED_PART.match(part) for part in parts)
             or any((held + "/").casefold().startswith((name + "/").casefold()) for name in new[:1] for held in paths)
+            or any((other + "/").casefold().startswith((name + "/").casefold()) and not (other + "/").startswith(name + "/") for name in new for other in made)
             or any(names_not_held([name.rpartition("/")[2].encode()], "windows") for name in new))
 
 
@@ -9919,7 +9921,7 @@ def files_wait(task, config, paths):
     of them protected, one the tip (`paths`) does not hold that the task does not say it creates (created_files), or
     one it creates that clashes with the tip's tree (clashes_on_the_tip) or that no candidate may add (never_added)."""
     made = created_files(task)
-    return any(protected(path.rstrip("/"), config["protected"]) or (path in made and (clashes_on_the_tip(path, paths) or never_added(path, paths)))
+    return any(protected(path.rstrip("/"), config["protected"]) or (path in made and (clashes_on_the_tip(path, paths) or never_added(path, paths, made)))
                or (path not in made and not on_the_tip(path, paths)) for path in task["files"])
 
 
@@ -10100,7 +10102,7 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
                 refusals.append(f"{task_id}: {path}: a protected path, which no contribution may change")
             elif path in created_files(task) and clashes_on_the_tip(path, paths):
                 refusals.append(f"{task_id}: {path}: a file the task creates where the tip holds a folder of that name, or a file in its way")
-            elif path in created_files(task) and never_added(path, paths):
+            elif path in created_files(task) and never_added(path, paths, created_files(task)):
                 refusals.append(f"{task_id}: {path}: a file the task creates under a name no contribution may add (each part of letters, digits and "
                                 ". _ + -, 64 characters at most, its first no dot, dash or plus, its last no dot; and no name Windows keeps for a device)")
             elif not on_the_tip(path, paths) and path not in created_files(task):

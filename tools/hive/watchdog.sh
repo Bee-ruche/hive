@@ -471,7 +471,7 @@ for said in "${lines[@]}"; do block="$block$said"$'\n'; done
 block="$block$notes"
 mark="<!-- hive-due since keys=${kept[*]} -->"
 [ "${#mark}" -le 24000 ] || fail "the line of instants would be too long for the issue: the issue is left as it is"
-intro="What is due on this project, as the hive's watchdog reads it each hour from the project's clone (hive.py due, offline) and from GitHub's activity of the repository (docs/hosting.md in $HIVE_REPOSITORY, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), when no run wrote the feed for that long, or at once when the activity shows a push the hive's run never makes; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
+intro="What is due on this project, as the hive's watchdog reads it, once an hour at most, from the project's clone (hive.py due, offline) and from GitHub's activity of the repository (docs/hosting.md in $HIVE_REPOSITORY, \"The watchdog: one issue, kept by the hour\"). This issue is opened, reopened or commented on only when an item has been due longer than $HOURS hours (alarm_hours, in hive/controller.json), when no run wrote the feed for that long, or at once when the activity shows a push the hive's run never makes; it is closed when nothing has. Its text changes when what is due changes, which notifies nobody."
 if [ "${#keys[@]}" = 0 ] && [ -z "$block" ]; then
   text="$intro"$'\n\n'"Nothing is due."$'\n\n'"$mark"
 else

@@ -21374,6 +21374,10 @@ class TestTheCut(unittest.TestCase):
                                    ("Lib.c", {"lib.c"}, True), ("Port/y.rs", {"port/x.rs"}, True), ("port", {"port/x.rs"}, False), ("calc/calc", {"lib.c"}, False), ("port/lib.c", {"lib.c", "port/x.rs"}, False)):
             with self.subTest(path=path, held=sorted(paths)):
                 self.assertEqual(hive.never_added(path, paths), never)
+        for made, never in (({"src/x/Lib.c", "src/x/lib.c"}, True), ({"New/a.c", "new/b.c"}, True), ({"new/a.c", "new/b.c"}, False),
+                            ({"new/lib.c", "new/lib/a.c"}, False), ({"calc/calc", "calc/calc.h"}, False)):
+            with self.subTest(made=sorted(made)):  # (two files of one task, whose names one disk could not hold together)
+                self.assertEqual([hive.never_added(path, {"lib.c"}, made) for path in sorted(made)], [never] * 2)
         self.assertEqual(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS), {},
                          "a common judge is asked nothing: the architect's word alone")
         self.config["judge"]["kind"] = "reference"

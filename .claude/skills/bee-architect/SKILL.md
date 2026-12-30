@@ -2275,7 +2275,7 @@ install it.
 
    Say what each costs: no model call when quiet in the first, one short session a tick in the second; and, for both,
    the image's build (a few minutes and about a gigabyte of disk, once per hive commit), a container of the config's
-   CPUs and memory for some seconds each tick, and the watchdog's run each hour on GitHub Actions (free for a public
+   CPUs and memory for some seconds each tick, and the watchdog's run, once an hour at most, on GitHub Actions (free for a public
    repository).
 6. **The watchdog**: the project's own workflow that keeps the issue « Hive: action due » when an item stays due
    longer than `alarm_hours`, which works when the machine is off (`docs/hosting.md`, "The watchdog: one issue, kept by

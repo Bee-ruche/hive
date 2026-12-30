@@ -705,7 +705,8 @@ errors ended first, `--fakes-from <id>` searches the other units too.
 Read each input against what your project says its units take. One a unit must answer is a hole in the judge's
 cases: add it to the generator's fixed cases, and, where the unit at the tip fails on it, publish a task that
 mends the unit. One no caller gives is no fault. A unit is asked nothing more ten minutes after it is built, but to
-name an input a difference was just seen among; and no search is begun past an hour in all. To search little but
+name an input a difference was just seen among; and no search is begun past an hour of its own (the small errors have theirs
+before it). To search little but
 the units themselves, `--small-errors 1` is enough. On cjsonRustBee this found two accepted units that stop where
 cJSON answers, one on about one altered input in 100,000, the other nearer one in 500,000, when every small error
 the judge passed had been read and found harmless: a small error shows what is missed near the code as written,
@@ -1500,7 +1501,7 @@ item has been due longer than `alarm_hours`, or no run wrote the feed for that l
 within that bound notifies nobody.
 
 **It replaces the signal's rule.** The signal ("The signal: one issue, kept by the run", above) speaks after each run,
-for every item newly due. The watchdog speaks each hour, for an item due too long. Both write the same issue, so a
+for every item newly due. The watchdog reads after the project's runs, once an hour at most, and speaks only for an item due too long. Both write the same issue, so a
 project has one or the other. A caller that has the signal's job takes it out (the job, with its `signal.yml` line) when
 it adds the watchdog. While a workflow of the published branch still calls `signal.yml`, the watchdog's job fails and
 writes nothing. It also fails while a file of `.github/workflows/` named `*.yml` or `*.yaml` cannot be read (a link, a
