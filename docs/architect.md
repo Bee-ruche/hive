@@ -711,7 +711,7 @@ Three tools carry it:
   plain merge at that commit with `--merge`, once green, mergeable and between runs; then the published branch brought
   into the hive's by a pull request. A pull request that changes `.github/`, `hive/project.json` or `hive/controller.json` is left to you.
 - **The watchdog** ([hosting.md](hosting.md), "The watchdog: one issue, kept by the hour"): the issue « Hive: action
-  due », kept about each hour while your project's runs come, and every six hours or so once they stop (GitHub's schedule), by a workflow of your project's own. GitHub notifies you when an item stays
+  due », kept after your project's runs, about once an hour at most, and every six hours or so once they stop (GitHub's schedule), by a workflow of your project's own. GitHub notifies you when an item stays
   due longer than `alarm_hours` (your orders, `hive/controller.json`: 6 unless you choose), or when no run wrote the
   feed for that long, so you hear of it with your machine and your controller off. Put it in by a pull request, which
   you review as any change of `.github/` (its token writes the repository's issues, and nothing else):

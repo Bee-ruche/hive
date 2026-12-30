@@ -9899,12 +9899,18 @@ def clashes_on_the_tip(path, paths):
     return any(p.startswith(path + "/") for p in paths) or any("/".join(folders[:end]) in paths for end in range(1, len(folders) + 1))
 
 
+def never_added(path, paths):
+    """True if a file a task creates is one no candidate may add, whatever it holds (check_structure): a part of its path that is no
+    identifier (ADDED_PART), or a name that Windows keeps for a device (aux.c). A file the tip (`paths`) holds already is not added."""
+    return path not in paths and (not all(ADDED_PART.match(part) for part in path.split("/")) or bool(names_not_held([path.encode()], "windows")))
+
+
 def files_wait(task, config, paths):
     """True while a task's files keep it from being published (cut, planned_questions, the stuck task cut again): one
     of them protected, one the tip (`paths`) does not hold that the task does not say it creates (created_files), or
-    one it creates that clashes with the tip's tree (clashes_on_the_tip)."""
+    one it creates that clashes with the tip's tree (clashes_on_the_tip) or that no candidate may add (never_added)."""
     made = created_files(task)
-    return any(protected(path.rstrip("/"), config["protected"]) or (path in made and clashes_on_the_tip(path, paths))
+    return any(protected(path.rstrip("/"), config["protected"]) or (path in made and (clashes_on_the_tip(path, paths) or never_added(path, paths)))
                or (path not in made and not on_the_tip(path, paths)) for path in task["files"])
 
 
@@ -10085,6 +10091,9 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
                 refusals.append(f"{task_id}: {path}: a protected path, which no contribution may change")
             elif path in created_files(task) and clashes_on_the_tip(path, paths):
                 refusals.append(f"{task_id}: {path}: a file the task creates where the tip holds a folder of that name, or a file in its way")
+            elif path in created_files(task) and never_added(path, paths):
+                refusals.append(f"{task_id}: {path}: a file the task creates under a name no contribution may add (letters, digits and . _ + -, "
+                                "not first a dot, and no name Windows keeps for a device)")
             elif not on_the_tip(path, paths) and path not in created_files(task):
                 refusals.append(f"{task_id}: {path}: not a file of the project's tip, and not one the task says it creates (« creates »)")
         if goal.get("kind") != "metric" and task_id in passing:
@@ -19583,6 +19592,9 @@ def due(out, args, project, repo):
             hint = DUE_PUBLISH_NO
         out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
                 key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
+    if len(opened) > DUE_SAME_MOST:
+        out.say("NOTE", "publish", [("more", len(opened) - DUE_SAME_MOST)], "more publications opened after these: each comes once one of those before it is "
+                "merged or closed")
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
     if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
         line, task, commit = pending[-1]
@@ -19942,10 +19954,10 @@ def print_check(task_id, check):
 # What a coding tool runs, or offers the agent as its own skill, agent or command (a fork's .claude/skills/bee-worker
 # is offered under the guide's own name): setup says so (NOTE), and the worker follows only the protocol's copy.
 TOOL_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor", ".claude/skills", ".claude/agents",
-              ".claude/commands", "GEMINI.md", ".gemini", ".vscode", ".codex", ".opencode", "opencode.json", ".windsurf", ".roo")
+              ".claude/commands", "GEMINI.md", ".gemini", ".vscode", ".codex", ".opencode", "opencode.json", "opencode.jsonc", ".windsurf", ".roo")
 # What else is run or obeyed on the host, outside the sandbox, at the root of a project: the CI's files and an agent's
-# settings and instructions. With TOOL_FILES and the folder of the sandbox's launcher, these are the paths that the
-# projects' own sandbox shows read-only to the code it runs (on_the_host).
+# settings and instructions. With TOOL_FILES and the folder of the sandbox's launcher, these are the paths run or
+# obeyed on the host (on_the_host); the local bee's sandbox shows its own list read-only (local.sh, GUARDED).
 HOST_FILES = (".github", ".claude", "AGENTS.md", "CLAUDE.md")
 ON_THE_HOST = tuple(name.lower().encode() for name in (os.path.dirname(SANDBOX), *TOOL_FILES, *HOST_FILES))
 SUBMODULE_MODE = 0o160000  # the mode of an entry that is a sub-module: a commit of another repository

@@ -158,7 +158,7 @@ reader: [README.md](README.md).
   answers `pass`, `fail` or `cannot`; the pin reader reads a new pin and answers `safe` or `concern`. Anything but `pass` or
   `safe` waits for the person ([roles/reviewer.md](roles/reviewer.md), [roles/pin-reader.md](roles/pin-reader.md)).
 - **Signal**: the issue « Hive: action due » that the run keeps up to date in the project's repository.
-- **Watchdog**: a workflow of its own, run about each hour while the project's runs come, that keeps the same issue and notices when the controller
+- **Watchdog**: a workflow of its own, run after the project's runs, about once an hour at most, that keeps the same issue and notices when the controller
   has gone quiet.
 
 ## The hive's list

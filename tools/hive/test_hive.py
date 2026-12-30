@@ -1624,6 +1624,12 @@ class TestStructure(Base):
                 alice.commit().marker("toy-0002").push()
                 result = self.one(world.run())
                 self.assertEqual((result["result"], result.get("reason")), ("refused", "protected_path") if refused else ("accepted", None))
+        with self.subTest("a file the project holds, changed into one"):
+            world = World(tempfile.mkdtemp(dir=self.tmp.name))
+            world.upstream_commit("src/deep/HEAD", "the head of a list\n")
+            world.fork("alice", 101).write("src/deep/HEAD", "ref: refs/heads/main\n").commit().marker("toy-0002").push()
+            result = self.one(world.run())
+            self.assertEqual((result["result"], result.get("reason")), ("refused", "protected_path"))
 
     def crafted(self, root_lines, task):
         """A candidate whose root tree is written by hand (git's own commands never write an empty folder)."""
@@ -8784,7 +8790,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"PROJECT [A-Za-z0-9-]+/[A-Za-z0-9._-]+",
     rf"LOGIN {WHO}",
     r"UPSTREAM upstream/[A-Za-z0-9._/-]+",
-    r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode|\.codex|\.opencode|opencode\.json|\.windsurf|\.roo) at its root: your tool may "
+    r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode|\.codex|\.opencode|opencode\.jsonc?|\.windsurf|\.roo) at its root: your tool may "
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
     rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|the user wants one beyond those done or asked for), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
@@ -9490,7 +9496,7 @@ class TestVolunteerSide(Volunteer):
         for name, noted in ((".claude/skills/bee-worker/SKILL.md", ".claude/skills"), (".claude/agents/x.md", ".claude/agents"),
                             (".claude/commands/x.md", ".claude/commands"), ("GEMINI.md", "GEMINI.md"), (".gemini/settings.json", ".gemini"),
                             (".vscode/tasks.json", ".vscode"), (".codex/config.toml", ".codex"), (".opencode/agent/x.md", ".opencode"),
-                            ("opencode.json", "opencode.json"), (".windsurf/rules/x.md", ".windsurf"), (".roo/rules/x.md", ".roo")):
+                            ("opencode.json", "opencode.json"), ("opencode.jsonc", "opencode.jsonc"), (".windsurf/rules/x.md", ".windsurf"), (".roo/rules/x.md", ".roo")):
             with self.subTest(name=name):
                 self.alice.write(name, "x")
                 notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
@@ -12825,7 +12831,7 @@ class TestTheRunWorkflow(unittest.TestCase):
         when the project calls it, the page, which a project may call after the run (tools/hive/test_page.py,
         TestThePageWorkflow), the next run's, which a project may call after the run too (TestTheNextRunWorkflow):
         that one names the caller's own workflow, which it reads from github.workflow_ref, in the two addresses it asks
-        GitHub about; the signal's, which a project may call after the run (TestTheSignalWorkflow); and the hive's own home page
+        GitHub about, and the project's own watchdog, which it wakes; the signal's, which a project may call after the run (TestTheSignalWorkflow); and the hive's own home page
         (tools/hive/test_home.py, TestTheHomeWorkflow). None names a
         secret, and none calls another repository's workflow: a workflow that is called runs with its caller's rights,
         and its text would not be here for a test or a reviewer to read. None names an environment but the two pages'
@@ -12842,7 +12848,9 @@ class TestTheRunWorkflow(unittest.TestCase):
                 if path.name == "next.yml":
                     named, asked = '"$REPOSITORY/.github/workflows/$file@$ref"', '"repos/$REPOSITORY/actions/workflows/$file/'
                     self.assertEqual((text.count(named), text.count(asked)), (2, 6), "in both jobs: the caller's file checked, then a run that waits behind this one, its runs and its dispatches")
-                    text = text.replace(named, "").replace(asked, "")
+                    watchdog = 'runs="repos/$REPOSITORY/actions/workflows/watchdog.yml"\n'
+                    self.assertEqual(text.count(watchdog), 2, "in both jobs: the project's own watchdog, asked about and asked for")
+                    text = text.replace(named, "").replace(asked, "").replace(watchdog, "")
                 for word in ("secrets", "environment", "uses: ./", "workflows/"):
                     self.assertNotIn(word, text)
         self.assertIn("permissions:\n  contents: read\n", (self.ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
@@ -21335,18 +21343,22 @@ class TestTheCut(unittest.TestCase):
                    task(15, files=["port/ipx.rs"]),  # (no « creates »: it waits, as before)
                    task(16, files=["lib.c"], creates=["lib.c"]),  # (a file the tip holds already: the task changes it)
                    task(17, files=["src"], creates=["src"]),  # (the tip holds a folder of that name: it waits)
-                   task(18, files=["lib.c/x.rs"], creates=["lib.c/x.rs"])]  # (a file of the tip stands where its folder would be)
+                   task(18, files=["lib.c/x.rs"], creates=["lib.c/x.rs"]),  # (a file of the tip stands where its folder would be)
+                   task(19, files=["port/aux.c"], creates=["port/aux.c"]),  # (a name Windows keeps for a device: every candidate would be refused)
+                   task(20, files=["port/.x.rs"], creates=["port/.x.rs"])]  # (a new name that starts with a dot: the same)
         proposal, said = self.cut(backlog=backlog)
         self.assertEqual([entry["id"] for entry in said["added"]], ["toy-0010", "toy-0011", "toy-0016"])
         self.assertEqual(proposal["toy-0010"], backlog[0], "published as it is, « creates » with it")
         self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
                          {"toy-0012": "files", "toy-0013": "files", "toy-0014": "not_shown_failing", "toy-0015": "files", "toy-0017": "files",
-                          "toy-0018": "files"})
+                          "toy-0018": "files", "toy-0019": "files", "toy-0020": "files"})
         proposal, said = self.cut(backlog=backlog, failing=["toy-0014"])
         self.assertIn({"id": "toy-0014", "from": "backlog"}, said["added"], "shown to fail: published")
         self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(), set(), self.PATHS, ["toy-0014"]), [], "the gate passes it")
         for line, words in ((backlog[3], "tests/new.c: a protected path"), (backlog[7], "src: a file the task creates where the tip holds a folder"),
                             (backlog[8], "lib.c/x.rs: a file the task creates where the tip holds a folder of that name, or a file in its way"),
+                            (backlog[9], "port/aux.c: a file the task creates under a name no contribution may add"),
+                            (backlog[10], "port/.x.rs: a file the task creates under a name no contribution may add"),
                             (backlog[5], "port/ipx.rs: not a file of the project's tip, and not one the task says it creates")):
             with self.subTest(gate=line["id"]):
                 refusals = hive.cut_check(self.config, self.published, {**self.published, line["id"]: line}, set(), set(), self.PATHS)
@@ -39075,6 +39087,19 @@ class TestWhatIsDue(Base):
                 number = str(listed[-1]["number"])
                 self.assertEqual(self.items(self.due()[1], "DUE"), [("DUE", "publish", {"key": f"publish:{number}:foreign", "pr": number, "commit": commit,
                                                                                         "state": "foreign"})])
+
+    def test_of_many_publications_opened_eight_are_listed_and_a_note_says_how_many_more(self):
+        """Eight lines of one item at most (docs/hosting.md, "What is due"): the newest publications opened, then a NOTE with
+        how many more; at eight, no NOTE."""
+        self.quiet_project()
+        commits = [self.accepted_commit("lib.c", f"int publication_{number};\n") for number in range(hive.DUE_SAME_MOST + 2)]
+        self.state_branch("\n".join(self.verdict("toy-0001", commit) for commit in commits), {"generated_at": NOW})
+        for opened, more in ((commits[:hive.DUE_SAME_MOST], []), (commits, [("NOTE", "publish", {"more": "2"})])):
+            for commit in opened:
+                self.push_branch(f"publish/{commit}", commit)
+            said = [entry for entry in self.items(self.due("--offline")[1]) if entry[1] == "publish"]
+            self.assertEqual([entry[2]["commit"] for entry in said if entry[0] == "DUE"], opened[::-1][:hive.DUE_SAME_MOST], said)
+            self.assertEqual([entry for entry in said if entry[0] != "DUE"], more)
 
     def test_a_publication_that_changes_github_or_the_settings_waits_for_the_person(self):
         self.quiet_project()

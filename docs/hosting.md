@@ -1321,7 +1321,7 @@ unless this workflow is at a full commit of its own repository's main branch (`j
 `job.workflow_sha`, and GitHub's compare API, asked of that repository three times at most, 10 then 20 seconds apart): a commit that main
 does not hold asks for nothing. It takes no code of the hive's, so it reads no address file. An API that answers none of the three times stops the job too, with an
 error annotation in the run's log and a line in the job's summary saying that the chain of next runs stopped there.
-The second wakes the project's watchdog, about once an hour ("The watchdog: one issue, kept by the hour", below): it asks
+The second wakes the project's watchdog, once an hour at most ("The watchdog: one issue, kept by the hour", below): it asks
 when a run of `.github/workflows/watchdog.yml` was last asked for, and asks for one, on the run's own branch, when none was in the last 55
 minutes. A project without that file, a workflow a person disabled or a GitHub that does not answer is said in one line of
 the log, and the job goes on.
@@ -1591,9 +1591,10 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
   stops moving is.
 - **A dead controller with nothing due:** it harms nothing, and nothing is said.
 - **GitHub's own schedule:** GitHub starts few of the runs a schedule asks for. Measured on six projects over up to
-  two weeks, to 30 December 2026: this workflow, asked for each hour, started every six hours or so, and once after 20. So the
+  sixteen days, to 30 December 2026: this workflow, asked for each hour, started every six hours or so, and once after 20. So the
   run wakes it too: the job that asks for the next run ("The next run, asked for by the run", above) asks for a run of
-  the watchdog when none was asked for in the last 55 minutes. While a project's runs come, the watchdog comes about each hour.
+  the watchdog when none was asked for in the last 55 minutes. While a project's runs come every hour or sooner, the watchdog comes about each hour; where they come
+  less often (`next_minutes` over 60, or a judging that lasts hours), after each run.
   Where they have stopped, where `next_minutes` is 0, or where the pin is older than this step, GitHub's schedule alone starts it: a stopped chain
   is said within `alarm_hours` and then some six hours, 20 at worst. GitHub disables a public repository's schedules after 60 days without
   activity. The runs' commits to `hive-state` are expected to count as activity (not yet seen for real). If they do,
