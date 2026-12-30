@@ -53548,6 +53548,7 @@ sys.exit(4)
 # took them at 27997fb, two shards of four processes each, as the end of each job prints them: copy both when they drift; a
 # class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
 # the same tests run in n processes side by side (side_by_side), for each test keeps to folders and processes of its own.
+SHARD_BESIDE = (1230, 220)  # of each shard of CI's: what its job runs after it (the tool's other suites), on the four processors as well
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
     "TestACopyOfTheHive": 6, "TestAForkThatCopiedTheProjectsBranches": 4, "TestAJudgeWithNoRoom": 104, "TestAProbesAnswerIsNoRuling": 5,
     "TestASlowGitHub": 7, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 6, "TestApply": 86, "TestByInvitation": 3, "TestCuts": 71, "TestDealing": 313,
@@ -54066,8 +54067,9 @@ sys.exit(4)
 
 
 def shards(count):
-    """The classes in `count` shards: each class, heaviest first, into the shard with the fewest seconds so far."""
-    loads = [[0.0, index, []] for index in range(count)]
+    """The classes in `count` shards: each class, heaviest first, into the shard with the fewest seconds so far, those of
+    what else its job runs counted (SHARD_BESIDE, where the count is CI's)."""
+    loads = [[float(SHARD_BESIDE[index]) if count == len(SHARD_BESIDE) else 0.0, index, []] for index in range(count)]
     for name in sorted(test_classes(), key=lambda name: (-SHARD_SECONDS.get(name, SHARD_UNKNOWN), name)):
         lightest = min(loads)
         lightest[0] += SHARD_SECONDS.get(name, SHARD_UNKNOWN)
@@ -54180,6 +54182,13 @@ class TestTheShards(unittest.TestCase):
         workflow = (REGISTRY / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         count = int(re.search(r"^ +shard: \[([0-9, ]+)\]$", workflow, re.M).group(1).split(",")[-1])
         self.assertIn(f"HIVE_TEST_SHARD: ${{{{ matrix.shard }}}}/{count}", workflow)
+        # (the tool's other suites, each in one of the same jobs, whatever the part before it said, and its time counted in the split)
+        beside = re.findall(r"^        if: \$\{\{ !cancelled\(\) && matrix\.shard == (\d) \}\}\n(?:        env:\n          .*\n)?        run: python3 tools/hive/(\w+)\.py$", self.ci_jobs()["hive-shards"], re.M)
+        self.assertEqual(beside, [("1", "test_schedule"), ("2", "test_page"), ("2", "test_home"), ("2", "test_artifact"), ("2", "test_egress")])
+        self.assertEqual(sorted(["test_hive", *(name for _, name in beside)]), sorted(path.stem for path in (REGISTRY / "tools/hive").glob("test_*.py")), "every suite of the tool's")
+        self.assertEqual(len(SHARD_BESIDE), count)
+        seconds = [SHARD_BESIDE[index] + sum(SHARD_SECONDS.get(name, SHARD_UNKNOWN) for name in names) for index, names in enumerate(shards(count))]
+        self.assertLess(max(seconds) - min(seconds), 60, "two jobs as long as each other")
 
     def test_the_jobs_of_the_persons_machines_leave_no_class_out(self):
         """tests.yml's job « machines »: the jobs of one system hold its classes once each, and the two systems the same ones."""
@@ -54212,7 +54221,7 @@ class TestTheShards(unittest.TestCase):
         for name, job in jobs.items():
             with self.subTest(job=name):
                 if name in saving:
-                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, relay\]  # \(.*\))\n    " + re.escape(
+                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, judges\]  # \(.*\))\n    " + re.escape(
                         f"if: ${{{{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.{name} != 'true') }}}}") + "$")
                     self.assertIn('run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"\n', job)
                     self.assertIn(f"          key: images-${{{{ github.job }}}}-${{{{ steps.month.outputs.month }}}}-{files[0]}\n", job)
@@ -54225,7 +54234,7 @@ class TestTheShards(unittest.TestCase):
                 elif name == "archives-taken":
                     self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
                 else:
-                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, (?:judges|proof)\]  # \(.*\))\n    " + re.escape(left_out))
+                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, relay\]  # \(.*\))\n    " + re.escape(left_out))
 
     @staticmethod
     def ci_jobs():
@@ -54238,7 +54247,7 @@ class TestTheShards(unittest.TestCase):
         what was measured). Every job is written here, with what it waits for and the parts of its matrix: one more, or one
         that waits for something else, is counted again before it is taken."""
         after_already = {"judges": 1, "judge-tests": 1, "relay": 1, "hive-shards": 2, "machines": 5, "bound-folders": 1, "archives-written": 1}  # (the last two take some seconds)
-        behind = {"launcher": "[already, judges]", "proof": "[already, relay]", "hive": "[already, proof]", "archives-taken": "archives-written"}
+        behind = {"launcher": "[already, relay]", "proof": "[already, judges]", "archives-taken": "archives-written"}
         self.assertEqual(sum(after_already.values()) - 2, 10)
         self.assertEqual(len(set(behind.values())), len(behind), "one behind another, never two behind one")
         found = {}

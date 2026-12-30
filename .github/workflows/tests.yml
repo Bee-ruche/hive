@@ -37,9 +37,9 @@ concurrency:
 # No more than ten long jobs at once (test_hive.py, TestTheShards): GitHub runs twenty of an organization, the projects' own
 # hold six or so at any time, and what is left is the bees' judgements. Over 26 to 28 December 2026, of the projects' jobs that
 # began while these held seven or fewer, one in 3,900 waited a minute; at ten, one in fifty; at fifteen, one in three; at
-# sixteen, two in three, up to eleven minutes. The five shorter ones follow one another, in two lines about as long as the longest:
-# the judges, then the launcher; the third kind, then the proof checker, then the tool's other suites. (Two jobs of some
-# seconds are not counted.) One that fails stops none of those behind it.
+# sixteen, two in three, up to eleven minutes. Two shorter ones wait, each behind one that ends early, and end before the
+# longest: the launcher behind the third kind, the proof checker behind the judges. (Two jobs of some seconds are not
+# counted.) One that fails stops none behind it.
 jobs:
   # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
   # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
@@ -123,7 +123,8 @@ jobs:
   # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
   # test container at bdc526c, once each bounded wait polled its first second in tenths; 9 with seven processes at 6fb536e;
   # on GitHub's runners 11 and 19, uneven, at 27997fb): each class of tools/hive/test_hive.py in exactly one shard, by its
-  # measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds).
+  # measured time (test_hive.py, TestTheShards, checks it; each run prints its classes' seconds). Its other suites come after,
+  # in the same two jobs, their time counted in the split: in a job of their own, which waited for its turn, they ended last.
   hive-shards:
     name: The hive's tool, part ${{ matrix.shard }}
     needs: already
@@ -143,28 +144,22 @@ jobs:
           HIVE_TEST_SHARD: ${{ matrix.shard }}/2
           HIVE_TEST_JOBS: "4"  # (the runner's processors: this part's tests in processes side by side)
         run: python3 tools/hive/test_hive.py
-
-  hive:
-    name: The hive's tool, its other suites
-    needs: [already, proof]  # (after it, not for it: no more than ten long jobs at once)
-    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
       - name: What holds over many runs (schedules drawn at random)
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         env:
-          HIVE_TEST_JOBS: "4"  # (the runner's processors: one schedule after the other took 9 of this job's 10 minutes)
+          HIVE_TEST_JOBS: "4"  # (the runner's processors: one schedule after the other took nine minutes)
         run: python3 tools/hive/test_schedule.py
       - name: The project page (what the public reads)
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: python3 tools/hive/test_page.py
       - name: The listing and the hive's home page (GitHub's answers stood in for)
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: python3 tools/hive/test_home.py
       - name: What a job takes from an earlier job's archive
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: python3 tools/hive/test_artifact.py
       - name: The local bee's network gate (on the loopback only)
+        if: ${{ !cancelled() && matrix.shard == 2 }}
         run: python3 tools/hive/test_egress.py
 
   # The local bee's launcher (tools/hive/local.sh), by its own tests (tools/hive/test_local.sh: git, and a stand-in docker
@@ -173,7 +168,7 @@ jobs:
   # step with network.
   launcher:
     name: The local bee's launcher (test_local.sh)
-    needs: [already, judges]  # (after them, not for them: no more than ten long jobs at once)
+    needs: [already, relay]  # (after it, not for it: no more than ten long jobs at once; the longer of the two that wait, so after the shortest job)
     if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -470,7 +465,7 @@ jobs:
 
   proof:
     name: The proof judge's checker
-    needs: [already, relay]  # (after it, not for it: no more than ten long jobs at once)
+    needs: [already, judges]  # (after them, not for them: no more than ten long jobs at once)
     if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.proof != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -574,12 +569,12 @@ jobs:
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 1"
-            classes: TestTheControllerRun TestTheControllerTool
+            classes: TestTheControllerRun TestTheControllerTool TestTheTickAsksWithGh
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 2"
-            classes: TestTheLaunch TestTheControllerTick TestTheTickAsksWithGh
+            classes: TestTheLaunch TestTheControllerTick
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
