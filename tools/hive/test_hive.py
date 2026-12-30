@@ -39150,6 +39150,14 @@ class TestWhatIsDue(Base):
         self.assertEqual(pin, [("DUE", "pin", {"key": f"pin:old:{self.hive_commit[:12]}", "behind": "1", "days": "19", "pin": self.hive_commit,
                                                "main": self.main, "to": self.main, "why": "old"})],
                          "fourteen days behind or more: due a look, read up to main")
+        for name in ("tools/judge/test_a_judge.py", "tools/judge/proof/test_a_step.py"):
+            (self.registry / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.registry / name).write_text("# more tests of the judge\n")
+        sh("git", "add", "-A", cwd=self.registry)
+        sh("git", "commit", "--quiet", "-m", "more tests of the judges", cwd=self.registry)
+        code, lines = self.due()
+        self.assertEqual((code, self.items(lines, "DUE"), [e[2]["behind"] for e in self.items(lines, "NOTE") if e[1] == "pin"]), (0, [], ["2"]),
+                         "the judges' tests alone changed: no judgement reads them, and nobody is woken")
         (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes\n")
         sh("git", "add", "-A", cwd=self.registry)
         sh("git", "commit", "--quiet", "-m", "the judge changes", cwd=self.registry)
@@ -39157,11 +39165,12 @@ class TestWhatIsDue(Base):
         for more in range(2):
             main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()
             pin = [e for e in self.items(self.due()[1], "DUE") if e[1] == "pin"]
-            self.assertEqual([(e[2]["why"], e[2]["behind"], e[2]["key"].startswith("pin:judge:")) for e in pin], [("judge", str(2 + more), True)],
+            self.assertEqual([(e[2]["why"], e[2]["behind"], e[2]["key"].startswith("pin:judge:")) for e in pin], [("judge", str(3 + more), True)],
                              "main changed the judges")
             keys.append(pin[0][2]["key"])
             self.assertEqual(self.due("--told", keys[-1])[0], 0, "told once, then held")
-            sh("git", "commit", "--quiet", "--allow-empty", "-m", "the hive moves on", cwd=self.registry)
+            (self.registry / "tools/judge/test_a_judge.py").write_text(f"# more tests, {more}\n")
+            sh("git", "commit", "--quiet", "-am", "the hive moves on, its judges' tests with it", cwd=self.registry)
         self.assertEqual(keys[0], keys[1], "the same judges: the same key, whatever else main does")
         (self.registry / "tools/judge/a_judge_change.py").write_text("# the judge changes again, for the worse\n")
         sh("git", "commit", "--quiet", "-am", "the judge changes again", cwd=self.registry)

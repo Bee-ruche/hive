@@ -452,7 +452,7 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `why=advised`; these three due offline too; with `judge=` and `why=hole`, a judge version of such a pin that live deals
   still have, with the entry of `judge.retire` that hands them to the current judge, whichever pin the caller names now,
   keyed `pin:retire:<version>`, offline too; or
-  its main changed the judges or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
+  its main changed the judges (their tests aside) or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
   more behind, by the clock of the machine due runs on, `why=old`; a NOTE otherwise, and offline; the key names why and
   what, so that it moves only when that does; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
   is. Eight lines of one item at most (`trouble`, the

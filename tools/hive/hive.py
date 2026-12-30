@@ -19036,16 +19036,23 @@ def pins_advice(registry, main):
 PIN_ADVICE = ("hole", "offmain", "advised")  # the verdicts of what the hive advises of a pin: due offline too, and WRONG or MISSING for the doctor
 
 
+def judges_test(path):
+    """Whether this file of the hive's judges is one of their tests, which no judgement reads (a judge's version leaves them
+    out as well: judge_code_digest): a change of them alone wakes no routine for a pin. (30 December 2026: 301 lines more of
+    test_reference.py had two controllers wake an AI, to read that nothing changed.)"""
+    return path.rpartition("/")[2].startswith("test_")
+
+
 def pin_reading(registry, pin, main, at):
     """What the hive's main says of one pin of a project, for due and the doctor alike: None when the pin is main itself
     and nothing advises against it, or a dict {"level": "due", "note" or "cannot", "why", "fields", "hint", "key",
     "unread"}. In this order: due when hive/pins.json lists the pin among its holes (why=hole), when the pin is not on the
     hive's main as its clone here knows it (why=offmain: a side branch, a commit of another repository of the network, one
     the clone lacks), when it is older than the pin the file advises (why=advised: keyed on that pin, so it moves only when
-    the hive moves it), when main changed the judges or the workflows a caller calls since the pin (why=judge, keyed on
-    those files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS behind (why=old,
-    from the oldest commit of main's own line (its first parents) after it, by this machine's clock; a date to come is not counted). A NOTE otherwise: tools and
-    docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
+    the hive moves it), when main changed the judges (their tests aside) or the workflows a caller calls since the pin
+    (why=judge, keyed on those files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS
+    behind (why=old, from the oldest commit of main's own line (its first parents) after it, by this machine's clock; a date
+    to come is not counted). A NOTE otherwise: tools and docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
     advised, holes, unread = pins_advice(registry, main)
 
     def due(why, key, said, fields):
@@ -19073,14 +19080,14 @@ def pin_reading(registry, pin, main, at):
     if listed.returncode != 0 or dated.returncode != 0 or held not in (0, 1):
         return cannot("git could not list what the hive's main changed since the pin")
     paths = [name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name]
-    judged = any(path.startswith(DUE_PIN_PATHS) for path in paths)
+    judged = any(path.startswith(DUE_PIN_PATHS) and not judges_test(path) for path in paths)
     times = [int(moment) for moment in dated.stdout.split() if moment.isdigit() and int(moment) <= at.timestamp()]
     days = int((at.timestamp() - min(times)) // 86400) if times else 0
-    trees = []
-    for path in DUE_PIN_PATHS:
-        tree = git(registry, "rev-parse", "--verify", "--quiet", f"{main}:{path.rstrip('/')}", check=False).stdout.strip()
-        trees.append(tree if is_sha(tree) else "none")
-    digest = hashlib.sha256(" ".join(trees).encode()).hexdigest()[:12]
+    tree = git_raw(registry, "ls-tree", "-r", "-z", main, "--", *(path.rstrip("/") for path in DUE_PIN_PATHS))
+    if tree.returncode != 0:
+        return cannot("git could not list the judges' files at the hive's main")
+    held_there = [line for line in tree.stdout.split(b"\0") if line and not judges_test(line.partition(b"\t")[2].decode("utf-8", "replace"))]
+    digest = hashlib.sha256(b"\0".join(held_there)).hexdigest()[:12]
     # (to=: the hive's commit the pin reader reads up to, named here, on main's own reading: the advised commit, or main; never
     # read again from a clone that sits at the advised commit, whose own hive/pins.json may name an older one)
     fields = [("behind", int(behind)), ("days", days), ("pin", pin), ("main", main)]
