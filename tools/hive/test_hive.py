@@ -54357,6 +54357,8 @@ class TestTheShards(unittest.TestCase):
                     self.assertRegex(already, rf"(?m)^      - id: {name}\n        if: steps\.asked\.outputs\.passed == 'yes'\n        continue-on-error: true\n"
                                               r"        uses: actions/cache/restore@[0-9a-f]{40} # v[0-9.]+\n        with:\n          path: \$\{\{ runner\.temp \}\}/images\n"
                                               rf"          key: images-{name}-{rest}\n          lookup-only: true$")
+                    self.assertEqual(re.findall(r"^        continue-on-error: (.*?)(?:  #.*)?$", job, re.M),
+                                     ["true", "${{ needs.already.outputs.passed == 'yes' }}"] if name == "launcher" else [], "a test that fails is never let by")
                     if name == "launcher":  # (the image alone is made again on main: its tests have passed)
                         self.assertRegex(job, r"(?m)^        if: needs\.already\.outputs\.passed != 'yes'\n        run: >-\n          docker run .* hive-tool:ci$")
                 elif name == "archives-taken":

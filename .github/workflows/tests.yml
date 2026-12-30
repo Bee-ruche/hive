@@ -177,14 +177,14 @@ jobs:
   # of their own), run as the builder's proofs run them: in the hive's tool image (tools/hive/Dockerfile: Ubuntu's git and
   # python3), as 65534, on a copy of the tree the container reads only, without network. The image is kept as the judges'
   # are (a run on main saves it, a new key each month): built each time, it took 24 to 97 seconds, and on 30 December 2026
-  # Ubuntu's snapshot server failed it after eight minutes. Where this commit has passed already, main's run makes and
-  # keeps the image alone.
+  # Ubuntu's snapshot server failed it twice, once after eight minutes. Where this commit has passed already, main's run
+  # makes and keeps the image alone, and a server that does not answer then fails nothing: a later run makes it.
   launcher:
     name: The local bee's launcher (test_local.sh)
     needs: [already, relay]  # (after it, not for it: no more than ten long jobs at once; the longer of the two that wait, so after the shortest job)
     if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.launcher != 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -201,11 +201,14 @@ jobs:
           path: ${{ runner.temp }}/images
           key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/hive/Dockerfile') }}
       - name: Loaded where found, else built from tools/hive/Dockerfile, the one step with network
+        continue-on-error: ${{ needs.already.outputs.passed == 'yes' }}  # (its tests have passed: the image alone is missing)
         env:
           KEPT: ${{ steps.images.outputs.cache-hit }}
         run: |
           if [ "$KEPT" = true ] && docker load --input "$RUNNER_TEMP/images/images.tar"; then docker image inspect hive-tool:ci > /dev/null
-          else docker build --tag hive-tool:ci - < tools/hive/Dockerfile; fi
+          else  # (tried again once, two minutes later)
+            docker build --tag hive-tool:ci - < tools/hive/Dockerfile || { sleep 120; docker build --tag hive-tool:ci - < tools/hive/Dockerfile; }
+          fi
       - name: The launcher's tests, as 65534, on a read-only copy of the tree, without network
         if: needs.already.outputs.passed != 'yes'
         run: >-
@@ -214,7 +217,12 @@ jobs:
       - name: The image this run built, kept for the next runs (on main only, once per key)
         id: kept
         if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
-        run: mkdir -p "$RUNNER_TEMP/images" && docker save --output "$RUNNER_TEMP/images/images.tar" hive-tool:ci && echo "saved=true" >> "$GITHUB_OUTPUT"
+        run: |
+          if docker image inspect hive-tool:ci > /dev/null 2>&1; then
+            mkdir -p "$RUNNER_TEMP/images"
+            docker save --output "$RUNNER_TEMP/images/images.tar" hive-tool:ci
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.kept.outputs.saved == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
