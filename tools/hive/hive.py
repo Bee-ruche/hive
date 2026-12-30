@@ -671,8 +671,8 @@ REASONS = {  # every refusal a member can read back (docs/protocol.md)
     "history_too_big": "the candidate's commits, taken together, weigh more than the project allows",
     "conflict": "the candidate does not merge on the project's tip: start again from it",
     "empty": "the candidate changes nothing",
-    "bad_path": "a changed path is not a plain, printable path, or a new name is one some disk cannot hold (a name Windows keeps for a device, as aux.c, "
-                "or a name of its folder in other letter case)",
+    "bad_path": "a changed path is not a plain, printable path, or a new name is not one a contribution may add: letters, digits and . _ + -, its first no "
+                "dot, dash or plus, its last no dot, no name Windows keeps for a device (aux.c), and none its folder holds in other letter case",
     "special_file": "a symbolic link, a submodule or another special entry",
     "mode_change": "a file's mode changed",
     "protected_path": "a changed path is protected (CI, judge, agent instructions)",
@@ -9911,7 +9911,7 @@ def never_added(path, paths):
     new = [name for name in names if not any(held == name or held.startswith(name + "/") for held in paths)]
     return (not all(ADDED_PART.match(part) for part in parts)
             or any((held + "/").casefold().startswith((name + "/").casefold()) for name in new[:1] for held in paths)
-            or bool(names_not_held([name.rpartition("/")[2].encode() for name in new], "windows")))
+            or any(names_not_held([name.rpartition("/")[2].encode()], "windows") for name in new))
 
 
 def files_wait(task, config, paths):

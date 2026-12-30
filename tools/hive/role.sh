@@ -437,7 +437,7 @@ git clone --quiet "https://github.com/$HIVE_REPOSITORY" /tmp/hive < /dev/null &&
     # probes, as cutter.sh read found it, no unless it says yes)
     account="$(grep -a -m 1 '^account=' "$conf" | tr -d '\r' | cut -d= -f2-)"
     [[ "$account" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$ ]] || cannot "the config's account is not a GitHub login"
-    # (its own bounds, which say what ran out: a first build of the image, 900 seconds, then its container, 900)
+    # (above its two longest steps, a first build of the image, 900 seconds, then its container, 900, each of which says that it ran out)
     bounded 2000 bash "$hive_dir/tools/hive/cutter.sh" read --project "$project" > "$work/cutter-read.out" 2> "$work/cutter-read.err"; read_code=$?
     read_said="$(tail -n 1 "$work/cutter-read.out")"
     head -c 262144 "$work/cutter-read.out" > "$work/read/cutter-read.out" 2> /dev/null  # (kept with the role's inputs on a cannot)

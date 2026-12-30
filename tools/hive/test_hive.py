@@ -10427,8 +10427,9 @@ class TestVolunteerSide(Volunteer):
         # Inside the task's folder now: what the hive would refuse is refused here, and no branch moves.
         self.alice.write("src/big.bin", b"\0binary").write("src/a\nb.c", "int x;\n")
         code, text = self.submit("toy-0002", dealt)
-        self.assertEqual((code, self.spoken(text)), (1, ["REFUSED (bad_path): a changed path is not a plain, printable path, or a new name is one some "
-                                                                "disk cannot hold (a name Windows keeps for a device, as aux.c, or a name of its folder in other letter case) {}"]), self.err)
+        self.assertEqual((code, self.spoken(text)), (1, ["REFUSED (bad_path): a changed path is not a plain, printable path, or a new name is not one a "
+                                                                "contribution may add: letters, digits and . _ + -, its first no dot, dash or plus, its last no dot, no name "
+                                                                "Windows keeps for a device (aux.c), and none its folder holds in other letter case {}"]), self.err)
         os.remove(self.alice.work / "src/a\nb.c")
         code, text = self.submit("toy-0002", dealt)
         self.assertEqual((code, text.startswith("REFUSED (binary): a binary file changed")), (1, True), text)
@@ -21367,7 +21368,7 @@ class TestTheCut(unittest.TestCase):
         # (never_added reads what a candidate adds, as check_structure does: a folder the tip holds is not added)
         for path, paths, never in (("aux/x.c", {"aux/y.c"}, False), ("aux/x.c", {"lib.c"}, True), ("aux/nul.c", {"aux/y.c"}, True),
                                    ("port/x.rs", {"lib.c"}, False), ("port/aux.c", {"port/aux.c"}, False), ("port/-x.rs", {"port/y.rs"}, True),
-                                   ("Lib.c", {"lib.c"}, True), ("Port/y.rs", {"port/x.rs"}, True), ("port", {"port/x.rs"}, False), ("port/lib.c", {"lib.c", "port/x.rs"}, False)):
+                                   ("Lib.c", {"lib.c"}, True), ("Port/y.rs", {"port/x.rs"}, True), ("port", {"port/x.rs"}, False), ("calc/calc", {"lib.c"}, False), ("port/lib.c", {"lib.c", "port/x.rs"}, False)):
             with self.subTest(path=path, held=sorted(paths)):
                 self.assertEqual(hive.never_added(path, paths), never)
         self.assertEqual(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS), {},
