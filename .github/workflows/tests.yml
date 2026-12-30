@@ -44,10 +44,10 @@ jobs:
   # A pull request is merged here by moving main to its own last commit: the run on main would then repeat, on the same
   # bytes, what the pull request's run just passed. GitHub runs twenty jobs of an organization at once, and on 27 December
   # 2026 these held fifteen of them while the projects' own runs waited behind. Where this very commit has a pull request's
-  # run that passed whole, from a branch of this repository, main's run keeps, of the judges' jobs, those whose images are
-  # not kept yet under this commit's key, which they save (none, most often: they held four machines up to 17 minutes after
-  # each merge, to repeat what had passed); a merge that makes a commit of its own finds no such run, and runs everything,
-  # as does a question GitHub does not answer.
+  # run that passed whole, from a branch of this repository, main's run keeps, of the judges' jobs and the launcher's,
+  # those whose images are not kept yet under this commit's key, which they save (none, most often: the judges' held four
+  # machines up to 17 minutes after each merge, to repeat what had passed); a merge that makes a commit of its own finds
+  # no such run, and runs everything, as does a question GitHub does not answer.
   already:
     name: Whether this very commit has passed already
     if: github.event_name == 'push'
@@ -62,6 +62,7 @@ jobs:
       judge-tests: ${{ steps.judge-tests.outputs.cache-hit }}
       relay: ${{ steps.relay.outputs.cache-hit }}
       proof: ${{ steps.proof.outputs.cache-hit }}
+      launcher: ${{ steps.launcher.outputs.cache-hit }}
     steps:
       - name: A pull request's run of these tests on this commit, passed whole
         id: asked
@@ -86,7 +87,9 @@ jobs:
         if: steps.asked.outputs.passed == 'yes'
         env:
           FILES: ${{ hashFiles('tools/judge/Dockerfile.base', 'tools/judge/*.py', '!tools/judge/test_*.py', 'tools/judge/**/project.py', 'tools/judge/proof/Dockerfile', 'tools/judge/proof/allowed-kinds.txt', 'tools/judge/proof/checker/*.lean') }}
-        run: echo "rest=$(date -u +%Y-%m)-$FILES" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "rest=$(date -u +%Y-%m)-$FILES" >> "$GITHUB_OUTPUT"
+          echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - id: judges
         if: steps.asked.outputs.passed == 'yes'
         continue-on-error: true
@@ -118,6 +121,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/images
           key: images-proof-${{ steps.key.outputs.rest }}
+          lookup-only: true
+      - id: launcher
+        if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-launcher-${{ steps.key.outputs.month }}-${{ hashFiles('tools/hive/Dockerfile') }}
           lookup-only: true
 
   # The hive protocol's suite, split in two jobs, each of four processes side by side (97 minutes in one at 9c289b2; 41 in a
@@ -164,24 +175,51 @@ jobs:
 
   # The local bee's launcher (tools/hive/local.sh), by its own tests (tools/hive/test_local.sh: git, and a stand-in docker
   # of their own), run as the builder's proofs run them: in the hive's tool image (tools/hive/Dockerfile: Ubuntu's git and
-  # python3), as 65534, on a copy of the tree the container reads only, without network. Building the image is the one
-  # step with network.
+  # python3), as 65534, on a copy of the tree the container reads only, without network. The image is kept as the judges'
+  # are (a run on main saves it, a new key each month): built each time, it took 24 to 97 seconds, and on 30 December 2026
+  # Ubuntu's snapshot server failed it after eight minutes. Where this commit has passed already, main's run makes and
+  # keeps the image alone.
   launcher:
     name: The local bee's launcher (test_local.sh)
     needs: [already, relay]  # (after it, not for it: no more than ten long jobs at once; the longer of the two that wait, so after the shortest job)
-    if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}
+    if: ${{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.launcher != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: The hive's tool image, from tools/hive/Dockerfile
-        run: docker build --tag hive-tool:ci - < tools/hive/Dockerfile
+      - name: The month, in the image's key (each month's first run on main builds it again, from the network)
+        id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: The hive's tool image, as an earlier run on main built it from the same file (never a pull request's own)
+        id: images
+        if: ${{ !inputs.fresh_images }}
+        continue-on-error: true  # (built below where it is not there)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: images-${{ github.job }}-${{ steps.month.outputs.month }}-${{ hashFiles('tools/hive/Dockerfile') }}
+      - name: Loaded where found, else built from tools/hive/Dockerfile, the one step with network
+        env:
+          KEPT: ${{ steps.images.outputs.cache-hit }}
+        run: |
+          if [ "$KEPT" = true ] && docker load --input "$RUNNER_TEMP/images/images.tar"; then docker image inspect hive-tool:ci > /dev/null
+          else docker build --tag hive-tool:ci - < tools/hive/Dockerfile; fi
       - name: The launcher's tests, as 65534, on a read-only copy of the tree, without network
+        if: needs.already.outputs.passed != 'yes'
         run: >-
           docker run --rm --network none --init --pids-limit 4096 --user 65534:65534 -v "$PWD:/src:ro" -w /tmp hive-tool:ci
           sh -ec 'cp -r /src /tmp/w && cd /tmp/w && bash tools/hive/test_local.sh'
+      - name: The image this run built, kept for the next runs (on main only, once per key)
+        id: kept
+        if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
+        run: mkdir -p "$RUNNER_TEMP/images" && docker save --output "$RUNNER_TEMP/images/images.tar" hive-tool:ci && echo "saved=true" >> "$GITHUB_OUTPUT"
+      - if: steps.kept.outputs.saved == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/images
+          key: ${{ steps.images.outputs.cache-primary-key }}
 
   # The local bee's launcher binds folders of the owner's into containers that run as another uid (hand-over-check, as
   # 65534). Docker on Linux reads such a folder through its modes, as Docker Desktop does not, and test_local.sh's

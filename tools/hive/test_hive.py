@@ -54332,25 +54332,30 @@ class TestTheShards(unittest.TestCase):
         already = jobs.pop("already")
         self.assertIn("    if: github.event_name == 'push'\n", already)
         files = re.findall(r"\$\{\{ hashFiles\(.*?\) \}\}", already)
-        self.assertEqual(len(files), 1)
-        self.assertIn(f"          FILES: {files[0]}\n        run: echo \"rest=$(date -u +%Y-%m)-$FILES\" >> \"$GITHUB_OUTPUT\"\n", already)
+        self.assertEqual(files[1:], ["${{ hashFiles('tools/hive/Dockerfile') }}"], "the judges' files, then the launcher's one")
+        self.assertIn(f"          FILES: {files[0]}\n        run: |\n          echo \"rest=$(date -u +%Y-%m)-$FILES\" >> \"$GITHUB_OUTPUT\"\n"
+                      "          echo \"month=$(date -u +%Y-%m)\" >> \"$GITHUB_OUTPUT\"\n", already)
         saving = sorted(name for name, job in jobs.items() if "actions/cache/save@" in job)
-        self.assertEqual(saving, ["judge-tests", "judges", "proof", "relay"])
+        self.assertEqual(saving, ["judge-tests", "judges", "launcher", "proof", "relay"])
         self.assertGreater(len(jobs), 9)
         left_out = "if: ${{ !cancelled() && needs.already.outputs.passed != 'yes' }}"
         for name, job in jobs.items():
             with self.subTest(job=name):
                 if name in saving:
-                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, judges\]  # \(.*\))\n    " + re.escape(
+                    of, rest = (files[1], r"\$\{\{ steps\.key\.outputs\.month \}\}-" + re.escape(files[1])) if name == "launcher" else (
+                        files[0], r"\$\{\{ steps\.key\.outputs\.rest \}\}")
+                    self.assertRegex(job, r"(?m)^    needs: (?:already|\[already, (?:judges|relay)\]  # \(.*\))\n    " + re.escape(
                         f"if: ${{{{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.{name} != 'true') }}}}") + "$")
                     self.assertIn('run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"\n', job)
-                    self.assertIn(f"          key: images-${{{{ github.job }}}}-${{{{ steps.month.outputs.month }}}}-{files[0]}\n", job)
+                    self.assertIn(f"          key: images-${{{{ github.job }}}}-${{{{ steps.month.outputs.month }}}}-{of}\n", job)
                     self.assertEqual(re.findall(r"^          path: (.*)$", job, re.M), ["${{ runner.temp }}/images"] * 2, "fetched and saved")  # (a cache's version holds its path)
                     self.assertIn("          key: ${{ steps.images.outputs.cache-primary-key }}\n", job)
                     self.assertIn(f"      {name}: ${{{{ steps.{name}.outputs.cache-hit }}}}\n", already)
                     self.assertRegex(already, rf"(?m)^      - id: {name}\n        if: steps\.asked\.outputs\.passed == 'yes'\n        continue-on-error: true\n"
                                               r"        uses: actions/cache/restore@[0-9a-f]{40} # v[0-9.]+\n        with:\n          path: \$\{\{ runner\.temp \}\}/images\n"
-                                              rf"          key: images-{name}-\$\{{\{{ steps\.key\.outputs\.rest \}}\}}\n          lookup-only: true$")
+                                              rf"          key: images-{name}-{rest}\n          lookup-only: true$")
+                    if name == "launcher":  # (the image alone is made again on main: its tests have passed)
+                        self.assertRegex(job, r"(?m)^        if: needs\.already\.outputs\.passed != 'yes'\n        run: >-\n          docker run .* hive-tool:ci$")
                 elif name == "archives-taken":
                     self.assertIn("    needs: archives-written\n    if: ${{ !cancelled() && needs.archives-written.result == 'success' }}", job)
                 else:
