@@ -77,6 +77,7 @@ jobs:
       # Whether each judge job's images are kept under the key it would save them by (looked up, not fetched). One GitHub
       # does not answer for is as one not kept: its job runs.
       - if: steps.asked.outputs.passed == 'yes'
+        continue-on-error: true  # (without the files the key matches none: every judge job runs)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false

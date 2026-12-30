@@ -1792,12 +1792,14 @@ The details of each way:
   it is written (`docs/cutter.md`, "The backlog and the charter").
 - **A figure project's private check.** Its judge compares a candidate with the tip, so a fault it once let through is
   part of what it compares with from then on: no later judgement sees it, and the correct mend may be the one refused.
-  The private check compares the tip with `<published>` (and with the original, if there is one) on inputs the judge
-  does not draw: invalid ones first (cut, altered, made up), given whole and in small pieces, under the sanitizers
-  where the language has them. A difference is a fault of the tip, or one of the original's to settle with the
-  architect. Mend the tip first, publish, then give the judge the inputs that show it: before the mend, they would
-  refuse the mend itself. Do it at each publication, not after weeks of accepted work (30 December 2026, miniz: a fault
-  on invalid streams, accepted on 21 November, found by this comparison alone).
+  Where there is an original, the private check compares the tip with it, which also finds a fault published already;
+  where there is none, with `<published>`, which finds only what came since the last publication. It does so on inputs
+  the judge does not draw: invalid ones first (cut, altered, made up), given whole and in small pieces, under the
+  sanitizers where the language has them. A difference is a fault of the tip, or one of the original's to settle with
+  the architect. Mend the tip first and publish, then give the judge the inputs that show it, public from then on:
+  before the mend, they would refuse the mend itself. The charter writes this procedure too. Do it at each publication,
+  not after weeks of accepted work (miniz, 30 December 2026: a fault on invalid streams, accepted on 21 November, which
+  no judgement could see any more, was found by comparing with the original).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no

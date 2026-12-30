@@ -54212,7 +54212,8 @@ class TestTheShards(unittest.TestCase):
                         f"if: ${{{{ !cancelled() && (needs.already.outputs.passed != 'yes' || needs.already.outputs.{name} != 'true') }}}}") + "$")
                     self.assertIn('run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"\n', job)
                     self.assertIn(f"          key: images-${{{{ github.job }}}}-${{{{ steps.month.outputs.month }}}}-{files[0]}\n", job)
-                    self.assertIn("          path: ${{ runner.temp }}/images\n", job)
+                    self.assertEqual(re.findall(r"^          path: (.*)$", job, re.M), ["${{ runner.temp }}/images"] * 2, "fetched and saved")  # (a cache's version holds its path)
+                    self.assertIn("          key: ${{ steps.images.outputs.cache-primary-key }}\n", job)
                     self.assertIn(f"      {name}: ${{{{ steps.{name}.outputs.cache-hit }}}}\n", already)
                     self.assertRegex(already, rf"(?m)^      - id: {name}\n        if: steps\.asked\.outputs\.passed == 'yes'\n        continue-on-error: true\n"
                                               r"        uses: actions/cache/restore@[0-9a-f]{40} # v[0-9.]+\n        with:\n          path: \$\{\{ runner\.temp \}\}/images\n"
