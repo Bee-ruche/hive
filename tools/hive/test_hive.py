@@ -1607,6 +1607,24 @@ class TestStructure(Base):
                 self.assertEqual((result["result"], result.get("reason")), ("refused", "protected_path"))
                 self.assertEqual(world.tip(), sh("git", "rev-parse", "HEAD", cwd=world.seed).stdout.strip())
 
+    def test_a_folder_git_would_read_as_a_repository_is_refused(self):
+        """A folder that holds a file HEAD, objects/ and refs/ is a repository to git, with no .git. The file that makes it one is
+        refused, its name compared without case, at any depth; a file named so that says anything else is a file."""
+        shape = {"objects/keep": "x\n", "refs/keep": "x\n"}  # (and HEAD: the toy takes three files)
+        for name, text, refused in (("HEAD", "ref: refs/heads/main\n", True), ("head", "ref:refs/x\n", True), ("HEAD", "Ab" * 20 + "\n", True),
+                                    ("HEAD", "ref: \t refs/heads/x", True), ("HEAD", "the head of a list\n", False), ("head", "", False), ("HEAD.c", "ref: refs/heads/main\n", False)):
+            with self.subTest(name=name, text=text):
+                world = World(tempfile.mkdtemp(dir=self.tmp.name))
+                alice = world.fork("alice", 101)
+                for path, held in {**shape, name: text}.items():
+                    alice.write(f"src/deep/{path}", held)
+                read_as_one = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=Path(alice.work) / "src/deep", capture_output=True, text=True).stdout.strip() == "."
+                if name == "HEAD" or refused is False:  # (« head » is git's HEAD on a disk that keeps no case apart)
+                    self.assertEqual(read_as_one, refused, "what git itself says of that folder")
+                alice.commit().marker("toy-0002").push()
+                result = self.one(world.run())
+                self.assertEqual((result["result"], result.get("reason")), ("refused", "protected_path") if refused else ("accepted", None))
+
     def crafted(self, root_lines, task):
         """A candidate whose root tree is written by hand (git's own commands never write an empty folder)."""
         tree = sh("git", "mktree", cwd=self.alice.work, stdin="".join(line + "\n" for line in root_lines)).stdout.strip()
@@ -8766,7 +8784,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"PROJECT [A-Za-z0-9-]+/[A-Za-z0-9._-]+",
     rf"LOGIN {WHO}",
     r"UPSTREAM upstream/[A-Za-z0-9._/-]+",
-    r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode) at its root: your tool may "
+    r"NOTE this fork holds (\.claude/settings\.json|\.claude/settings\.local\.json|\.mcp\.json|\.cursor|\.claude/skills|\.claude/agents|\.claude/commands|GEMINI\.md|\.gemini|\.vscode|\.codex|\.opencode|opencode\.json|\.windsurf|\.roo) at its root: your tool may "
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
     rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|the user wants one beyond those done or asked for), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
@@ -9471,7 +9489,8 @@ class TestVolunteerSide(Volunteer):
         # beside the guide's): each is noted, and so are the other tools' instructions and settings, at the root alone.
         for name, noted in ((".claude/skills/bee-worker/SKILL.md", ".claude/skills"), (".claude/agents/x.md", ".claude/agents"),
                             (".claude/commands/x.md", ".claude/commands"), ("GEMINI.md", "GEMINI.md"), (".gemini/settings.json", ".gemini"),
-                            (".vscode/tasks.json", ".vscode")):
+                            (".vscode/tasks.json", ".vscode"), (".codex/config.toml", ".codex"), (".opencode/agent/x.md", ".opencode"),
+                            ("opencode.json", "opencode.json"), (".windsurf/rules/x.md", ".windsurf"), (".roo/rules/x.md", ".roo")):
             with self.subTest(name=name):
                 self.alice.write(name, "x")
                 notes = [line for line in self.spoken(self.setup()[1]) if line.startswith("NOTE ")]
@@ -12971,6 +12990,28 @@ if [[ -z "$state" ]]; then
 fi
 """ + [line for line in TestTheRunWorkflow.PROTOCOL["run"].splitlines(keepends=True)
        if line.startswith('[[ "$state" == identical')][0].replace("exit 1; }", "end 1; }")}
+    # Its second step: the project's watchdog, asked for where none was in the last 55 minutes.
+    WAKE = {"name": "Wake the project's watchdog, once an hour, as GitHub starts few of the runs its schedule asks for (nothing here fails the job)",
+            "env": {"REPOSITORY": "${{ github.repository }}", "REF": "${{ github.ref }}", "GH_TOKEN": "${{ github.token }}"},
+            "run": r"""
+set +e  # nothing here stops the step after it, which asks for the next run
+export LC_ALL=C  # the times are compared as ASCII
+say() { echo "watchdog: $*"; }
+runs="repos/$REPOSITORY/actions/workflows/watchdog.yml"
+time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+since="$(date -u -d "55 minutes ago" +%Y-%m-%dT%H:%M:%SZ)"
+last="$(timeout 20 gh api "$runs/runs?event=workflow_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // "-"' 2> /dev/null)"
+if [[ ! "$since" =~ ^$time$ || ! "$last" =~ ^(-|$time)$ ]]; then
+  say "this project has none, or GitHub did not say when one was last asked for: none is asked"
+elif [[ "$last" > "$since" ]]; then
+  say "asked for less than 55 minutes ago ($last): none is asked"
+elif timeout 20 gh api --method POST "$runs/dispatches" -f "ref=${REF#refs/heads/}" > /dev/null; then
+  say "asked for a run of it"
+else
+  say "GitHub refused (a disabled workflow) or did not answer: its own schedule starts it"
+fi
+true
+"""[1:]}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/main' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
@@ -12996,8 +13037,8 @@ fi
     def test_the_jobs_are_exactly_these(self):
         """Two jobs, each skipped unless the caller gives next_minutes, given nothing but actions: write, which never fails
         the run (continue-on-error; its step says each failure and ends with 0), with time for the longest wait and
-        the questions after it. The same two steps in both, and no action: the check of this workflow's own repository and commit, as
-        every job of the run makes it, then the step that asks; no checkout of any tree, nothing uploaded or
+        the questions after it. The same three steps in both, and no action: the check of this workflow's own repository and commit, as
+        every job of the run makes it, the watchdog's waking, then the step that asks; no checkout of any tree, nothing uploaded or
         downloaded; what it reads reaches it through its env, not its text."""
         self.maxDiff = None
         self.assertEqual(set(self.stream), {"name", "on", "permissions", "jobs"})
@@ -13005,7 +13046,7 @@ fi
         self.assertEqual(self.stream["on"], {"workflow_call": {"inputs": {"next_minutes": {"type": "number", "default": 0}}}})
         self.assertEqual(self.stream["permissions"], {})
         same = {"runs-on": "ubuntu-24.04", "timeout-minutes": 210, "continue-on-error": True, "permissions": {"actions": "write"},
-                "steps": [self.CHECK, {"name": "Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already "
+                "steps": [self.CHECK, self.WAKE, {"name": "Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already "
                                "waits or runs (GitHub's API alone; nothing fails the run)", "id": "ask",
                        "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}",
                                "WORKFLOW_REF": "${{ github.workflow_ref }}", "GH_TOKEN": "${{ github.token }}"},
@@ -13018,7 +13059,8 @@ fi
         self.assertEqual(self.STEP.count("timeout 20 gh api "), 4, "a look: three questions, and the free one, each 20 seconds at most and asked once")
         self.assertIn("(( checked <= 3 )) ||", self.STEP, "at most three runs are asked about their jobs")
         asked = questions - 1 + 3  # this run's jobs, the runs, the request, and the jobs of three runs at most
-        worst = 180 * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the longest wait, a last look, and each question timed out twice, 30 seconds apart
+        self.assertEqual(self.WAKE["run"].count("timeout 20 gh api "), self.WAKE["run"].count("gh api "))
+        worst = 2 * 20 + 180 * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
         self.assertGreaterEqual(self.stream["jobs"]["next"]["timeout-minutes"] * 60, worst + 10 * 60, "the worst case, and ten minutes more")
         self.assertLessEqual(self.stream["jobs"]["next"]["timeout-minutes"], 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
@@ -13042,13 +13084,49 @@ fi
         self.assertNotIn("result", self.uncommented.split("\n  again:", 1)[1].split("steps:", 1)[0])
         self.assertNotIn("outputs", second)
         self.assertIsNone(re.search(r"(?m)(?:^|: |- )[&*][A-Za-z_]", self.uncommented), "no YAML anchor, no alias")
-        for step, ends in zip(first["steps"], (3, 9)):
+        for step, ends in zip((first["steps"][0], first["steps"][2]), (3, 9), strict=True):
             with self.subTest(step=step["id"]):
                 self.assertTrue(step["run"].startswith(self.END))
                 rest = re.sub(r"awk [^']*'[^']*'", "", step["run"][len(self.END):])  # (awk's own exit ends awk alone)
                 self.assertEqual(re.findall(r"\bexit\b|\btrap\b|GITHUB_OUTPUT|ended=", rest), [])
                 self.assertEqual(len(re.findall(r"\bend [01]\b", rest)), ends)
-        self.assertTrue(first["steps"][1]["run"].endswith("\nend 0\n"), "the step's last line is an end too")
+        self.assertTrue(first["steps"][2]["run"].endswith("\nend 0\n"), "the step's last line is an end too")
+        self.assertEqual(re.findall(r"\bexit\b|\btrap\b|GITHUB_OUTPUT|ended", self.WAKE["run"]), [], "the watchdog's waking ends nothing")
+
+    def test_it_wakes_the_watchdog_once_an_hour_and_nothing_of_it_stops_the_chain(self):
+        """The project's watchdog says « each hour » and GitHub starts it every six hours or so (measured on six projects,
+        30 December 2026): the job asks for a run of it, on the run's own branch, where none was asked for in the last 55
+        minutes (one its schedule or another event started is not counted: a fork's pull request may make such a run).
+        A project with none, a workflow a person disabled, a GitHub that does not answer, or answers something else: said, never
+        shown, and the step ends with 0, so that the next run is asked for all the same."""
+        folder = Path(tempfile.mkdtemp(prefix="next-wake-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        # gh: the question answers LAST (through jq itself where it is JSON), or fails as GitHub does, its own words on its output.
+        (folder / "gh").write_text("#!/bin/sh\necho \"$*\" >> \"$FAKE/gh.log\"\ncase \"$*\" in\n"
+                                   "*dispatches*) [ -z \"$REFUSED\" ] || { echo '{\"message\": \"Cannot trigger a disabled workflow\"}'; exit 1; } ;;\n"
+                                   "*) [ \"$LAST\" != none ] || { echo '{\"message\": \"Not Found\"}'; exit 1; }; printf '%s\\n' \"$LAST\" ;;\nesac\n")
+        os.chmod(folder / "gh", 0o755)
+        asks = "api repos/Bee-ruche/toyBee/actions/workflows/watchdog.yml/runs?event=workflow_dispatch&per_page=1 --jq " + '.workflow_runs[0].created_at // "-"'
+        wakes = "api --method POST repos/Bee-ruche/toyBee/actions/workflows/watchdog.yml/dispatches -f ref=master"
+        for last, refused, woken, words in ((self.at(56 * 60), "", True, "asked for a run of it"), ("-", "", True, "asked for a run of it"),
+                                            (self.at(50 * 60), "", False, "asked for less than 55 minutes ago"), (self.at(5), "", False, "none is asked"),
+                                            (self.at(7200), "yes", True, "GitHub refused (a disabled workflow) or did not answer"),
+                                            ("none", "", False, "this project has none, or GitHub did not say"), ("", "", False, "this project has none"),
+                                            ("null", "", False, "this project has none"), ("::error::x", "", False, "this project has none")):
+            with self.subTest(last=last, refused=refused):
+                (folder / "gh.log").unlink(missing_ok=True)
+                ran = subprocess.run(["bash", "-e", "-c", self.WAKE["run"]], capture_output=True, text=True, timeout=60,
+                                     env={"PATH": f"{folder}:{os.environ['PATH']}", "FAKE": str(folder), "LAST": last, "REFUSED": refused, "GH_TOKEN": "t",
+                                          "REPOSITORY": self.REPOSITORY, "REF": "refs/heads/master", "LANG": "C.UTF-8"})
+                self.assertEqual((ran.returncode, (folder / "gh.log").read_text().splitlines()), (0, [asks] + [wakes] * woken), ran.stdout + ran.stderr)
+                self.assertEqual(len(ran.stdout.splitlines()), 1, "one line, and nothing GitHub answered")
+                self.assertTrue(ran.stdout.startswith("watchdog: "), ran.stdout)
+                self.assertIn(words, ran.stdout)
+        if shutil.which("jq"):
+            for given, said in (({"workflow_runs": [{"created_at": "2026-12-30T08:00:00Z"}]}, "2026-12-30T08:00:00Z"), ({"workflow_runs": []}, "-")):
+                self.assertEqual(subprocess.run(["jq", "-r", asks.split(" --jq ")[1]], input=json.dumps(given), capture_output=True, text=True).stdout, said + "\n")
+        example = (self.ROOT / "examples/project/.github/workflows/watchdog.yml").read_text(encoding="utf-8")
+        self.assertIsNotNone(re.search(r"(?m)^on:\n(?:  .*\n)*  workflow_dispatch:$", example), "the example may be asked for")
 
     def test_where_next_asked_and_was_then_lost_again_asks_for_no_second_run(self):
         """The run "next" asked for waits behind this one, in the caller's concurrency group: it is not over, it was made
@@ -13121,7 +13199,7 @@ fi
         self.assertEqual(re.findall(r"gh api (\S+)", self.STEP), ['"$@")"', '"$@")"', "graphql", '"repos/$REPOSITORY/activity?per_page=100"', "rate_limit",
                                                                           '"repos/$REPOSITORY/actions/workflows/$file/runs?event=workflow_dispatch&per_page=20"'],
                          "the helper's two tries, a look's three questions and the free one about its room, and no other call of gh")
-        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 4, "in each job, the check's one question and this step's")
+        self.assertEqual(len(re.findall(r"github\.token", self.uncommented)), 6, "in each job, the check's one question, the watchdog's waking and this step's")
         self.assertEqual([self.STEP.count(word) for word in ("$4 < recent", "$4 < soon", "$4 < made", "<id>")], [1, 2, 2, 0])
         self.assertIsNone(re.search(r"<(?!=)", re.sub(r"\$4 < (?:recent|soon|made)", "", self.STEP)),
                           "no file read in, no here-string, no process read: but awk's < (comparisons of times), "
@@ -16081,7 +16159,7 @@ class TestWhatTheCloneCannotMakeTheToolSayOrMove(Volunteer):
         self.assertEqual([hive.on_the_host(path) for path in (
             b"bee/sandbox/sans-docker.sh", b"bee/sandbox/deep/tool", b"BEE/Sandbox/x", b".github/workflows/ci.yml", b".claude/settings.json",
             b".claude/skills/x/SKILL.md", b".mcp.json", b".cursor", b".cursor/rules/x.mdc", b"AGENTS.md", b"agents.md", b"CLAUDE.md",
-            b"GEMINI.md", b".gemini/settings.json", b".vscode/tasks.json")], [True] * 15)
+            b"GEMINI.md", b".gemini/settings.json", b".vscode/tasks.json", b".codex/config.toml", b".opencode/x", b"opencode.json")], [True] * 18)
         self.assertEqual([hive.on_the_host(path) for path in (
             b"bee/sandboxes/x", b"bee/tests/run.sh", b"bee", b"src/AGENTS.md", b"docs/CLAUDE.md", b"AGENTS.md.bak", b".githubx", b"lib.c",
             b".gitattributes", b"src/GEMINI.md", b".vscodex", b"src/.vscode/tasks.json")], [False] * 12)

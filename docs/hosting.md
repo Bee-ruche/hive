@@ -1295,7 +1295,7 @@ Its parts:
 (« The hosted runner lost communication with the server », or « GitHub Actions has encountered an internal error »):
 `next` then asks for nothing, and the project waits for GitHub's schedule, which comes late (measured on 23 and 24
 December 2026: 14 gaps of more than 90 minutes in 19 days, over eight projects). So `next.yml` holds
-a second job, `again`, which needs `next` and does the same thing once more, with the same two steps, written twice in
+a second job, `again`, which needs `next` and does the same thing once more, with the same three steps, written twice in
 the file (a test holds the two copies equal), the same permission, `continue-on-error` and time:
 
 - Each step that ends on purpose, also one that warns and asks for nothing, first writes the output `ended`; a machine
@@ -1316,12 +1316,16 @@ for `actions: write` would therefore turn every caller that does not give it int
 whatever the input said. A workflow of its own leaves `run.yml` and its callers as they were: a project that does not
 add the job runs as before. It is the page's reason too ("The project's page, after each run", below).
 
-What the job `next` does, in two steps. The first, as every job of the run and of the page does, stops the job
+What the job `next` does, in three steps. The first, as every job of the run and of the page does, stops the job
 unless this workflow is at a full commit of its own repository's main branch (`job.workflow_repository`,
 `job.workflow_sha`, and GitHub's compare API, asked of that repository three times at most, 10 then 20 seconds apart): a commit that main
 does not hold asks for nothing. It takes no code of the hive's, so it reads no address file. An API that answers none of the three times stops the job too, with an
 error annotation in the run's log and a line in the job's summary saying that the chain of next runs stopped there.
-The second:
+The second wakes the project's watchdog, about once an hour ("The watchdog: one issue, kept by the hour", below): it asks
+when a run of `.github/workflows/watchdog.yml` was last asked for, and asks for one, on the run's own branch, when none was in the last 55
+minutes. A project without that file, a workflow a person disabled or a GitHub that does not answer is said in one line of
+the log, and the job goes on.
+The third:
 
 1. It reads which workflow and branch called it from `github.workflow_ref` (in a called workflow, the caller's: for
    instance `owner/name/.github/workflows/hive.yml@refs/heads/master`), and stops unless that is a file of the
@@ -1400,7 +1404,7 @@ What it can and cannot do:
   and remove their runs, logs and artifacts; disable and enable a workflow, which is the hive's stop switch
   ("Stopping the hive", above), so that a leaked token could stop the project's runs, or start them again after a
   lead stopped them, until the job ends; and remove the repository's Actions caches. Nothing of the repository's
-  contents, branches or settings. The two steps hand it to `gh` alone, which uses it for the first step's check and the
+  contents, branches or settings. The steps hand it to `gh` alone, which uses it for the first step's check, the watchdog's waking and the
   questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
@@ -1586,8 +1590,12 @@ that hour. An item that is no longer due is forgotten; if it comes back, its tim
 - **Runs, pull requests and the window:** offline, due reads none of them. A failed run is no item here; a feed that
   stops moving is.
 - **A dead controller with nothing due:** it harms nothing, and nothing is said.
-- **GitHub's own schedule:** GitHub starts scheduled workflows when it can, so an hour may come late or be dropped. An
-  item may be said some hours after `alarm_hours`. GitHub disables a public repository's schedules after 60 days without
+- **GitHub's own schedule:** GitHub starts few of the runs a schedule asks for. Measured on six projects over up to
+  two weeks, to 30 December 2026: this workflow, asked for each hour, started every six hours or so, and once after 20. So the
+  run wakes it too: the job that asks for the next run ("The next run, asked for by the run", above) asks for a run of
+  the watchdog when none was asked for in the last 55 minutes. While a project's runs come, the watchdog comes about each hour.
+  Where they have stopped, where `next_minutes` is 0, or where the pin is older than this step, GitHub's schedule alone starts it: a stopped chain
+  is said within `alarm_hours` and then some six hours, 20 at worst. GitHub disables a public repository's schedules after 60 days without
   activity. The runs' commits to `hive-state` are expected to count as activity (not yet seen for real). If they do,
   that can happen only once the runs have stopped too, and the stale feed has been said long before.
 
@@ -1778,6 +1786,8 @@ on GitHub yet.
   - that a caller whose `next` job names a commit without `next.yml` does not start at all (the reason both pins move
     together);
   - `github.workflow_ref` in a called workflow, which GitHub documents as the caller's;
+  - that the job's token starts the project's watchdog (added 30 December 2026: the same request as the next run's, of
+    another workflow);
   - that the run's jobs' `started_at` is when the run began its work, also for a run that waited behind the
     concurrency group, and that such a run lists as `pending`;
   - that `continue-on-error` on a called workflow's job keeps the run green when the job times out;

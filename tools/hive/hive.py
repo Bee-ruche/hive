@@ -497,6 +497,10 @@ PROTECTED_NAMES = frozenset((
     ".continuerules", ".goosehints", ".rules", ".aider.conf.yml", "replit.md", "qwen.md", "crush.md", "warp.md",
     "conventions.md", "opencode.md", "junie.md", "skill.md", ".roorules", ".augment-guidelines", "airules.md", "codex.md",
     ".roomodes", "opencode.json", "opencode.jsonc"))
+# What git reads as the HEAD of a repository: a folder of the tree that holds such a file may be a repository of its own to
+# git, with no .git anywhere, and steers git as .gitmodules does. So a file named HEAD that says so is never accepted,
+# wherever it lies, its name compared without case (check_structure).
+GIT_HEAD = re.compile(rb"(?:ref:[ \t\r\n\v\f]*refs/|[0-9A-Fa-f]{40})")
 PROTECTED_DIRS = frozenset((
     ".github", ".claude", ".cursor", ".codex", ".gemini", ".windsurf", ".roo", ".kiro", ".junie", ".vscode",
     ".devcontainer", ".continue", ".amazonq", ".clinerules", ".aider", ".zed", ".idea", ".opencode", ".kilocode", ".trae",
@@ -3176,7 +3180,7 @@ def check_structure(repo, tip_tree, merged_tree, task, config):
         raise Refusal("empty")
     if len(changed) > limits["files"]:
         raise Refusal("too_many_files", {"files": len(changed)})
-    for deleted, added, old_sha, new_sha, _ in changed:
+    for deleted, added, old_sha, new_sha, path in changed:
         if deleted:
             continue
         new = blob_bytes(repo, new_sha, limits["file_bytes"])
@@ -3184,6 +3188,8 @@ def check_structure(repo, tip_tree, merged_tree, task, config):
             raise Refusal("file_too_big")
         if b"\0" in new:
             raise Refusal("binary")
+        if path.rpartition("/")[2].lower() == "head" and GIT_HEAD.match(new):
+            raise Refusal("protected_path")  # (a repository's HEAD: git would read this folder as one)
         old = b"" if added else (blob_bytes(repo, old_sha, 4 * limits["file_bytes"]) or b"")
         known = set(old.split(b"\n"))
         longest = max((len(line) for line in new.split(b"\n") if line not in known), default=0)
@@ -19936,7 +19942,7 @@ def print_check(task_id, check):
 # What a coding tool runs, or offers the agent as its own skill, agent or command (a fork's .claude/skills/bee-worker
 # is offered under the guide's own name): setup says so (NOTE), and the worker follows only the protocol's copy.
 TOOL_FILES = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json", ".cursor", ".claude/skills", ".claude/agents",
-              ".claude/commands", "GEMINI.md", ".gemini", ".vscode")
+              ".claude/commands", "GEMINI.md", ".gemini", ".vscode", ".codex", ".opencode", "opencode.json", ".windsurf", ".roo")
 # What else is run or obeyed on the host, outside the sandbox, at the root of a project: the CI's files and an agent's
 # settings and instructions. With TOOL_FILES and the folder of the sandbox's launcher, these are the paths that the
 # projects' own sandbox shows read-only to the code it runs (on_the_host).

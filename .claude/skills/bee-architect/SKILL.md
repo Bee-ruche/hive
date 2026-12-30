@@ -1824,12 +1824,11 @@ The details of each way:
   and the one
   published is one the controller's check failed or could not check, or its reviewer held: for one commit failed or
   held the script stops
-  the whole range (`PERSON … state=fail|held held=<commit>`), and you publish none of it by hand; the same where it
-  says `state=too-many`: tell
-  the person. Those are section 11's (the revert, a check run again, or the person's reading and their
+  the whole range (`PERSON … state=fail|held held=<commit>`), and you publish none of it by hand: tell the person. That is section 11's (the revert, a check run again, or the person's reading and their
   `controller.sh release`, after which `publish.sh --sha`, on the controller's machine, publishes it or past it); and
   where the check's self-test has only not been run yet, it is run first (section 11,
-  step 4).
+  step 4). Where it says `state=too-many` (more commits than one reading of GitHub gives), nothing failed and there is nothing
+  to release: tell the person, who publishes that range.
 - **A publication's merge commit, brought to `<branch>` too.** Once a `publish/<sha>` pull request is merged into
   `<published>`, `<published>` is merged into `<branch>` by a pull request, as every commit of `<published>` is (a
   fast-forward of `<branch>` where nothing else moved there; GitHub may make a merge commit all the same): `publish.sh`'s
