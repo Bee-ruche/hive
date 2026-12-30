@@ -251,7 +251,8 @@ Three questions first:
 3. **Do you have the right to study or change the target, and to publish it?** The repository is public: the hive's
    run reads it with no account. And **under which licence do you publish it?** Your choice (for a port, within what
    the original's terms allow, its notice kept), written as your project's own `LICENSE` at its root, unless it holds
-   one already. The hive's own `LICENSE` (MIT) is the hive's: none of its copies goes into your project, and
+   one already: the licence's text and nothing else, or GitHub names no licence (what it does not cover goes in the
+   README). The hive's own `LICENSE` (MIT) is the hive's: none of its copies goes into your project, and
    `.github/workflows/` holds workflow files alone (`hive.py doctor` says WRONG `workflows` of anything else there,
    which the launch would stop on).
 

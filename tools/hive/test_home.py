@@ -201,6 +201,8 @@ class TestTheChecks(Case):
                 self.assertEqual(self.failed(result), failing, result["checks"])
                 self.assertFalse(result["listed"])
                 self.assertIsNone(result["card"])
+                # (a license file GitHub cannot name is told how to be named; one it names, not approved, is not)
+                self.assertEqual(listing.UNNAMED in " ".join(listing.lines_of(result)), "cannot name" in why)
                 self.assertEqual(listing.lines_of(result)[-1], f"NOT-LISTED Bee-ruche/toy ({len(failing)} of {len(listing.CHECKS)} checks failed)")
 
     def test_a_ledger_line_after_the_feed_within_a_runs_span_passes(self):

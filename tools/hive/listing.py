@@ -96,6 +96,10 @@ import hive  # noqa: E402  (read_public_state, health, the loader, safe_text: th
 
 LICENSES = ("MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "GPL-2.0", "GPL-3.0", "LGPL-2.1",
             "LGPL-3.0", "AGPL-3.0", "Unlicense")  # as GitHub's API spells them (license.spdx_id)
+# What a project is told whose license file GitHub reads and cannot name (30 December 2026: two projects written by AI architects had
+# NOASSERTION since their first day, for one line or paragraph after the license's text, on what it does not cover).
+UNNAMED = ("NOASSERTION: GitHub cannot name the license. Its file must hold the license's own text and nothing else: put anything more "
+           "(what it does not cover, other authors' notices) in the README")
 OWNER_DAYS_LEAST = 90
 # (the hive's own organisation, the owner of this repository: its projects are listed whatever its age, the speed bump
 # being for projects of others; the founder's word of 19 December 2026)
@@ -368,7 +372,7 @@ class Listing:
             if isinstance(spdx, str) and spdx in LICENSES:
                 results["license"] = (True, spdx)
             elif isinstance(spdx, str):
-                results["license"] = (False, f"{said(spdx, 40)}: not one of {', '.join(LICENSES)}")
+                results["license"] = (False, UNNAMED if spdx == "NOASSERTION" else f"{said(spdx, 40)}: not one of {', '.join(LICENSES)}")
             else:
                 results["license"] = (False, "no license GitHub names")
             description = data.get("description")

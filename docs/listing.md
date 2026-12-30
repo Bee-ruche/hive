@@ -15,7 +15,8 @@ project keeps the rules below. The project is shown on the home page while it pa
 `tools/hive/listing.py` (`listing.py check <owner/name>`):
 
 - its repository is public, not archived, and under an open-source license the hive's list names (MIT, Apache-2.0,
-  the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense), as GitHub recognises it;
+  the BSD licenses, ISC, MPL-2.0, the GPL family, the Unlicense), as GitHub recognises it: a `LICENSE` file that holds
+  the license's text and nothing else (what it does not cover, other authors' notices: in the README);
 - its owner's account is at least 90 days old, the hive's own organisation aside (its projects are the hive's own
   showcase);
 - its settings load, and its judge is of a kind the hive knows;

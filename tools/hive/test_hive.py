@@ -45339,8 +45339,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 sh("git", "push", "--quiet", str(self.tmp / "toy.git"), "stable", cwd=work)
                 code, told = self.role(said % (pin, advised), "pin-reader", "--project", self.P, "--from", pin, "--to", advised, "--why", "advised",
                                        "--pin", "ask", script=script)
-                self.assertEqual(code, 2, told)
-                self.assertIn(said_of_it, told)
+                self.assertEqual((code, told), (2, f"CANNOT role pin-reader: {said_of_it}"), "the words controller-step.sh knows it by")
                 errors = self.home / ".hive/controller/bee-ruche__toy.role-errors"
                 self.assertEqual((errors.exists() and said_of_it in errors.read_text()), moved == aside, "a role failed, or none did")
 
