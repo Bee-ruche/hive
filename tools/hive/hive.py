@@ -10104,7 +10104,8 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
                 refusals.append(f"{task_id}: {path}: a file the task creates where the tip holds a folder of that name, or a file in its way")
             elif path in created_files(task) and never_added(path, paths, created_files(task)):
                 refusals.append(f"{task_id}: {path}: a file the task creates under a name no contribution may add (each part of letters, digits and "
-                                ". _ + -, 64 characters at most, its first no dot, dash or plus, its last no dot; and no name Windows keeps for a device)")
+                                ". _ + -, 64 characters at most, its first no dot, dash or plus, its last no dot; no name Windows keeps for a device; and none that "
+                                "differs by its letter case alone from another of its folder, on the tip or in the task)")
             elif not on_the_tip(path, paths) and path not in created_files(task):
                 refusals.append(f"{task_id}: {path}: not a file of the project's tip, and not one the task says it creates (« creates »)")
         if goal.get("kind") != "metric" and task_id in passing:
