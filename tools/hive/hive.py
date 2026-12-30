@@ -988,6 +988,40 @@ def asked_again(args, run, own):
     return result
 
 
+# What git answered of objects named by their full ids alone, by repository and words: an object never changes under its id, so
+# a command of the tool's asks git once for each (the doctor asked for the same ones three times over, each a program to start).
+# Only answers git gave well are kept, READ_ONCE_MOST of them and READ_ONCE_BYTES in all: past either, all are asked again.
+READ_ONCE, READ_ONCE_MOST, READ_ONCE_BYTES = {}, 512, 32 * 1024 * 1024
+
+
+def read_once(repo, args):
+    """The key git's answer to these words is kept under (READ_ONCE), or None where a later answer may be another. Kept are, of an
+    object named by its full id, a listing (ls-tree), a blob's or a commit's bytes and size (cat-file), a commit's file
+    (show <id>:<path>) and a commit's tree (rev-parse); and where a repository keeps its packs."""
+    words = tuple(map(str, args[1:] if args[:1] == ("--literal-pathspecs",) else args))
+    if words == ("rev-parse", "--git-path", "objects/pack"):
+        return (os.path.abspath(str(repo)), *words)
+    if words[:1] == ("ls-tree",):
+        named = next((word for word in words[1:] if not word.startswith("-")), "")
+    elif words[:1] == ("cat-file",) and len(words) == 3 and words[1] in ("blob", "commit", "-s"):
+        named = words[2]
+    elif words[:1] == ("show",) and len(words) == 2 and ":" in words[1]:
+        named = words[1].partition(":")[0]
+    elif words[:2] == ("rev-parse", "--verify") and words[-1].endswith("^{tree}"):
+        named = words[-1]
+    else:
+        return None
+    return (os.path.abspath(str(repo)), *map(str, args)) if is_sha(re.sub(r"\^\{(?:commit|tree)\}\Z", "", named)) else None
+
+
+def keep_read(key, data):
+    """Keeps what git answered under this key (read_once), where it has one."""
+    if key is not None and len(data) <= READ_ONCE_BYTES // 4:
+        if len(READ_ONCE) >= READ_ONCE_MOST or sum(map(len, list(READ_ONCE.values()))) + len(data) > READ_ONCE_BYTES:
+            READ_ONCE.clear()
+        READ_ONCE[key] = data
+
+
 def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=True, attributes=True, network=False):
     """Runs git on a repository, never through a shell, with hooks off; isolated from the machine's configuration
     (the hive's side) unless the caller is the volunteer's own clone. attributes=False: the command reads no
@@ -1000,8 +1034,13 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
     environment = isolated_environment() if isolated else dict(os.environ)
     environment.update(env or {})
     source = () if attributes is True else (f"--attr-source={EMPTY_TREE if attributes is False else need_sha(attributes)}",)
+    key = read_once(repo, args) if isolated and env is None and attributes is True and stdin is None else None
+    key = key and ("text", *key)  # (its answers are text, their ends of line made one: kept apart from git_raw's bytes)
+    kept = READ_ONCE.get(key)
 
     def run(seconds):
+        if kept is not None:
+            return subprocess.CompletedProcess(["git", *args], 0, kept, "")
         try:
             return subprocess.run(["git", *GIT_BASE, *source, "-C", str(repo), *args], input=stdin, capture_output=True, text=True,
                                   timeout=seconds, env=environment, errors="replace", preexec_fn=bounded)
@@ -1016,6 +1055,8 @@ def git(repo, *args, stdin=None, check=True, timeout=300, env=None, isolated=Tru
         result.stderr = ""
     if check and result.returncode != 0:
         raise git_failed(args, result)
+    if kept is None and result.returncode == 0:
+        keep_read(key, result.stdout)
     return result
 
 
@@ -1042,7 +1083,11 @@ def git_call_said(error):
 
 def git_capped(repo, *args, limit, timeout=300, env=None):
     """The output (bytes) of a git command that lists one object of a candidate, or None if it is longer than `limit` bytes:
-    the command is stopped there, so that what the hive reads does not grow with what a fork sends."""
+    the command is stopped there, so that what the hive reads does not grow with what a fork sends. Asked once (read_once)."""
+    key = read_once(repo, args) if env is None else None
+    kept = READ_ONCE.get(key)
+    if kept is not None:
+        return kept if len(kept) <= limit else None
     try:
         process = subprocess.Popen(["git", *GIT_BASE, "-C", str(repo), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    stdin=subprocess.DEVNULL, env={**isolated_environment(), **(env or {})}, preexec_fn=bounded)
@@ -1065,15 +1110,23 @@ def git_capped(repo, *args, limit, timeout=300, env=None):
         return None
     if code != 0:
         raise HiveError(f"git {args[0]} failed ({code})")
+    keep_read(key, data)
     return data
 
 
 def git_raw(repo, *args, stdin=b"", timeout=120):
     """A git command whose input and output are bytes, as git has them (names are bytes for git). Returns the
-    finished process; raises HiveError only if it does not end in time, or cannot start (LAUNCH_FAILURES)."""
+    finished process; raises HiveError only if it does not end in time, or cannot start (LAUNCH_FAILURES). Asked once (read_once)."""
+    key = read_once(repo, args) if not stdin else None
+    kept = READ_ONCE.get(key)
+    if kept is not None:
+        return subprocess.CompletedProcess(["git", *args], 0, kept, b"")
     try:
-        return subprocess.run(["git", *GIT_BASE, "-C", str(repo), *args], input=stdin, capture_output=True, timeout=timeout,
-                              env=isolated_environment(), preexec_fn=bounded)
+        result = subprocess.run(["git", *GIT_BASE, "-C", str(repo), *args], input=stdin, capture_output=True, timeout=timeout,
+                                env=isolated_environment(), preexec_fn=bounded)
+        if result.returncode == 0:
+            keep_read(key, result.stdout)
+        return result
     except subprocess.TimeoutExpired as e:
         raise TimedOut(f"git {args[0]}: timeout after {timeout} s") from e
     except LAUNCH_FAILURES as e:

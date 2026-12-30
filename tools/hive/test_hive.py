@@ -8682,6 +8682,79 @@ class TestIgnoreList(Base):
         self.assertEqual(self.one(self.w.run())["result"], "accepted", "its account holds a deal: listed again at once")
 
 
+class TestReadOnce(unittest.TestCase):
+    """What git said of an object named by its full id is asked once by a command (read_once): never what may change, never a failure."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="hive-once-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.addCleanup(hive.READ_ONCE.clear)
+        hive.READ_ONCE.clear()
+        self.a, self.b = self.tmp / "a", self.tmp / "b"
+        for repo in (self.a, self.b):
+            sh("git", "init", "--quiet", "-b", "main", str(repo), cwd=self.tmp)
+        self.sha = self.commit(self.a, "one\r\n")
+        self.started, start = [], subprocess.Popen.__init__
+        patched = mock.patch.object(subprocess.Popen, "__init__", lambda s, words, *a, **k: (self.started.append(words), start(s, words, *a, **k))[1])
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def commit(self, repo, text):
+        (repo / "f").write_bytes(text.encode())
+        sh("git", "add", "f", cwd=repo)
+        sh("git", "-c", "user.name=a", "-c", "user.email=a@a", "commit", "--quiet", "-m", "m", cwd=repo)
+        return sh("git", "rev-parse", "HEAD", cwd=repo).stdout.strip()
+
+    def asked(self, ask):
+        """How many programs a call starts, and what it answers."""
+        before = len(self.started)
+        said = ask()
+        return len(self.started) - before, said
+
+    def test_an_object_named_by_its_full_id_is_asked_once(self):
+        blob = hive.git(self.a, "rev-parse", f"{self.sha}:f").stdout.strip()
+        for ask, want in ((lambda: hive.blob_at(self.a, self.sha, "f"), b"one\r\n"),
+                          (lambda: hive.git_raw(self.a, "show", f"{self.sha}:f").stdout, b"one\r\n"),
+                          (lambda: hive.git(self.a, "show", f"{self.sha}:f").stdout, "one\n"),  # (text: apart from the bytes above)
+                          (lambda: hive.git(self.a, "cat-file", "-s", blob).stdout, "5\n"),
+                          (lambda: hive.git_raw(self.a, "cat-file", "commit", f"{self.sha}^{{commit}}").returncode, 0),
+                          (lambda: hive.tree_of(self.a, self.sha), sh("git", "rev-parse", "HEAD^{tree}", cwd=self.a).stdout.strip()),
+                          (lambda: hive.packs(self.a), set())):
+            with self.subTest(want=want):
+                first, again = self.asked(ask), self.asked(ask)
+                self.assertGreater(first[0], 0)
+                self.assertEqual((first[1], again), (want, (0, want)))
+
+    def test_what_may_change_and_what_failed_is_asked_again(self):
+        self.assertEqual(hive.git_raw(self.a, "show", "main:f").stdout, b"one\r\n")
+        self.assertEqual(hive.git_raw(self.a, "ls-tree", "--name-only", "main").stdout, b"f\n")
+        self.assertEqual(hive.git(self.a, "rev-parse", "--verify", "main^{tree}").returncode, 0)
+        self.assertEqual(hive.git(self.b, "cat-file", "-s", self.sha, check=False).returncode, 128)
+        with self.assertRaises(hive.HiveError):
+            hive.blob_at(self.b, self.sha, "f")  # (kept of the one repository, never said of another)
+        hive.git_raw(self.a, "show", f"{self.sha}:f", stdin=b"x")
+        self.assertEqual(hive.READ_ONCE, {})
+        second = self.commit(self.a, "two\n")
+        self.assertEqual(hive.git_raw(self.a, "show", "main:f").stdout, b"two\n")
+        sh("git", "fetch", "--quiet", str(self.a), "main", cwd=self.b)
+        self.assertEqual((hive.blob_at(self.b, second, "f"), hive.blob_at(self.b, self.sha, "f")), (b"two\n", b"one\r\n"), "there once fetched")
+
+    def test_a_bound_on_an_answer_holds_on_a_kept_one_and_what_is_kept_is_bounded(self):
+        blob = hive.git(self.a, "rev-parse", f"{self.sha}:f").stdout.strip()
+        self.assertEqual([hive.git_capped(self.a, "cat-file", "blob", blob, limit=limit) for limit in (4, 5, 4)], [None, b"one\r\n", None])
+        with mock.patch.object(hive, "READ_ONCE_BYTES", 20):
+            hive.READ_ONCE.clear()
+            for number in range(9):
+                hive.keep_read(("k", number), b"x" * 5)
+                self.assertLessEqual(sum(map(len, hive.READ_ONCE.values())), 20)
+            hive.keep_read(("k", "large"), b"x" * 6)
+            self.assertNotIn(("k", "large"), hive.READ_ONCE)
+        with mock.patch.object(hive, "READ_ONCE_MOST", 3):
+            for number in range(9):
+                hive.keep_read(("m", number), b"")
+                self.assertLessEqual(len(hive.READ_ONCE), 3)
+
+
 class TestHostileData(Base):
     def test_a_forks_names_never_reach_git_as_they_are(self):
         self.w.forks["evil"] = Fork(self.w, "evil", 301)
@@ -43902,9 +43975,9 @@ class TestTheRevert(unittest.TestCase):
 
 
 def quick_sleep(folder):
-    """A sleep of a twentieth of a second, whatever it is asked, first on PATH: bounded_group counts its rounds (sleep 1) as
+    """A sleep of a twentieth of a second at most, whatever it is asked, first on PATH: bounded_group counts its rounds (sleep 1) as
     seconds, so that a bound is kept as so many rounds, and a question that ends at once costs no whole second."""
-    (folder / "sleep").write_text(f"#!/bin/sh\nexec {shutil.which('sleep')} 0.05\n")
+    (folder / "sleep").write_text(f'#!/bin/sh\ncase "$1" in 0.0[1-4]*) exec {shutil.which("sleep")} "$1" ;; *) exec {shutil.which("sleep")} 0.05 ;; esac\n')
     os.chmod(folder / "sleep", 0o755)
 
 
@@ -44018,14 +44091,15 @@ class TestTheBound(unittest.TestCase):
                                  env={**os.environ, "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"})
             return ran.returncode, (self.tmp / "slept").read_text().split() if (self.tmp / "slept").exists() else []
 
+        looks = ["0.02", "0.03", "0.05"] + ["0.1"] * 9
         code, slept = bound("30", "sh", "-c", "exit 3")
         self.assertEqual(code, 3)
-        self.assertTrue(len(slept) <= 10 and set(slept) <= {"0.1"}, slept)
+        self.assertEqual(slept, looks[:len(slept)])
         code, slept = bound("30", real, "0.3")
         self.assertEqual(code, 0)
-        self.assertTrue(1 <= len(slept) <= 10 and set(slept) == {"0.1"}, "within the first second: tenths alone")
+        self.assertTrue(slept and slept == looks[:len(slept)], f"within the first second alone: {slept}")
         code, slept = bound("3", real, "30")
-        self.assertEqual((code, slept), (124, ["0.1"] * 10 + ["1", "1"] + ["1"]), "three rounds, then TERM, a second, KILL")
+        self.assertEqual((code, slept), (124, looks + ["1", "1"] + ["1"]), "three rounds, then TERM, a second, KILL")
         code, slept = bound("0", real, "30")
         self.assertEqual((code, slept), (124, ["1"]), "a bound of none: killed at once, as before")
 
@@ -44045,9 +44119,12 @@ class TestTheBound(unittest.TestCase):
                 pid = found[1]
                 loops[path.name] = loops.get(path.name, 0) + 1
                 with self.subTest(script=path.name, pid=pid):
-                    tenths = re.search(rf'if \[ "\$(\w+)" = 0 \]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "\${pid}" 2>/dev/null \|\| break; '
-                                       rf'sleep 0\.1(?: & wait \$!)?; done; else sleep 1(?: & wait \$!)?; fi', found["body"])
+                    tenths = re.search(rf'if \[ "\$(\w+)" = 0 \]; then for q_ in ([0-9. ]+); do kill -0 "\${pid}" 2>/dev/null \|\| break; '
+                                       rf'sleep "\$q_"(?: & wait \$!)?; done; else sleep 1(?: & wait \$!)?; fi', found["body"])
                     self.assertTrue(tenths, found.group(0))
+                    looks = [Fraction(look) for look in tenths[2].split()]
+                    self.assertEqual((sum(looks), looks[0] <= Fraction("0.02"), max(looks)), (1, True, Fraction("0.1")),
+                                     "a second in all, its first look at once: most of what a tick waits for ends within some milliseconds")
                     self.assertIn(f"{tenths[1]}=$(({tenths[1]} + 1))", found["body"], "a round counted at each pass")
                     self.assertEqual(len(re.findall(r"\bsleep 1\b", found["body"])), 1, "no other pause in the loop")
                     function = text[:found.start()].rsplit("\n}", 1)[-1]
@@ -51558,7 +51635,8 @@ if bare == repo and method == "GET":''')
     answer({"content": base64.encodebytes(text.encode()).decode(), "sha": "blob-" + ref})''')  # (lines of base64, as GitHub's)
         self.assertEqual((gh.count('"visibility"'), gh.count("conclusion"), gh.count('"blob-"'), gh.count("exists")), (2, 5, 1, 2), "each change made once")
         (self.bin / "gh").write_text(gh)
-        (self.bin / "git").write_text(self.GIT)
+        (self.bin / "git.py").write_text(self.GIT)  # (asked only of a push and of the machine's settings: a Python started for each git was a quarter of the time)
+        (self.bin / "git").write_text('#!/bin/sh\ncase " $* " in *" push "*|" config --system "*) exec python3 "$0.py" "$@" ;; esac\nexec "$REAL_GIT" "$@"\n')
         os.chmod(self.bin / "gh", 0o755)
         os.chmod(self.bin / "git", 0o755)
         self.real_git = shutil.which("git")
@@ -53672,34 +53750,33 @@ sys.exit(4)
 
 # The suite split for CI (.github/workflows/tests.yml runs HIVE_TEST_SHARD=i/n, one job each, side by side): every class
 # of this file in exactly one shard, the heaviest first into the lightest shard (each class's seconds as GitHub's runners
-# took them at 27997fb, two shards of four processes each, as the end of each job prints them: copy both when they drift; a
-# class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
+# took them at 22be1d2, the mean of seven runs, as the end of each job prints them, less what one machine measured
+# before and after the waits looked sooner and git was read once: copy both when they drift; a class not listed counts
+# SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
 # the same tests run in n processes side by side (side_by_side), for each test keeps to folders and processes of its own.
-SHARD_BESIDE = (1800, 220)  # of each shard of CI's: what its job runs after it (the tool's other suites), on the four processors as well
+SHARD_BESIDE = (1050, 160)  # of each shard of CI's: what its job runs after it (the tool's other suites), on the four processors as well
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
-    "TestACopyOfTheHive": 6, "TestAForkThatCopiedTheProjectsBranches": 4, "TestAJudgeWithNoRoom": 104, "TestAProbesAnswerIsNoRuling": 5,
-    "TestASlowGitHub": 7, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 6, "TestApply": 86, "TestByInvitation": 3, "TestCuts": 71, "TestDealing": 313,
-    "TestDuties": 30, "TestFirstReview": 54, "TestGivingADealBack": 10, "TestGuardians": 146, "TestHostileData": 9, "TestIgnoreList": 11,
-    "TestIntegration": 176, "TestJudgeVersions": 58, "TestMarkers": 3, "TestMembers": 10, "TestProbes": 54, "TestProjectSettings": 16, "TestPromise": 27,
-    "TestPublishCut": 58, "TestReleases": 19, "TestSecondReview": 272, "TestSignallingCommands": 8, "TestSignalsHeldByTheSteps": 13,
-    "TestSignalsInTheRun": 15, "TestStructure": 201, "TestTheAgreementCore": 5, "TestTheArchitectsGuide": 1,
-    "TestTheBaseCoversAMemberThatGaveItsDealBack": 2, "TestTheBaseCoversItsMembers": 76, "TestTheBootstrap": 3, "TestTheBound": 13,
-    "TestTheCommonJudgesProcess": 7, "TestTheControllerRun": 594, "TestTheControllerStep": 14, "TestTheControllerTick": 367, "TestTheControllerTool": 96,
-    "TestTheCutCheckCommand": 1, "TestTheCutCommand": 8, "TestTheCutterSteps": 96, "TestTheCuttersGuide": 1, "TestTheCuttersGuideProposal": 4,
-    "TestTheCuttersState": 5, "TestTheDiskThatKeepsNamesTogether": 3, "TestTheDoctor": 782, "TestTheDoctorAndTheMembers": 282, "TestTheDoctorAndTheNeeds": 9,
-    "TestTheDutyCommand": 6, "TestTheDutyHandOver": 2, "TestTheEstimateLine": 4, "TestTheHandOver": 20, "TestTheHandOverCheck": 24,
-    "TestTheHandOverWrittenSafely": 1, "TestTheHealthCommand": 25, "TestTheHiveThatJudged": 12, "TestTheHivesBranchIsNotTheDefaultOne": 6,
-    "TestTheJudgeCheckExample": 2, "TestTheLaunch": 327, "TestTheMachineCheck": 1, "TestTheMeasure": 64, "TestTheMergeScript": 8,
-    "TestTheNamesADiskHolds": 9, "TestTheNeedsCommand": 1, "TestTheNeedsFetch": 7, "TestTheNeedsInTheLocalBee": 7, "TestTheNeedsInTheWorkerCommands": 11,
-    "TestTheNextDealAfterAProbesAnswer": 59, "TestTheNextRunWorkflow": 49, "TestTheNextRunWorkflowWithJq": 58, "TestTheOutline": 2,
-    "TestTheOwnerAsItsOwnBee": 19, "TestTheOwnerOfAProjectOpenToAnyAccount": 15, "TestTheOwnersCommandsOnAnOpenProject": 7, "TestThePreflight": 2,
-    "TestThePrivateCheck": 148, "TestTheProjectHoldsItsSettingsAndItsState": 14, "TestTheProofOfCodexTools": 48, "TestThePublishStep": 175,
-    "TestTheRehearsal": 154, "TestTheRevert": 12, "TestTheRoles": 161, "TestTheRolesUnderCodex": 92, "TestTheRoutineMerge": 53, "TestTheSettings": 47,
-    "TestTheSettingsList": 1, "TestTheShards": 1, "TestTheSignal": 14, "TestTheStepsAsTheWorkflowRunsThem": 5, "TestTheTallyCommand": 2,
-    "TestTheTallyGivesTheTipsFigures": 8, "TestTheTestsJudgeCheckExample": 1, "TestTheTick": 10, "TestTheTickAsksWithGh": 84, "TestTheTipAsACandidate": 45,
-    "TestTheToolsNames": 1, "TestTheTrustedWorker": 2, "TestTheWaitForetold": 2, "TestTheWatchdog": 29, "TestTheWatchdogOnDuesOwnLines": 5,
-    "TestTheWorkersClone": 36, "TestThreeLevelsOfTrust": 63, "TestTwoProjectsInOneHive": 45, "TestVolunteerSide": 271, "TestWhatIsDue": 362,
-    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 143, "TestWhatTheRunsRememberOfTheForks": 81,
+    "TestACopyOfTheHive": 4, "TestAForkThatCopiedTheProjectsBranches": 3, "TestAJudgeWithNoRoom": 43, "TestAMeasureThatRefusesAlone": 7,
+    "TestAProbesAnswerIsNoRuling": 5, "TestASlowGitHub": 7, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 3, "TestApply": 33, "TestByInvitation": 2,
+    "TestCuts": 23, "TestDealing": 146, "TestDuties": 13, "TestFirstReview": 33, "TestGivingADealBack": 5, "TestGuardians": 101, "TestHostileData": 6,
+    "TestIgnoreList": 7, "TestIntegration": 107, "TestJudgeVersions": 21, "TestMarkers": 3, "TestMembers": 10, "TestProbes": 35, "TestProjectSettings": 7,
+    "TestPromise": 16, "TestPublishCut": 55, "TestReleases": 13, "TestSecondReview": 114, "TestSignallingCommands": 5, "TestSignalsHeldByTheSteps": 4,
+    "TestSignalsInTheRun": 11, "TestStructure": 67, "TestTheAgreementCore": 4, "TestTheBaseCoversAMemberThatGaveItsDealBack": 1,
+    "TestTheBaseCoversItsMembers": 60, "TestTheBootstrap": 2, "TestTheBound": 13, "TestTheCommonJudgesProcess": 6, "TestTheControllerRun": 273,
+    "TestTheControllerStep": 12, "TestTheControllerTick": 175, "TestTheControllerTool": 53, "TestTheCutCommand": 4, "TestTheCutterSteps": 86,
+    "TestTheCuttersGuideProposal": 3, "TestTheCuttersState": 4, "TestTheDiskThatKeepsNamesTogether": 2, "TestTheDoctor": 287, "TestTheDoctorAndTheMembers": 82,
+    "TestTheDoctorAndTheNeeds": 7, "TestTheDutyCommand": 4, "TestTheDutyHandOver": 2, "TestTheEstimateLine": 2, "TestTheFacts": 3, "TestTheHandOver": 8,
+    "TestTheHandOverCheck": 16, "TestTheHealthCommand": 20, "TestTheHiveThatJudged": 4, "TestTheHivesBranchIsNotTheDefaultOne": 4,
+    "TestTheJudgeCheckExample": 1, "TestTheLaunch": 203, "TestTheMachineCheck": 1, "TestTheMeasure": 81, "TestTheMergeScript": 6, "TestTheNamesADiskHolds": 5,
+    "TestTheNeedsFetch": 8, "TestTheNeedsInTheLocalBee": 5, "TestTheNeedsInTheWorkerCommands": 5, "TestTheNextDealAfterAProbesAnswer": 32,
+    "TestTheNextRunWorkflow": 49, "TestTheNextRunWorkflowWithJq": 59, "TestTheOutline": 2, "TestTheOwnerAsItsOwnBee": 14,
+    "TestTheOwnerOfAProjectOpenToAnyAccount": 7, "TestTheOwnersCommandsOnAnOpenProject": 4, "TestThePreflight": 1, "TestThePrivateCheck": 71,
+    "TestTheProjectHoldsItsSettingsAndItsState": 28, "TestTheProofOfCodexTools": 47, "TestThePublishStep": 175, "TestTheRehearsal": 93, "TestTheRevert": 11,
+    "TestTheRoles": 117, "TestTheRolesUnderCodex": 54, "TestTheRoutineMerge": 50, "TestTheSettings": 28, "TestTheShards": 1, "TestTheSignal": 9,
+    "TestTheStepsAsTheWorkflowRunsThem": 3, "TestTheTallyCommand": 2, "TestTheTallyGivesTheTipsFigures": 3, "TestTheTick": 7, "TestTheTickAsksWithGh": 75,
+    "TestTheTipAsACandidate": 55, "TestTheTrustedWorker": 2, "TestTheWaitForetold": 2, "TestTheWatchdog": 30, "TestTheWatchdogOnDuesOwnLines": 6,
+    "TestTheWorkersClone": 25, "TestThreeLevelsOfTrust": 19, "TestTwoProjectsInOneHive": 23, "TestVolunteerSide": 116, "TestWhatIsDue": 111,
+    "TestWhatTheCloneCannotMakeTheToolSayOrMove": 83, "TestWhatTheRunsRememberOfTheForks": 40,
 }
 SHARD_UNKNOWN = 5.0
 
@@ -54316,6 +54393,25 @@ class TestTheShards(unittest.TestCase):
         self.assertEqual(len(SHARD_BESIDE), count)
         seconds = [SHARD_BESIDE[index] + sum(SHARD_SECONDS.get(name, SHARD_UNKNOWN) for name in names) for index, names in enumerate(shards(count))]
         self.assertLess(max(seconds) - min(seconds), 60, "two jobs as long as each other")
+
+    def test_the_fifth_kinds_two_halves_leave_no_class_out_and_one_that_fails_fails_the_step(self):
+        """tests.yml's job « judge-tests »: its step run by bash as GitHub runs it, sudo and python3 stood in for."""
+        script = re.search(r"^      - name: The fifth kind \(tests\), its unit tests.*?^        run: \|\n((?:          [^\n]*\n)+)", self.ci_jobs()["judge-tests"], re.M | re.S).group(1)
+        classes = re.findall(r"^class (Test\w+)", (REGISTRY / "tools/judge/tests/test_tests.py").read_text(encoding="utf-8"), re.M)
+        self.assertGreater(len(classes), 20)
+        for failing in ("", "TestInTheJudgesContainers", "TestWholeJudgements", "TestTheExampleProject", "killed TestTheTree", "killed TestTheReport"):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory(prefix="hive-halves-") as place:
+                place = Path(place)
+                (place / "sudo").write_text("#!/bin/bash\nwhile [ \"$1\" != python3 ]; do shift; done\nexec \"$@\"\n")
+                (place / "python3").write_text("#!/bin/bash\nshift 2\nfor name; do\n  echo \"$name\" >> \"$RUNNER_TEMP/asked\"\n"
+                                               "  [ \"killed $name\" != \"$FAILING\" ] || kill -KILL $$\n  [ \"$name\" != \"$FAILING\" ] || exit 1\ndone\n")
+                for name in ("sudo", "python3"):
+                    (place / name).chmod(0o755)
+                ran = subprocess.run(["bash", "-e", "-c", re.sub("(?m)^ {10}", "", script)], cwd=REGISTRY, capture_output=True, text=True, timeout=60,
+                                     env={**os.environ, "PATH": f"{place}:{os.environ['PATH']}", "RUNNER_TEMP": str(place), "FAILING": failing, "USER": "runner"})
+                self.assertEqual(ran.returncode == 0, failing == "", ran)
+                if failing == "":
+                    self.assertEqual(sorted((place / "asked").read_text().split()), sorted(classes), "each class once")
 
     def test_the_jobs_of_the_persons_machines_leave_no_class_out(self):
         """tests.yml's job « machines »: the jobs of one system hold its classes once each, and the two systems the same ones."""

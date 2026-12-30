@@ -148,7 +148,7 @@ run_minutes() {
     > "$said" 2> /dev/null < /dev/null &
   pid=$!
   while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
-    if [ "$waited" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     waited=$((waited + 1))
   done
   kill "$pid" 2> /dev/null

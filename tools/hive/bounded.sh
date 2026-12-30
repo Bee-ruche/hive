@@ -13,9 +13,9 @@ bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input an
   GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never "$@" &
   pid_=$!
   set +m
-  # (each round a second, the first in tenths: a command that ends at once costs no whole second, and the bound is as many rounds)
+  # (each round a second, the first in tenths and its first looks sooner: a command that ends at once costs next to nothing, and the bound is as many rounds)
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
-    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    if [ "$waited_" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid_" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     waited_=$((waited_ + 1))
   done
   if kill -0 "$pid_" 2>/dev/null; then kill_group "$pid_"; return 124; fi

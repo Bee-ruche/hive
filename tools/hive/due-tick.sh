@@ -132,7 +132,7 @@ ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh
   ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
   pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
-    if [ "$rounds" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$body" "$3.said"; return 4; fi
@@ -153,7 +153,7 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   MSYS_NO_PATHCONV=1 docker exec -i "$@" < "$in" > "$out" 2>> "$err" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in tenths, as in ask_github)
-    if [ "$rounds" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
@@ -375,7 +375,7 @@ EOF
     pid=$! elapsed=0
     trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; kill '"$pid"' 2> /dev/null; exit 4' TERM INT
     while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do  # (the first second in tenths, as in ask_github)
-      if [ "$elapsed" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi
+      if [ "$elapsed" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
       elapsed=$((elapsed + 1))
     done
     if kill -0 "$pid" 2>/dev/null; then

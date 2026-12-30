@@ -290,7 +290,7 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
   pid=$! elapsed=0
   while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do
     [ $((elapsed % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
-    if [ "$elapsed" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
+    if [ "$elapsed" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi  # (the first second in tenths, its first looks sooner)
     elapsed=$((elapsed + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
@@ -533,7 +533,7 @@ bounded() {  # bounded SECONDS COMMAND…: the command, killed past SECONDS (a f
   pid_=$!
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
     [ $((waited_ % 10)) != 0 ] || touch -c "$lock" 2>/dev/null  # (this call lives: its lock's time made now)
-    if [ "$waited_" = 0 ]; then for q_ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid_" 2>/dev/null || break; sleep 0.1; done; else sleep 1; fi  # (the first second in tenths)
+    if [ "$waited_" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid_" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi  # (the first second in tenths, its first looks sooner)
     waited_=$((waited_ + 1))
   done
   if kill -0 "$pid_" 2>/dev/null; then kill "$pid_" 2>/dev/null; wait "$pid_" 2>/dev/null; return 124; fi
