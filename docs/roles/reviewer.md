@@ -43,7 +43,8 @@ When none of these holds, answer `pass` with `ok`.
 
 ## Your answer
 
-Your last line, alone, with nothing after it:
+Your last line, alone, with nothing after it. Write it plain, with no block of code around it (the block below is this
+page's): where anything follows that line, even the mark that closes a block, no answer is read.
 
 ```json
 {"role": "reviewer", "commit": "<the commit, 40 hex>", "verdict": "pass|fail|cannot", "reason": "ok|sources-unread|sources-doubt|diff-doubt|cannot-read"}

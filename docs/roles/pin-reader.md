@@ -36,7 +36,8 @@ command and no account; you read the one file your input names.
 
 ## Your answer
 
-Your last line, alone, with nothing after it:
+Your last line, alone, with nothing after it. Write it plain, with no block of code around it (the block below is this
+page's): where anything follows that line, even the mark that closes a block, no answer is read.
 
 ```json
 {"role": "pin-reader", "from": "<40 hex>", "to": "<40 hex>", "verdict": "safe|concern", "reasons": ["none"], "pr": null}
