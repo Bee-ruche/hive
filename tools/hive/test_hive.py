@@ -53548,7 +53548,7 @@ sys.exit(4)
 # took them at 27997fb, two shards of four processes each, as the end of each job prints them: copy both when they drift; a
 # class not listed counts SHARD_UNKNOWN). Run alone, with no HIVE_TEST_SHARD, the file runs whole. With HIVE_TEST_JOBS=n,
 # the same tests run in n processes side by side (side_by_side), for each test keeps to folders and processes of its own.
-SHARD_BESIDE = (1230, 220)  # of each shard of CI's: what its job runs after it (the tool's other suites), on the four processors as well
+SHARD_BESIDE = (1800, 220)  # of each shard of CI's: what its job runs after it (the tool's other suites), on the four processors as well
 SHARD_SECONDS = {  # (seconds, rounded; classes of under a second left to SHARD_UNKNOWN)
     "TestACopyOfTheHive": 6, "TestAForkThatCopiedTheProjectsBranches": 4, "TestAJudgeWithNoRoom": 104, "TestAProbesAnswerIsNoRuling": 5,
     "TestASlowGitHub": 7, "TestAWorkerReadsTheProjectWhereTheHiveDoes": 6, "TestApply": 86, "TestByInvitation": 3, "TestCuts": 71, "TestDealing": 313,
