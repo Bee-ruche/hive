@@ -9901,8 +9901,11 @@ def clashes_on_the_tip(path, paths):
 
 def never_added(path, paths):
     """True if a file a task creates is one no candidate may add, whatever it holds (check_structure): a part of its path that is no
-    identifier (ADDED_PART), or a name that Windows keeps for a device (aux.c). A file the tip (`paths`) holds already is not added."""
-    return path not in paths and (not all(ADDED_PART.match(part) for part in path.split("/")) or bool(names_not_held([path.encode()], "windows")))
+    identifier (ADDED_PART), or a name that Windows keeps for a device (aux.c), of the file or of a folder the tip (`paths`) lacks. A
+    file the tip holds already is not added."""
+    parts = path.split("/")
+    new = [part for end, part in enumerate(parts, start=1) if not any(held.startswith("/".join(parts[:end]) + "/") for held in paths)]
+    return path not in paths and (not all(ADDED_PART.match(part) for part in parts) or bool(names_not_held([part.encode() for part in new], "windows")))
 
 
 def files_wait(task, config, paths):
@@ -10092,8 +10095,8 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
             elif path in created_files(task) and clashes_on_the_tip(path, paths):
                 refusals.append(f"{task_id}: {path}: a file the task creates where the tip holds a folder of that name, or a file in its way")
             elif path in created_files(task) and never_added(path, paths):
-                refusals.append(f"{task_id}: {path}: a file the task creates under a name no contribution may add (letters, digits and . _ + -, "
-                                "not first a dot, and no name Windows keeps for a device)")
+                refusals.append(f"{task_id}: {path}: a file the task creates under a name no contribution may add (each part of letters, digits and "
+                                ". _ + -, 64 characters at most, its first no dot, dash or plus, its last no dot; and no name Windows keeps for a device)")
             elif not on_the_tip(path, paths) and path not in created_files(task):
                 refusals.append(f"{task_id}: {path}: not a file of the project's tip, and not one the task says it creates (« creates »)")
         if goal.get("kind") != "metric" and task_id in passing:
@@ -19594,7 +19597,7 @@ def due(out, args, project, repo):
                 key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
     if len(opened) > DUE_SAME_MOST:
         out.say("NOTE", "publish", [("more", len(opened) - DUE_SAME_MOST)], "more publications opened after these: each comes once one of those before it is "
-                "merged or closed")
+                "merged, or its branch deleted")
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
     if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
         line, task, commit = pending[-1]

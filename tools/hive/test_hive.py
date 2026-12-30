@@ -21363,6 +21363,11 @@ class TestTheCut(unittest.TestCase):
             with self.subTest(gate=line["id"]):
                 refusals = hive.cut_check(self.config, self.published, {**self.published, line["id"]: line}, set(), set(), self.PATHS)
                 self.assertTrue(any(words in refusal for refusal in refusals), refusals)
+        # (never_added reads what a candidate adds, as check_structure does: a folder the tip holds is not added)
+        for path, paths, never in (("aux/x.c", {"aux/y.c"}, False), ("aux/x.c", {"lib.c"}, True), ("aux/nul.c", {"aux/y.c"}, True),
+                                   ("port/x.rs", {"lib.c"}, False), ("port/aux.c", {"port/aux.c"}, False), ("port/-x.rs", {"port/y.rs"}, True)):
+            with self.subTest(path=path, held=sorted(paths)):
+                self.assertEqual(hive.never_added(path, paths), never)
         self.assertEqual(hive.planned_questions(self.config, self.published, dict((t["id"], t) for t in backlog), set(), self.PATHS), {},
                          "a common judge is asked nothing: the architect's word alone")
         self.config["judge"]["kind"] = "reference"
