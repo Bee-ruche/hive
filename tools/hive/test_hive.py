@@ -8733,6 +8733,10 @@ class TestReadOnce(unittest.TestCase):
         with self.assertRaises(hive.HiveError):
             hive.blob_at(self.b, self.sha, "f")  # (kept of the one repository, never said of another)
         hive.git_raw(self.a, "show", f"{self.sha}:f", stdin=b"x")
+        hive.git_raw(self.a, "ls-tree", "-r", "-l", "-z", self.sha)
+        hive.git_capped(self.a, "show", f"{self.sha}:f", limit=9, env={"A": "b"})
+        for own in ({"isolated": False}, {"env": {"A": "b"}}, {"attributes": False}, {"stdin": "x"}):
+            self.assertEqual(hive.git(self.a, "show", f"{self.sha}:f", **own).stdout, "one\n")
         self.assertEqual(hive.READ_ONCE, {})
         second = self.commit(self.a, "two\n")
         self.assertEqual(hive.git_raw(self.a, "show", "main:f").stdout, b"two\n")
@@ -8745,13 +8749,14 @@ class TestReadOnce(unittest.TestCase):
         with mock.patch.object(hive, "READ_ONCE_BYTES", 20):
             hive.READ_ONCE.clear()
             for number in range(9):
-                hive.keep_read(("k", number), b"x" * 5)
-                self.assertLessEqual(sum(map(len, hive.READ_ONCE.values())), 20)
-            hive.keep_read(("k", "large"), b"x" * 6)
-            self.assertNotIn(("k", "large"), hive.READ_ONCE)
+                hive.keep_read(("k", str(number)), b"x" * 3)
+                self.assertIn(len(hive.READ_ONCE), (1, 2, 3, 4), "five each, twenty in all")
+            for words, answer in ((("k", "n"), b"x" * 4), (("k", "long"), b"x"), (("k", "path", "path"), b"")):
+                hive.keep_read(words, answer)
+                self.assertNotIn(words, hive.READ_ONCE, "past a quarter, its words counted")
         with mock.patch.object(hive, "READ_ONCE_MOST", 3):
             for number in range(9):
-                hive.keep_read(("m", number), b"")
+                hive.keep_read(("m", str(number)), b"")
                 self.assertLessEqual(len(hive.READ_ONCE), 3)
 
 

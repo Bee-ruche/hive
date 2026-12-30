@@ -990,18 +990,20 @@ def asked_again(args, run, own):
 
 # What git answered of objects named by their full ids alone, by repository and words: an object never changes under its id, so
 # a command of the tool's asks git once for each (the doctor asked for the same ones three times over, each a program to start).
-# Only answers git gave well are kept, READ_ONCE_MOST of them and READ_ONCE_BYTES in all: past either, all are asked again.
+# Only answers git gave well are kept, READ_ONCE_MOST of them and READ_ONCE_BYTES in all, the words asked counted with the answers
+# (a fork may send many long paths, and each is a word): past either, all are asked again.
 READ_ONCE, READ_ONCE_MOST, READ_ONCE_BYTES = {}, 512, 32 * 1024 * 1024
 
 
 def read_once(repo, args):
     """The key git's answer to these words is kept under (READ_ONCE), or None where a later answer may be another. Kept are, of an
     object named by its full id, a listing (ls-tree), a blob's or a commit's bytes and size (cat-file), a commit's file
-    (show <id>:<path>) and a commit's tree (rev-parse); and where a repository keeps its packs."""
+    (show <id>:<path>) and a commit's tree (rev-parse); and where a repository keeps its packs. Not a listing with sizes
+    (ls-tree -l): git says there which objects the repository lacks, and may have by the next time."""
     words = tuple(map(str, args[1:] if args[:1] == ("--literal-pathspecs",) else args))
     if words == ("rev-parse", "--git-path", "objects/pack"):
         return (os.path.abspath(str(repo)), *words)
-    if words[:1] == ("ls-tree",):
+    if words[:1] == ("ls-tree",) and "-l" not in words:
         named = next((word for word in words[1:] if not word.startswith("-")), "")
     elif words[:1] == ("cat-file",) and len(words) == 3 and words[1] in ("blob", "commit", "-s"):
         named = words[2]
@@ -1016,8 +1018,9 @@ def read_once(repo, args):
 
 def keep_read(key, data):
     """Keeps what git answered under this key (read_once), where it has one."""
-    if key is not None and len(data) <= READ_ONCE_BYTES // 4:
-        if len(READ_ONCE) >= READ_ONCE_MOST or sum(map(len, list(READ_ONCE.values()))) + len(data) > READ_ONCE_BYTES:
+    size = sum(map(len, key or ())) + len(data)
+    if key is not None and size <= READ_ONCE_BYTES // 4:
+        if len(READ_ONCE) >= READ_ONCE_MOST or size + sum(sum(map(len, words)) + len(kept) for words, kept in list(READ_ONCE.items())) > READ_ONCE_BYTES:
             READ_ONCE.clear()
         READ_ONCE[key] = data
 
