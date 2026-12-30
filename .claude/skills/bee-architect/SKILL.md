@@ -1790,6 +1790,14 @@ The details of each way:
   own with no network, with more cases than the judge draws and seeds of their own, the candidate's unit against the
   original; any difference fails it. The charter writes that procedure (how many cases, how the seeds are drawn) when
   it is written (`docs/cutter.md`, "The backlog and the charter").
+- **A figure project's private check.** Its judge compares a candidate with the tip, so a fault it once let through is
+  part of what it compares with from then on: no later judgement sees it, and the correct mend may be the one refused.
+  The private check compares the tip with `<published>` (and with the original, if there is one) on inputs the judge
+  does not draw: invalid ones first (cut, altered, made up), given whole and in small pieces, under the sanitizers
+  where the language has them. A difference is a fault of the tip, or one of the original's to settle with the
+  architect. Mend the tip first, publish, then give the judge the inputs that show it: before the mend, they would
+  refuse the mend itself. Do it at each publication, not after weeks of accepted work (30 December 2026, miniz: a fault
+  on invalid streams, accepted on 21 November, found by this comparison alone).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
