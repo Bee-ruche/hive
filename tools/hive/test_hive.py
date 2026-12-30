@@ -44968,11 +44968,10 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         def stop(ran, how):
             if how == "group":  # (as controller-run.sh's kill_group: the whole group, TERM, then KILL a second later)
-                try:
+                # (MSYS2 says « no such process » too where one of the group, a wait's sleep, ended as the others were sent it: twice on
+                # GitHub's Windows, 30 December 2026, role.sh stopped all the same. What role.sh said, read below, tells it from one that had ended)
+                with contextlib.suppress(ProcessLookupError):
                     os.killpg(ran.pid, signal.SIGTERM)
-                except ProcessLookupError:  # (seen once on GitHub's Windows, 30 December 2026, with nothing that said why)
-                    out, err = ran.communicate(timeout=90)
-                    self.fail(f"role.sh had ended before it was stopped: exit {ran.returncode}, it said {out!r} and {err[-2000:]!r}")
                 time.sleep(1)
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(ran.pid, signal.SIGKILL)
