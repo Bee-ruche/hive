@@ -58,7 +58,7 @@ jobs:
           address="$(head -c 256 tools/hive/address 2> /dev/null)" || address=""
           if [[ -n "$address" && "${address,,}" == "${REPOSITORY,,}" ]]; then
             echo "home=yes" >> "$GITHUB_OUTPUT"
-            if [[ "$EVENT" == schedule && "$HOME_PAGES" != true ]]; then
+            if [[ "$EVENT" == schedule && "${HOME_PAGES,,}" != true ]]; then  # (as the deploy's own « == », which no case tells apart)
               echo "::warning title=The home page is made and not published::the repository's variable HOME_PAGES is not « true »: this daily run deploys nothing and the site stays as it was (docs/hosting.md, Being listed on the hive's home page)"
             fi
           else

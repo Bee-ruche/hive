@@ -1007,7 +1007,7 @@ class TestTheHomeWorkflow(unittest.TestCase):
                 self.assertNotIn("::warning", ran.stdout, "no event said: no daily run")
         # (a daily run that makes the page and deploys nothing says so: the hive's own site stayed eleven days old, every run green)
         for event, variable, named, warned in (("schedule", "", True, True), ("schedule", "false", True, True), ("schedule", "true", True, False),
-                                               ("workflow_dispatch", "", True, False), ("schedule", "", False, False)):
+                                               ("schedule", "True", True, False), ("workflow_dispatch", "", True, False), ("schedule", "", False, False)):
             with self.subTest(event=event, variable=variable, named=named), tempfile.TemporaryDirectory() as folder:
                 (Path(folder) / "tools/hive").mkdir(parents=True)
                 (Path(folder) / "tools/hive/address").write_bytes(b"Bee-ruche/hive\n")
