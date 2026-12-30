@@ -131,8 +131,8 @@ ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh
   local body="$3.body" said how pid ended rounds=0 q_
   ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
-    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in nine looks, the soonest first: an answer that comes at once waits no whole second)
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$body" "$3.said"; return 4; fi
@@ -152,8 +152,8 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   shift 5
   MSYS_NO_PATHCONV=1 docker exec -i "$@" < "$in" > "$out" 2>> "$err" &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in tenths, as in ask_github)
-    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in nine looks, the soonest first, as in ask_github)
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
@@ -374,8 +374,8 @@ bounded python3 -I /tmp/hive/tools/hive/hive.py due --project "$PROJECT" --repo 
 EOF
     pid=$! elapsed=0
     trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; kill '"$pid"' 2> /dev/null; exit 4' TERM INT
-    while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do  # (the first second in tenths, as in ask_github)
-      if [ "$elapsed" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+    while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$seconds" ]; do  # (the first second in nine looks, the soonest first, as in ask_github)
+      if [ "$elapsed" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
       elapsed=$((elapsed + 1))
     done
     if kill -0 "$pid" 2>/dev/null; then

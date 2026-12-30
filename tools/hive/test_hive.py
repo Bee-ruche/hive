@@ -44077,7 +44077,7 @@ class TestTheBound(unittest.TestCase):
         self.assertLess(took, 10, "the bound waits for the command, not for its seconds")
 
     def test_the_first_second_in_tenths_and_the_bound_as_many_rounds(self):
-        """Each round of the wait a second, the first in tenths (a command that ends at once costs no whole second): a
+        """Each round of the wait a second, the first in nine looks (a command that ends at once costs no whole second): a
         stand-in sleep, first on PATH, says each pause it was asked; the command itself sleeps by its whole path."""
         (self.tmp / "bin").mkdir()
         (self.tmp / "bin/sleep").write_text(f'#!/bin/sh\necho "$1" >> "{self.tmp}/slept"\nexec {shutil.which("sleep")} "$1"\n')
@@ -44091,7 +44091,7 @@ class TestTheBound(unittest.TestCase):
                                  env={**os.environ, "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}"})
             return ran.returncode, (self.tmp / "slept").read_text().split() if (self.tmp / "slept").exists() else []
 
-        looks = ["0.02", "0.03", "0.05"] + ["0.1"] * 9
+        looks = ["0.02", "0.03", "0.05", "0.1", "0.1", "0.15", "0.15", "0.2", "0.2"]
         code, slept = bound("30", "sh", "-c", "exit 3")
         self.assertEqual(code, 3)
         self.assertEqual(slept, looks[:len(slept)])
@@ -44106,7 +44106,7 @@ class TestTheBound(unittest.TestCase):
     def test_every_wait_on_a_process_polls_its_first_second_in_tenths(self):
         """Every other wait of the scripts on a process they started, round by round, a second each (bounded_group's
         copies, and the bounds of their own: ask_github, exec_bounded, the containers' bounds, run_minutes, the private
-        check's aside and bounded): the first round in tenths, ended as soon as the process has, on the process the loop
+        check's aside and bounded): the first round in nine looks, ended soon after the process has, on the process the loop
         waits for; the rounds' count (or the deadline) as before. A loop that only beats (kill -0 $$) is none of these."""
         loops = {}
         for path in sorted((REGISTRY / "tools/hive").glob("*.sh")):
@@ -44123,7 +44123,7 @@ class TestTheBound(unittest.TestCase):
                                        rf'sleep "\$q_"(?: & wait \$!)?; done; else sleep 1(?: & wait \$!)?; fi', found["body"])
                     self.assertTrue(tenths, found.group(0))
                     looks = [Fraction(look) for look in tenths[2].split()]
-                    self.assertEqual((sum(looks), looks[0] <= Fraction("0.02"), max(looks)), (1, True, Fraction("0.1")),
+                    self.assertEqual((sum(looks), len(looks) < 10, looks[0], max(looks)), (1, True, Fraction("0.02"), Fraction("0.2")),
                                      "a second in all, its first look at once: most of what a tick waits for ends within some milliseconds")
                     self.assertIn(f"{tenths[1]}=$(({tenths[1]} + 1))", found["body"], "a round counted at each pass")
                     self.assertEqual(len(re.findall(r"\bsleep 1\b", found["body"])), 1, "no other pause in the loop")
@@ -54393,25 +54393,6 @@ class TestTheShards(unittest.TestCase):
         self.assertEqual(len(SHARD_BESIDE), count)
         seconds = [SHARD_BESIDE[index] + sum(SHARD_SECONDS.get(name, SHARD_UNKNOWN) for name in names) for index, names in enumerate(shards(count))]
         self.assertLess(max(seconds) - min(seconds), 60, "two jobs as long as each other")
-
-    def test_the_fifth_kinds_two_halves_leave_no_class_out_and_one_that_fails_fails_the_step(self):
-        """tests.yml's job « judge-tests »: its step run by bash as GitHub runs it, sudo and python3 stood in for."""
-        script = re.search(r"^      - name: The fifth kind \(tests\), its unit tests.*?^        run: \|\n((?:          [^\n]*\n)+)", self.ci_jobs()["judge-tests"], re.M | re.S).group(1)
-        classes = re.findall(r"^class (Test\w+)", (REGISTRY / "tools/judge/tests/test_tests.py").read_text(encoding="utf-8"), re.M)
-        self.assertGreater(len(classes), 20)
-        for failing in ("", "TestInTheJudgesContainers", "TestWholeJudgements", "TestTheExampleProject", "killed TestTheTree", "killed TestTheReport"):
-            with self.subTest(failing=failing), tempfile.TemporaryDirectory(prefix="hive-halves-") as place:
-                place = Path(place)
-                (place / "sudo").write_text("#!/bin/bash\nwhile [ \"$1\" != python3 ]; do shift; done\nexec \"$@\"\n")
-                (place / "python3").write_text("#!/bin/bash\nshift 2\nfor name; do\n  echo \"$name\" >> \"$RUNNER_TEMP/asked\"\n"
-                                               "  [ \"killed $name\" != \"$FAILING\" ] || kill -KILL $$\n  [ \"$name\" != \"$FAILING\" ] || exit 1\ndone\n")
-                for name in ("sudo", "python3"):
-                    (place / name).chmod(0o755)
-                ran = subprocess.run(["bash", "-e", "-c", re.sub("(?m)^ {10}", "", script)], cwd=REGISTRY, capture_output=True, text=True, timeout=60,
-                                     env={**os.environ, "PATH": f"{place}:{os.environ['PATH']}", "RUNNER_TEMP": str(place), "FAILING": failing, "USER": "runner"})
-                self.assertEqual(ran.returncode == 0, failing == "", ran)
-                if failing == "":
-                    self.assertEqual(sorted((place / "asked").read_text().split()), sorted(classes), "each class once")
 
     def test_the_jobs_of_the_persons_machines_leave_no_class_out(self):
         """tests.yml's job « machines »: the jobs of one system hold its classes once each, and the two systems the same ones."""

@@ -446,25 +446,7 @@ jobs:
       - name: The fifth kind (tests), its unit tests and whole judgements on its own toy project
         env:
           BEE_JUDGE_INTEGRATION: "1"
-        # (Two halves side by side: one test after the other took sixteen minutes, most of the machine idle. Each half has processes of its
-        # own, for a driver these tests play writes into every process of its user it finds; each says it passed, or the step fails. The
-        # one class whose cases have a second each goes alone, after them. A line a test: the log dates each, and says which was slow.)
-        run: |
-          file=tools/judge/tests/test_tests.py
-          classes="$(sed -n 's/^class \(Test[A-Za-z]*\).*/\1/p' "$file" | grep -v -x TestTheExampleProject)"
-          first='InTheJudgesContainers$|^TestTheDataLevelBesideBugs$|^TestTheTree$'
-          half() {  # half NAME CLASS...
-            local name="$1"
-            shift
-            { sudo --preserve-env=BEE_JUDGE_INTEGRATION unshare --pid --fork --kill-child --mount-proc \
-                sudo --preserve-env=BEE_JUDGE_INTEGRATION -u "$USER" python3 "$file" -v "$@" 2>&1 && touch "$RUNNER_TEMP/passed-$name"; } | sed -u "s/^/$name: /"
-          }
-          half one $(printf '%s\n' "$classes" | grep -E "$first") &
-          half two $(printf '%s\n' "$classes" | grep -v -E "$first")
-          wait
-          [ -e "$RUNNER_TEMP/passed-one" ]
-          [ -e "$RUNNER_TEMP/passed-two" ]
-          python3 "$file" -v TestTheExampleProject
+        run: python3 tools/judge/tests/test_tests.py -v  # (a line a test: the log dates each, and says which was slow)
       - name: The same kind's runner as root gives each run a user of its own (the tests that ask root; the one left out has its twin in the containers, above)
         if: ${{ !cancelled() }}
         run: |
@@ -618,9 +600,9 @@ jobs:
         include:
           # (Intel: on 27 December 2026 four jobs of six that asked for an Apple silicon machine, macos-latest, got none in 15 minutes
           # and failed; an Intel one came within the minute. The same bash 3.2 and BSD tools, and four processors for three.)
-          # (Each system's classes are shared between its jobs by the seconds each run prints at its end, the mean of seven runs at 22be1d2,
-          # before the waits looked sooner: macOS, 5,956, which were 26 minutes in one job; test_hive.py's TestTheShards holds that each
-          # job of a system leaves none out.)
+          # (Each system's classes are shared between its jobs by the seconds each run prints at its end, four at a time: macOS, 5,956 at
+          # 22be1d2, which were 26 minutes in one job; Windows, 11,570 on 30 December 2026. test_hive.py's TestTheShards holds that each job of a
+          # system leaves none out.)
           - os: macos-15-intel
             shell: bash
             jobs: "4"
@@ -639,19 +621,18 @@ jobs:
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 1"
-            classes: TestTheControllerRun TestTheRolesUnderCodex TestTheControllerStep TestTheTickAsksWithGh
+            classes: TestTheControllerRun TestTheControllerStep
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 2"
-            classes: TestTheLaunch TestThePublishStep TestTheSettings
+            classes: TestTheLaunch TestThePublishStep TestTheRolesUnderCodex TestTheControllerTool TestTheTickAsksWithGh TestTheSettings
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"
             part: ", part 3"
             classes: >-
-              TestTheControllerTick TestTheRoles TestTheCutterSteps TestTheControllerTool TestTheRevert TestThePreflight TestTheBound
-              TestTheControllerTable TestTheFacts
+              TestTheControllerTick TestTheRoles TestTheCutterSteps TestTheRevert TestThePreflight TestTheBound TestTheControllerTable TestTheFacts
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:

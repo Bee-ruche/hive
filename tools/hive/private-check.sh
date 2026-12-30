@@ -369,7 +369,7 @@ aside() {  # aside SECONDS COMMAND…: the command in the background, its output
     if [ "$seconds" -gt 0 ] && [ "$waited" -ge "$seconds" ]; then
       stop_containers "label=$LABEL"; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124
     fi
-    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_" & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in tenths, its first looks sooner)
+    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_" & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in nine looks, the soonest first)
     waited=$((waited + 1))
   done
   wait "$pid"
@@ -385,7 +385,7 @@ bounded() {  # bounded SECONDS COMMAND…: the command, its input and output the
   set +m
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$seconds" ] || { kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; return 124; }
-    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_" & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in tenths, its first looks sooner)
+    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_" & wait $!; done; else sleep 1 & wait $!; fi  # (the first second in nine looks, the soonest first)
     waited=$((waited + 1))
   done
   wait "$pid"

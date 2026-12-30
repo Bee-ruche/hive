@@ -131,8 +131,8 @@ ask_github() {  # ask_github GH PATH FILE DEADLINE: one GET by this machine's gh
   ( cd "${3%/*}" && "$1" api --method GET "$2" 2> "$3.said" < /dev/null | head -c $((ANSWER_BYTES + 1)) > "$body"; exit "${PIPESTATUS[0]}" ) &
   pid=$!
   set +m
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
-    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$4" ]; do  # (the first second in nine looks, the soonest first: an answer that comes at once waits no whole second)
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then kill_group "$pid"; rm -f "$body" "$3.said"; return 4; fi
@@ -152,8 +152,8 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   shift 5
   MSYS_NO_PATHCONV=1 docker exec -i "$@" < "$in" > "$out" 2>> "$err" &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in tenths, as in ask_github)
-    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+  while kill -0 "$pid" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do  # (the first second in nine looks, the soonest first, as in ask_github)
+    if [ "$rounds" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     rounds=$((rounds + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
@@ -1032,9 +1032,9 @@ bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input an
   GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never "$@" &
   pid_=$!
   set +m
-  # (each round a second, the first in tenths and its first looks sooner: a command that ends at once costs next to nothing, and the bound is as many rounds)
+  # (each round a second, the first in nine looks, the soonest first: a command that ends at once costs next to nothing, and the bound is as many rounds)
   while kill -0 "$pid_" 2>/dev/null && [ "$waited_" -lt "$seconds_" ]; do
-    if [ "$waited_" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid_" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+    if [ "$waited_" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid_" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     waited_=$((waited_ + 1))
   done
   if kill -0 "$pid_" 2>/dev/null; then kill_group "$pid_"; return 124; fi

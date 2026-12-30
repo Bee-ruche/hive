@@ -147,8 +147,8 @@ run_minutes() {
     --jq ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')\") | ascii_downcase) and (.event == \"schedule\" or .event == \"workflow_dispatch\" or .event == \"push\")) | .run_started_at" \
     > "$said" 2> /dev/null < /dev/null &
   pid=$!
-  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do  # (the first second in tenths: an answer that comes at once waits no whole second)
-    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+  while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 20 ]; do  # (the first second in nine looks, the soonest first: an answer that comes at once waits no whole second)
+    if [ "$waited" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 "$pid" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
     waited=$((waited + 1))
   done
   kill "$pid" 2> /dev/null
