@@ -27434,8 +27434,8 @@ class TestTheDoctor(Base):
         gives it, after the run's job, with actions: write and next_minutes from 10 to 180; WRONG for another commit
         than the run's, a commit without next.yml (GitHub refuses the whole workflow), another branch (skipped without
         a word), a guard without !cancelled() (skipped after a run that failed), no guard, needs that do not name the
-        run's job, no actions: write (each run only warns), next_minutes missing or 0 (skipped without a word) or out of
-        bounds, or a workflow with no job that calls the run; CANNOT for a guard or a next_minutes it does not read.
+        run's job, no actions: write (each run only warns), next_minutes missing (skipped without a word) or out of bounds,
+        or a workflow with no job that calls the run; a NOTE for 0, a project at rest; CANNOT for a guard or a next_minutes it does not read.
         A caller with no job that calls the run is the caller's MISSING alone."""
         self.healthy()
         code, lines = self.doctor()
@@ -27464,7 +27464,8 @@ class TestTheDoctor(Base):
                                  (self.next_job(permissions="    permissions:\n      actions: read\n"), "WRONG", "is not given actions: write"),
                                  (self.next_job(permissions="    permissions: write-all\n"), "OK", "asks for"),
                                  (self.next_job(given=""), "WRONG", "gives next_minutes no value (with:): the job is then skipped at every run"),
-                                 (self.next_job(given="    with:\n      next_minutes: 0\n"), "WRONG", "gives next_minutes 0 (with:)"),
+                                 (self.next_job(given="    with:\n      next_minutes: 0\n"), "NOTE", "gives next_minutes 0: the project is at rest"),
+                                 (self.next_job(given="    with:\n      next_minutes: 00\n"), "WRONG", "gives next_minutes 00, not a whole number from 10 to 180"),
                                  (self.next_job(given="    with:\n      next_minutes: 5\n"), "WRONG", "gives next_minutes 5, not a whole number from 10 to 180"),
                                  (self.next_job(given="    with:\n      next_minutes: 360\n"), "WRONG", "not a whole number from 10 to 180"),
                                  (self.next_job(given="    with:\n      next_minutes: ${{ vars.NEXT }}\n"), "CANNOT", "an expression this command does not read"),
@@ -27475,10 +27476,11 @@ class TestTheDoctor(Base):
                 self.assertEqual((code, self.word(lines, "next-run")), (1 if word == "WRONG" else 0, word), lines)
                 self.assertIn(words, self.text(lines, "next-run"))
                 self.assertEqual(self.word(lines, "caller"), "OK", "the run's own line stands")
-        self.published_file(self.CALLER, self.caller(self.old_pin) + self.next_job(ref=self.old_pin))
-        code, lines = self.doctor()
-        self.assertEqual((code, self.word(lines, "next-run")), (1, "WRONG"), lines)
-        self.assertIn(f"the commit {self.old_pin} holds no .github/workflows/next.yml: GitHub refuses the whole workflow", self.text(lines, "next-run"))
+        for given in ({}, {"given": "    with:\n      next_minutes: 0\n"}):  # (at rest too: GitHub reads the job's workflow all the same)
+            self.published_file(self.CALLER, self.caller(self.old_pin) + self.next_job(ref=self.old_pin, **given))
+            code, lines = self.doctor()
+            self.assertEqual((code, self.word(lines, "next-run")), (1, "WRONG"), lines)
+            self.assertIn(f"the commit {self.old_pin} holds no .github/workflows/next.yml: GitHub refuses the whole workflow", self.text(lines, "next-run"))
         self.published_file(self.CALLER, self.caller())
         self.published_file(".github/workflows/other.yml", "name: Other\non:\n  workflow_dispatch:\njobs:\n" + self.next_job())
         code, lines = self.doctor()
@@ -28252,11 +28254,16 @@ class TestTheDoctor(Base):
 
     def test_a_measured_gain_asks_suspects_bounded_at_zero(self):
         """A common project whose goals still to do ask a measured gain (gain_<metric>) and whose judge.require puts no bound
-        of 0 or less on suspects is WRONG (goals-suspects); bounded, OK; goals on no gain_ figure say nothing."""
+        of 0 or less on suspects is WRONG (goals-suspects); bounded, OK, with a NOTE (check-suspects) while no file of the project is
+        the hive's suspects.py; goals on no gain_ figure say nothing."""
         gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
         plugin = "class Project:\n    pass\n"
         code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
         self.assertEqual((code, self.word(lines, "goals-suspects")), (0, "OK"), lines)
+        self.assertEqual(self.word(lines, "check-suspects"), "NOTE", "no suspects.py among its files: a worker cannot see where a suspect is")
+        self.published_file("bee/check/suspects.py", "pass\n")
+        code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
+        self.assertEqual((code, self.word(lines, "goals-suspects"), self.said(lines, "check-suspects")), (0, "OK", []), lines)
         for require in ([{"name": "suspects", "max": 2}], [], [{"name": "outputs_compared", "min": 1}]):
             with self.subTest(require=require):
                 judge = {**JUDGE, "metrics": [*JUDGE["metrics"], "suspects", "sure_frames", "gain_frames"], "confirm": [*JUDGE["confirm"], "sure_frames"],

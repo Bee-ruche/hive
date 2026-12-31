@@ -15215,8 +15215,8 @@ def doctor_next(out, seen, calls):
     caller gives it (next_jobs_of): in the workflow whose job calls the run, at the very commit that job names (a
     commit without next.yml makes GitHub refuse the whole workflow), guarded on the branch the run's job names and run
     after a run that failed (« if: ${{ !cancelled() && github.ref == ... }} »), after the run's job (needs), given
-    actions: write, and next_minutes a whole number from 10 to 180 (a job without it, or with 0, is skipped without a
-    word; one outside those bounds asks for nothing). A caller without such a job is no fault: the runs then come when
+    actions: write, and next_minutes a whole number from 10 to 180 (a job without it is skipped without a word; one
+    outside those bounds asks for nothing). 0 written out is a project at rest, which a NOTE says. A caller without such a job is no fault: the runs then come when
     GitHub's schedule or a person starts them, which a NOTE says. With no job that calls the run, the caller's own
     line says so, and nothing more is said here."""
     if not calls:
@@ -15257,12 +15257,12 @@ def doctor_next(out, seen, calls):
         elif not job["may_start"]:
             out.say("WRONG", "next-run", f"its job is not given actions: write (permissions), and GitHub refuses its request: each run only warns, "
                                          f"and the chain never starts ({NEXT_RUN}): {path}")
-        elif minutes is None or minutes == "0":
-            out.say("WRONG", "next-run", f"its job gives next_minutes {'no value' if minutes is None else '0'} (with:): the job is then skipped at "
-                                         f"every run, without a word; give it a whole number from 10 to 180, 20 in the example ({NEXT_RUN}): {path}")
+        elif minutes is None:
+            out.say("WRONG", "next-run", "its job gives next_minutes no value (with:): the job is then skipped at every run, without a word; "
+                                         f"give it a whole number from 10 to 180, 20 in the example, or 0 for a project at rest ({NEXT_RUN}): {path}")
         elif "${{" in minutes:
             out.say("CANNOT", "next-run", f"its job's next_minutes is an expression this command does not read ({NEXT_RUN}): {path}: {minutes}")
-        elif not (re.fullmatch(r"[1-9][0-9]{1,2}", minutes) and 10 <= int(minutes) <= 180):
+        elif minutes != "0" and not (re.fullmatch(r"[1-9][0-9]{1,2}", minutes) and 10 <= int(minutes) <= 180):
             out.say("WRONG", "next-run", f"its job gives next_minutes {minutes}, not a whole number from 10 to 180: each run only warns, and the "
                                          f"chain never starts ({NEXT_RUN}): {path}")
         elif ref == NO_COMMIT or not is_sha(ref):
@@ -15271,6 +15271,9 @@ def doctor_next(out, seen, calls):
         elif lacks_next(seen.registry, ref):
             out.say("WRONG", "next-run", f"the commit {ref} holds no {NEXT_WORKFLOW}: GitHub refuses the whole workflow, and no run starts at "
                                          f"all; move both uses lines to a commit of the hive's main that holds it ({NEXT_RUN}): {path}")
+        elif minutes == "0":
+            out.say("NOTE", "next-run", f"{path} gives next_minutes 0: the project is at rest, no run asks for the next and no machine waits; the "
+                                        f"runs come only when GitHub's schedule, or a person, starts one (from 10 to 180 wakes it: {NEXT_RUN})")
         else:
             out.say("OK", "next-run", f"{path} asks for the next run after each run, every {minutes} minutes, at {ref}, guarded on {guard}")
 
@@ -17078,7 +17081,8 @@ def doctor_suspects(out, seen):
     instruction count's) and whose judge.require puts no bound of 0 or less on suspects (« suspects », « max ») is
     WRONG: the judge's suspicious constructs count through that figure (docs/common-judge.md, "The suspicious
     constructs"), which a project bounds for its measured gains. A guardian's waiver (judge.waive) stays the project's to
-    give. Nothing is said for another kind, or a project whose goals ask no gain."""
+    give. A project that bounds it and whose files hold no suspects.py is told so by a NOTE (check-suspects): its workers
+    learn of a suspect by the refusal alone, never where it is. Nothing is said for another kind, or a project whose goals ask no gain."""
     if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
         return
     gains = sorted({condition.get("name") for where, goal in still_to_do(seen) if goal.get("kind") == "metric"
@@ -17089,6 +17093,10 @@ def doctor_suspects(out, seen):
     bounded = [value for name, bound, value in required_bounds(seen.config) if name == "suspects" and bound == "max" and number(value) and value <= 0]
     if bounded:
         out.say("OK", "goals-suspects", f"judge.require bounds suspects at {bounded[0]}, and goals still to do ask measured gains")
+        if not any(path.rpartition("/")[2] == "suspects.py" for path in tip_paths(seen.repo, seen.commit)):
+            out.say("NOTE", "check-suspects", "no file of the project is the hive's suspects.py: a worker whose change adds a suspect, bytes that spell "
+                                              "one by chance included, learns it by a refusal that does not say where; copy it with analysis.py and run it "
+                                              "in the project's check (docs/common-judge.md, \"Seeing the suspects before submitting\")")
         return
     out.say("WRONG", "goals-suspects", f"goals still to do ask measured gains ({', '.join(safe_text(g, 60) for g in gains[:4])}"
                                        f"{', ...' if len(gains) > 4 else ''}) and judge.require puts no bound of 0 on suspects, the figure "

@@ -98,7 +98,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   requirements may have changed since it was written): the task is closed and cut again, the line mended.
 - `goals-suspects`, for a common project whose goals still to do ask a measured gain (`gain_<metric>`): WRONG when
   `judge.require` puts no bound of 0 or less on `suspects` ([common-judge.md](common-judge.md), "What stops the count is
-  refused where it is taken").
+  refused where it is taken"). Where it does, and none of the project's files is the hive's `suspects.py`, the NOTE
+  `check-suspects` says that its workers cannot see where a suspect is before the judge refuses it
+  ([common-judge.md](common-judge.md), "Seeing the suspects before submitting").
 - `goals-instructions`, for a common project: a NOTE for each goal still to do that asks a gain in instructions
   (`gain_instructions…` with a `min` above 0) and no gain of a timed metric beside it (its unit, in the plugin's
   `METRICS`, a time or a rate per time) ([common-judge.md](common-judge.md), "The
@@ -146,9 +148,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   'refs/heads/<the branch the run's job names>' }}`; its `needs:` names the run's job, its `permissions:` give
   `actions: write`, and its `with:` gives `next_minutes` a whole number from 10 to 180. Another commit, a commit
   without `next.yml`, another branch, a guard without `!cancelled()`, none, needs without the run's job, no
-  `actions: write` (each run would only warn), `next_minutes` missing or 0 (the job would be skipped without a word)
-  or out of bounds, or such a job in a workflow with no job that calls the run is WRONG; a guard or a `next_minutes`
-  written otherwise is CANNOT. A caller without such a job is no fault: a NOTE says the runs then come only when
+  `actions: write` (each run would only warn), `next_minutes` missing (the job would be skipped without a word) or out
+  of bounds, or such a job in a workflow with no job that calls the run is WRONG; a guard or a `next_minutes`
+  written otherwise is CANNOT. `next_minutes: 0` is a project at rest, which a NOTE says. A caller without such a job is no fault: a NOTE says the runs then come only when
   GitHub's schedule or a person starts one. Where no job calls the run at all, `caller` says MISSING and this line
   says nothing.
 - `pin`, beside `hive-commit`: what `hive.py due` says of the pin ("What the hive advises", below): WRONG for a pin the
@@ -1291,6 +1293,10 @@ Its parts:
 - `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs while
   nobody pushes; a push starts the next one sooner (step 2, below). 0, the input's default, asks for nothing, and so
   does a value outside those bounds (with a warning in the run's log).
+- **A project with no task left to do is put at rest: `next_minutes: 0`.** The job that waits holds one of the
+  account's GitHub machines from one run to the next (20 at once on a free account, for all its repositories), so an
+  idle project takes a machine from the others all day (31 December 2026: nine projects, nine machines, and a run that
+  waited its turn). Give the figure back with the next tasks, and start one run by hand (below).
 - **After the first commit that sets it on a project whose runs had stopped or came by GitHub's schedule alone, start one
   run by hand** (`gh workflow run hive.yml --repo <owner/name>`, or the workflow's page): the chain begins with a run, and the
   schedule's next one may be hours away (31 December 2026: two projects, none in the four hours before).
