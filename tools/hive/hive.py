@@ -9325,7 +9325,8 @@ def judge_unread(repo, event, merge, also=()):
     give the judge the options they gave it before. (False, why) for anything else, a push included: whatever is not shown
     here is judged. HEAD must be `merge`, GitHub's own merge of the pull request into its base (GITHUB_SHA, what
     actions/checkout takes when no ref is named), whose first parent is that base: the change is what lies between the two.
-    A merge made by hand at the pull request's head has another first parent, and hides what its second one brought."""
+    A merge made by hand at the pull request's head has another first parent, the pull request's own earlier work, which
+    the difference from it does not show."""
     if event != "pull_request":
         return False, f"a {safe_text(event, 40) or 'run'} is judged whole"
     commits = git(repo, "rev-list", "--parents", "--max-count=1", "HEAD").stdout.split()
@@ -9348,9 +9349,11 @@ def judge_unread(repo, event, merge, also=()):
             return False, f"{path} is taken away, or is no plain file"
         if path in HIVE_ALONE:  # (sphereBee's bee/judge/judge_check.py reads its goal from the tasks: the file's name shows it, a document's does not)
             named = git_raw(repo, "grep", "-l", "-F", "-e", path.rpartition("/")[2], commits[0], "--", "bee", ":(exclude)*.md")
-            if named.returncode != 1:
+            if named.returncode not in (0, 1):
+                return False, f"whether a program under bee/ names {path} cannot be read"
+            if named.returncode == 0:
                 by = named.stdout.decode("utf-8", errors="replace").split("\n")[0].partition(":")[2]
-                return False, f"{safe_text(by, 200) or 'a file under bee/'} names {path}, so it may read it"
+                return False, f"{safe_text(by, 200)} names {path}, so it may read it"
     if TASKS_FILE in changed:
         config = json.loads(blob_at(repo, commits[0], PROJECT_FILE) or b"null")
         judge = config.get("judge") if isinstance(config, dict) else None
@@ -15593,10 +15596,20 @@ def doctor_judge_check(out, seen):
             out.say("NOTE", "judge-check", f"{path}: rules of a newer hive than the one the project pins ({against}), which does not read them: "
                                            + "; ".join(found["newer"]) + ". Nothing is wrong for that pin: take them when it moves (the reference's "
                                            "known failure is a change of the judge)")
-        if not lacks and not found["newer"] and pinned:
+        code = [without_comment(line) for line in lines]
+        asks = any("hive.py judge-unread" in line for line in code)
+        early = asks and bool(judge_check_rules(seen.registry, against, [("", "touched")])["newer"])
+        whole = asks and not early and any(OWN_HEAD.search(line) for line in code)
+        if early:
+            out.say("NOTE", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
+                                           f"pins ({against}) does not have: that step fails, and the check with it. Take it with a newer pin")
+        if whole:
+            out.say("NOTE", "judge-check", f"{path} checks out the pull request's own head, so every pull request is judged whole: "
+                                           "hive.py judge-unread answers for GitHub's merge alone, which a checkout with no ref takes")
+        if not lacks and not found["newer"] and pinned and not early and not whole:
             out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
-                      "compared with the caller's, a known failure" + (", no judge for a change no judge reads" if any(JUDGE_RUN.search(line) for line in lines) else ""))
+                      "compared with the caller's, a known failure" + (", no judge for a change no judge reads" if asks else ""))
     if len(checks) > CALLERS_SHOWN:
         out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of {HIVE_REPOSITORY}, not shown here")
     judge = (seen.config or {}).get("judge")
@@ -15622,6 +15635,7 @@ JUDGE_CHECK_RULES = {
     "touched": "def judge_unread(",  # a change no judge reads waits for no judge: the command came with the rule
 }
 JUDGE_RUN = re.compile(r"tools/judge/(?:judge|reference|tests/tests)\.py\b")  # a step that builds or runs one of the hive's judges
+OWN_HEAD = re.compile(r"^\s*ref:.*\bpull_request\.head\.")  # a checkout of the pull request's own head, not of GitHub's merge
 
 
 def judge_check_rules(registry, commit, lacks):

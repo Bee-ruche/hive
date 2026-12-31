@@ -27988,6 +27988,8 @@ class TestTheDoctor(Base):
                                (step("The judge is the one the project's run names"), "no step compares the commit it checks out with the caller's (hive.yml)"),
                                (step("Whether the change touches anything the judge reads"), "no step asks whether a judge reads the change (hive.py judge-unread)"),
                                (reference.replace("        if: steps.touched.outputs.judge != 'no'\n", ""), "or none waits for its answer: a pull request"),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.event.pull_request.head.sha }}\n"),
+                                "checks out the pull request's own head, so every pull request is judged whole"),
                                (step("A known failure is refused"), "no step names a known failure, which the judge must refuse")):
             with self.subTest(content=content[-200:]):
                 self.published_file(self.JUDGE_CHECK, content)
@@ -28037,14 +28039,13 @@ class TestTheDoctor(Base):
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip plain\n",
                                                                                           "          mkdir tip plain\n"))
         code, lines = self.doctor()
+        early = ("NOTE", f"{self.JUDGE_CHECK} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
+                         f"pins ({self.old_pin}) does not have: that step fails, and the check with it. Take it with a newer pin")
         self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: rules of a newer hive than the one the project pins "
                          f"({self.old_pin}), which does not read them: {strict}. Nothing is wrong for that pin: take them when it moves (the "
-                         "reference's known failure is a change of the judge)")], lines)
+                         "reference's known failure is a change of the judge)"), early], lines)
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin))
-        self.assertEqual(self.said(self.doctor()[1], "judge-check"),
-                         [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.old_pin}, the commit the caller runs, and holds what the "
-                                 "reference holds: set -euo pipefail first in each step, no failure let pass, its commit compared with the caller's, "
-                                 "a known failure, no judge for a change no judge reads")])
+        self.assertEqual(self.said(self.doctor()[1], "judge-check"), [early], "a check newer than its pin fails on it")
         # A pin the hive's clone here does not hold: whether it reads the rules cannot be told.
         unknown = "2" * 40
         self.published_file(self.CALLER, self.caller(unknown))

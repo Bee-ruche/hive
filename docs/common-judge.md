@@ -718,14 +718,15 @@ figure, a case or a unit from. The step « Whether the change touches anything t
 tool at the pin (`hive.py judge-unread`), and each step that builds or runs a judge is left out when it answers `no`:
 the job still runs, holds the pin and the settings, and passes in seconds, so that a rule that requires it is met. It
 answers `no` for a pull request alone (every push is judged whole), when all it changes is those files, each still a
-plain file, when no program under `bee/` names one it changes (a document, `*.md`, may), and when the tasks give the
-common judge the options they gave (`judge_options`); for anything else, no file changed included, and whenever it
-cannot tell, it answers `yes`.
+plain file, when no program under `bee/` names one of the hive's four that it changes (a document, `*.md`, may), and when
+the tasks give the common judge the options they gave (`judge_options`); for anything else, no file changed included, and
+whenever it cannot tell, it answers `yes`.
 
 What the project's own check must keep for it: the project's checkout names no `ref:` of its own, so that it holds
 GitHub's merge of the pull request (`GITHUB_SHA`), with its base's commit beside it (`fetch-depth: 2`, or 0). A check
-that takes the pull request's own head (`github.event.pull_request.head.sha`) is always judged whole: a merge made by
-hand at that head would hide what it brought. Never write the condition on a step that reads one of those files itself (a
+that takes the pull request's own head (`github.event.pull_request.head.sha`) is always judged whole: where that head is a
+merge made by hand, what lies between it and its first parent leaves out the pull request's own earlier work. Never write
+the condition on a step that reads one of those files itself (a
 judge's own check that takes its goal from the tasks, a workers' check that reads the charter's figures): that step
 runs each time, and so does the step that builds its image. A step the project added keeps running until the architect
 writes the condition on it. A project whose README or other document no judge reads names it: `--also README.md`, once
