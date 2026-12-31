@@ -597,7 +597,7 @@ first_pulls "$listed"
 [ -z "$other" ] || line PERSON sync "pr=$other commit=$published_tip state=foreign" "a pull request from $published into $hive that another account opened is open: a person looks at it, and merges it plainly or closes it" 10
 if [ -z "$pull" ]; then
   # (or the architect's guide brings it by a pull request of its own, from hive-pr/sync, a branch it pushed at the published
-  # branch's tip: the person merges it, and none is opened beside it. As due reads it: the project's own branch of that
+  # branch's tip: the architect merges it, or their AI, and none is opened beside it. As due reads it: the project's own branch of that
   # name, its head a commit the published branch holds and the hive's branch lacks, opened by the account gh answers as
   # (due then says WAIT sync state=person); another account's is a person's to look at, named by its number alone)
   ask guided pulls "repos/$project/pulls?state=open&base=$hive&head=$owner:hive-pr/sync&per_page=100" \
@@ -610,7 +610,7 @@ if [ -z "$pull" ]; then
     compare held "$at" "$hive_tip"
     case "$held" in identical|ahead) continue ;; esac  # (the hive's branch lacks it)
     [ "$whose" = own ] || line PERSON sync "pr=$number commit=$at state=foreign" "a pull request from hive-pr/sync that another account opened brings the published branch to the hive's: a person looks at it, and merges it plainly or closes it" 10
-    line WAIT sync "pr=$number commit=$at state=person" "a pull request from hive-pr/sync, the architect's own, brings the published branch to the hive's: the person merges it, and none is opened beside it" 11
+    line WAIT sync "pr=$number commit=$at state=person" "a pull request from hive-pr/sync, the architect's own, brings the published branch to the hive's: the architect merges it, or their AI by routine-merge.sh, and none is opened beside it" 11
   done <<EOF
 $guided
 EOF

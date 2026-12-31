@@ -181,6 +181,17 @@ Your project already runs in the hive? Give it this line instead (section 10):
 > Tell me where <owner/project> stands in the hive: take https://github.com/Bee-ruche/hive afresh into ~/.hive/architect
 > and follow section 10 of its .claude/skills/bee-architect/SKILL.md. The clone is at <path>.
 
+And to have it do what is due now, once, then stop with a report (publications after their private check, the next
+tasks, the backlog's lines, the sync), in a project that runs with no controller, start it from an empty folder and give
+it this line. It follows a short card, [pass.md](pass.md), in place of the long guides (four such sessions of 31 December 2026 read
+170 to 310 KB of them each; the card is 24 KB):
+
+> Make one architect's pass on <owner/project> for me: take https://github.com/Bee-ruche/hive afresh into
+> ~/.hive/architect and follow its docs/pass.md. You may merge its publications, its cuts and your own pull requests.
+
+Its last sentence is your permission to merge, for that session alone, and never for what stays yours (below). Leave it
+out, and your AI opens each of these pull requests and gives you the line that merges it.
+
 ### Merging what your AI prepares
 
 Three acts stay yours alone (the founder's decision of 20 December 2026): the orders that let the controller publish
@@ -816,6 +827,7 @@ not what is due before then, so a routine still ticks once a day. How often to t
 | `trouble`, `run-failed` | Read the tally and the run's log; mend what is the project's own; tell the person otherwise; then `--told <its key>`. |
 | `stale` | `workflow=disabled_inactivity` (or another `disabled_`): `gh workflow enable hive.yml`; otherwise start the chain again, once, with `gh workflow run hive.yml`; then `--told <its key>`. |
 | `pin` | Due when the hive advises against the pin (`why=hole`: its file `hive/pins.json` lists it; `why=offmain`: the pin is no commit of the hive's main; `why=advised`: it is older than the oldest the file still advises; these three offline too), when live deals still have a judge version of a pin that file lists (`why=hole` with `judge=`: the line gives the entry of `judge.retire` to add, in the same change as the new pin, or now if that is merged), when its main changed the judges (their tests aside) or the workflows the project calls since the pin (`why=judge`), or when the pin is 14 days or more behind (`why=old`), these last two only while the file advises no pin: at the pin advised, or past it, nothing is due until a newer one is advised; a NOTE otherwise, as tools and docs move often. Tell the person once (a new pin is theirs: a change of the judge, reviewed), who may let it lie until a review, then `--told <its key>`: the key names why and what (the pin advised, the judges as they stand at main), so later commits of the hive wake nobody again unless they change that. A proposal for a new pin names the commit of the hive it read (the tick may move `~/.hive/architect` between two steps). |
+| `plan-complete` | `cutter.plan_complete` is set, and the hive the project pins does not know that key: its run refuses the whole settings file. Tell the person, who takes it out or pins a newer hive; then `--told <its key>`. |
 | `lost` | Tell the person, then `--told <its key>`. |
 | `bot-push`, `force-push` | GitHub's activity shows what the hive's run never does: by `github-actions[bot]`, a push, a merge or a deletion it never makes (docs/hosting.md, "What is due"), or a force-push to the published branch, the hive's or `hive-state` (`branch=` says which, by its role). Tell the person, who reads it on the repository's activity page; change nothing yourself; then `--told <its key>`. |
 

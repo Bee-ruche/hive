@@ -432,7 +432,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   `reverted` (the hive's branch took the commit back since: nothing merges it), `foreign` for another pull request
   of its branch than the routine's own, named by its number), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
-  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges;
+  state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the architect merges, or their
+  AI by `routine-merge.sh`;
   `state=foreign` where the one open from the published branch or from `hive-pr/sync` is another account's),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three

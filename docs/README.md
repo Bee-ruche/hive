@@ -60,6 +60,7 @@ is told.
 | [enter.md](enter.md) | The same assistant's long text: each point of that way in full, where the card sends |
 | [local.md](local.md) | A volunteer's assistant, for one task now, on a machine with Docker |
 | [trusted.md](trusted.md) | A volunteer's assistant, with local.md, for the project's owner or a member it trusts |
+| [pass.md](pass.md) | An architect's assistant, for one pass on a project at work with no controller: the card |
 | [roles/reviewer.md](roles/reviewer.md) | The controller's reviewer, which reads an acceptance before publication |
 | [roles/pin-reader.md](roles/pin-reader.md) | The controller's pin reader, which reads a new pin |
 | [roles/overseer.md](roles/overseer.md) | The overseer, a session the architect starts now and then: it reads the whole project and proposes what would make it go better |

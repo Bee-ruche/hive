@@ -20002,7 +20002,7 @@ def due(out, args, project, repo):
                     "plainly or closes it", key=f"sync:{foreign}:foreign")
         elif guided is not None:
             out.say("WAIT", "sync", [("pr", guided[0]), ("commit", guided[1]), ("state", "person")], f"a pull request from {GUIDE_PREFIX}sync, "
-                    "the architect's own, brings the published branch to the hive's: the person merges it, and nothing is to be run for it")
+                    "the architect's own, brings the published branch to the hive's: the architect merges it, or their AI by routine-merge.sh, and nothing is to be run for it")
         elif pull is None and pulls is not None:
             out.say("DUE", "sync", [("commit", seen.commit)], "the published branch holds commits the hive's branch lacks: publish.sh brings "
                     "them by a pull request" + (DUE_SYNC_NO if held_back else ""), key=f"sync:{seen.commit[:12]}")

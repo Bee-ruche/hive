@@ -468,7 +468,8 @@ from running a check, and no line that begins with `Hive-`, in any case of its l
 
 For the architect's own account. Every rule above holds; only the commands change. `cutter.sh` is
 `bash ~/.hive/protocol/tools/hive/cutter.sh`, run from the clone the block of "The run" takes (its commit is the one the
-container runs). It needs bash, git, Docker, and, to publish, `gh` signed in as the architect's account. On Windows, that bash is Git
+container runs). An architect's session runs it from its own copy, `~/.hive/architect`, taken afresh the same way: where bees
+work on this machine, `~/.hive/protocol` is theirs, and stays as it is. It needs bash, git, Docker, and, to publish, `gh` signed in as the architect's account. On Windows, that bash is Git
 Bash (Git for Windows): open « Git Bash » from the Start menu; PowerShell's `bash` may be WSL's, which `cutter.sh`
 refuses, as it refuses Cygwin's. An architect who works inside WSL on purpose (a Linux of WSL2, with its own HOME, `gh`
 signed in there, git, and Docker Desktop's WSL integration) is refused too, and says so to run it:
