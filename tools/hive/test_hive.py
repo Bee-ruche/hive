@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -23706,18 +23707,17 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn('step sync "$pull" "$head" "the hive\'s branch holds the published one: done" ""', self.read("tools/hive/publish.sh"),
                       "and merged with no branch deleted (its last argument, the branch to delete, empty)")
 
-    def test_a_proof_projects_private_check_is_one_block_that_checks_each_accepted_file_again(self):
-        # (proofBee, 31 December 2026: its architect's session found no private check for its kind and made one up.) The block as
-        # the guide prints it, run with real clones and a docker that only writes down what it was asked.
-        text = self.read(".claude/skills/bee-architect/SKILL.md")
-        block = re.search(r"\n- \*\*A proof project's private check\.\*\*.*?\n  ```bash\n(.*?)\n  ```\n", text, re.S).group(1)
-        lines = [line[2:] for line in block.split("\n")]
-        self.assertTrue(lines[0].startswith("CLONE='<CLONE>' PUBLISHED='<published>' SHA='<the accepted commit>' PIN="), lines[0])
+    def test_a_proof_projects_private_check_passes_nothing_it_has_not_checked(self):
+        """tools/hive/private-proofs.sh, the guide's one line for a proof project (proofBee, 31 December 2026: its architect's
+        session found no private check for its kind). Run with real clones; the stand-in docker runs the container's own words
+        here, on the tree it is given and with the check it is given, so that what each code says is seen end to end."""
+        guide = self.read(".claude/skills/bee-architect/SKILL.md")
+        self.assertIn("  ```bash\n  bash ~/.hive/architect/tools/hive/private-proofs.sh <CLONE> <published> <the accepted commit>\n  ```\n", guide)
         with tempfile.TemporaryDirectory() as scratch:
-            scratch = Path(scratch)
-            env = {**os.environ, "HOME": str(scratch), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "ASKED": str(scratch / "asked"),
-                   "PATH": f"{scratch / 'bin'}:{os.environ['PATH']}", **{f"GIT_{who}_{what}": "a@example.invalid" for who in ("AUTHOR", "COMMITTER")
-                                                                          for what in ("NAME", "EMAIL")}}
+            scratch = Path(scratch).resolve()
+            env = {**{name: value for name, value in os.environ.items() if not name.startswith("GIT_")}, "HOME": str(scratch), "GIT_CONFIG_GLOBAL": "/dev/null",
+                   "GIT_CONFIG_NOSYSTEM": "1", "ASKED": str(scratch / "asked"), "PATH": f"{scratch / 'bin'}:{os.environ['PATH']}",
+                   **{f"GIT_{who}_{what}": "a@example.invalid" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
 
             def git(where, *words):
                 return subprocess.run(["git", "-C", str(where), *words], env=env, check=True, capture_output=True, text=True).stdout.strip()
@@ -23725,41 +23725,86 @@ class TestTheArchitectsGuide(unittest.TestCase):
             def committed(where, files):
                 for name, body in files.items():
                     (where / name).parent.mkdir(parents=True, exist_ok=True)
-                    (where / name).write_text(body, encoding="utf-8")
+                    (where / name).unlink(missing_ok=True) if body is None else (where / name).write_text(body, encoding="utf-8")
                 git(where, "add", "-A")
                 git(where, "commit", "-q", "-m", "x")
                 return git(where, "rev-parse", "HEAD")
 
-            hive, project, clone = scratch / ".hive/architect", scratch / "project", scratch / "clone"
-            for folder in (hive, project, scratch / "bin"):
-                folder.mkdir(parents=True)
-            git(hive, "init", "-q")
-            pin = committed(hive, {"tools/hive/proof_check.sh": "the pinned check\n", "tools/judge/proof/Dockerfile": "FROM the-judge\n"})
-            committed(hive, {"tools/hive/proof_check.sh": "a later check\n"})
+            def caller(pin):
+                return {".github/workflows/hive.yml": f"jobs:\n  hive:\n    uses: Some-one/hive/.github/workflows/run.yml@{pin}\n"}
+            origin, hive_clone, project, clone = scratch / "hive.origin", scratch / "hive", scratch / "project", scratch / "clone"
+            for folder in (origin, project, scratch / "bin"):
+                folder.mkdir()
+            git(origin, "init", "-q", "-b", "main")
+            check = 'case "$(cat "Proofs/$1.lean")" in proof) [ -f bee/proof/project.json ] ;; sorry) echo "REFUSED sorry"; exit 1 ;; *) exit 6 ;; esac\n'
+            committed(origin, {"README": "x"})  # (a commit of the hive that holds no proof check)
+            old = git(origin, "rev-parse", "HEAD")
+            pin = committed(origin, {"tools/hive/proof_check.sh": check, "tools/judge/proof/Dockerfile": "FROM the-judge\n",
+                                     "tools/hive/private-proofs.sh": self.read("tools/hive/private-proofs.sh")})
+            committed(origin, {"tools/hive/proof_check.sh": "exit 0  # a later check, which refuses nothing\n"})
+            git(origin, "checkout", "-q", "-b", "side")
+            aside = committed(origin, {"tools/hive/proof_check.sh": "exit 0  # not on the hive's main\n"})
+            git(origin, "checkout", "-q", "main")
+            subprocess.run(["git", "clone", "-q", str(origin), str(hive_clone)], env=env, check=True, capture_output=True)
             git(project, "init", "-q", "-b", "main")
-            committed(project, {"Proofs/one.lean": "stub", "Proofs/two.lean": "stub", "Proofs/three.lean": "stub", "bee/proof/Statements.lean": "s"})
+            committed(project, {**{f"Proofs/{name}.lean": "sorry" for name in ("one", "two", "three")}, "bee/proof/Statements.lean": "s",
+                                "bee/proof/project.json": '{\n "memory_mb": 3000\n}\n', **caller(pin)})
             subprocess.run(["git", "clone", "-q", str(project), str(clone)], env=env, check=True, capture_output=True)
-            accepted = committed(clone, {"Proofs/one.lean": "proof", "Proofs/two.lean": "proof", "Proofs/Odd Name.lean": "x", "bee/proof/Statements.lean": "t"})
-            (scratch / "bin/docker").write_text(
-                "#!/bin/sh\nprintf '%s\\0' \"$@\" >> \"$ASKED\"; printf '\\n\\0' >> \"$ASKED\"\n"
-                "case \"$1\" in image) exit 1 ;; build) tar -xO > \"$ASKED.built\" ;; run) tar -t > \"$ASKED.shown\"; exit 1 ;; esac\n", encoding="utf-8")
+            (scratch / "bin/docker").write_text(textwrap.dedent("""\
+                #!/usr/bin/env bash
+                printf '%s ' "$@" | tr '\\n' ' ' >> "$ASKED"; echo >> "$ASKED"
+                case "$1" in
+                  version) [ -z "${DOWN:-}" ] ;;
+                  image) [ -n "${HELD:-}" ] ;;
+                  build) tar -xO; [ -z "${UNBUILT:-}" ] ;;
+                  run) shift
+                    while [ $# -gt 0 ]; do case "$1" in -e) export "${2?}"; shift 2 ;; sh) break ;; *) shift ;; esac; done
+                    exec "$@" ;;
+                esac
+                """), encoding="utf-8")
             (scratch / "bin/docker").chmod(0o755)
-            script = "\n".join([f"CLONE='{clone}' PUBLISHED='main' SHA='{accepted}' PIN='{pin}'", *lines[1:]])
-            ran = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
-            asked = [call.strip("\0").split("\0") for call in (scratch / "asked").read_text(encoding="utf-8").split("\n\0") if call]
-            self.assertEqual([call[0] for call in asked], ["image", "build", "run"], ran.stderr)
-            self.assertEqual((scratch / "asked.built").read_text(encoding="utf-8"), "FROM the-judge\n", "the judge's files alone, at the pin")
-            said = ran.stdout.splitlines()
-            self.assertEqual(said[-1], "the container ended with 1", "a refusal is the block's last line")
-            self.assertIn("M\tbee/proof/Statements.lean", said, "a file that is no proof is named, to be read before anything is published")
-            run = asked[2]
-            self.assertIn("NAMES=one\ntwo", run, "each accepted proof, and nothing the published branch holds as it is")
-            self.assertIn("CHECK=the pinned check", run)
-            self.assertIn(f"hive-proof-checker:{pin}", run)
-            for word in ("--pull=never", "--read-only", "none", "ALL", "no-new-privileges", "65534:65534"):
-                self.assertIn(word, run)
-            self.assertIn("Proofs/one.lean", (scratch / "asked.shown").read_text(encoding="utf-8").splitlines())
-            self.assertEqual(subprocess.run(["sh", "-n", "-c", run[-1]], capture_output=True).returncode, 0)
+
+            def checked(sha, published="main", **more):
+                (scratch / "asked").unlink(missing_ok=True)
+                ran = subprocess.run(["bash", str(hive_clone / "tools/hive/private-proofs.sh"), str(clone), published, sha],
+                                     env={**env, **more}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                asked = (scratch / "asked").read_text(encoding="utf-8").splitlines() if (scratch / "asked").exists() else []
+                return ran.returncode, ran.stdout.splitlines(), [line for line in asked if line.startswith("run ")]
+            good = committed(clone, {"Proofs/one.lean": "proof", "Proofs/two.lean": "proof"})
+            code, said, runs = checked(good)
+            self.assertEqual((code, said[-3:]), (0, ["HOLDS one", "HOLDS two", f"PASSED: 2 proof(s) hold, and {good} brings nothing else over main"]), said)
+            self.assertEqual(len(runs), 2, "each in a container of its own")
+            for word in ("--pull=never ", "--network none ", "--read-only ", "--cap-drop ALL ", "--security-opt no-new-privileges ", "--user 65534:65534 ",
+                         "--memory 5048m ", f" hive-proof-checker:{pin} sh -c "):
+                self.assertIn(word, runs[0])
+            self.assertEqual(checked(good, HELD="1")[0], 0)
+            # Nothing it could not read, build or run passes, whatever the image already held says.
+            for more, words in (({"DOWN": "1"}, "Docker does not answer"), ({"UNBUILT": "1"}, "the judge's image could not be built")):
+                self.assertEqual((checked(good, **more)[0], checked(good, **more)[1][-1]), (2, f"CANNOT: {words}"))
+            for published, sha, words in (("mian", good, "no branch mian"), ("main", "f" * 40, "is not in the clone"), ("main", good[:12], "usage"),
+                                          ("main", git(clone, "rev-parse", "origin/main"), "brings no proof over main")):
+                code, said, runs = checked(sha, published, HELD="1")
+                self.assertEqual((code, runs), (2, []), said)
+                self.assertIn(words, said[-1])
+            for pinned, words in ((old, "holds no tools/hive/proof_check.sh"), (aside, "is not one of the hive's main"), ("f" * 40, "is not one of the hive's main"),
+                                  ("main", "names no one commit of the hive")):
+                with self.subTest(pin=pinned):
+                    committed(project, caller(pinned))
+                    code, said, runs = checked(good, HELD="1")
+                    self.assertEqual((code, runs), (2, []), said)
+                    self.assertIn(words, said[-1])
+            committed(project, caller(pin))
+            # Something else came with the proofs: said, and never 0. A file it could not check: 2. One refused: 1, whatever the others say.
+            other = committed(clone, {"bee/proof/Statements.lean": "t", "Proofs/Odd Name.lean": "proof", "Proofs/three.lean": None})
+            code, said, runs = checked(other)
+            self.assertEqual((code, len(runs), sorted(line for line in said if line.startswith("OTHER"))),
+                             (3, 2, ["OTHER A Proofs/Odd\\ Name.lean", "OTHER D Proofs/three.lean", "OTHER M bee/proof/Statements.lean"]))
+            code, said, _ = checked(committed(clone, {"Proofs/two.lean": "slow"}))
+            self.assertEqual((code, said[-1]), (2, "CANNOT: a proof above could not be checked"))
+            self.assertIn("NOT-CHECKED two (exit 6)", said)
+            code, said, _ = checked(committed(clone, {"Proofs/one.lean": "sorry\n", "Proofs/three.lean": "slow"}))
+            self.assertEqual((code, said[-1]), (1, "REFUSED: a proof above does not hold: publish nothing"))
+            self.assertIn("REFUSED one", said)
 
     def test_a_session_on_a_project_already_begun_reads_where_it_stands_before_it_asks(self):
         """Simulated trials of 17 December 2026: at each restart the architect's AI started from nothing, and the person told
