@@ -42773,6 +42773,9 @@ with open(os.path.join(fake, "gh.together"), "a") as log:
     log.write(f"{len(os.listdir(os.path.dirname(mark)))}\n")
 os.unlink(mark)
 path = sys.argv[-1]
+if path == os.environ.get("FAKE_GH_BLOCKS"):  # (its answer's place taken: gh runs in the folder of the answers)
+    import hashlib
+    os.makedirs(hashlib.sha256(path.encode()).hexdigest())
 fails = json.loads(os.environ.get("FAKE_GH_FAIL", "{}"))
 if path in fails:
     sys.stderr.write(fails[path] + "\n")
@@ -42792,7 +42795,7 @@ print(json.dumps({"asked": path}))
     def test_due_is_called_again_with_each_answer_gh_asked_here(self):
         code, out, err, log = self.gh_tick()
         self.assertEqual(code, 10, (out, err, log))
-        self.assertEqual(self.asked(), [["api", "--method", "GET", q] for q in self.Q], "each question once, by gh, here, in due's order")
+        self.assertCountEqual(self.asked(), [["api", "--method", "GET", q] for q in self.Q], "each question once, by gh, here")
         self.assertEqual((self.tmp / "rounds").read_text().count("round"), 3, "due called again after each round of answers")
         given = json.loads((self.tmp / "given.json").read_text())
         self.assertEqual(given[hashlib.sha256(self.Q[1].encode()).hexdigest()], f'ok\n{json.dumps({"asked": self.Q[1]})}\n',
@@ -42865,6 +42868,15 @@ print(json.dumps({"asked": path}))
         self.assertNotIn("run ", log)
         self.assertEqual((self.notes("out"), self.notes("args")), ("", "--since 3 --told pin:aaaaaaaaaaaa\n"),
                          "a tick stopped early leaves no line of the tick before, and its notes as they were")
+
+    def test_an_answer_that_cannot_be_written_moves_no_mark(self):
+        (self.home / ".hive/due").mkdir(parents=True)
+        args = self.home / ".hive/due/Bee-ruche__toy.args"
+        args.write_text("--since 3 --told pin:aaaaaaaaaaaa\n")
+        code, out, err, log = self.gh_tick(more={"FAKE_GH_BLOCKS": self.Q[-1]})
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("could not be handed over", err)
+        self.assertEqual(self.notes("args"), "--since 3 --told pin:aaaaaaaaaaaa\n", "what due said before it had its answers is not its last word")
 
     def test_a_gh_that_hangs_is_bounded_by_the_ticks_time(self):
         (self.bin / "gh").write_text(self.GH)

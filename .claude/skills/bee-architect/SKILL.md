@@ -1780,7 +1780,12 @@ The details of each way:
   (`docs/common-judge.md`, "Held-out cases"), the maintainer also runs the commit on them, by the charter's own
   procedure (the hive gives no tool for it): a commit that does worse there than the tip before it is not published.
   The maintainer reverts it on `<branch>` at once, by a pull request as any change of theirs, so that later work is
-  judged against a tip without it, and writes its subject as a new task, whose context names no private case. What the
+  judged against a tip without it, and writes its subject as a new task, whose context names no private case. With no
+  controller, in the project's clone, `<sha>` the refused acceptance: `git fetch origin <branch>`; while `git rev-parse
+  FETCH_HEAD` says `<sha>` itself, `commit=$(git commit-tree "<sha>^1^{tree}" -p <sha> -m "Revert <task>: the private
+  check failed")` makes the revert without touching a file; once later work stands on it, `git revert --no-edit <sha>` on
+  a branch made at FETCH_HEAD does, and its conflicts, if any, are yours to settle. Then `git push origin
+  $commit:refs/heads/hive-pr/revert` (or that branch's tip), and its pull request to `<branch>`. What the
   maintainers commit on `<published>` they bring to `<branch>`. A change of the judge's files (a plugin's `EXACT`, a figure it adds) reaches `<branch>`,
   `<published>` merged into it, before any goal, `judge.require` or `judge.metrics` on `<published>` uses it: the judge
   reads its files on `<branch>` and the settings on `<published>`, and the doctor says WRONG (`exact`) while they disagree.
