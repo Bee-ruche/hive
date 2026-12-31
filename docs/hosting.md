@@ -155,7 +155,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   says nothing.
 - `pin`, beside `hive-commit`: what `hive.py due` says of the pin ("What the hive advises", below): WRONG for a pin the
   hive advises against (`hive/pins.json` lists it) or that is no commit of its main, MISSING when a newer pin is advised,
-  a NOTE when its main changed the judges or the workflows the project calls or the pin is 14 days behind, OK otherwise,
+  a NOTE, while it advises none, when its main changed the judges or the workflows the project calls or the pin is 14 days behind, OK otherwise,
   CANNOT when git or `hive/pins.json` cannot tell. When the hive's clone the doctor runs from is shallow (taken with
   `--depth`) and lacks the pin or the advised commit, CANNOT says so, with its fix: `git -C <clone> fetch --unshallow
   origin`, or a full clone.
@@ -456,7 +456,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   still have, with the entry of `judge.retire` that hands them to the current judge, whichever pin the caller names now,
   keyed `pin:retire:<version>`, offline too; or
   its main changed the judges (their tests aside) or the workflows the project calls since the pin, `why=judge`; or the pin is 14 days or
-  more behind, by the clock of the machine due runs on, `why=old`; a NOTE otherwise, and offline; the key names why and
+  more behind, by the clock of the machine due runs on, `why=old`, these last two only while the file advises no pin (at the pin
+  advised, or past it, nothing is due until a newer one is advised); a NOTE otherwise, and offline; the key names why and
   what, so that it moves only when that does; a re-pin stays a reviewed change of the judge), `lost` (an accepted commit neither branch holds). A field longer than 120 characters (a long task id) is printed as its start and its digest, as a key too long
   is. Eight lines of one item at most (`trouble`, the
   publications opened), then a NOTE says how many more. Of the doctor's checks, `lost`, `stuck` and `released`: every line
@@ -1211,7 +1212,7 @@ Nothing is to be retired then: the feed's `judges.current` is still that version
 the doctor stop naming it at the first deal the new pin deals.
 **A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
 not, and `advised` is the commit the hive has weighed for them (the architect's controller and the routine's tick,
-`due-tick.sh`, bring their own clone of the hive to it too, never to main's head). The files a
+`due-tick.sh`, run the hive at it too, never at main's head). The files a
 project copies from the hive's `examples/` are taken as that commit holds them (`git show <advised>:examples/...`):
 the doctor holds the watchdog to the example at the pinned commit. A pin newer than `advised` is the lead's own
 choice.

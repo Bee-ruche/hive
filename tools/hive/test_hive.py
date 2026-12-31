@@ -39740,6 +39740,18 @@ class TestWhatIsDue(Base):
         code, lines = self.due(offline=True)
         self.assertEqual((code, [(e[0], e[1]) for e in self.items(lines) if e[1] == "pin"]), (0, [("NOTE", "pin")]),
                          "offline (the signal's view, which keeps no --told), the pin is a notice")
+        # (the pin is the very commit the hive advises: what its main changed since, its judges or its age, wakes nobody)
+        (self.registry / hive.PINS_FILE).parent.mkdir(exist_ok=True)
+        (self.registry / hive.PINS_FILE).write_text(json.dumps({"advised": self.hive_commit, "holes": []}))
+        sh("git", "add", "-A", cwd=self.registry)
+        sh("git", "commit", "--quiet", "-m", "the pin advised", cwd=self.registry)
+        for now in ("2026-11-12T12:00:00Z", "2026-11-20T12:00:00Z"):
+            with self.subTest(now=now), mock.patch.dict(os.environ, {"HIVE_NOW": now}):
+                lines = self.due()[1]
+                self.assertEqual([e[0] for e in self.items(lines) if e[1] == "pin"], ["NOTE"], lines)
+                self.assertIn("until it advises a newer one", next(line for line in lines if line.startswith("NOTE pin")))
+        sh("git", "rm", "--quiet", hive.PINS_FILE, cwd=self.registry)
+        sh("git", "commit", "--quiet", "-m", "none advised", cwd=self.registry)
         self.main = sh("git", "rev-parse", "main", cwd=self.registry).stdout.strip()  # (the project pinned to the hive's main again)
         self.quiet_project()
         self.w.set_config({"protected": ["tests/**", "bee/**"]})
@@ -40898,6 +40910,60 @@ sys.exit(done.returncode)
                 if expected[2]:
                     self.assertIn(f"state={expected[2]}:", said)
                 self.assertEqual(bool(self.writes(asked)), expected[1] == "MERGED", "a merge only when the step says MERGED")
+        # --look: the same window, and a pull request's checks as GitHub counts them, read for one the architect merges by a command
+        # of their own; nothing is ever written
+        checks = lambda completed=(), queued=(), going=(), statuses=(): {  # noqa: E731
+            f"GET repos/{self.P}/commits/{self.S}/check-runs?status={state}&per_page=100": {"check_runs": list(runs)}
+            for state, runs in (("completed", completed), ("queued", queued), ("in_progress", going))} | {
+            f"GET repos/{self.P}/commits/{self.S}/status?per_page=100": {"statuses": list(statuses)}}
+        goes, red = {"started_at": "2026-11-12T11:55:00Z", "conclusion": None}, {"started_at": "2026-11-12T11:55:00Z", "conclusion": "failure"}
+        green, hour = {**goes, "conclusion": "success"}, "2026-11-12T10:00:00Z"
+        for case, more, expected in (
+                ("green between runs", {}, (10, "READY", "base=stable")), ("into the hive's branch", self.open_pull(base="main"), (10, "READY", "base=main")),
+                ("a change of the settings: who may merge it is the guide's", self.open_pull(files=("hive/project.json",)), (10, "READY", "base=stable")),
+                ("into another branch", self.open_pull(base="other"), (10, "PERSON", "state=base")), ("a run judges", judging, (11, "WAIT", "state=window")),
+                ("a run has written", written, (10, "READY", "base=stable")), ("a draft", self.open_pull(draft=True), (10, "PERSON", "state=draft")),
+                ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "state=mergeable")),
+                ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "state=conflict")),
+                ("behind", self.open_pull(merge="behind"), (10, "PERSON", "state=behind")),
+                ("a required check runs", {**self.open_pull(merge="blocked"), **checks(completed=[green], going=[goes])}, (11, "WAIT", "state=checks")),
+                ("a check waits", {**self.open_pull(merge="unstable"), **checks(queued=[goes])}, (11, "WAIT", "state=checks")),
+                ("a status is pending", {**self.open_pull(merge="blocked"), **checks(statuses=[{"state": "pending", "created_at": "2026-11-12T11:55:00Z"}])},
+                 (11, "WAIT", "state=checks")),
+                ("no check yet", {**self.open_pull(merge="blocked"), **checks()}, (11, "WAIT", "state=checks")),
+                ("a rule holds it, an hour on", {**self.open_pull(merge="blocked", created=hour), **checks(completed=[green])}, (10, "PERSON", "state=blocked")),
+                ("a check failed, another runs", {**self.open_pull(merge="blocked"), **checks(completed=[red], going=[goes])}, (10, "PERSON", "state=check-failed")),
+                ("a status failed", {**self.open_pull(merge="unstable"), **checks(statuses=[{"state": "error"}])}, (10, "PERSON", "state=check-failed"))):
+            with self.subTest(look=case):
+                code, said, asked = self.publish(self.world(**{**self.open_pull(), **more}), "--project", self.P, "--look", "12", "--sha", self.S)
+                self.assertEqual((code, said.split(" pr=")[0]), (expected[0], f"{expected[1]} look"), said)
+                self.assertIn(f"commit={self.S} {expected[2]}:", said)
+                self.assertEqual(self.writes(asked), [])
+        path = f"GET repos/{self.P}/pulls/12"
+        for case, change, expected in (("moved", {"head": {"sha": "8" * 40}}, (10, "PERSON", "state=moved")), ("closed", {"state": "closed", "merged": False}, (10, "PERSON", "state=closed")),
+                                       ("merged", {"state": "closed", "merged": True}, (0, "DONE", f"commit={self.S}"))):
+            with self.subTest(look=case):
+                state = self.open_pull()
+                state[path] = {**state[path], **change}
+                code, said, asked = self.publish(self.world(**state), "--project", self.P, "--look", "12", "--sha", self.S)
+                self.assertEqual((code, said.split(" ")[0], self.writes(asked)), (*expected[:2], []), said)
+                self.assertIn(expected[2] + ":", said)
+        # (--wait looks again while the answer is WAIT, and ends at the first other one, or with its minutes)
+        runs = f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20"
+        turns = self.world(**{**self.open_pull(), **judging, runs: {"__seq__": [judging[runs]] * 2 + [{"workflow_runs": []}]}})
+        code, said, asked = self.publish(turns, "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "10")
+        self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (10, "READY look", []), said)
+        self.assertEqual(sum(f"repos/{self.P}/pulls/12" in words for words in asked), 3, "twice a run judged, then none")
+        code, said, asked = self.publish(self.world(**{**self.open_pull(), **judging}), "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "1")
+        self.assertEqual((code, said.split(" pr=")[0], sum(f"repos/{self.P}/pulls/12" in words for words in asked)), (11, "WAIT look", 3),
+                         "a minute: at the start, half a minute on, and at its end")
+        for argv in (("--look", "12"), ("--look", "x", "--sha", self.S), ("--look", "12", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--own"),
+                     ("--sha", self.S, "--wait", "5"), ("--look", "12", "--sha", self.S, "--wait", "0"), ("--look", "12", "--sha", self.S, "--wait", "121")):
+            with self.subTest(argv=argv):
+                code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv)
+                self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []))
+        code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, "--look", "12", "--sha", self.S, more={"HIVE_CONTROLLER_PROJECT": self.P})
+        self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), "the controller's session has no such merge to make")
         refused = self.world(**listed, **self.open_pull(), **{f"PUT repos/{self.P}/pulls/12/merge": {"merged": False}})
         self.assertEqual(self.publish(refused, "--project", self.P, "--sha", self.S, "--merge")[:2][0], 2, "a merge GitHub refused is said, not believed")
 
@@ -50470,6 +50536,7 @@ esac
         TestTheTick.pins(self, json.dumps({"advised": self.advised, "holes": []}))
         self.hive = self.home / ".hive/architect"
         sh("git", "clone", "--quiet", str(origin), str(self.hive), cwd=self.tmp)
+        sh("git", "reset", "--quiet", "--hard", self.advised, cwd=self.hive)  # (as a tick leaves it)
 
     def pins(self, text):
         """hive/pins.json on the hive's main (None: no such file), with what else the seed's tree holds, in a commit of its own."""
@@ -50693,6 +50760,27 @@ esac
         self.assertEqual((code, "REPLACED" in out, self.at()), (10, False, later), (out, err))
         self.assertIn(f"-e HIVE_COMMIT={later} ", log.splitlines()[-1])
         self.assertIn("REPLACED", (self.hive / "tools/hive/due-tick.sh").read_text(), "the next tick runs it")
+
+    def test_a_later_commit_of_main_that_a_session_took_stays_under_the_tick_which_runs_the_advised_one(self):
+        """A session of the architect's takes the hive's main in the clone the tick shares: the tick leaves it there (three
+        architects of 31 December 2026 found the clone changed under them), and still runs the advised commit's due and image.
+        A commit of another branch is no such commit: the clone comes back to the advised one."""
+        (self.seed / "tools/hive/Dockerfile").write_text("FROM scratch\nLABEL later=1\n")
+        self.pins(json.dumps({"advised": self.advised, "holes": []}) + "\n")
+        later = sh("git", "rev-parse", "HEAD", cwd=self.seed).stdout.strip()
+        sh("git", "fetch", "--quiet", "origin", "main", cwd=self.hive)
+        sh("git", "reset", "--quiet", "--hard", "FETCH_HEAD", cwd=self.hive)
+        (self.hive / "tools/hive/Dockerfile").write_text("FROM scratch\nLABEL edited=1\n")
+        (self.hive / "left-behind").write_text("x")
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual((code, self.at()), (10, later), (out, err))
+        self.assertEqual(sh("git", "status", "--porcelain", cwd=self.hive).stdout, "", "clean all the same")
+        self.assertIn(f"-e HIVE_COMMIT={self.advised} ", log)
+        self.assertIn("hive-tool:" + sh("git", "rev-parse", f"{self.advised}:tools/hive/Dockerfile", cwd=self.seed).stdout.strip(), log)
+        self.assertNotIn(sh("git", "rev-parse", f"{later}:tools/hive/Dockerfile", cwd=self.seed).stdout.strip(), log)
+        sh("git", "commit", "--quiet", "--allow-empty", "-m", "a commit of no main", cwd=self.hive)
+        code, out, err, log = self.tick("Bee-ruche/toy")
+        self.assertEqual((code, self.at()), (10, self.advised), (out, err))
 
     def test_the_first_tick_with_no_clone_takes_the_advised_commit_too(self):
         script = self.tmp / "first/due-tick.sh"

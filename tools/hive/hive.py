@@ -19179,7 +19179,8 @@ def pin_reading(registry, pin, main, at):
     the hive moves it), when main changed the judges (their tests aside) or the workflows a caller calls since the pin
     (why=judge, keyed on those files at main, so that a later change of them is due again), or when the pin is DUE_PIN_DAYS
     behind (why=old, from the oldest commit of main's own line (its first parents) after it, by this machine's clock; a date
-    to come is not counted). A NOTE otherwise: tools and docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
+    to come is not counted); these last two only where the file advises no pin: with one advised, a pin that is it or later is a NOTE.
+    A NOTE otherwise: tools and docs move often. CANNOT when git cannot tell. « unread »: why hive/pins.json was not read, or None."""
     advised, holes, unread = pins_advice(registry, main)
 
     def due(why, key, said, fields):
@@ -19221,6 +19222,13 @@ def pin_reading(registry, pin, main, at):
     if held == 1:
         return due("advised", f"pin:advised:{advised[:12]}", f"the pin is older than the oldest the hive still advises ({PINS_FILE}: "
                    f"{advised})", fields + [("to", advised)])
+    # (the pin is the commit the hive advises, or a later one of its main: what main changed since is told once the hive advises a
+    # newer pin, never before, as nobody pins main itself. 31 December 2026: the pin at the very commit advised, and each
+    # change of main's workflows had eleven projects' architects told of a pin they were not to take)
+    if advised and (judged or days >= DUE_PIN_DAYS):
+        return {"level": "note", "why": None, "fields": fields, "key": None, "unread": unread,
+                "hint": f"the hive's main moved past the pin{' (its judges or the workflows the project calls too)' if judged else ''}, which is the commit "
+                        "the hive advises or a later one: nothing to do until it advises a newer one"}
     if judged:
         return due("judge", f"pin:judge:{pin[:12]}:{digest}", "the hive's main changed the judges or the workflows the project calls",
                    fields + [("to", main)])

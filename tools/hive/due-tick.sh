@@ -6,7 +6,8 @@
 #   bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> [--cpus <n>] [--memory <size>] [--timeout <seconds>] [--gh]
 #
 # Once, before the first tick: git clone https://github.com/<the hive: its tools/hive/address> ~/.hive/architect (each tick then brings it to
-# the commit hive/pins.json advises on the hive's main, never to main itself). --cpus and --memory bound the container
+# the commit hive/pins.json advises on the hive's main, never to main itself, and never back from a later commit of main that a
+# session took; what the tick runs is the advised commit). --cpus and --memory bound the container
 # (2 and 2g unless given, more than 0 CPUs, 1500m of memory at least as its /tmp in memory may take 1g, no swap beyond
 # it), --timeout its time (900 seconds unless given, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
@@ -287,7 +288,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
-  local megabytes notes args code next hive main_tip advised commit image lock token name pid elapsed gh=0 q_ hive_repository
+  local megabytes notes args code next hive main_tip advised kept made=0 commit image lock token name pid elapsed gh=0 q_ hive_repository
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
@@ -337,7 +338,7 @@ main() {
   trap 'give_lock "$HOME/.hive/architect.lock" "'"$token"'"; let_go_busy' EXIT
   # (The commit the hive advises on its main, held as the controller's tick holds it, controller-tick.sh: a full id, a
   # commit of main, one that names this same hive. One that does not hold stops the tick, the clone left where it is.)
-  { [ -d "$hive/.git" ] || git clone --quiet "https://github.com/$hive_repository" "$hive"; } && git -C "$hive" fetch --quiet origin main \
+  { [ -d "$hive/.git" ] || { made=1 && git clone --quiet "https://github.com/$hive_repository" "$hive"; }; } && git -C "$hive" fetch --quiet origin main \
     && main_tip="$(git -C "$hive" rev-parse --verify --quiet 'FETCH_HEAD^{commit}')" || { echo "the hive could not be taken: stop" >&2; return 2; }
   advised="$(git -C "$hive" show "$main_tip:hive/pins.json" 2>/dev/null | head -c 65536 | pins_advised)"
   [[ "$advised" =~ ^[0-9a-f]{40}$ ]] || { echo "hive/pins.json on the hive's main names no one advised commit: stop" >&2; return 2; }
@@ -345,12 +346,18 @@ main() {
     || { echo "the advised commit is not one of the hive's main as $hive holds it (a clone made with --depth: git -C $hive fetch --unshallow origin): stop" >&2; return 2; }
   [ "$(git -C "$hive" show "$advised:tools/hive/address" 2>/dev/null)" = "$hive_repository" ] \
     || { echo "the advised commit names another hive than $hive_repository in its tools/hive/address, or none: stop" >&2; return 2; }
-  git -C "$hive" reset --quiet --hard "$advised" && git -C "$hive" clean -ffdx --quiet || { echo "the hive could not be taken: stop" >&2; return 2; }
+  # (The clone is brought there too, but never back: one at a later commit of that main, which a session of the architect's took,
+  # stays at it, for that session's scripts would change under it. What runs below is the advised commit, whatever the clone is at:
+  # so this script, a later commit's then, asks of due nothing that the advised commit's hive.py does not know.)
+  kept="$(git -C "$hive" rev-parse --verify --quiet 'HEAD^{commit}')" || kept=""
+  if [ "$made" = 1 ] || [ -z "$kept" ] || ! git -C "$hive" merge-base --is-ancestor "$advised" "$kept" 2>/dev/null \
+      || ! git -C "$hive" merge-base --is-ancestor "$kept" "$main_tip" 2>/dev/null; then kept="$advised"; fi
+  git -C "$hive" reset --quiet --hard "$kept" && git -C "$hive" clean -ffdx --quiet || { echo "the hive could not be taken: stop" >&2; return 2; }
   refresh_lock "$lock"  # (fresh again before a build, which may take minutes the first time; the lock is given back before the run)
-  commit="$(git -C "$hive" rev-parse HEAD)" && image="hive-tool:$(git -C "$hive" rev-parse HEAD:tools/hive/Dockerfile)" \
+  commit="$advised" && image="hive-tool:$(git -C "$hive" rev-parse "$advised:tools/hive/Dockerfile")" \
     || { echo "the hive's clone does not read: stop" >&2; return 2; }
   docker image inspect "$image" > /dev/null 2>&1 \
-    || git -C "$hive" show HEAD:tools/hive/Dockerfile | docker build --tag "$image" - > "$notes.build" 2>&1 \
+    || git -C "$hive" show "$advised:tools/hive/Dockerfile" | docker build --tag "$image" - > "$notes.build" 2>&1 \
     || { echo "the image could not be built (its output: $notes.build): stop" >&2; return 2; }
   give_lock "$lock" "$token"; trap 'let_go_busy' EXIT  # (the container clones from GitHub: the clone here is no longer read)
   # The container, named so that it can be killed: past --timeout the client is stopped and the container killed by its

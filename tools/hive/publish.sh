@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The architect's one step of a publication (docs/architect.md, "Working alone"): each call does the next step that is
-# due, then ends, and the next call (the routine's next tick) does the one after. It never waits.
+# due, then ends, and the next call (the routine's next tick) does the one after. It never waits (but for --look --wait).
 #
 #   publish.sh --project <owner/name> --sha <commit> [--merge] [--own] [--workflow <file>]
 #   publish.sh --project <owner/name> [--merge] [--workflow <file>]    (the published branch brought to the hive's alone)
+#   publish.sh --project <owner/name> --look <n> --sha <its head> [--wait <minutes>] [--workflow <file>]    (reads alone)
 #
 # With --sha, the commit of the hive's branch the architect's private check passed (never one this script picks):
 #   1. no pull request yet: it makes the branch publish/<sha> at that commit, and opens its pull request to the
@@ -18,6 +19,10 @@
 #   4. both done: DONE.
 # --own: the publication's pull request says the architect is also the member whose work it publishes (the owner as its
 # own bee).
+# --look: another pull request of the project, one the architect or their session merges by a command of their own (the charter's, say):
+# whether it can be merged now at that head, its checks green, mergeable, and no run writing. It reads and says READY, WAIT or
+# PERSON: it opens, merges and deletes nothing, --merge refused with it. With --wait alone does this script wait: it looks
+# again every half minute while the answer is WAIT, that many minutes at most (1 to 120).
 # A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
 # the commit merged, so it brings nothing the published branch does not hold (the person's own changes there included).
@@ -32,9 +37,9 @@
 # clone, nothing checked out. Every value it puts in a question, or prints, is checked first (commit ids, numbers,
 # branch names of a fixed shape); no pull request's title or text is read.
 #
-# One line on its standard output, « <WORD> <publish|sync> name=value…: what next », and its exit code:
+# One line on its standard output, « <WORD> <publish|sync|look> name=value…: what next », and its exit code:
 #   0  OPENED, MERGED (a step done), DONE (nothing left);
-#   10 READY (green, mergeable, the window open: call again with --merge), PERSON (a person decides: why in state=);
+#   10 READY (green, mergeable, the window open: call again with --merge; of --look: merge it now), PERSON (a person decides: why in state=);
 #   11 WAIT (checks running, mergeability not computed, the window closed, GitHub not answering: call again at the next tick);
 #   2  REFUSED (a --sha the hive's branch does not hold, a command line it does not read) or CANNOT (GitHub refused a question).
 # tools/hive/test_hive.py (TestThePublishStep) runs it with a stand-in for gh.
@@ -67,21 +72,42 @@ ORDERS_JQ='try ((.content | gsub("\n"; "") | @base64d) as $t | ($t | fromjson) a
          or ($t | test("\"alarm_hours\"\\s*:\\s*[1-9][0-9]*\\s*[,}]") | not)) then "invalid"
     else [(if ($o | has("publish")) then $o.publish else "yes" end), (if ($o | has("paused")) then $o.paused else "no" end)] | join(" ") end) catch "invalid"'
 
-project="" sha="" merge=0 own=0 workflow="hive.yml"
+project="" sha="" merge=0 own=0 look="" wait_="" workflow="hive.yml"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refused "--project needs owner/name"; project="$2"; shift 2 ;;
     --sha) [ $# -ge 2 ] || refused "--sha needs the commit the private check passed"; sha="$2"; shift 2 ;;
     --merge) merge=1; shift ;;
     --own) own=1; shift ;;
+    --look) [ $# -ge 2 ] || refused "--look needs the pull request's number"; look="$2"; shift 2 ;;
+    --wait) [ $# -ge 2 ] || refused "--wait needs a number of minutes"; wait_="$2"; shift 2 ;;
     --workflow) [ $# -ge 2 ] || refused "--workflow needs the caller's file name"; workflow="$2"; shift 2 ;;
-    *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--own] [--workflow <file>])" ;;
+    *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--own] [--look <n>] [--wait <minutes>] [--workflow <file>])" ;;
   esac
 done
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.git$ ]] \
   || refused "--project: the project's repository on GitHub, owner/name"
 [ -z "$sha" ] || [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refused "--sha: a commit's full id, forty lower-case hexadecimal digits"
 [[ "$workflow" =~ ^[A-Za-z0-9._-]{1,100}\.ya?ml$ ]] || refused "--workflow: the caller's file name, as hive.yml"
+if [ -n "$look" ]; then
+  [[ "$look" =~ ^[1-9][0-9]{0,8}$ ]] || refused "--look: a pull request is named by its number alone"
+  [ -n "$sha" ] || refused "--look needs --sha, the pull request's head as you read it"
+  [ "$merge" = 0 ] && [ "$own" = 0 ] || refused "--look reads alone: neither --merge nor --own goes with it"
+  [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || refused "--look is the architect's: the controller's session merges by publish.sh --merge and cutter.sh alone"
+fi
+if [ -n "$wait_" ]; then
+  [ -n "$look" ] || refused "--wait goes with --look alone"
+  [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
+  # (each look is this script run again without --wait: one line and one exit code each, the last one said)
+  slept=0 SECONDS=0
+  while :; do
+    said="$("$BASH" "${BASH_SOURCE[0]}" --project "$project" --look "$look" --sha "$sha" --workflow "$workflow")"; code=$?
+    [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
+    sleep 30; slept=$((slept + 30))
+  done
+  printf '%s\n' "$said"
+  exit "$code"
+fi
 owner="${project%%/*}"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 # Run by the controller's session (controller-run.sh exports HIVE_CONTROLLER_PROJECT, which the session's rules let it
@@ -159,7 +185,7 @@ branch_name "$published" || line CANNOT github "asked=repository" "the published
 github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$project/contents/hive/project.json?ref=$published" --jq '.branch // "main"' \
   || unanswered github "asked=settings" "hive/project.json on the published branch could not be read"
 branch_name "$hive" || line CANNOT github "asked=settings" "the settings' branch is not of a shape this script reads" 2
-[ "$hive" != "$published" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0
+[ "$hive" != "$published" ] || [ -n "$look" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0
 ask published_tip branch "repos/$project/branches/$published" .commit.sha
 ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
 [[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
@@ -281,6 +307,43 @@ LIST
     *) state=blocked; return ;;
   esac
   if window; then state=ready; else state=window; fi
+}
+
+look() {  # look PR HEAD: one line on a pull request the architect merges by a command of their own: whether now is the moment. It
+  # reads alone. What the merge brings, and who may make it, is not read here: that is the guide's ("The person's merges")
+  local pr="$1" head="$2" detail open merged_ draft mergeable merge at old base_ref red waits runs dark pends
+  ask detail pull "repos/$project/pulls/$pr" \
+    "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end), .base.ref] | @tsv"
+  IFS=$'\t' read -r open merged_ draft mergeable merge at old base_ref <<EOF
+$detail
+EOF
+  [ "${at:-}" = "$head" ] || line PERSON look "pr=$pr commit=$head state=moved" "its head is no longer the one given: read its diff again, then look at its new head" 10
+  [ "$merged_" != true ] || line DONE look "pr=$pr commit=$head" "it is merged already, at that head" 0
+  [ "$open" = open ] || line PERSON look "pr=$pr commit=$head state=closed" "it is closed, not merged" 10
+  [ "$draft" != true ] || line PERSON look "pr=$pr commit=$head state=draft" "it is a draft" 10
+  [ "${base_ref:-}" = "$published" ] || [ "${base_ref:-}" = "$hive" ] \
+    || line PERSON look "pr=$pr commit=$head state=base" "it goes into neither $published nor $hive" 10
+  case "$mergeable:$merge" in
+    true:clean|true:has_hooks) ;;
+    null:*|*:unknown) line WAIT look "pr=$pr commit=$head state=mergeable" "GitHub has not computed yet whether it merges" 11 ;;
+    *:dirty) line PERSON look "pr=$pr commit=$head state=conflict" "it is in conflict with $base_ref: bring that branch into it, and push" 10 ;;
+    *:behind) line PERSON look "pr=$pr commit=$head state=behind" "the rule of $base_ref wants that branch in it first: bring it in, and push" 10 ;;
+    *:unstable|*:blocked)  # (a check that runs or failed, required or not, or another rule: the commit's checks and statuses say which, as in state_of)
+      ask red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
+      ask waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
+      ask runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
+      ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
+      ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
+      [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+      [ "$red $dark" = "0 0" ] || line PERSON look "pr=$pr commit=$head state=check-failed" "a check failed: gh pr checks $pr --repo $project says which" 10
+      if [ "$waits $runs $pends" != "0 0 0" ]; then line WAIT look "pr=$pr commit=$head state=checks" "a check runs" 11; fi
+      # (none runs and none failed: its checks not begun yet, or all over a moment ago, for an hour after it was opened; past it, a rule)
+      [ "$old" != young ] || line WAIT look "pr=$pr commit=$head state=checks" "its checks have not begun, or GitHub has not counted them yet" 11
+      line PERSON look "pr=$pr commit=$head state=blocked" "no check runs and none failed, yet a rule of $base_ref holds it: its page says which" 10 ;;
+    *) line PERSON look "pr=$pr commit=$head state=blocked" "GitHub does not find it mergeable: its page says why" 10 ;;
+  esac
+  window || line WAIT look "pr=$pr commit=$head state=window" "a run of the project judges or writes now: a merge would throw its answers away" 11
+  line READY look "pr=$pr commit=$head base=$base_ref" "green, mergeable and no run writes: merge it now, at that very head (--match-head-commit)" 10
 }
 
 step() {  # step ITEM PR HEAD AFTER BRANCH: the next step on one of the routine's own pull requests (BRANCH: deleted once merged)
@@ -463,6 +526,7 @@ controller_gate() {  # controller_gate COMMIT: returns where no controller runs 
   done
 }
 
+[ -z "$look" ] || look "$look" "$sha"
 if [ -n "$sha" ]; then
   compare held "$sha" "$hive_tip"
   case "$held" in identical|ahead) ;; *) refused "--sha: the hive's branch ($hive) does not hold $sha: give the commit of that branch the private check passed" ;; esac
