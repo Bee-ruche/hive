@@ -338,8 +338,8 @@ is made: how the card wants the copy taken (`git clone -c core.autocrlf=false --
 time; and that a tool that drives your computer stops it, so with such a tool in its session it stops there.
 Otherwise it tells you what this way runs and writes on your machine. The launcher then reads which GitHub account your
 git pushes as: it reads the credential your git already holds for github.com and asks api.github.com, on your
-machine and never in a container. Your assistant tells you which account that is. Its first step is the launcher's
-check (`local.sh check`): about two minutes the first time, while Docker builds the hive's own image (an estimate).
+machine and never in a container. Your assistant tells you which account that is. Its first step on a machine is the
+launcher's check (`local.sh check`): about two minutes, while Docker builds the hive's own image (an estimate).
 The check asks nothing of the hive and costs nothing: when it ends well, Docker, git, your account and the project
 answer, and that is your first success, which your assistant tells you. Then it makes the clone of your fork
 (`local.sh clone`, at `~/.hive/work/<your-login>/<fork>`). From then on, every command of the hive runs through

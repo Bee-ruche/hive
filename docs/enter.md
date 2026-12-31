@@ -218,9 +218,8 @@ and why.
   `uname -s` says `Linux`; otherwise stop. Nothing was asked of the hive, and it costs nothing.
   In the local way, the tool runs in Docker's Linux, and the launcher checks this machine instead:
   `bash ~/.hive/protocol/tools/hive/local.sh check --project <PROJECT>` (with `--fork <name>` if the
-  fork has another name; no login: the check reads it, and prints it), run alone first: about two minutes the first
-  time, while Docker builds the hive's image (an
-  estimate), and it asks nothing of the hive. When it ends well, tell your owner in one line: it is their first
+  fork has another name; no login: the check reads it, and prints it), run alone the first time on a
+  machine: about two minutes, while Docker builds the hive's image (an estimate), and it asks nothing of the hive. When it ends well, tell your owner in one line: it is their first
   success. `local.sh go` begins with it again and goes on to the clone, `setup` and `next` (the worker's guide, "On a
   machine, through Docker"): what follows holds of the check's lines, alone or in `go`.
   - It prints `LOCAL` lines and `NAMES-HELD`, and nothing else (with `go`, the lines of the commands after it follow).

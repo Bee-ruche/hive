@@ -2192,6 +2192,78 @@ mkdir -p "$HOME/.hive/desk-in-hive" && printf 'go --project Bee-ruche/toy' > "$H
 HERE="$HOME/.hive/desk-in-hive" launch do
 check "refused: do from a folder in ~/.hive (a hive-do.txt there could be a project's)" eval 'refused 2 "local.sh do: this session'"'"'s folder" && nothing_ran'
 rm -rf "$HOME/.hive/desk-in-hive" "$T/desk/hive-do.txt"
+# One session, one version of the hive (session_version): what a project's check or go began with is what the later steps
+# on it run, once another session has replaced ~/.hive/protocol; another project's session begun since, in the same folder
+# or not, runs the new one.
+cp "$LAUNCHER" "$PROTOCOL/tools/hive/local.sh"
+git -C "$PROTOCOL" add -A && git -C "$PROTOCOL" commit -q -m "with its launcher"
+FIRST_VERSION=$(git -C "$PROTOCOL" rev-parse HEAD) VERSIONS="$HOME/.hive/versions" TOY_VERSION="$HOME/.hive/versions/bee-ruche__toy.txt"
+step() { printf '%s' "$1" > "$T/desk/hive-do.txt"; STUB_TOOL_OUT="$(said "WAIT until later")" LAUNCHER="$PROTOCOL/tools/hive/local.sh" launch do; }  # <the step's words>: that step, run by the launcher of ~/.hive/protocol
+tools_from() { grep -qx "type=bind,source=$1/tools/hive,target=/hive/protocol/tools/hive,readonly" "$STUB_DIR/mounts.tool"; }  # <a clone of the hive>: the last tool's container was shown that clone's tools
+named() { printf '%s\n' "$OUT" | grep -qx "LOCAL version $1"; }
+NEXT_STEP='hive next --project Bee-ruche/toy --login alice'
+step 'check --project Bee-ruche/toy --login alice'
+check "a session's check keeps the version it runs from, and says so" eval \
+  '[ "$CODE" -eq 0 ] && named "$FIRST_VERSION" && [ "$(cat "$TOY_VERSION")" = "$FIRST_VERSION" ] \
+   && [ "$(git -C "$VERSIONS/$FIRST_VERSION" rev-parse HEAD)" = "$FIRST_VERSION" ] && [ "$(ls "$VERSIONS" | grep -c .)" -eq 2 ]'
+mv "$PROTOCOL" "$T/protocol.first" && git clone -q "$T/protocol.first" "$PROTOCOL"  # (as the card's line replaces it)
+echo "# newer" >> "$PROTOCOL/tools/hive/hive.py" && git -C "$PROTOCOL" commit -q -a -m newer
+SECOND_VERSION=$(git -C "$PROTOCOL" rev-parse HEAD)
+step "$NEXT_STEP"
+check "the copy replaced meanwhile: this session's next step runs the version it began with, tools included" eval \
+  '[ "$CODE" -eq 0 ] && named "$FIRST_VERSION" && tools_from "$VERSIONS/$FIRST_VERSION"'
+step 'refresh --project Bee-ruche/other'
+check "another project's session begun since, from the same folder, runs the new one" eval \
+  'named "$SECOND_VERSION" && [ "$(cat "$VERSIONS/bee-ruche__other.txt")" = "$SECOND_VERSION" ] && [ "$(cat "$TOY_VERSION")" = "$FIRST_VERSION" ]'
+STUB_TOOL_OUT="$(said "WAIT until later")" LAUNCHER="$PROTOCOL/tools/hive/local.sh" launch hive next --project Bee-ruche/toy --login alice
+check "a command given without do runs the session's version too" eval '[ "$CODE" -eq 0 ] && named "$FIRST_VERSION" && tools_from "$VERSIONS/$FIRST_VERSION"'
+step 'status --project bee-ruche/TOY --login alice'
+check "the session's version is the project's however its name is written" named "$FIRST_VERSION"
+step 'go --project Bee-ruche/toy --login alice'
+check "go, a new session's first step, keeps the copy's version, whatever an earlier session began with" eval \
+  '[ "$CODE" -eq 0 ] && named "$SECOND_VERSION" && tools_from "$VERSIONS/$SECOND_VERSION" && [ "$(cat "$TOY_VERSION")" = "$SECOND_VERSION" ]'
+printf '%s\n' "$FIRST_VERSION" > "$TOY_VERSION"
+STUB_TOOL_OUT="$(said "NEXT-RUN in about 5 minutes")" STUB_LOOK_SAYS="" step 'go --wait --project Bee-ruche/toy --login alice --tier 9'
+check "go --wait begins no session: the version kept" eval 'named "$FIRST_VERSION"'
+touch -d '13 hours ago' "$TOY_VERSION"
+step "$NEXT_STEP"
+check "past twelve hours the version kept is no longer a session's: the copy's" eval \
+  '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION" && [ "$(cat "$TOY_VERSION")" = "$SECOND_VERSION" ]'
+for bad in "$(printf 'a%.0s' $(seq 40))" ../protocol "$FIRST_VERSION/.." ""; do  # (a version not kept here, or no version's name)
+  printf '%s' "$bad" > "$TOY_VERSION"
+  step "$NEXT_STEP"
+  check "a name of no version kept (« $(printf '%.12s' "$bad") »): the copy's" eval '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION"'
+done
+# A version changed since it was kept, or half removed, is made again as a session begins.
+echo "# changed" >> "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py"
+step 'go --project Bee-ruche/toy --login alice'
+check "a version changed since is not begun with: made again" eval \
+  '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION" && git -C "$VERSIONS/$SECOND_VERSION" diff --quiet HEAD'
+rm -f "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py"
+step "$NEXT_STEP"
+check "a version half removed: made again" eval '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION" && [ -f "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py" ]'
+# A copy that is not that commit alone is kept under no commit's name: the step runs from it, and says so.
+for change in 'echo changed > "$PROTOCOL/tools/hive/address.txt"' 'echo "# by hand" >> "$PROTOCOL/tools/hive/hive.py"'; do
+  eval "$change"
+  step 'go --project Bee-ruche/toy --login alice'
+  check "a copy changed by hand ($change) is kept under no commit's name: the step runs from it" eval \
+    '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL version not kept: " && tools_from "$PROTOCOL"'
+  # (the stand-in docker runs the tool from the folder itself, where python leaves its cache; a container only reads it)
+  git -C "$PROTOCOL" checkout -q -- . && git -C "$PROTOCOL" clean -fdxq
+done
+mv "$VERSIONS" "$T/versions.away" && ln -s "$T/versions.away" "$VERSIONS"
+step 'go --project Bee-ruche/toy --login alice'
+check "a versions folder that is a link is not followed: the step runs from the copy" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL version not kept: " && tools_from "$PROTOCOL"'
+git -C "$PROTOCOL" clean -fdxq
+rm -f "$VERSIONS" && mv "$T/versions.away" "$VERSIONS"
+mkdir -p "$VERSIONS/new.$FIRST_VERSION.7" "$VERSIONS/not-ours" && touch -d '3 days ago' "$VERSIONS/$FIRST_VERSION" "$VERSIONS"/n*
+echo "# newer still" >> "$PROTOCOL/tools/hive/hive.py" && git -C "$PROTOCOL" commit -q -a -m "newer still"
+step 'check --project Bee-ruche/toy --login alice'
+check "a version no session began with for two days goes as a new one is kept, with a copy left half made, and nothing else" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(ls "$VERSIONS" | grep -v "txt$")" = "$(printf "%s\n" "$SECOND_VERSION" "$(git -C "$PROTOCOL" rev-parse HEAD)" not-ours | sort)" ]'
+rm -rf "${HOME:?}/.hive/protocol" "${HOME:?}/.hive/versions" "${T:?}/desk/hive-do.txt" && mv "$T/protocol.first" "$PROTOCOL"
+git -C "$PROTOCOL" rm -q tools/hive/local.sh && git -C "$PROTOCOL" commit -q -m "as before"
 for option in --command-file --message-file --note-file --sources-file; do
   case "$option" in --command-file) words=(sandbox --project Bee-ruche/toy --login alice) ;; *) words=(hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --model m) ;; esac
   for path in ../hive-check.txt /etc/hostname sub/hive-check.txt .hidden; do

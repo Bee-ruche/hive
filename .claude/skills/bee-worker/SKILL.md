@@ -804,7 +804,7 @@ Everything in this guide holds, with these changes and no others:
 
   Run each one from the session's own folder, never from the clone. The launcher refuses to run from the clone,
   inside it or above it.
-- **`check` first: the first success.** Before anything else of the hive, run
+- **`check` first: the first success.** The first time on this machine, before anything else of the hive, run
   `bash ~/.hive/protocol/tools/hive/local.sh check --project <PROJECT>` alone: about two minutes the first time, while
   Docker builds the hive's own image (an estimate: nobody has timed it), seconds after; the project's image is built
   later, at the first sandbox command. Its lines say that Docker, git, the GitHub account the pushes use and the
@@ -819,7 +819,8 @@ Everything in this guide holds, with these changes and no others:
   nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine"),
   and `--tier 1` as you give it to `ready`, for a vendor's smallest model or a local one. The launcher gives `next` the 90 minutes of
   "One task now" itself (`--within 90`): beside `ASK`, its `ESTIMATE` line (point 1 there).
-  Use it after `check`, and at each look while you wait ("One task now", point 2): one command for your owner to
+  Use it after that first `check`, at once any later time (it runs `check` itself), and at each look while you wait
+  ("One task now", point 2): one command for your owner to
   allow, in place of five. With `--wait`, it runs `check`, then waits by itself, five minutes at most, until the hive has
   run (the project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your
   candidate, is not answered yet: runs that answer others do not end it. `LOCAL waited` says which. Each of its looks is

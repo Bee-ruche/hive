@@ -36,6 +36,8 @@
 # Places, all under ~/.hive and built from the arguments alone, each matched by the tool's own patterns first, and
 # each shown to Docker by the very place it resolves to, which must be the place it names (placed: no link on the way):
 #   protocol/                      the hive's protocol, the assistant's clone of it (the guide's « The run »): hive.py from here
+#   versions/<commit>/             that clone as a session began with it, which its later steps run from (session_version;
+#                                  beside them, <owner>__<name>.txt names the one of the project's session)
 #   work/<login>/<fork>/           the fork's clone, made by the tool's container (clone), never by this machine's git
 #   state/<owner>/<name>/          the project's state (refresh)
 #   needs/<owner>/<name>/          the project's needs (lower case), fetched by the needs' own container (needs-fetch),
@@ -374,9 +376,12 @@ disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within
 # options (--state, --hand-over, --needs-home, --needs-shown, --upstream-url, --no-push, --within, --created) never the caller's.
 
 HIVE="$HOME/.hive"
+PROTOCOL="$HIVE/protocol"  # (or the version this session began with, when this launcher is that version's: session_version)
+if [[ ${BASH_SOURCE[0]} == "$HIVE/versions/"*/tools/hive/local.sh ]]; then
+  PROTOCOL="${BASH_SOURCE[0]%/tools/hive/local.sh}"
+  [[ ${PROTOCOL#"$HIVE/versions/"} =~ ^[0-9a-f]{40}$ ]] || die "a version of the hive is kept at ~/.hive/versions/<its commit>, and at no other place"
+fi
 COMMAND="${1:-}"
-LAUNCHER_DIGEST=""  # (this launcher's own bytes, read first: a newer one put in its place while it runs is not taken for it)
-[ "$COMMAND" != sandbox ] || LAUNCHER_DIGEST=$(sha256 "${BASH_SOURCE[0]}")
 SANDBOX_MADE=""
 [ $# -gt 0 ] && shift
 
@@ -416,6 +421,74 @@ if [ "$COMMAND" = do ]; then
   say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exec "$BASH" "${BASH_SOURCE[0]}" "${words[@]}"
 fi
+
+# One session, one version of the hive. The copy at ~/.hive/protocol is that of every session of this machine, and one
+# that begins replaces it once the hive's main has moved: a session at work then met tools it had not begun with, and
+# stopped with its task in hand (twice on 31 December 2026). So a session's first step on a project, check or go (no
+# --wait), keeps the version it runs from at ~/.hive/versions/<commit>, and names it beside that folder, in
+# <owner>__<name>.txt (the project's: one session works on a project at a time, and those of several projects may share a
+# folder); each later step on that project runs that version, whatever ~/.hive/protocol has become, for VERSION_MINUTES at
+# most (a session's waits and its task are shorter). Wherever that cannot be done, the step runs from ~/.hive/protocol, as
+# it always did, and says so. Every command given to ~/.hive/protocol's launcher passes here, through do or not.
+VERSIONS="$HIVE/versions"
+VERSION_MINUTES=720
+VERSIONS_KEPT_MINUTES=2880  # how long a version is kept after the last session that began with it
+version_of() {  # <a clone of the hive>: its commit, if the clone holds that commit and nothing else
+  local commit
+  [ -d "$1/.git" ] || return 1  # (never the repository of a folder above)
+  commit=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$1")" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) \
+    && [[ $commit =~ ^[0-9a-f]{40}$ ]] \
+    && [ -z "$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" -C "$(host_path "$1")" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --ignored 2>&1 | head -c 1)" ] \
+    && printf '%s' "$commit"
+}
+version_kept() {  # <~/.hive/protocol's commit>: it is kept whole at ~/.hive/versions/<commit>, made there if it is not
+  local name
+  [[ $1 =~ ^[0-9a-f]{40}$ ]] && mkdir -p "$VERSIONS" || return 1
+  if [ "$(version_of "$VERSIONS/$1")" = "$1" ]; then touch -c "$VERSIONS/$1"; return 0; fi
+  # (Not there, or half removed, or changed since. Those past their time go first, and copies left half made: the
+  # launcher's own, by their names alone.)
+  for name in "$VERSIONS"/*; do
+    name="${name##*/}"
+    [[ $name =~ ^(new\.)?[0-9a-f]{40}(\.[0-9]+)?$ ]] && [ -d "$VERSIONS/$name" ] && [ ! -L "$VERSIONS/$name" ] || continue
+    [ "$name" = "$1" ] || [ -n "$(find "$VERSIONS/$name" -maxdepth 0 -mmin +"$VERSIONS_KEPT_MINUTES")" ] || continue
+    rm -rf "${VERSIONS:?}/${name:?}"
+  done
+  name="new.$1.$$"
+  if cp -R -p "$HIVE/protocol" "$VERSIONS/$name" && touch "$VERSIONS/$name" && [ "$(version_of "$VERSIONS/$name")" = "$1" ] && [ ! -e "$VERSIONS/$1" ]; then
+    mv "$VERSIONS/$name" "$VERSIONS/$1"
+  fi
+  # (What another session made meanwhile serves as well. Should the rename have moved this one into it, that version no
+  # longer reads as its commit alone: the next session to begin makes it again.)
+  [ ! -e "$VERSIONS/$name" ] || rm -rf "${VERSIONS:?}/${name:?}"
+  [ -f "$VERSIONS/$1/tools/hive/local.sh" ] && [ -f "$VERSIONS/$1/tools/hive/hive.py" ]
+} 2>/dev/null
+session_version() {  # <the words after the command>: runs this step from its session's version, in this shell's place
+  local project="" word before="" first="" named commit=""
+  case "$COMMAND" in check|go) first=1 ;; esac
+  for word in "$@"; do
+    [ "$word" != -- ] || break
+    [ "$before" != --project ] || project="$word"
+    [ "$word" != --wait ] || first=""
+    before="$word"
+  done
+  [[ $project =~ ^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$ ]] || return 0  # (none, or no project's name: refused further on)
+  named="$VERSIONS/$(lower "${project%%/*}__${project#*/}").txt"
+  if [ ! -L "$VERSIONS" ] && [ ! -L "$named" ]; then
+    if [ -z "$first" ] && [ -f "$named" ] && [ -n "$(find "$named" -mmin -"$VERSION_MINUTES" 2>/dev/null)" ]; then
+      IFS= read -r -n 41 commit < "$named" 2>/dev/null
+      [[ $commit =~ ^[0-9a-f]{40}$ ]] && [ -f "$VERSIONS/$commit/tools/hive/local.sh" ] && [ -f "$VERSIONS/$commit/tools/hive/hive.py" ] || commit=""
+    fi
+    if [ -z "$commit" ] && commit=$(version_of "$HIVE/protocol"); then
+      { version_kept "$commit" && printf '%s\n' "$commit" > "$named"; } 2>/dev/null || commit=""
+    fi
+  fi
+  if [ -z "$commit" ]; then say "LOCAL version not kept: this step runs from ~/.hive/protocol as it stands"; return 0; fi
+  say "LOCAL version $commit"
+  exec "$BASH" "$VERSIONS/$commit/tools/hive/local.sh" "$COMMAND" "$@"
+}
+[ ! "${BASH_SOURCE[0]}" -ef "$HIVE/protocol/tools/hive/local.sh" ] || session_version "$@"
+LAUNCHER_DIGEST=""  # (this launcher's own bytes, read first: a newer one put in its place while it runs is not taken for it)
+[ "$COMMAND" != sandbox ] || LAUNCHER_DIGEST=$(sha256 "${BASH_SOURCE[0]}")
 
 SUB=""
 case "$COMMAND" in
@@ -697,7 +770,7 @@ go_ready() {  # 0 if a go of this very protocol has run setup in this clone, for
   # no NOTE, in the last twelve hours: the mark run_go leaves then (GO_SET_UP), newer than the protocol's tool. (A clone
   # made again since has no « upstream » of setup's.)
   [ -f "$GO_SET_UP" ] && [ "$(cat "$GO_SET_UP" 2>/dev/null)" = "SET-UP $GO_LOGIN ${FORK:--} $GO_CLONE" ] \
-    && [ "$GO_SET_UP" -nt "$HIVE/protocol/tools/hive/hive.py" ] && [ -z "$(find "$GO_SET_UP" -mmin +720 2>/dev/null)" ] \
+    && [ "$GO_SET_UP" -nt "$PROTOCOL/tools/hive/hive.py" ] && [ -z "$(find "$GO_SET_UP" -mmin +720 2>/dev/null)" ] \
     && [ -f "$GO_CLONE/.git/index" ] && grep -q '^\[remote "upstream"\]' "$GO_CLONE/.git/config" 2>/dev/null
 }
 go_again() {  # <short|whole>: --wait's look, a go of its own in this shell's place, for the login go_check read: it never
@@ -1234,7 +1307,6 @@ if [ "$COMMAND" = sandbox ] && [ ${#SANDBOXED[@]} -eq 0 ] && [ -z "$CHECK_GIVEN"
 if [ -n "$TASK" ] && ! [[ $TASK =~ $TASK_RE ]]; then die "--task: the task's id, as the hive's lines give it"; fi
 if [ -n "$NEEDS_ACCEPTED" ] && ! [[ $NEEDS_ACCEPTED =~ ^[0-9a-f]{64}$ ]]; then die "--needs-accepted: the digest of the project's needs the user accepted, as local.sh needs printed it"; fi
 
-PROTOCOL="$HIVE/protocol"
 CLONE="$HIVE/work/$LOGIN/$FORK"
 STATE="$HIVE/state/$OWNER/$NAME"
 lowered NEEDS "$OWNER/$NAME"; NEEDS="$HIVE/needs/$NEEDS"
