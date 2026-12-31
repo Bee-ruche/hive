@@ -87,7 +87,9 @@ said=$(cd "$home/desk" && HOME="$home" PATH="$home/bin:$PATH" \
   timeout 600 bash "$home/.hive/protocol/tools/hive/local.sh" status --project "$PROJECT" --login "$LOGIN" 2>&1)
 code=$?
 printf '%s\n' "$said"
-if [ "$code" -eq 0 ] && printf '%s\n' "$said" | head -n 1 | grep -Eq "^STATUS $PROJECT as of |^STATUS-NONE: "; then
+# (the version of the hive the check began with is named first, and it is this one)
+if [ "$code" -eq 0 ] && [ "$(printf '%s\n' "$said" | head -n 1)" = "LOCAL version $head" ] \
+    && printf '%s\n' "$said" | sed -n 2p | grep -Eq "^STATUS $PROJECT as of |^STATUS-NONE: "; then
   echo "smoke: PASSED"
 else
   echo "smoke: FAILED (status, exit $code)"
