@@ -55,7 +55,8 @@ each file once, computes the digest of those very bytes (each framed by its name
 file is not an absent one), and reads nothing else of them; it copies what it read to
 `~/.hive/controller/<owner>__<name>.seen/`, which is what the session reads. The session never writes either file.
 
-**Installing, in one command.** Under cron (Linux, WSL, macOS; the `os-scheduler` mode), the person installs the
+**Installing, in one command.** Under cron (Linux, WSL, macOS; the `os-scheduler` mode), and in Git Bash on Windows once a
+config and the scheduled task are there ("On Windows", below), the person installs the
 controller with one command, in their own terminal, and one typed yes:
 
 ```bash
@@ -81,11 +82,17 @@ do (status 1 when one is not done). Run again, it writes the same entry: never a
 is kept as `<owner>__<name>.crontab.previous`, never written over by a later one: where it cannot be kept, no entry is
 written. A `crontab -l` that fails other than for having no crontab yet is no empty
 crontab: install then writes nothing. It refuses before the yes, saying what to do instead, where it cannot write the
-entry: another mode, another system (Windows' Task Scheduler: `set` or `digest` prints its command), a pace cron cannot
+entry: another mode, another system (Windows with no config yet), a pace cron cannot
 keep evenly, a folder a cron line reads otherwise, no `crontab` command (`sudo apt install cron`). Refused so, it has
 written no config either, and `set` and `digest` read one that is there already: off cron (another mode, another
 system) no command writes a first config yet. It says whether cron runs, and in WSL what keeps it awake. The barrier
 is `set`'s: the person's yes at their terminal, and the digest the entry carries, which a tick holds the files to.
+
+**On Windows** (Git Bash), the same command serves a controller whose config is there: on its one yes it writes the config,
+puts the new digest in the project's scheduled task (found by its action, `controller-run.sh <owner/name> --digest …`; its
+program, folder, trigger and pace left as they are, and the task read back), then runs the self-test. With no such task it
+says `NOT DONE` and prints the command the task must run; with several, or where PowerShell does not answer, it writes
+nothing. It asks neither cron nor the AI's sign-in: the task runs as the person, signed in.
 
 The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
@@ -603,6 +610,13 @@ machine that writes both the check and its record.
     `/keep/word`. `verdict` reads it: `same` is 0, `differs` 1, anything else (no word, a container that failed to
     start or was killed) 2. A FAIL is the comparer's own word, never a container's exit code.
 
+  Few container calls a unit: the check takes every unit the waiting acceptances change, one after another, in one
+  `tick_timeout` (3600 seconds at most), and each call costs a container's start and copies, seconds of it on Docker
+  Desktop. A unit built several ways and drawn several times is one call of each kind, the builds and the draws side by
+  side inside it (31 December 2026: a stall had left 18 units waiting, at 5 minutes and nine calls a unit). And few
+  small files read from `/work` and `/base`, folders of the machine's: on Docker Desktop each file costs a trip to it (one
+  build of that unit: 11 seconds from `/work`, 4 from a copy in `/tmp`). What both trees hold alike (`SAME_PATHS`) can go
+  in as one archive.
   Each container call returns 0, 1, or 2 for anything else. Seeds come from `seed`. A unit for which no container ran,
   or one whose call failed while `check_unit` still says it holds, is `CANNOT`.
 

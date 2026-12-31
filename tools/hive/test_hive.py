@@ -43362,6 +43362,18 @@ print("{}")
         self.assertIn("copied again from tools/hive/private-check.sh", said)
         self.assertNotIn("\n", said.rstrip("\n"))
 
+    def test_a_check_past_its_time_says_what_gives_it_longer(self):
+        """(31 December 2026: a stall had left 18 units to one check of 90 minutes, and a tick of 25: killed each hour, for
+        ever, with « the private check of that commit » for all word.)"""
+        commit = "c" * 40
+        self.check.write_text("#!/bin/sh\nsleep 60\n")
+        self.conf(tick_timeout="10")
+        code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
+        self.assertEqual(code, 10, (out, err))
+        said = next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
+        self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=out-of-time: the private check did not end in this tick's 10 seconds"), said)
+        self.assertIn(f"controller.sh set {self.P} tick_timeout=<seconds, 3600 at most>", said)
+
     def real_due(self, *lines):
         """due's own lines and exit code (hive.DueOut, given the told keys of the tick's arguments): [level, item, fields, hint, key]."""
         return {"FAKE_REAL_DUE": str(REGISTRY / "tools/hive"), "FAKE_REAL_LINES": json.dumps(list(lines))}
@@ -49936,6 +49948,77 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertIn(code, (0, 1), (out, err))
         self.assertEqual(kept.read_text(), mine, "kept whole")
         self.assertEqual(kept.stat().st_mode & 0o077, 0, "the person's alone")
+
+    POWERSHELL = """#!/usr/bin/env python3
+# Windows' Task Scheduler as windows_task asks it: the tasks of $FAKE/tasks.json, by the action that runs the project's entry
+import json, os, re, sys
+path = os.path.join(os.environ["FAKE"], "tasks.json")
+tasks = json.load(open(path))
+if os.environ.get("FAKE_POWERSHELL_FAILS"):
+    sys.exit("Access is denied.")
+entry = re.compile(r"controller-run\\\\.sh " + re.escape(os.environ["HIVE_PROJECT"]) + " --digest [0-9a-f]{64}(?![0-9a-f])", re.I)
+found = [name for name in tasks if entry.search(tasks[name])]
+if len(found) != 1:
+    print(f"tasks={len(found)}\\\\r")
+    sys.exit()
+if os.environ["HIVE_DO"] == "write":
+    tasks[found[0]] = re.sub("--digest [0-9a-f]{64}", "--digest " + os.environ["HIVE_DIGEST"], tasks[found[0]])
+    json.dump(tasks, open(path, "w"))
+print(f"task={found[0]} digest={re.search('--digest ([0-9a-f]{64})', tasks[found[0]]).group(1)}\\\\r")
+"""
+
+    def test_install_on_windows_puts_the_digest_in_the_scheduled_task_and_proves_the_check(self):
+        """(31 December 2026: the tick, due and show all said « run controller.sh install … --self-test », and install refused
+        Git Bash: two controllers of a Windows machine published nothing for days.) Where a config is there already, the one
+        yes writes it, puts the new digest in the project's scheduled task, nothing else of it changed, and runs the self-test;
+        where no task is found, or several, it says what to do. A first config is still written under cron alone."""
+        for name, text in (("uname", f'#!/bin/sh\n[ "$*" != -s ] || {{ echo MINGW64_NT-10.0-26100; exit 0; }}\nexec {shlex.quote(shutil.which("uname"))} "$@"\n'),
+                           ("powershell.exe", self.POWERSHELL.replace("\\\\", "\\")), ("crontab", "#!/bin/sh\necho called >> \"$FAKE/crontab-called\"; exit 1\n")):
+            (self.bin / name).write_text(text)
+            os.chmod(self.bin / name, 0o755)
+        check = self.tmp / "toy.check"
+        check.write_text(self.SELF_TEST)
+        os.chmod(check, 0o755)
+        old, other = self.digest(), "1" * 64
+        run = '--headless "C:\\Users\\Someone\\Git\\bin\\bash.exe" .hive/controller/hive/tools/hive/controller-run.sh {} --digest {} --path /c/docker'
+        tasks = {"HiveController-toy": run.format(self.P, old), "HiveController-toy2": run.format(self.P + "2", other), "Backup": "/c backup.cmd"}
+        (self.tmp / "tasks.json").write_text(json.dumps(tasks))
+        read = lambda: json.loads((self.tmp / "tasks.json").read_text())  # noqa: E731
+        argv = ("install", self.P, "--private-check", str(check), "--self-test", "c" * 40, "d" * 40)
+        conf = self.file("conf")
+        code, out, err = self.tool(*argv, answer="no\n")
+        self.assertEqual((code, self.file("conf"), read()), (2, conf, tasks), (out, err))
+        self.assertIn("3. your scheduled task HiveController-toy: the digest of the files above", out)
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 0, (out, err))
+        new = self.digest()
+        self.assertNotEqual(new, old)
+        self.assertEqual(read(), {**tasks, "HiveController-toy": run.format(self.P, new)}, "the digest alone, in that task alone")
+        self.assertIn("the entry:     DONE, the digest in your scheduled task HiveController-toy\n", out)
+        self.assertIn("the self-test: DONE: held", out)
+        self.assertEqual((self.tmp / "self-tests").read_text(), f"--self-test {'c' * 40} {'d' * 40}\n")
+        self.assertIn(f"private_check={check}\n", self.file("conf"))
+        self.assertFalse((self.tmp / "crontab-called").exists(), "no crontab on Windows")
+        # (no task of the project's: the config written, the self-test run, the command for the task said, status 1)
+        (self.tmp / "tasks.json").write_text(json.dumps({"Backup": "/c backup.cmd"}))
+        code, out, err = self.tool("install", self.P, "pace_minutes=30")
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("3. no scheduled task of Bee-ruche/toy was found", out)
+        self.assertIn(f"the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until your scheduled task (tasks=0) holds this digest", out)
+        self.assertIn(f"controller-run.sh {self.P} --digest {self.digest()}\n", out)
+        # (two tasks of it, or PowerShell failing: nothing written)
+        for more, said, table in (({}, "(tasks=2:", {"a": run.format(self.P, old), "b": run.format(self.P.lower(), old)}), ({"FAKE_POWERSHELL_FAILS": "1"}, "(tasks=unread:", tasks)):
+            (self.tmp / "tasks.json").write_text(json.dumps(table))
+            conf = self.file("conf")
+            code, out, err = self.tool("install", self.P, "pace_minutes=60", more=more)
+            self.assertEqual((code, self.file("conf"), read()), (2, conf, table), (out, err))
+            self.assertIn(said, err)
+        # (no config yet: as before, none is written)
+        (self.dir / "bee-ruche__toy.conf").unlink()
+        code, out, err = self.tool("install", self.P, "account=someone")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("and no config is there yet", err)
+        self.assertFalse((self.dir / "bee-ruche__toy.conf").exists())
 
     def test_install_asks_github_nothing_before_its_yes_and_asks_with_the_gh_it_writes(self):
         """The entry's minutes, half-way between the project's runs, are asked of GitHub after the yes, never before it, and

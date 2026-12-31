@@ -997,7 +997,7 @@ then paste the whole block; it stops at the first step that
 fails, and says which. Docker builds the image the first time (a few minutes, its output shown), and `docker run`
 never pulls one (`--pull=never`); `MSYS_NO_PATHCONV=1` keeps Git Bash from turning the container's paths into
 Windows ones, and changes nothing elsewhere. The doctor's progress page (`--page`) comes out with the rest, and is
-written to `~/.hive/progress/index.html`.
+written to `~/.hive/progress/<owner>__<name>/index.html`: one of each file per project, as one machine may lead several.
 
 ```bash
 PROJECT='<owner/project>'
@@ -1006,6 +1006,8 @@ PAGE_LANG='en'
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 [[ "$PROJECT" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "PROJECT is not owner/name: stop" >&2; exit 1; }
 [[ "$PAGE_LANG" =~ ^(en|fr)$ ]] || { echo "PAGE_LANG is en or fr: stop" >&2; exit 1; }
+NAME="${PROJECT/\//__}"
+STATUS=~/.hive/"architect-status-$NAME.txt" PAGE=~/.hive/progress/"$NAME"
 mkdir -p ~/.hive
 if [ -d ~/.hive/architect/.git ]; then
   git -C ~/.hive/architect fetch --quiet origin main && git -C ~/.hive/architect reset --quiet --hard FETCH_HEAD \
@@ -1020,7 +1022,7 @@ docker image inspect "$IMAGE" > /dev/null 2>&1 \
   || { echo "the image could not be built (its output is above): stop" >&2; exit 1; }
 MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
   --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
-  -e PAGE_LANG="$PAGE_LANG" -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -s > ~/.hive/architect-status.txt 2>&1 <<'EOF'
+  -e PAGE_LANG="$PAGE_LANG" -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -s > "$STATUS" 2>&1 <<'EOF'
 hive() { python3 -I /tmp/hive/tools/hive/hive.py "$@"; }
 git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 2
 git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 2
@@ -1042,11 +1044,11 @@ echo "== the pin: ${pin:-none found}"; [ -z "$pin" ] || git -C /tmp/hive log --f
 echo "== generated_at"; python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("generated_at"))' /tmp/state/feed.json 2>/dev/null || echo none
 echo "== tip.json (its first 20000 bytes)"; if [ -f /tmp/state/tip.json ]; then head -c 20000 /tmp/state/tip.json; echo; else echo "none (a reference project alone has one)"; fi
 EOF
-echo "written: ~/.hive/architect-status.txt (the container ended with $?)"
-page=$(sed -n '/^== page$/,/^== page end$/p' ~/.hive/architect-status.txt | sed '1d;$d')
-if [ -n "$page" ]; then mkdir -p ~/.hive/progress && printf '%s\n' "$page" > ~/.hive/progress/index.html \
-  && echo "the progress page: ~/.hive/progress/index.html (open it in your browser)"
-else echo "no progress page this time (the doctor did not write one): ~/.hive/progress is left as it was"; fi
+echo "written: $STATUS (the container ended with $?)"
+page=$(sed -n '/^== page$/,/^== page end$/p' "$STATUS" | sed '1d;$d')
+if [ -n "$page" ]; then mkdir -p "$PAGE" && printf '%s\n' "$page" > "$PAGE/index.html" \
+  && echo "the progress page: $PAGE/index.html (open it in your browser)"
+else echo "no progress page this time (the doctor did not write one): $PAGE is left as it was"; fi
 )
 ```
 
@@ -1084,7 +1086,7 @@ echo "(the container ended with $?)"
 )
 ```
 
-Read `~/.hive/architect-status.txt` (`less ~/.hive/architect-status.txt`), or give it to your AI with section 10 of
+Read `~/.hive/architect-status-<owner>__<name>.txt` (with `less`), or give it to your AI with section 10 of
 its guide. A line « the container ended with » other than 0, or a file that begins with an error rather than a
 line `==`, says what failed: Docker, the network, or a project GitHub does not serve. Your project's repository is
 public, so the container needs no account and holds no credential (on your machine, git takes the hive with your own
