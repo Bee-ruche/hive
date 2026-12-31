@@ -85,7 +85,7 @@ sign-in would wait at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` go
    « Bypassed rule violations », stop, push nothing more, and tell your owner. You approve no review of your own.
 6. **No publication without its private check** (section 5), and none of a commit after one that failed it.
 7. **No merge while a run of the hive plans, records, judges or writes**: it throws the run's answers away. The
-   scripts look; for a merge by `gh` or `routine-merge.sh`, you look first (section 4).
+   scripts look; for a merge by `gh`, you look first (section 4).
 8. **One at a time**: one session on a project, one tick, one cut's pull request. Stop no container you did not start,
    and keep to the CPUs, memory and number of containers your owner gave: `due-tick.sh` and `cutter.sh` take
    `--cpus 1 --memory 1500m` (no less memory; 2 and 2g unless given).
@@ -160,7 +160,7 @@ check knows how). Do the next work meanwhile; never end your turn to ask whether
 | --- | --- | --- |
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit>`, with `--own` where the work is your owner's own bee's. | |
 | `publish` | `no-pr`: the same line opens it. `ready`: the same with `--merge`. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
-| `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: once due shows no `WAIT window`, `routine-merge.sh <PROJECT> sync <n> <head>`. | |
+| `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
 | `backlog` | Write the next lines from the charter and the tip's figures (section 6). Nothing more worth writing: propose `cutter.plan_complete` true, in `hive/project.json`, and tell. | `architect "Write the next lines of the backlog from"` |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner decides whether to cut it again or close it. A record to beat may stay open. | |

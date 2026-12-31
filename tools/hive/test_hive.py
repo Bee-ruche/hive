@@ -54963,6 +54963,18 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         answer({"content": base64.b64encode(text.encode()).decode()}, jq)
     if path == repo + "/pulls?state=closed&base=main&per_page=100":
         answer(state.get("closed", []), jq)
+    if path.startswith(repo + "/actions/workflows/hive.yml/runs?branch=main&event="):
+        if state.get("runs") is None:  # (no such workflow yet)
+            missing()
+        if isinstance(state["runs"], str):
+            sys.stderr.write(state["runs"])
+            sys.exit(1)
+        event = path.split("&event=")[1].split("&")[0]
+        state["runs_reads"] = state.get("runs_reads", 0) + 1
+        seen = [] if state["runs_reads"] <= state.get("runs_after", 0) else [r for r in state["runs"] if r["event"] == event]
+        answer({"workflow_runs": seen}, jq)
+    if path.startswith(repo + "/actions/runs/") and path.endswith("/jobs?per_page=100"):
+        answer({"jobs": state["jobs"]}, jq)
     if path == repo + "/collaborators?affiliation=all&per_page=100":
         answer(state.get("collaborators", [{"login": state["login"], "permissions": {"push": True, "maintain": True, "admin": True}}]), jq)
     if path == repo + "/keys?per_page=100":
@@ -55075,6 +55087,39 @@ sys.exit(4)
         code, said = self.run_it(self.P, "sync", "7", self.A)
         self.assertEqual((code, said.split(":")[0]), (0, f"DONE sync pr=7 commit={self.A}"), "merged already: passed over")
         self.assertEqual(self.merges(), ["7", "8", "9"])
+
+    def test_a_sync_and_the_backlog_wait_while_a_run_of_the_hive_works(self):
+        """A merge into the published branch, or the hive's, while a run plans, records, judges or writes throws its answers
+        away: the two merges a project at work gets wait for it, as publish.sh and cutter.sh do. A mend of a launch, whose
+        project is paused, does not ask; nor does anything wait where the workflow is not there yet, for a run that waits
+        its turn, one whose job apply is over, a ghost, or a fork's."""
+        now, own = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), {"full_name": self.P}
+        run = {"id": 5, "event": "push", "status": "in_progress", "created_at": now, "run_started_at": now, "head_repository": own, "repository": own}
+        going, over = [{"name": "hive / apply", "status": "queued"}], [{"name": "hive / apply", "status": "completed"}]
+        for case, runs, jobs, waits in (
+                ("a run judges", [run], going, True), ("its jobs not made yet", [run], [], True), ("a scheduled one", [{**run, "event": "schedule"}], going, True),
+                ("a status this script does not know", [{**run, "status": "odd"}], over, True), ("no run", [], [], False),
+                ("its writing is over", [run], over, False), ("it waits its turn", [{**run, "status": "queued"}], going, False),
+                ("a ghost", [{**run, "created_at": "2026-01-01T00:00:00Z", "run_started_at": "2026-01-01T00:00:00Z"}], going, False),
+                ("a fork's", [{**run, "head_repository": {"full_name": "mallory/toyBee"}}], going, False)):
+            for kind, number, head in (("sync", "7", self.A), ("backlog", "8", self.B)):
+                with self.subTest(case=case, kind=kind):
+                    self.setUp()
+                    self.github({**self.github(), "runs": runs, "jobs": jobs})
+                    code, said = self.run_it(self.P, kind, number, head)
+                    self.assertEqual((code, said.split(":")[0]), (11, f"WAIT {kind} pr={number} commit={head} state=window") if waits
+                                     else (0, f"MERGED {kind} pr={number} commit={head}"), said)
+                    self.assertEqual(self.merges(), [] if waits else [number])
+        self.setUp()
+        self.github({**self.github(), "runs": [run], "jobs": going, "runs_after": 3})
+        self.assertIn("state=window", self.run_it(self.P, "backlog", "8", self.B)[1], "a run that begins while the rest is read")
+        self.assertEqual(self.merges(), [])
+        self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0, "a launch's mend: the project is paused")
+        for said_, code_, word in (("gh: Bad Gateway (HTTP 502)\n", 11, "WAIT backlog pr=8 asked=runs"), ("gh: Forbidden (HTTP 403)\n", 2, "CANNOT backlog pr=8 asked=runs")):
+            self.setUp()
+            self.github({**self.github(), "runs": said_})
+            code, said = self.run_it(self.P, "backlog", "8", self.B)
+            self.assertEqual((code, said.split(":")[0], self.merges()), (code_, word, []), said)
 
     def test_every_kind_refuses_what_it_does_not_say(self):
         for case, number, kind, fields, why in (

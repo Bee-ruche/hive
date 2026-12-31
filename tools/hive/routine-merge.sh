@@ -37,7 +37,8 @@
 #
 # One line on its standard output, « <WORD> <kind> name=value…: what next », and its exit code:
 #   0 MERGED (or DONE: merged already; « MERGED … read=failed » where gh merged it and reading it back failed); 2 REFUSED (the person merges it, with merge.sh) or CANNOT (gh, GitHub);
-#   11 WAIT (GitHub has not computed its mergeability yet, or a check runs: run it again in a few minutes).
+#   11 WAIT (GitHub has not computed its mergeability yet, a check runs, or, for a sync or the backlog, a run of the hive plans,
+#   records, judges or writes, whose answers a merge would throw away: run it again in a few minutes).
 # tools/hive/test_hive.py (TestTheRoutineMerge) runs it with a stand-in for gh.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_PAGER GH_PATH GH_FORCE_TTY PAGER GIT_PAGER
@@ -321,6 +322,36 @@ GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started
 STATUS_RED_JQ='[.statuses[] | select(.state == "failure" or .state == "error")] | length | tostring'
 STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length | tostring"
 
+# window: goes on when no run of the hive's (hive.yml on the published branch) plans, records, judges or writes, read as
+# tools/hive/publish.sh reads it (a run not over after sixteen hours is a ghost; one waiting for its turn has read nothing;
+# one whose job apply is over writes nothing more); otherwise the line WAIT. A project with no such workflow yet (GitHub's 404,
+# a launch not over) has no run.
+window() {
+  local event_ part_ runs_="" id_ status_ jobs_
+  for event_ in schedule workflow_dispatch push; do
+    if ! part_="$(api "repos/$project/actions/workflows/hive.yml/runs?branch=$published&event=$event_&per_page=20" --jq \
+      ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$lower\") | ascii_downcase)) | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\"")"; then
+      case "$(cat "$scratch/said" 2>/dev/null)" in
+        *"HTTP 404"*) return 0 ;;
+        *"HTTP 4"[0-9][0-9]*) line CANNOT "pr=$number asked=runs" "GitHub refused the question: $(said_gh)" 2 ;;
+        *) line WAIT "pr=$number asked=runs" "GitHub did not answer now: run it again in a few minutes" 11 ;;
+      esac
+    fi
+    runs_+="$part_"$'\n'
+  done
+  while read -r id_ status_; do
+    [ -n "${id_:-}" ] || continue
+    case "$status_" in queued|waiting|requested|pending) continue ;; esac
+    jobs_=""
+    if [[ "$id_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$status_" = in_progress ]; then
+      asked jobs_ jobs "repos/$project/actions/runs/$id_/jobs?per_page=100" \
+        '[.jobs[] | select(.name == "apply" or (.name | endswith(" / apply"))) | .status] | first // "none"'
+    fi
+    [ "$jobs_" = completed ] \
+      || line WAIT "pr=$number commit=$head state=window" "a run of the hive goes, and a merge now would throw its answers away: run it again in a few minutes" 11
+  done <<<"$runs_"
+}
+
 # mergeable: GitHub's word on it, with the rules of its base (clean: the checks it requires passed); read at each reading
 mergeable() {
   case "$p_mergeable:$p_merge" in
@@ -344,6 +375,7 @@ mergeable() {
   esac
 }
 mergeable
+[ "$kind" = repair ] || window
 
 # Read again just before the merge: the same head, base, branch and account; then GitHub's own check of the head.
 was="$p_head $p_base $p_ref $p_from $p_by" was_base="$p_base"
@@ -355,6 +387,8 @@ if [ "$kind" = repair ]; then  # (the launch still not over, read once more: lau
   asked settings settings "repos/$project/contents/hive/project.json?ref=$published" "$SETTINGS_JQ"
   read -r _ paused <<<"$settings"
   [ "${paused:-}" = true ] || refused "pr=$number" "hive/project.json on $published no longer says \"paused\": true: the launch is over"
+else
+  window  # (and read again last: a run may have begun since)
 fi
 # (plainly, a merge commit, its title and message this script's own, of values it checked: no pull request's text reaches
 # history; never --admin, never --auto)
