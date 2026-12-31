@@ -7240,8 +7240,11 @@ class TestDealing(Base):
         path = self.w.config_file
         for members in (None, {"only": [101, 102]}, {"only": []}, {"only": ["101"]}):
             self.w.set_config({"backoff_hours": 0, **({"members": members} if members else {})})
-            with self.subTest(members=members), self.assertRaises(hive.HiveError):
+            with self.subTest(members=members), self.assertRaises(hive.HiveError) as refused:
                 hive.load_config(path)
+            if members != {"only": ["101"]}:  # (that one is refused for the account it names, before its wait)
+                self.assertTrue(str(refused.exception).endswith("backoff_hours: a whole number of hours, from 1 to 168 (0 only while members.only names "
+                                                                "one account alone; hive/project.json is the project's, its architect's to set)"), refused.exception)
         self.w.set_config({"backoff_hours": 0, "members": {"only": [101], "deals_per_day": 3}})
         self.assertEqual(hive.load_config(path)["backoff_hours"], 0)
         self.alice.ready()
@@ -35535,6 +35538,23 @@ class TestTheDoctorAndTheNeeds(Base):
         self.tip_change(lambda seed: (seed / self.SANDBOX).write_text('#!/bin/sh\nneeds="$HOME/.hive/needs/bee-ruche/toy"\n'))
         self.assertNotIn("NOTE", [word for word, _ in self.said(self.doctor()[1], "needs")])
         self.assertIn("defaults", " ".join(line for line in lines if line.startswith("DECIDE")))
+
+    def test_a_sandbox_image_that_installs_packages_nobody_names_is_noted(self):
+        """A bee whose machine had no wabt found it out with a task in hand, and gave it back (31 December 2026): ten
+        projects whose sandbox's image installs its packages named none of them."""
+        noted = ("NOTE", f"the sandbox's image installs packages ({hive.DOCKERFILE}) and the settings name no program: a worker without Docker (a cloud "
+                         "session) learns that its machine lacks one only once it holds a task. Name those the tasks' checks run (docs/hosting.md, "
+                         "\"What a project holds\")")
+        self.healthy()
+        for recipe, says in (("FROM ubuntu\nRUN apt-get update && apt-get install -y wabt\n", True), ("FROM alpine\nRUN apk add --no-cache gcc\n", True),
+                             ("FROM ubuntu\nCOPY install /\n# apt lists\nRUN make install\n", False)):
+            with self.subTest(recipe=recipe):
+                self.tip_change(lambda seed: (seed / hive.DOCKERFILE).write_text(recipe))
+                code, lines = self.doctor()
+                self.assertEqual((code, noted in self.said(lines, "needs")), (0, says), lines)
+        self.tip_change(lambda seed: (seed / hive.DOCKERFILE).write_text("FROM ubuntu\nRUN apt-get install -y wabt\n"))
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "needs": [NEED_PROGRAM]})
+        self.assertNotIn(noted, self.said(self.doctor()[1], "needs"), "a program is named: which ones is the architect's to say")
 
     def test_with_network_each_file_is_fetched_as_a_worker_fetches_it(self):
         self.healthy()

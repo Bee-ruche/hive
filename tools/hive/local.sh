@@ -1369,7 +1369,7 @@ needs_own() {  # the needs' folder and the two above it: the user's own, written
   done
 }
 
-[ -d "$PROTOCOL/.git" ] && [ -f "$PROTOCOL/tools/hive/hive.py" ] || die "the hive's protocol is not at $PROTOCOL: take it as the guide's « The run » says"
+[ -d "$PROTOCOL/.git" ] && [ -f "$PROTOCOL/tools/hive/hive.py" ] || die "the hive's protocol is not at $PROTOCOL: another session may be taking it again right now, so run this same step once more; if it is still not there, take it as docs/local.md, section 1, says (« The copy »)"
 PROTOCOL_TOOLS=$(below_hive "$PROTOCOL/tools/hive" "the protocol's tools") || exit 2
 # The hive this protocol is: its own address, beside its tools (tools/hive/address), the one its proof check is fetched from.
 HIVE_REPOSITORY=$(hive_address "$PROTOCOL_TOOLS/address") \

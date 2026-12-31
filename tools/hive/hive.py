@@ -1277,7 +1277,9 @@ def config_of(raw, path, repository=None):
                 raise HiveError(f"{path}: deal_hours: {config[key]} is too short now, since a worker starts on a deal only with "
                                 f"{WORK_MARGIN_HOURS} hour(s) left: the project's architect sets « deal_hours » to {least} at least "
                                 f"(a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}) in {PROJECT_FILE} and publishes it")
-            raise HiveError(f"{path}: {key}: a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}")
+            raise HiveError(f"{path}: {key}: a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}"
+                            + (f" (0 only while members.only names one account alone; {PROJECT_FILE} is the project's, its architect's to set)"
+                               if key == "backoff_hours" and config[key] == 0 else ""))
     # What the project takes from one candidate and what a run spends (limits): whole numbers, from 1 to the most the
     # hive takes for each (LIMITS_MOST: what its machine and its workflow carry), and the files a candidate may leave
     # changed no heavier together than CHANGED_BYTES_MOST. The hive's own constants bound what a run does besides.
@@ -15574,11 +15576,17 @@ def doctor_tool_files(out, seen):
                                        "already have run it on the worker's machine; take it out of the project")
 
 
+# A system's package manager asked to install, in a Dockerfile's text (bytes): the flags stand before or after the word.
+INSTALLS = re.compile(rb"\b(?:apt-get|apt|apk|dnf|yum)\b[^\n&|;]*\s(?:install|add)\s")
+
+
 def doctor_needs(out, seen):
     """What the project's settings say a worker's machine needs (« needs »: needs_of, whose shapes and bounds the
     settings' own check holds): how many of each kind. A NOTE when they name files or documents and the sandbox's
     launcher at the tip does not name the needs' folder (.hive/needs: docs/hosting.md, "What a project holds"): a
-    test of its bytes, said as one. For a relay judge whose data is fetched from an address, a NOTE when no file of
+    test of its bytes, said as one. A NOTE when they name no program and the sandbox's image installs packages (a test
+    of its Dockerfile's bytes): the ten first projects named none, and a bee whose machine had no wabt found it out
+    with a task in hand, and gave it back (31 December 2026). For a relay judge whose data is fetched from an address, a NOTE when no file of
     the needs carries those bytes (the manifest's SHA-256 and size, of the data or of what is fetched): workers then
     cannot measure on the judge's data. And a CANNOT for the versions of the programs against the judge's image,
     which only a build would show."""
@@ -15588,6 +15596,15 @@ def doctor_needs(out, seen):
     needs = seen.config["needs"]
     counts = NeedsHeld(seen.config).met if needs else ""
     out.say("OK", "needs", counts or "none: a worker's machine is not checked before an ask")
+    if seen.tip is not None and not any(entry["kind"] == "program" for entry in needs):
+        try:
+            recipe = blob_at(seen.repo, seen.tip, DOCKERFILE)
+        except HiveError:  # (none, not a plain file, or too large: nothing to read here)
+            recipe = None
+        if recipe is not None and INSTALLS.search(recipe):
+            out.say("NOTE", "needs", f"the sandbox's image installs packages ({DOCKERFILE}) and the settings name no program: a worker "
+                                     "without Docker (a cloud session) learns that its machine lacks one only once it holds a task. Name "
+                                     "those the tasks' checks run (docs/hosting.md, \"What a project holds\")")
     files = [entry for entry in needs if entry["kind"] in ("file", "document")]
     if files and seen.tip is not None:
         try:

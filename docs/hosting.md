@@ -1291,6 +1291,9 @@ Its parts:
 - `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs while
   nobody pushes; a push starts the next one sooner (step 2, below). 0, the input's default, asks for nothing, and so
   does a value outside those bounds (with a warning in the run's log).
+- **After the first commit that sets it on a project whose runs had stopped or came by GitHub's schedule alone, start one
+  run by hand** (`gh workflow run hive.yml --repo <owner/name>`, or the workflow's page): the chain begins with a run, and the
+  schedule's next one may be hours away (31 December 2026: two projects, none in the four hours before).
 
 **When GitHub loses the machine that waits.** The wait is long, and GitHub may lose the hosted runner meanwhile
 (« The hosted runner lost communication with the server », or « GitHub Actions has encountered an internal error »):
