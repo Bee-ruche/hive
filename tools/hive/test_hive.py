@@ -13936,10 +13936,10 @@ class TestTheJudgeCheckExample(unittest.TestCase):
 
     def test_every_check_fails_the_job(self):
         self.assertEqual(self.job["defaults"], {"run": {"shell": "bash"}})
-        self.assertEqual(len(self.runs), 7)
+        self.assertEqual(len(self.runs), 8)
         for step in self.job["steps"]:
             with self.subTest(step=step.get("name", step.get("uses"))):
-                self.assertFalse(set(step) - {"name", "run", "uses", "with"}, "no shell of its own, no continue-on-error, no condition")
+                self.assertFalse(set(step) - {"name", "run", "uses", "with"} - TestTheJudgeCheckExample.asked(self, step), "no shell of its own, no continue-on-error, no condition")
                 self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
         for ignored in ("set +", "|| true", "|| :", "continue-on-error", "<(", "shell:"):
             self.assertFalse([line for line in self.code if ignored in line and line.strip() != "shell: bash"], ignored)
@@ -13969,6 +13969,82 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         self.assertIn("> arguments.txt <<'EOF'\n", self.runs[2])
         self.assertIn('print(f"--repetitions={judge.get(\'repetitions\', 10)}")\nfor key, value in hive.judge_options({"judge": judge}, tasks).items():\n'
                       '    print(f"--option={key}={value}")\n', self.runs[2])
+
+    def asked(self, step):
+        """The keys a step of an example's judge check may have beside the others': the step that asks whether a judge reads
+        the change has an id, and each step that builds or runs a judge has the one condition on its answer, and no other."""
+        judges = any(word in step.get("run", "") for word in ("tools/judge/", "docker run"))
+        if step.get("id") == "touched":
+            self.assertIn("hive.py judge-unread ", step["run"])
+            return {"id"}
+        self.assertEqual(step.get("if"), "steps.touched.outputs.judge != 'no'" if judges else None, step.get("name"))
+        return {"if"} if judges else set()
+
+    def test_a_change_no_judge_reads_waits_for_no_judge_and_every_other_is_judged(self):
+        """lieroBee, squeezeBee and tcpdumpRustBee, 31 December 2026: a pull request that adds one line to hive/tasks.jsonl
+        waited four to five minutes for the judge, and the next bee with it. The examples' step, run as it is on GitHub's
+        merge of a pull request, two commits deep as they check it out: the hive's own files alone, plain, their tasks
+        giving the judge the options they gave, need no judge; anything else is judged, and so is what cannot be read."""
+        steps = []
+        for example in ("project", "reference-project", "tests-project"):
+            (job,) = read_workflow((self.ROOT / "examples" / example / ".github/workflows/judge-check.yml").read_text(encoding="utf-8"))["jobs"].values()
+            names = [step.get("id") or step.get("if") for step in job["steps"]]
+            self.assertLess(names.index("touched"), min(i for i, name in enumerate(names) if name not in (None, "touched")), "asked before any step that waits for it")
+            self.assertIn(job["steps"][0]["with"]["fetch-depth"], (0, 2), "the base's commit beside the merge")
+            steps.append(next(step["run"] for step in job["steps"] if step.get("id") == "touched"))
+        self.assertEqual(len(set(steps)), 1)
+        self.assertTrue(steps[0].startswith("set -euo pipefail\n"))
+        tasks = [{"id": "toy-0001", "title": "One", "files": ["a.c"], "options": {"level": 1}}, {"id": "toy-0002", "title": "Two", "files": ["b.c"]}]
+        lines = lambda *rows: "".join(json.dumps(row) + "\n" for row in rows)  # noqa: E731
+        base = {"hive/project.json": json.dumps({"judge": {"kind": "common", "options": {"size": 3}}}), "hive/tasks.jsonl": lines(*tasks), "hive/charter.md": "a\n",
+                "README.md": "a\n", "a.c": "a\n", "bee/plugin.py": "a\n"}
+        third = {"id": "toy-0003", "title": "Three", "files": ["a.c"], "options": {"level": 2}}
+        for name, change, event, more, answer in (
+                ("a new task", {"hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "", "no"),
+                ("the plan, the charter, the orders", {"hive/backlog.jsonl": lines(third), "hive/charter.md": "b\n", "hive/controller.json": "{}"}, "pull_request", "", "no"),
+                ("a push", {"hive/tasks.jsonl": lines(*tasks, third)}, "push", "", "yes"),
+                ("the first open task closed: the judge's options are another's", {"hive/tasks.jsonl": lines({**tasks[0], "closed": True}, tasks[1], third)}, "pull_request", "", "yes"),
+                ("tasks that do not read", {"hive/tasks.jsonl": "{\n"}, "pull_request", "", "yes"),
+                ("tasks that are no text", {"hive/tasks.jsonl": b"\xff\n"}, "pull_request", "", "yes"),
+                ("the settings", {"hive/project.json": "{}", "hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "", "yes"),
+                ("the tasks taken away", {"hive/tasks.jsonl": None}, "pull_request", "", "yes"),
+                ("the charter a link", {"hive/charter.md": Path("project.json")}, "pull_request", "", "yes"),
+                ("the project's code beside a task", {"hive/tasks.jsonl": lines(*tasks, third), "a.c": "b\n"}, "pull_request", "", "yes"),
+                ("the judge's file", {"bee/plugin.py": "b\n"}, "pull_request", "", "yes"),
+                ("a file of hive/ no one named", {"hive/other.md": "b\n"}, "pull_request", "", "yes"),
+                ("the README", {"README.md": "b\n"}, "pull_request", "", "yes"),
+                ("the README, by the architect's word", {"README.md": "b\n"}, "pull_request", " --also README.md", "no"),
+                ("a judge's file by a word that is refused", {"bee/plugin.py": "b\n"}, "pull_request", " --also bee/plugin.py", None),
+                ("a path that climbs", {"README.md": "b\n"}, "pull_request", " --also src/../bee/plugin.py", None)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                work = Path(folder)
+                def commit(files, said):
+                    for path, text in files.items():
+                        file = work / "origin" / path
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.unlink(missing_ok=True)
+                        if isinstance(text, Path):
+                            file.symlink_to(text)
+                        elif text is not None:
+                            file.write_bytes(text if isinstance(text, bytes) else text.encode())
+                    for command in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", said)):
+                        sh("git", *command, cwd=work / "origin")
+                sh("git", "init", "--quiet", "-b", "main", str(work / "origin"), cwd=work)
+                commit({**base, "older.txt": "a\n"}, "older")
+                sh("git", "checkout", "--quiet", "-b", "change", cwd=work / "origin")
+                commit(change, "the change")
+                sh("git", "checkout", "--quiet", "main", cwd=work / "origin")
+                commit({"a.c": "main moved\n"} if "a.c" not in change else {"older.txt": "main moved\n"}, "main moved since: no change of the pull request's")
+                sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--quiet", "--no-ff", "-m", "merge", "change", cwd=work / "origin")
+                os.symlink(self.ROOT, work / "protocol")
+                for depth, expected in ((2, answer), (1, answer and "yes")):
+                    shutil.rmtree(work / "project", ignore_errors=True)
+                    sh("git", "clone", "--quiet", "--depth", str(depth), f"file://{work / 'origin'}", str(work / "project"), cwd=work)
+                    (work / "output").write_text("")
+                    ran = subprocess.run(["bash", "-c", steps[0].rstrip("\n").replace(' >> "$', f'{more} >> "$')], cwd=work, capture_output=True, text=True, timeout=120,
+                                         env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(work / "output")})
+                    self.assertEqual((ran.returncode, (work / "output").read_text()), (0, f"judge={expected}\n") if expected else (2, ""), ran.stderr)
+                    self.assertRegex(ran.stderr, r"\A(nothing to judge|judged): .+\n\Z" if expected else r"--also: a plain file of the project")
 
     def test_it_gives_the_judge_the_time_the_run_gives_it(self):
         """The run gives the common judge judge.timeout_seconds less REFERENCE_MARGIN (common_judge: --budget); the check
@@ -14125,7 +14201,7 @@ class TestTheReferenceJudgeCheckExample(unittest.TestCase):
         self.assertEqual(self.job["defaults"], {"run": {"shell": "bash"}})
         for step in self.job["steps"]:
             with self.subTest(step=step.get("name", step.get("uses"))):
-                self.assertFalse(set(step) - {"name", "run", "uses", "with"}, "no shell of its own, no continue-on-error, no condition")
+                self.assertFalse(set(step) - {"name", "run", "uses", "with"} - TestTheJudgeCheckExample.asked(self, step), "no shell of its own, no continue-on-error, no condition")
                 self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
         for ignored in ("set +", "|| true", "|| :", "continue-on-error", "<(", "shell:"):
             self.assertFalse([line for line in self.code if ignored in line and line.strip() != "shell: bash"], ignored)
@@ -14158,7 +14234,7 @@ class TestTheReferenceJudgeCheckExample(unittest.TestCase):
         self.assertIn("budget = max(1, int(judge.get(\"timeout_seconds\", 3600)) - hive.REFERENCE_MARGIN)", self.runs[2])
         self.assertEqual(hive.DEFAULTS.get("judge", {}).get("timeout_seconds", 3600), 3600)
         self.assertIn('with open(sys.argv[2] + "/bee/reference/project.json", encoding="utf-8") as f:', self.runs[2])
-        self.assertIn("--image-only", self.runs[4])
+        self.assertIn("--image-only", self.runs[5])
 
     def test_it_reads_only_holds_no_secret_and_names_each_action_by_a_commit(self):
         self.assertEqual(self.flow["permissions"], {"contents": "read"})
@@ -14393,7 +14469,7 @@ class TestTheTestsJudgeCheckExample(unittest.TestCase):
         self.assertEqual(self.flow["permissions"], {"contents": "read"})
         for step in self.job["steps"]:
             with self.subTest(step=step.get("name", step.get("uses"))):
-                self.assertFalse(set(step) - {"name", "run", "uses", "with"})
+                self.assertFalse(set(step) - {"name", "run", "uses", "with"} - TestTheJudgeCheckExample.asked(self, step))
                 self.assertTrue("run" not in step or step["run"].startswith("set -euo pipefail\n"), step)
                 if "uses" in step:
                     self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
@@ -27902,6 +27978,7 @@ class TestTheDoctor(Base):
                                (added("      - continue-on-error: true\n        run: python3 -B tip/check.py\n"), "a failure let pass: continue-on-error (line"),
                                (added("      - continue-on-error: false\n        run: python3 -B tip/check.py\n"), None),
                                (step("The judge is the one the project's run names"), "no step compares the commit it checks out with the caller's (hive.yml)"),
+                               (step("Whether the change touches anything the judge reads"), "no step asks whether a judge reads the change (hive.py judge-unread)"),
                                (step("A known failure is refused"), "no step names a known failure, which the judge must refuse")):
             with self.subTest(content=content[-200:]):
                 self.published_file(self.JUDGE_CHECK, content)
@@ -27939,7 +28016,7 @@ class TestTheDoctor(Base):
         at = loose.split("\n").index("          mkdir tip plain")
         strict = (f"set -euo pipefail is not the first line of the step at line(s) {at}, as the reference begins every step that runs more than "
                   "one command: a failure there may not fail the job")
-        self.assertEqual(sorted(hive.JUDGE_CHECK_RULES), ["compared", "known", "known_held", "let_pass", "steps", "strict"])
+        self.assertEqual(sorted(hive.JUDGE_CHECK_RULES), ["compared", "known", "known_held", "let_pass", "steps", "strict", "touched"])
         for rule, text in hive.JUDGE_CHECK_RULES.items():
             self.assertEqual(hive.pinned_text(self.registry, self.hive_commit, "tools/hive/hive.py").count(text) >= 2, True, rule)  # (beside JUDGE_CHECK_RULES itself)
         self.published_file(self.JUDGE_CHECK, loose)

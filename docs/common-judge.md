@@ -712,6 +712,20 @@ the project pins, to load them as a run loads them (`settings_on`), and says wha
 met, on 31 December 2026: a second account invited (`members.only`) beside `backoff_hours` 0, which the hive allows for
 one account alone.
 
+**A change no judge reads waits for no judge.** A new task, the plan, the charter and the controller's orders
+(`hive/tasks.jsonl`, `hive/backlog.jsonl`, `hive/charter.md`, `hive/controller.json`) change nothing a judge takes a
+figure, a case or a unit from. The step « Whether the change touches anything the judge reads » asks the hive's own
+tool at the pin (`hive.py judge-unread`), and each step that builds or runs a judge is left out when it answers `no`:
+the job still runs, holds the pin and the settings, and passes in seconds, so that a rule that requires it is met. It
+answers `no` for a pull request alone (every push is judged whole), when all it changes is those files, each still a
+plain file, and when the tasks give the common judge the options they gave (`judge_options`); for anything else, and
+whenever it cannot tell, it answers `yes`. The checkout holds the pull request's merge and its base's commit beside it
+(`fetch-depth: 2`, or 0). A project whose README or other document no judge reads names it: `--also README.md`, once for
+each file, never one of `bee/`, `.github/` or `hive/`. A step the project added keeps running, unless the architect
+writes the same condition on it. A project takes the step with a pin that knows the command (the doctor's NOTE says when
+its own is older), never before: the check of an older pin fails on it. The case met, on 31 December 2026: on four
+projects each new task waited three to five minutes for the whole judge, and the bees with it.
+
 **A project that runs without a judge check, or with a copy older than the reference, adopts it.** The doctor's NOTE
 `judge-check` says what the project's own lacks: no workflow that checks out `Bee-ruche/hive`, a step of more than one
 command that does not begin with `set -euo pipefail`, a failure let pass, no step that compares the commit it checks

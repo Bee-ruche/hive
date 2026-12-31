@@ -321,7 +321,8 @@ demandent rien »):
   `hive.yml`: 20 in the example), and otherwise at the minutes of its `cron:` line (17, 37 and 57 in the example), which
   GitHub often drops; a run that judges nothing ends within minutes, one that judges takes up to
   `judge.timeout_seconds` for each candidate.
-- **A pull request's checks**: the judge check, a few minutes, up to the judge's time; yours to wait for in your turn
+- **A pull request's checks**: the judge check, a few minutes, up to the judge's time (under a minute for one that
+  changes only tasks, the plan or the charter, once the project's check asks); yours to wait for in your turn
   ("Checks are waited for in the turn").
 - **The bee's first task** (section 7, step 5): its ask is dealt at the next run, its candidate judged at the run
   after its push; half an hour to an hour and a half in all, and each of the bee's two waits 90 minutes at most in its

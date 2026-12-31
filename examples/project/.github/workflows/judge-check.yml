@@ -124,12 +124,23 @@ jobs:
               sys.exit(f"::error::{error}: the hive's run would refuse it, and stop")
           print(f"the hive reads hive/project.json and {len(tasks)} task(s) of {config['repo']}")
           EOF
+      # A new task, the plan, the charter or the controller's orders change nothing a judge reads: the steps below that judge
+      # are left out for a pull request of those alone, and it waits for seconds, not minutes. Anything else, and every
+      # push, is judged whole (hive.py judge-unread says which, and why). Each step that judges asks `!= 'no'`, so that
+      # an answer that is missing judges.
+      - name: Whether the change touches anything the judge reads
+        id: touched
+        run: |
+          set -euo pipefail
+          python3 -I -B protocol/tools/hive/hive.py judge-unread --repo project --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - name: The judge's image (with network; the hive's own Dockerfile, nothing of the project)
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           mapfile -t arguments < arguments.txt
           python3 -B protocol/tools/judge/judge.py --tooling "$GITHUB_WORKSPACE/tip" --image-only "${arguments[@]}"
       - name: The tip judged against itself is correct, and each exact figure the same on both sides
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           mapfile -t arguments < arguments.txt
@@ -151,6 +162,7 @@ jobs:
           print("the tip against itself: correct")
           EOF
       - name: A known failure is refused (bee/judge/known-failure/, laid over the tip, is a candidate the judge must refuse)
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           mapfile -t arguments < arguments.txt

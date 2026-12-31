@@ -552,6 +552,8 @@ library's, and in `bee/judge/known-failure.reason` the words of the refusal (« 
 library's »). The toy holds one (`tools/judge/tests/tests_toy/bee/judge/`). One of its steps runs what a worker runs
 before it pushes (`check` in `hive/project.json`) on the tip in the workers' sandbox, then holds the case `bee/check.sh`
 writes from the input of the tip's first case to that case (`docs/common-judge.md`, "The project's judge check", says why).
+A pull request that changes only the tasks, the plan, the charter or the controller's orders skips the steps that judge
+(the same section there).
 
 ## Tests
 

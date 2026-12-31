@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: project
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -107,7 +108,17 @@ jobs:
               sys.exit(f"::error::{error}: the hive's run would refuse it, and stop")
           print(f"the hive reads hive/project.json and {len(tasks)} task(s) of {config['repo']}")
           EOF
+      # A new task, the plan, the charter or the controller's orders change nothing a judge reads: the steps below that judge
+      # are left out for a pull request of those alone, and it waits for seconds, not minutes. Anything else, and every
+      # push, is judged whole (hive.py judge-unread says which, and why). Each step that judges asks `!= 'no'`, so that
+      # an answer that is missing judges.
+      - name: Whether the change touches anything the judge reads
+        id: touched
+        run: |
+          set -euo pipefail
+          python3 -I -B protocol/tools/hive/hive.py judge-unread --repo project --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - name: The judge's image, and beside it the workers' sandbox's (with network; the hive's Dockerfile, the project's)
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           docker build -q -t worker-sandbox tip/bee/sandbox &
@@ -118,6 +129,7 @@ jobs:
       # not root, bee/, hive/ and .git read-only). What this check refuses, every worker is told to change, so it must pass
       # on the tip; and the case bee/check.sh writes from the input of the tip's first case is held to that case.
       - name: The workers' own check passes on the tip, and writes a case as the tip holds it
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           mkdir input
@@ -164,6 +176,7 @@ jobs:
             echo "the tip holds no case yet: the writing of one is not tried"
           fi
       - name: The machine works for the tip, as the run asks it (the project's code runs only in the judge's containers)
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           budget="$(sed -n 's/^budget //p' given.txt)"
@@ -175,6 +188,7 @@ jobs:
             exit 1
           fi
       - name: A known failure is refused (bee/judge/known-failure/, laid over the tip, is a candidate the judge must refuse)
+        if: steps.touched.outputs.judge != 'no'
         run: |
           set -euo pipefail
           budget="$(sed -n 's/^budget //p' given.txt)"
