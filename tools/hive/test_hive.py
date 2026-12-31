@@ -8894,12 +8894,15 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
     r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
     r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 look free in the feed(, and [0-9]+ probe\(s\) for members with an "
-    r"acceptance)?; [0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)"
+    r"acceptance)?; ([1-9][0-9]* more never dealt to this account again \(it gave them back, or they are probes it answered or let run out\); )?"
+    r"[0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)"
     r"(; and [1-9][0-9]* task\(s\) published since the hive's last run read the tasks( \(at [0-9a-f]{40}\))?, which its next run deals)?",
     r"FREE: (the feed lists no task left to do, and the project holds )?[1-9][0-9]* task\(s\) published since the hive's last run read the tasks"
     r"( \(at [0-9a-f]{40}\))?, which its next run deals: your ask waits for that run",
     # What next --within estimates beside ASK (estimate).
     r"ESTIMATE nothing: no task of tier [123] or below is left to do: the hive deals none until the project's cutter writes more",
+    r"ESTIMATE nothing: the [1-9][0-9]* task\(s\) of tier [123] or below left to do are never dealt to this account again \(it gave them back, or "
+    r"they are probes it answered or let run out\): the hive deals it none until the project's cutter writes more",
     r"ESTIMATE unknown: no task of tier [123] or below looks free now: a held one frees when its member's candidate is refused, or its member "
     r"gives it back, which nobody can foresee",
     rf"ESTIMATE nothing before {INSTANT}: no task of tier [123] or below looks free now: each is held by a member, or shares a file with one "
@@ -9022,7 +9025,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"\(hive\.py needs --project Bee-ruche/toy gives them, and this digest\): nothing was fetched",
     r"CANNOT-ASK: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): ask for no "
     r"task; tell the user each of those lines",
-    r"CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: ask for no task; tell the user, "
+    r"CANNOT-ASK: your last deal was given back because the machine that held it could not run the project's sandbox: ask for no task; tell the user, "
     r"who asks again \(hive\.py ready\) once a machine runs it",
     r"THEN: this machine lacks what the project needs, or the user has not accepted them \(the NEEDS lines above\): do not start\. If "
     r"this next was given the digest the user accepted \(--needs-accepted\) and no line says NEEDS-UNACCEPTED, or their own words list the "
@@ -25864,7 +25867,7 @@ class TestGivingADealBack(Volunteer):
                               "guardian": "gina", "waived": {}})
         self.assertEqual(hive.build_feed(config, tasks, ledger, self.w.tip())["cannot_run"], [hive.member_mark("alice")])
         with mock.patch.dict(os.environ, {"HIVE_NOW": "2026-11-12T14:00:01Z"}):  # (the release's wait is over)
-            self.assertEqual(self.next(), (0, "CANNOT-ASK: your last deal was given back because this machine cannot run the project's sandbox: "
+            self.assertEqual(self.next(), (0, "CANNOT-ASK: your last deal was given back because the machine that held it could not run the project's sandbox: "
                                               "ask for no task; tell the user, who asks again (hive.py ready) once a machine runs it\n"))
             self.alice.ready()  # the user asks again, from a machine that runs it
             self.assertFalse(self.next()[1].startswith("CANNOT-ASK"), "an ask of the user's is waited for as any")
@@ -38027,6 +38030,11 @@ class TestPracticesAtTheDeal(unittest.TestCase):
         self.assertEqual(room, {"tiers": [1, 0, 1], "probes": 1, "held": 2, "left": 7})
         self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed, and 1 probe(s) for members "
                                                "with an acceptance; 2 held by members; 7 left to do in all (a member is dealt its own tier and below)")
+        kept = hive.feed_room(feed, {"toy-0001", "toy-0003", "toy-0005", "toy-0006"})  # (toy-0003 is not free, toy-0006 is done: neither is counted)
+        self.assertEqual(kept, {"kept": 2, "tiers": [0, 0, 1], "probes": 0, "held": 2, "left": 7})
+        self.assertEqual(hive.room_line(kept), "0 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed; 2 more never dealt to this "
+                                               "account again (it gave them back, or they are probes it answered or let run out); 2 held by members; "
+                                               "7 left to do in all (a member is dealt its own tier and below)")
         done = {"tasks": [self.entry("toy-0001", "done"), self.entry("toy-0002", "closed")]}
         self.assertEqual(hive.room_line(hive.feed_room(done)), "the project has no task left to do: the hive deals nothing until its cutter writes more")
         self.assertIsNone(hive.feed_room({"tasks": "x"}))
@@ -38127,13 +38135,45 @@ class TestTheEstimate(unittest.TestCase):
     def feed(*entries, written="2026-11-12T11:55:00Z", deals=None):
         return {"generated_at": written, "tasks": list(entries), "deals": deals or {}}
 
-    def said(self, feed, tasks=None, cadence=CHAIN, tier=3, within=90, grace=1):
+    def said(self, feed, tasks=None, cadence=CHAIN, tier=3, within=90, grace=1, kept=()):
         """(form, sentence), the line held to the tool's own list; the tasks published are the feed's unless given."""
         if tasks is None:
             tasks = {e["id"]: {"id": e["id"], "tier": e["tier"], **({"kind": e["kind"]} if "kind" in e else {})} for e in feed["tasks"] if isinstance(e, dict)}
-        form, why = hive.estimate(feed, tasks, "0" * 40, cadence, tier, within, grace)
+        form, why = hive.estimate(feed, tasks, "0" * 40, cadence, tier, within, grace, kept)
         self.assertTrue(any(known.match(f"ESTIMATE {form}: {why}") for known in WORKER_LINES), f"ESTIMATE {form}: {why}")
         return form, why
+
+    def test_a_task_never_dealt_to_the_account_again_is_none_it_may_wait_for(self):
+        """miniz, 31 December 2026: one task free, which the account had given back; its next worker asked, and waited."""
+        feed = self.feed(self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", "done", files=["b.c"]))
+        self.assertTrue(self.said(feed)[0].startswith("likely within "))
+        self.assertEqual(self.said(feed, kept={"toy-0001"}), ("nothing", "the 1 task(s) of tier 3 or below left to do are never dealt to this account again (it "
+                                                              "gave them back, or they are probes it answered or let run out): the hive deals it none until "
+                                                              "the project's cutter writes more"))
+        published = {"toy-0001": {"id": "toy-0001", "tier": 1}, "toy-0003": {"id": "toy-0003", "tier": 1}}
+        self.assertTrue(self.said(feed, published, kept={"toy-0001"})[0].startswith("likely within "), "a task published since the feed is dealt")
+        both = self.feed(self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", "dealt", files=["b.c"]))
+        self.assertEqual(self.said(both, kept={"toy-0001"})[0], "unknown", "another's task may come free")
+        probe = self.feed(self.entry("toy-0001", files=["a.c"], kind="probe"))
+        self.assertEqual((self.said(probe)[0], self.said(probe, kept={"toy-0001"})[0]), ("unknown", "nothing"))
+
+    def test_the_tasks_never_dealt_again_are_read_from_the_accounts_own_lines(self):
+        ledger = [{"type": "deal", "member": "Alice", "member_id": 7, "task": "toy-0001"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0001", "released": "out_of_reach"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0002", "released": "assistant_refused"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0003", "released": "cannot_run"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0004"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0005"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0006", "released": "out_of_reach", "fault": "the hive's"},
+                  {"type": "expired", "member_id": 8, "task": "toy-0007", "released": "out_of_reach"},
+                  {"type": "expired", "member_id": 7, "task": ["toy-0008"], "released": "out_of_reach"},
+                  {"type": "expired", "member_id": 7, "task": "toy-0099", "released": "out_of_reach"}]
+        tasks = {f"toy-{n:04d}": {"id": f"toy-{n:04d}", **({"kind": "probe"} if n == 5 else {})} for n in range(1, 9)}
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(hive.never_again(folder, "alice", tasks), set(), "no ledger read: none")
+            (Path(folder) / "ledger.jsonl").write_text("".join(json.dumps(line) + "\n" for line in ledger) + "not json\n", encoding="utf-8")
+            self.assertEqual(hive.never_again(folder, "alice", tasks), {"toy-0001", "toy-0002", "toy-0005"})
+            self.assertEqual(hive.never_again(folder, "bob", tasks), set())
 
     def test_free_tasks_and_a_chain_of_runs_give_a_time_rounded_up_to_the_looks(self):
         """The next run is due by the feed's instant and next_minutes (the last one wrote the feed after it began): its
@@ -38379,6 +38419,22 @@ class TestTheEstimateLine(Volunteer):
 
     def within(self, *more):
         return self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "Alice", "--within", "90", *more)
+
+    def test_beside_ask_nothing_where_the_account_gave_back_every_task_left(self):
+        """miniz, 31 December 2026: the one task free had been given back by the account whose worker then waited."""
+        self.w.run()
+        state = Path(self.state_root)
+        left = [entry["id"] for entry in json.loads((state / "feed.json").read_text(encoding="utf-8"))["tasks"] if entry["status"] == "open"]
+        self.assertTrue(left)
+        lines = [line for task in left for line in ({"type": "deal", "member": "alice", "member_id": 7, "task": task},
+                                                    {"type": "expired", "member_id": 7, "task": task, "released": "out_of_reach"})]
+        with (state / "ledger.jsonl").open("a", encoding="utf-8") as ledger:
+            ledger.write("".join(json.dumps(line) + "\n" for line in lines))
+        code, said = self.within()
+        words = [line.split()[0] for line in self.spoken(said)]
+        self.assertEqual((code, words), (0, ["ASK:", "ESTIMATE", "NEXT-RUN", "FREE:", "PLACES", "DELAY", "ELSEWHERE:"]), said + self.err)
+        self.assertIn(f"ESTIMATE nothing: the {len(left)} task(s) of tier 3 or below left to do are never dealt to this account again", said)
+        self.assertIn(f"FREE: 0 task(s) of tier 1, 0 of tier 2 and 0 of tier 3 look free in the feed; {len(left)} more never dealt to this account again", said)
 
     def test_beside_ask_what_an_ask_made_now_may_bring(self):
         self.w.run()  # (the hive's first run: a feed written at NOW, and nothing in it for alice)

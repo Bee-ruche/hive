@@ -727,11 +727,12 @@ candidate() {  # <task> [<member>]: the marker of a candidate on the project's c
 # A case: the launcher run from the session's folder, under timeout, its output and what it left.
 
 OUT="" ERR="" CODE=0
-launch() {  # <words…>: runs the launcher; sets OUT, ERR, CODE
+SAID_TIME='^LOCAL time 20[0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z$'  # (an instant the launcher says, in UTC)
+launch() {  # <words…>: runs the launcher; sets OUT (without the instants it says, which no case can foresee: they are in $T/out; command sed: a case may export a sed of its own), ERR, CODE
   : > "$STUB_DIR/calls"
   (cd "${HERE:-$T/desk}" && PATH="${CASE_PATH:-$BASE_PATH}" timeout 120 bash "$LAUNCHER" "$@" < /dev/null > "$T/out" 2> "$T/err")
   CODE=$?
-  OUT=$(cat "$T/out")
+  OUT=$(command sed '/^LOCAL time /d' "$T/out")
   ERR=$(cat "$T/err")
 }
 fork_ref() { git -C "$FORK" rev-parse --verify --quiet "refs/heads/$1"; }
@@ -2140,6 +2141,7 @@ printf 'hive next --project Bee-ruche/toy --login alice' > "$T/desk/hive-do.txt"
 STUB_TOOL_OUT="$(said "WAIT until later")" launch do
 check "do: the step's words printed before it runs (LOCAL do …)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | head -n 1)" = "LOCAL do hive next --project Bee-ruche/toy --login alice" ]'
+check "do: then the instant, in UTC, for the times the assistant owes its owner" eval 'sed -n 2p "$T/out" | grep -q "$SAID_TIME"'
 for bad in 'hive next --project Bee-ruche/toy\' "$(printf 'hive next\t--project Bee-ruche/toy')" 'hive next --project Bee-ruche/*' \
     'hive next --project ~/toy'; do
   printf '%s' "$bad" > "$T/desk/hive-do.txt"
@@ -2397,6 +2399,7 @@ ASK=$(ask_commit)
 GOOD=$(hand_over ready hive/ready "$ASK")
 case_ready "ready: the ask pushed, ASKED then the held THEN line" "$GOOD" eval \
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "ASKED %s\nTHEN: stop here." "$ASK")" ] && [ "$(fork_ref hive/ready)" = "$ASK" ] && slot_empty'
+check "ready: the instant of the push, right after ASKED" eval 'grep -A 1 "^ASKED " "$T/out" | tail -n 1 | grep -q "$SAID_TIME"'
 check "ready: hand-over-check run on a copy, read-only, in a container that never sees the clone" eval \
   'grep -q "^type=bind,source=$HOME/.hive/push/.copy.[A-Za-z0-9]*,target=/hive/handover,readonly\$" "$STUB_DIR/mounts.check" && ! grep -q "/work\|$CLONE" "$STUB_DIR/mounts.check" \
    && grep -qx "python3 -I /hive/protocol/tools/hive/hive.py hand-over-check --project Bee-ruche/toy --login alice --hand-over /hive/handover" "$STUB_DIR/args.check"'

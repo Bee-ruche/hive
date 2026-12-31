@@ -312,9 +312,10 @@ hive ready --project <PROJECT> --login <LOGIN> --prefer <file>
 Ask for no task. The `NEEDS-…` lines before it say what is missing; tell the user each of them, word for word, in
 a `Note:` line of your final message. Nothing was asked, and nothing costs the account anything.
 After a deal given back as `cannot_run`, `CANNOT-ASK` says that instead, in its own sentence (« your last deal was
-given back because this machine cannot run the project's sandbox »), whatever `NEEDS-…` lines come before it: ask
-for no task, and tell the user that this machine cannot run the project's sandbox; they ask again (`hive.py ready`)
-once a machine runs it.
+given back because the machine that held it could not run the project's sandbox »), whatever `NEEDS-…` lines come
+before it: ask for no task, and tell the user so. The hive does not say which machine: it may have been another of
+theirs (a cloud session, say), and what this one has (its `NEEDS-…` lines) is worth telling them. They ask again
+(`hive.py ready`) once a machine runs it.
 Once the wait that release cost is over, `next` says so at every run while no ask of the account's waits, until a
 later deal of its own has ended. In "One task now" this is the one `CANNOT-ASK` that does not end the mode for good:
 in a session opened by a new task line (in the local way, after `go` without `--wait`), once `next` has printed it,
@@ -391,6 +392,7 @@ It is followed by `DEAL <instant>`, `UNTIL <instant>` and the task's data. The t
 dealt: nobody else can submit for it, so there is no hurry beyond that instant and nothing to gain by pushing
 early or unfinished. Its `files` are the only paths you may change; `goal` and `context` say what is asked;
 `refusals` says how many candidates the judge already refused (a high number means it is hard: go carefully).
+`hint` is the tier of model (1 to 3) those refusals point to: a word for people, which changes nothing of the task.
 `family`, where the task was cut from another, gives that task (`parent`: its id, its status, its refusals) and how many
 of its other children are done, open, dealt or closed (`siblings`), with their refusals added up: a parent that was
 stuck, or siblings that were refused often, mean this ground is hard; siblings done mean the way through is known.
@@ -821,7 +823,7 @@ Everything in this guide holds, with these changes and no others:
   allow, in place of five. With `--wait`, it runs `check`, then waits by itself, five minutes at most, until the hive has
   run (the project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your
   candidate, is not answered yet: runs that answer others do not end it. `LOCAL waited` says which. Each of its looks is
-  `refresh` and `next` alone while the last `go` here ran `hive setup` to its end, with no `NOTE`, in the last twelve hours; else `go` whole.
+  `refresh` and `next` alone while the last `hive setup` here was `go`'s, ended well with no `NOTE`, and is under twelve hours old; else `go` whole.
 - **`do`: one command, always the same.** `bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line that
   `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
   digits, spaces and `. _ / : = -`, no quote). Every step can then be the same command, character for character,
