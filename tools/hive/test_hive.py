@@ -34713,8 +34713,8 @@ class TestTheDoctorAndTheMembers(Base):
         # beside the percentage (two projects that published for weeks read « 33 % of the way », 31 December 2026).
         out.lines = [("CANNOT" if name == "judge-check" else "OK", name, "fine") for name in self.PROGRESS_CHECKS]
         with mock.patch.object(hive, "blob_at", return_value=feed):
-            for lang, said in (("en", "; the hive works on it already, accepted contributions so far: 2 ("),
-                               ("fr", " ; la ruche y travaille déjà, contributions acceptées à ce jour : 2 (")):
+            for lang, said in (("en", "; the hive has worked on it already, accepted contributions so far: 2 ("),
+                               ("fr", " ; la ruche y a déjà travaillé, contributions acceptées à ce jour : 2 (")):
                 for events, there in ((Ledger.events * 2 + [{"type": "verdict", "result": "refused", "member_id": 101}, {"type": "deal"}], True), ([], False)):
                     with self.subTest(lang=lang, events=len(events)), mock.patch.object(Ledger, "events", events):
                         self.assertEqual(said in hive.progress_summary(out, seen, lang), there)

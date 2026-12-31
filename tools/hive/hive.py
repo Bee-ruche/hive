@@ -13972,8 +13972,8 @@ PROGRESS_SAY = {
                   "acts. The steps: docs/architect.md, \"Your path, in five steps\".",
         "summary": "Step {step}/5, {title}: {pct} % of the way, each step a fifth ({done} of {total} points the doctor checks)",
         "summary_ready": "; {ready} more ready on your machine, not yet published",
-        "at_work": "The hive works on it already: accepted contributions so far, {accepted}. The percentage is the setting up alone.",
-        "summary_at_work": "; the hive works on it already, accepted contributions so far: {accepted} (the percentage is the setting up alone)",
+        "at_work": "The hive has worked on it already: accepted contributions so far, {accepted}. The percentage is the setting up alone.",
+        "summary_at_work": "; the hive has worked on it already, accepted contributions so far: {accepted} (the percentage is the setting up alone)",
     },
     "fr": {
         "kicker": "La Ruche · l'avancement de votre projet", "title": "{repository} dans la ruche", "title_none": "Votre projet dans la ruche",
@@ -14035,8 +14035,8 @@ PROGRESS_SAY = {
                   "cette page n'agit. Les étapes : docs/architect.md, « Your path, in five steps ».",
         "summary": "Étape {step}/5, {title} : {pct} % du chemin, chaque étape un cinquième ({done} sur {total} points vérifiés par le docteur)",
         "summary_ready": " ; {ready} de plus prêts sur votre machine, pas encore publiés",
-        "at_work": "La ruche y travaille déjà : contributions acceptées à ce jour, {accepted}. Le pourcentage ne dit que la mise en place.",
-        "summary_at_work": " ; la ruche y travaille déjà, contributions acceptées à ce jour : {accepted} (le pourcentage ne dit que la mise en place)",
+        "at_work": "La ruche y a déjà travaillé : contributions acceptées à ce jour, {accepted}. Le pourcentage ne dit que la mise en place.",
+        "summary_at_work": " ; la ruche y a déjà travaillé, contributions acceptées à ce jour : {accepted} (le pourcentage ne dit que la mise en place)",
     },
 }
 
