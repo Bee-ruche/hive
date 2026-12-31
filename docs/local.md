@@ -114,7 +114,7 @@ whose owner pasted the trusted line of join.md, read [trusted.md](trusted.md) fi
 ## 3. How a step runs: one command, always the same
 
 Every step of the hive is one command, **always the same text, `local.sh do`**, run from the session's own folder
-(time limit: ten minutes or more; in the background, it runs on: wait):
+(time limit: ten minutes or more; moved to the background, it runs on):
 
 - in bash: `bash ~/.hive/protocol/tools/hive/local.sh do`
 - from PowerShell, in one line (on Windows it is the bash of Git for Windows, never a bare `bash`, which may be WSL's):
@@ -178,8 +178,8 @@ If their fork has another name than the project's repository, add `--fork <name>
 
 ## 4. Start, and wait
 
-**First, the check:** `local.sh check --project <PROJECT>`, alone (about two minutes the first time: Docker
-builds the hive's image): tell your owner in one line that this first step went well. **Then start:** `local.sh go --project <PROJECT>` (a vendor's smallest model, or a local one, adds `--tier 1`).
+**First, the check:** `local.sh check --project <PROJECT>`, alone (about two minutes the first time, while Docker
+builds the hive's image: an estimate): tell your owner in one line that it went well. **Then start:** `local.sh go --project <PROJECT>` (a vendor's smallest model, or a local one, adds `--tier 1`).
 It runs `check` again, `clone` the first time, `refresh`, `hive setup` and `hive next`, pushes nothing, and stops at
 the first that does not end well.
 
@@ -215,7 +215,7 @@ the first that does not end well.
 **Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, `NEXT-RUN`), what shows the
 end (`TASK`; `VERDICT`), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
-again with `local.sh go --project <PROJECT> --wait` (time limit: ten minutes): it runs `go` until the hive has
+again with `local.sh go --project <PROJECT> --wait` (time limit: ten minutes): it looks until the hive has
 answered you, five minutes at most (`LOCAL waited` says which). At most 90 minutes for each wait; tell your owner at
 its end. Asked where it stands: section 8's `status`.
 

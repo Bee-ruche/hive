@@ -815,12 +815,13 @@ Everything in this guide holds, with these changes and no others:
   well, with that command's code. Read each command's lines as this guide and `docs/enter.md` say, in that order: a
   stop in any of them stops you as it would alone (setup's `NOTE` stops `go` itself, before `next`). It pushes
   nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine"),
-  and `--tier 1` as you give it to `ready`, for a small or local model. The launcher gives `next` the 90 minutes of
+  and `--tier 1` as you give it to `ready`, for a vendor's smallest model or a local one. The launcher gives `next` the 90 minutes of
   "One task now" itself (`--within 90`): beside `ASK`, its `ESTIMATE` line (point 1 there).
   Use it after `check`, and at each look while you wait ("One task now", point 2): one command for your owner to
-  allow, in place of five. With `--wait`, it first waits by itself, five minutes at most, until the hive has run (the
-  project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your candidate,
-  is not answered yet: runs that answer others do not end it. `LOCAL waited` says which.
+  allow, in place of five. With `--wait`, it runs `check`, then waits by itself, five minutes at most, until the hive has
+  run (the project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your
+  candidate, is not answered yet: runs that answer others do not end it. `LOCAL waited` says which. Each of its looks is
+  `refresh` and `next` alone, in a clone `go` has set up before.
 - **`do`: one command, always the same.** `bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line that
   `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
   digits, spaces and `. _ / : = -`, no quote). Every step can then be the same command, character for character,

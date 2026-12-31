@@ -712,7 +712,7 @@ the project pins, to load them as a run loads them (`settings_on`), and says wha
 met, on 31 December 2026: a second account invited (`members.only`) beside `backoff_hours` 0, which the hive allows for
 one account alone.
 
-**A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE
+**A project that runs without a judge check, or with a copy older than the reference, adopts it.** The doctor's NOTE
 `judge-check` says what the project's own lacks: no workflow that checks out `Bee-ruche/hive`, a step of more than one
 command that does not begin with `set -euo pipefail`, a failure let pass, no step that compares the commit it checks
 out with the caller's, no known failure. Copy the reference, keep the project's own checks as steps written its way,

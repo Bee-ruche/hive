@@ -611,19 +611,32 @@ go_wait() {  # <seconds>: those at most, less once the project's state is no lon
   go_left
   trap - EXIT
 }
-go_until() {  # go --wait: waits, then looks (go_once), and again while the look says that the hive has not answered this
-  # bee's ask or its candidate yet, until GO_WAIT_SECONDS have passed; what the last look alone printed is printed. So a
-  # wait lasts those seconds and one look at most, as it always did. A look cut short before it said anything (the time
-  # limit of the assistant's tool) has taken the state all the same: the mark it leaves has the next one look at once.
-  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" mark="$HIVE/looking/$OWNER/$NAME"
+go_until() {  # go --wait: check, then waits, then looks (go_see), and again while the look says that the hive has not
+  # answered this bee's ask or its candidate yet, until GO_WAIT_SECONDS have passed; what check and the last look alone
+  # printed is printed. So a wait lasts those seconds and one look at most, as it always did. A look cut short before it
+  # said anything (the time limit of the assistant's tool) has taken the state all the same: the mark it leaves has the
+  # next one look at once.
+  # Check runs once, before the wait, where its time costs nothing, and each look is refresh and next alone, as a session
+  # that runs the tool itself looks (docs/cloud.md): the answer is read in half the time (on 31 December 2026, on a
+  # Windows PC that five bees shared, a look of the four commands took 170 seconds, those two 75, and bees heard of their
+  # verdict three to five minutes after it). A clone that is not there, or that no setup has shown the project yet: the
+  # look is go whole.
+  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" ready="" mark="$HIVE/looking/$OWNER/$NAME"
   [ ! -f "$mark" ] || cut=1
+  go_check
+  code=$?
+  if [ "$code" -ne 0 ]; then [ -z "$GO_SAID" ] || printf '%s\n' "$GO_SAID"; exit "$code"; fi
+  if [ -f "$GO_CLONE/.git/index" ] && grep -q '^\[remote "upstream"\]' "$GO_CLONE/.git/config" 2>/dev/null; then ready=$GO_SAID; fi
   while :; do
     over=""
+    left=$((GO_WAIT_SECONDS - (SECONDS - began)))
+    [ "$left" -le "$GO_WAIT_SECONDS" ] || left=$GO_WAIT_SECONDS  # (the clock set back while check ran)
+    [ "$left" -ge 1 ] || left=1                                  # (a check longer than the wait: one question, then the look)
     if [ -n "$cut" ]; then cut="" GO_ENDED="the look before this one was cut short"
     else go_wait "$left"; [ "$GO_ENDED" = "$GO_MOVED" ] || over=1; fi
     waited=$((SECONDS - began))
     { mkdir -p "${mark%/*}" && : > "$mark"; } 2>/dev/null
-    said=$(go_once)
+    if [ -n "$ready" ]; then said=$(go_see); else said=$(go_once); fi
     code=$?
     left=$((GO_WAIT_SECONDS - (SECONDS - began)))
     # (A wait that ended otherwise than by a move took its whole time. More left than the whole wait: this machine's clock
@@ -634,6 +647,7 @@ go_until() {  # go --wait: waits, then looks (go_once), and again while the look
   done
   [ "$looked" -eq 0 ] || GO_ENDED="$GO_ENDED ($looked move(s) before brought this bee no answer)"
   say "LOCAL waited $waited seconds: $GO_ENDED"
+  [ -z "$ready" ] || printf '%s\n' "$ready"
   [ -z "$said" ] || printf '%s\n' "$said"
   rm -f "$mark"
   exit "$code"
@@ -650,22 +664,37 @@ go_unanswered() {  # whether what next printed, on the standard input, is one of
 # refresh, setup and next, each run as this launcher runs it alone, its lines passed through, the login check's own
 # LOCAL login line gives. It stops at the first that does not end well, with that command's code. It pushes nothing:
 # ready, start, submit, release and duty stay commands of their own. --needs-accepted and --tier, given, go to next alone.
-go_once() {  # check, clone if there is none, refresh, setup, next, in this shell's place: it never returns
-  local self who said code clone login
-  self=("$BASH" "${BASH_SOURCE[0]}")
-  who=(--project "$PROJECT")
+go_check() {  # check, run as it is alone: its code; what it printed in GO_SAID, and the clone's place and the login it names
+  # in GO_CLONE and GO_LOGIN
+  local who=(--project "$PROJECT") code
+  GO_CLONE="" GO_LOGIN=""
   [ -z "$LOGIN" ] || who+=(--login "$LOGIN")
   [ -z "$FORK" ] || who+=(--fork "$FORK")
-  said=$("${self[@]}" check "${who[@]}")
+  GO_SAID=$("$BASH" "${BASH_SOURCE[0]}" check "${who[@]}")
   code=$?
-  [ -z "$said" ] || printf '%s\n' "$said"
-  [ "$code" -eq 0 ] || exit "$code"
-  clone=$(printf '%s\n' "$said" | sed -n 's/^LOCAL clone //p' | tail -n 1)
-  login=$(printf '%s\n' "$said" | sed -n 's/^LOCAL login //p' | tail -n 1)
-  { [ -n "$clone" ] && [[ $login =~ $LOGIN_RE ]]; } || die "check did not say whose the clone is and where: run local.sh check alone"
-  who=(--project "$PROJECT" --login "$login")
+  [ "$code" -eq 0 ] || return "$code"
+  GO_CLONE=$(printf '%s\n' "$GO_SAID" | sed -n 's/^LOCAL clone //p' | tail -n 1)
+  GO_LOGIN=$(printf '%s\n' "$GO_SAID" | sed -n 's/^LOCAL login //p' | tail -n 1)
+  { [ -n "$GO_CLONE" ] && [[ $GO_LOGIN =~ $LOGIN_RE ]]; } || die "check did not say whose the clone is and where: run local.sh check alone"
+}
+go_see() {  # refresh, then next, in this shell's place, for the login go_check read: it never returns
+  local self=("$BASH" "${BASH_SOURCE[0]}") who=(--project "$PROJECT" --login "$GO_LOGIN")
   [ -z "$FORK" ] || who+=(--fork "$FORK")
-  if [ ! -f "$clone/.git/index" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
+  "${self[@]}" refresh --project "$PROJECT" || exit $?
+  [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
+  [ -z "$TIER" ] || who+=(--tier "$TIER")
+  exec "${self[@]}" hive next "${who[@]}"
+}
+go_once() {  # check, clone if there is none, refresh, setup, next, in this shell's place: it never returns
+  local self who said code
+  self=("$BASH" "${BASH_SOURCE[0]}")
+  go_check
+  code=$?
+  [ -z "$GO_SAID" ] || printf '%s\n' "$GO_SAID"
+  [ "$code" -eq 0 ] || exit "$code"
+  who=(--project "$PROJECT" --login "$GO_LOGIN")
+  [ -z "$FORK" ] || who+=(--fork "$FORK")
+  if [ ! -f "$GO_CLONE/.git/index" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
   "${self[@]}" refresh --project "$PROJECT" || exit $?
   # setup's NOTE (the fork holds an agent's settings at its root) is a stop the guide gives: next does not follow it.
   said=$("${self[@]}" hive setup "${who[@]}")
