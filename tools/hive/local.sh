@@ -586,7 +586,8 @@ go_look() {  # <seconds> <the ceiling git is given for GO_DIR>: the branch's com
   kill -TERM -- "-$GO_LOOK" 2>/dev/null
   GO_LOOK=""
 }
-GO_MOVED="the project's state moved"
+GO_MOVED="the project's state moved" GO_CUT="the look before this one was cut short"
+GO_SET_UP="$HIVE/set-up/$OWNER/$NAME"  # that go's setup ended well in the clone (go_once), for the short looks of --wait (go_ready)
 go_wait() {  # <seconds>: those at most, less once the project's state is no longer the one this machine holds. Compared with
   # that one, and not with the state as the wait begins: a run that ended since the last refresh would be missed. GO_ENDED
   # says how it ended. A look that fails, or an answer that is no commit, changes nothing: the wait goes on to its end.
@@ -619,24 +620,25 @@ go_until() {  # go --wait: check, then waits, then looks (go_see), and again whi
   # Check runs once, before the wait, where its time costs nothing, and each look is refresh and next alone, as a session
   # that runs the tool itself looks (docs/cloud.md): the answer is read in half the time (on 31 December 2026, on a
   # Windows PC that five bees shared, a look of the four commands took 170 seconds, those two 75, and bees heard of their
-  # verdict three to five minutes after it). A clone that is not there, or that no setup has shown the project yet: the
-  # look is go whole.
-  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" ready="" mark="$HIVE/looking/$OWNER/$NAME"
+  # verdict three to five minutes after it). Where go's own setup has not ended well in this clone (go_ready), the look is
+  # go whole: what stops go there stops the look too.
+  local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" short="" checked mark="$HIVE/looking/$OWNER/$NAME"
   [ ! -f "$mark" ] || cut=1
   go_check
   code=$?
   if [ "$code" -ne 0 ]; then [ -z "$GO_SAID" ] || printf '%s\n' "$GO_SAID"; exit "$code"; fi
-  if [ -f "$GO_CLONE/.git/index" ] && grep -q '^\[remote "upstream"\]' "$GO_CLONE/.git/config" 2>/dev/null; then ready=$GO_SAID; fi
+  checked=$GO_SAID
   while :; do
-    over=""
+    over="" short=""
     left=$((GO_WAIT_SECONDS - (SECONDS - began)))
     [ "$left" -le "$GO_WAIT_SECONDS" ] || left=$GO_WAIT_SECONDS  # (the clock set back while check ran)
     [ "$left" -ge 1 ] || left=1                                  # (a check longer than the wait: one question, then the look)
-    if [ -n "$cut" ]; then cut="" GO_ENDED="the look before this one was cut short"
+    if [ -n "$cut" ]; then cut="" GO_ENDED=$GO_CUT
     else go_wait "$left"; [ "$GO_ENDED" = "$GO_MOVED" ] || over=1; fi
     waited=$((SECONDS - began))
+    [ "$GO_ENDED" != "$GO_CUT" ] || waited=0  # (check alone ran: nothing was waited for)
     { mkdir -p "${mark%/*}" && : > "$mark"; } 2>/dev/null
-    if [ -n "$ready" ]; then said=$(go_see); else said=$(go_once); fi
+    if go_ready; then short=1 said=$(go_see); else said=$(go_once); fi
     code=$?
     left=$((GO_WAIT_SECONDS - (SECONDS - began)))
     # (A wait that ended otherwise than by a move took its whole time. More left than the whole wait: this machine's clock
@@ -647,7 +649,7 @@ go_until() {  # go --wait: check, then waits, then looks (go_see), and again whi
   done
   [ "$looked" -eq 0 ] || GO_ENDED="$GO_ENDED ($looked move(s) before brought this bee no answer)"
   say "LOCAL waited $waited seconds: $GO_ENDED"
-  [ -z "$ready" ] || printf '%s\n' "$ready"
+  [ -z "$short" ] || printf '%s\n' "$checked"  # (go whole prints check's own)
   [ -z "$said" ] || printf '%s\n' "$said"
   rm -f "$mark"
   exit "$code"
@@ -675,7 +677,14 @@ go_check() {  # check, run as it is alone: its code; what it printed in GO_SAID,
   [ "$code" -eq 0 ] || return "$code"
   GO_CLONE=$(printf '%s\n' "$GO_SAID" | sed -n 's/^LOCAL clone //p' | tail -n 1)
   GO_LOGIN=$(printf '%s\n' "$GO_SAID" | sed -n 's/^LOCAL login //p' | tail -n 1)
-  { [ -n "$GO_CLONE" ] && [[ $GO_LOGIN =~ $LOGIN_RE ]]; } || die "check did not say whose the clone is and where: run local.sh check alone"
+  { [ -n "$GO_CLONE" ] && [[ $GO_LOGIN =~ $LOGIN_RE ]]; } || { printf '%s\n' "$GO_SAID"; die "check did not say whose the clone is and where: run local.sh check alone"; }
+}
+go_ready() {  # 0 if a go of this very protocol has run setup in this clone, for this login and this fork, to its end and with
+  # no NOTE, in the last twelve hours: the mark go_once leaves then (GO_SET_UP), newer than the protocol's tool. (A clone
+  # made again since has no « upstream » of setup's.)
+  [ -f "$GO_SET_UP" ] && [ "$(cat "$GO_SET_UP" 2>/dev/null)" = "SET-UP $GO_LOGIN ${FORK:--} $GO_CLONE" ] \
+    && [ "$GO_SET_UP" -nt "$HIVE/protocol/tools/hive/hive.py" ] && [ -z "$(find "$GO_SET_UP" -mmin +720 2>/dev/null)" ] \
+    && [ -f "$GO_CLONE/.git/index" ] && grep -q '^\[remote "upstream"\]' "$GO_CLONE/.git/config" 2>/dev/null
 }
 go_see() {  # refresh, then next, in this shell's place, for the login go_check read: it never returns
   local self=("$BASH" "${BASH_SOURCE[0]}") who=(--project "$PROJECT" --login "$GO_LOGIN")
@@ -688,6 +697,7 @@ go_see() {  # refresh, then next, in this shell's place, for the login go_check 
 go_once() {  # check, clone if there is none, refresh, setup, next, in this shell's place: it never returns
   local self who said code
   self=("$BASH" "${BASH_SOURCE[0]}")
+  rm -f "$GO_SET_UP"
   go_check
   code=$?
   [ -z "$GO_SAID" ] || printf '%s\n' "$GO_SAID"
@@ -705,6 +715,7 @@ go_once() {  # check, clone if there is none, refresh, setup, next, in this shel
     printf '%s\n' "hive: setup printed a NOTE line: go runs no next after it. Stop, and tell the user what it says" >&2
     exit 3
   fi
+  { mkdir -p "${GO_SET_UP%/*}" && printf '%s\n' "SET-UP $GO_LOGIN ${FORK:--} $GO_CLONE" > "$GO_SET_UP"; } 2>/dev/null
   [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
   [ -z "$TIER" ] || who+=(--tier "$TIER")
   exec "${self[@]}" hive next "${who[@]}"

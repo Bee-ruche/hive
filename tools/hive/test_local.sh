@@ -2172,7 +2172,36 @@ STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" la
 steps_run() { grep "^run \|^create \|^sleep 300$" "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*\|^sleep 300$" | sed "s/hive.role=//" | grep -v "egress\|dns\|probe\|links" | tr "\n" " "; }
 check "go --wait, a clone no setup has shown the project yet: check, five minutes, then go as alone" eval \
   '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool tool " ] && grep -qx next "$STUB_DIR/argv.tool"'
+SET_UP="$HOME/.hive/set-up/Bee-ruche/toy"
+check "go: setup ended well, said so in a mark, for this login and this clone" eval '[ "$(cat "$SET_UP")" = "SET-UP alice - $CLONE" ]'
+# (The stub tool's setup adds no « upstream »: the mark alone is not enough, a clone made again since holds none.)
+STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
+check "go --wait, the mark there and a clone setup has not run in (made again since): go whole" eval '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool tool " ]'
 git -C "$CLONE" remote add upstream "file://$T/github/Bee-ruche/toy"
+for case in "of another login" "of another fork" "of another clone" "older than the protocol's tool" "of yesterday"; do
+  case "$case" in
+    "of another login") echo "SET-UP bob - $CLONE" > "$SET_UP" ;;
+    "of another fork") echo "SET-UP alice other $CLONE" > "$SET_UP" ;;
+    "of another clone") echo "SET-UP alice - $CLONE.old" > "$SET_UP" ;;
+    "older than"*) echo "SET-UP alice - $CLONE" > "$SET_UP"; touch -r "$HOME/.hive/protocol/tools/hive/hive.py" "$SET_UP" ;;
+    "of yesterday") echo "SET-UP alice - $CLONE" > "$SET_UP"; cp -p "$HOME/.hive/protocol/tools/hive/hive.py" "$T/tool-time"
+      touch -d "3 days ago" "$HOME/.hive/protocol/tools/hive/hive.py"; touch -d "1 day ago" "$SET_UP" ;;
+  esac
+  STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
+  check "go --wait, a mark $case: go whole, and the mark written again" eval \
+    '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool tool " ] && [ "$(cat "$SET_UP")" = "SET-UP alice - $CLONE" ]'
+done
+touch -r "$T/tool-time" "$HOME/.hive/protocol/tools/hive/hive.py"; rm -f "$T/tool-time"
+STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: your tool may already have run something from it. Stop, and tell the user")" \
+  launch go --project Bee-ruche/toy --login alice
+check "go stopped on setup's NOTE: no mark left" eval '[ "$CODE" -eq 3 ] && [ ! -e "$SET_UP" ]'
+STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: your tool may already have run something from it. Stop, and tell the user")" \
+  CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
+check "go --wait after that stop: setup again, the same stop, and no next" eval \
+  '[ "$CODE" -eq 3 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool " ] && grep -qx setup "$STUB_DIR/argv.tool" && printf "%s\n" "$OUT" | grep -q "^NOTE this fork holds" && [ ! -e "$SET_UP" ]'
+STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
+check "go --wait, setup failing: its stop, and no mark left" eval '[ "$CODE" -eq 3 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool " ] && [ ! -e "$SET_UP" ]'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait --tier 2
 check "go --wait, a clone set up before: check once, five minutes, then refresh and next alone, check's lines said after the wait's" eval \
   '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 refresh tool " ] && grep -qx next "$STUB_DIR/argv.tool" && grep -A1 -x -- --tier "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx 2 \
@@ -2188,8 +2217,8 @@ check "refused: go with a digest of another shape, before anything (no wait, no 
 # project's address, against the one of the copy this machine holds, made here as take_state makes it. With the launcher's
 # own bounds where nothing is waited for (launch gives a case 120 seconds: the 300 would fail it), else in a copy whose wait
 # is of seconds.
-sed -e 's|^GO_WAIT_SECONDS=300 |GO_WAIT_SECONDS=10  |' -e 's|^GO_LOOK_EVERY=20 |GO_LOOK_EVERY=1  |' -e 's|^GO_LOOK_SECONDS=15 |GO_LOOK_SECONDS=2  |' "$LAUNCHER" > "$T/local-wait.sh"
-sed 's|^GO_WAIT_SECONDS=10 |GO_WAIT_SECONDS=90 |' "$T/local-wait.sh" > "$T/local-wait-long.sh"
+sed -e 's|^GO_WAIT_SECONDS=300 |GO_WAIT_SECONDS=15  |' -e 's|^GO_LOOK_EVERY=20 |GO_LOOK_EVERY=1  |' -e 's|^GO_LOOK_SECONDS=15 |GO_LOOK_SECONDS=2  |' "$LAUNCHER" > "$T/local-wait.sh"
+sed 's|^GO_WAIT_SECONDS=15 |GO_WAIT_SECONDS=90 |' "$T/local-wait.sh" > "$T/local-wait-long.sh"
 check "the wait's copies differ in its three bounds alone" eval \
   '[ "$(diff "$LAUNCHER" "$T/local-wait.sh" | grep -c "^>")" -eq 3 ] && [ "$(diff "$T/local-wait.sh" "$T/local-wait-long.sh" | grep -c "^>")" -eq 1 ]'
 HELD_STATE="$HOME/.hive/state/Bee-ruche/toy" TOY="$T/github/Bee-ruche/toy" LOOKED="LOCAL waited [0-9]* seconds:"
@@ -2227,7 +2256,7 @@ git config --global "url.file://$T/nowhere/.insteadOf" "file://$T/github/"
 git config --global credential.helper "!touch '$T/look-cred'; true"
 LAUNCHER="$T/local-wait.sh" HTTPS_PROXY=http://127.0.0.1:9 GIT_TRACE=1 launch "${WAITED[@]}"
 cp "$T/gitconfig" "$HOME/.gitconfig"
-check "go --wait, the state not moved: the whole wait, looked at all along" eval 'waited "$STILL" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 10 ] && [ "$(waited_for)" -le 40 ]'
+check "go --wait, the state not moved: the whole wait, looked at all along" eval 'waited "$STILL" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 15 ] && [ "$(waited_for)" -le 60 ]'
 check "go --wait: the look reads no settings, asks no credential, goes through no proxy, from an empty folder git does not climb out of" eval \
   '[ ! -e "$T/look-cred" ] && ! grep -q "^HTTPS_PROXY=\|^GIT_TRACE=\|gho_" "$T/look.env" && grep -qx "GIT_CONFIG_GLOBAL=/dev/null" "$T/look.env" && grep -qx "GIT_CONFIG_NOSYSTEM=1" "$T/look.env" \
    && grep -qx "GIT_TERMINAL_PROMPT=0" "$T/look.env" && grep -qx "GCM_INTERACTIVE=never" "$T/look.env" && grep -qx "GIT_CEILING_DIRECTORIES=$HOME/.hive" "$T/look.env" \
@@ -2241,7 +2270,7 @@ check "go --wait, the state moved while it waits: the wait ends at the next look
 state_held
 LAUNCHER="$T/local-wait.sh" STUB_LOOK_FAILS=1000 launch "${WAITED[@]}"
 check "go --wait, every look failing (no network, GitHub down): the whole wait, no more and no less, then next" eval \
-  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 10 ] && [ "$(waited_for)" -le 40 ]'
+  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 15 ] && [ "$(waited_for)" -le 60 ]'
 state_moves; : > "$T/git.log"
 LAUNCHER="$T/local-wait-long.sh" STUB_LOOK_FAILS=2 launch "${WAITED[@]}"
 check "go --wait, two looks failing, then the state seen to have moved: the wait ends there" eval 'waited "$MOVED" && [ "$(looks)" = 3 ]'
@@ -2267,6 +2296,7 @@ unset STUB_TOOL_OUT
 export STUB_NEXT="$T/next.sh" NEXT_CASE
 for NEXT_CASE in dealt others fails never cut; do
   state_held; state_moves; : > "$T/git.log"; rm -f "$STUB_DIR/nexts" "$STUB_DIR/marked"
+  [ "$NEXT_CASE" != others ] || rm -f "$SET_UP"  # (the first look go whole, the second a short one)
   [ "$NEXT_CASE" != cut ] || { state_held; : > "$HOME/.hive/looking/Bee-ruche/toy"; }
   case "$NEXT_CASE" in never) LAUNCHER="$T/local-wait.sh" launch "${WAITED[@]}" ;; *) LAUNCHER="$T/local-wait-long.sh" launch "${WAITED[@]}" ;; esac
   FIRST=$(printf '%s\n' "$OUT" | head -n 1)
@@ -2274,12 +2304,12 @@ for NEXT_CASE in dealt others fails never cut; do
     dealt) check "go --wait, no answer to this bee at two moves, a task at the third: that look alone is printed" eval \
       '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 3 ] && [ "$(looks)" -eq 3 ] && [[ $FIRST == "LOCAL waited "*" seconds: $MOVED (2 move(s) before brought this bee no answer)" ]] && [ "$(waited_for)" -lt 90 ] \
        && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL waited \|^LOCAL login ")" -eq 2 ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0001" && ! printf "%s\n" "$OUT" | grep -q "your candidate\|^FREE"' ;;
-    others) check "go --wait, no answer at the first move, another line of next at the second: the wait ends there" eval \
-      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "ASK: you hold no task\." && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
+    others) check "go --wait, no answer at the first move (go whole), another line of next at the second (a short look): the wait ends there" eval \
+      '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names names refresh tool tool refresh tool " ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "ASK: you hold no task\." && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
     fails) check "go --wait, a look that does not end well: its code, and its lines" eval \
       '[ "$CODE" -eq 3 ] && [ "$(nexts)" -eq 2 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qx "half a look" && ! printf "%s\n" "$OUT" | grep -q "^WAIT"' ;;
     never) check "go --wait, no answer until its time is up: the last look says so, and no other is made" eval \
-      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -ge 1 ] && [ "$(waited_for)" -le 40 ] && [ "$(printf "%s\n" "$OUT" | grep -cxF "$UNANSWERED")" -eq 1 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qxF "$UNANSWERED"' ;;
+      '[ "$CODE" -eq 0 ] && [ "$(nexts)" -ge 1 ] && [ "$(waited_for)" -le 60 ] && [ "$(printf "%s\n" "$OUT" | grep -cxF "$UNANSWERED")" -eq 1 ] && printf "%s\n" "$OUT" | tail -n 1 | grep -qxF "$UNANSWERED"' ;;
     cut) check "go --wait after a look cut short before it said anything (its mark): it looks at once, though the state moved no more" eval \
       '[ "$CODE" -eq 0 ] && [ "$(nexts)" -eq 1 ] && [ "$(looks)" -eq 0 ] && [ "$FIRST" = "LOCAL waited 0 seconds: the look before this one was cut short" ] && printf "%s\n" "$OUT" | grep -qx "TASK toy-0002"' ;;
   esac
@@ -2290,7 +2320,7 @@ unset STUB_NEXT NEXT_CASE
 export STUB_TOOL_OUT; STUB_TOOL_OUT="$(said "WAIT until later")"
 # (What is no answer of git's for that branch, or no commit: nothing of it said, nor taken for a move.)
 state_held; HELD_TIP=$(git -C "$HELD_STATE" rev-parse HEAD); OTHER=$(printf 'a%.0s' $(seq 40))
-sed 's|^GO_WAIT_SECONDS=10 |GO_WAIT_SECONDS=1  |' "$T/local-wait.sh" > "$T/local-wait-short.sh"
+sed 's|^GO_WAIT_SECONDS=15 |GO_WAIT_SECONDS=1  |' "$T/local-wait.sh" > "$T/local-wait-short.sh"
 for odd in '' 'x\n' '\033[31mnot a commit\trefs/heads/hive-state\n' "${OTHER%a}\trefs/heads/hive-state\n" "${OTHER}a\trefs/heads/hive-state\n" "$OTHER\trefs/heads/hive-state-2\n" \
     "$OTHER\n" "$OTHER\trefs/heads/hive-state more\n" "\$(touch $T/look-ran)\trefs/heads/hive-state\n"; do
   LAUNCHER="$T/local-wait-short.sh" STUB_LOOK_SAYS="$odd" launch "${WAITED[@]}"
@@ -2306,7 +2336,7 @@ check "go --wait, the held commit in git's packed references: read there" eval '
 rm -f "$T/in-look"
 LAUNCHER="$T/local-wait.sh" STUB_LOOK_HANGS=1 launch "${WAITED[@]}"
 check "go --wait, a look that hangs: ended at its bound, git's helper with it, the wait no longer than its own bound" eval \
-  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 10 ] && [ "$(waited_for)" -le 40 ] && [ "$(wc -l < "$T/in-look")" -eq 2 ] \
+  'waited "$UNSEEN" && [ "$(looks)" -ge 2 ] && [ "$(waited_for)" -ge 15 ] && [ "$(waited_for)" -le 60 ] && [ "$(wc -l < "$T/in-look")" -eq 2 ] \
    && gone "$(sed -n 1p "$T/in-look")" && gone "$(sed -n 2p "$T/in-look")"'
 # (No copy of the state here yet, or one that is no copy of that branch: nothing to compare with, one plain wait.)
 mv "$HELD_STATE" "$T/state-held"
@@ -2341,7 +2371,7 @@ stopped_waiting() {  # <the signal> <the file that says the moment came> <what i
   gone "$pid" || { kill -9 "$pid"; wait "$pid"; return 1; }
   wait "$pid" 2>/dev/null
   for p in $(cut -d' ' -f1 "$T/naps") $(cat "$T/in-look" 2>/dev/null); do gone "$p" || { kill -9 "$p"; return 1; }; done
-  [ ! -s "$T/out" ] && ! ran refresh && ! ran tool && [ -z "$(ls -d "$HOME"/.hive/.ask.* 2>/dev/null)" ]
+  [ ! -s "$T/out" ] && [ "$(steps_run)" = "names " ] && ! ran clone && [ -z "$(ls -d "$HOME"/.hive/.ask.* 2>/dev/null)" ]
 }
 check "go --wait stopped while it waits with no state here: its sleep gone with it, nothing run after" stopped_waiting TERM "$T/naps" " \(300\|2[789][0-9]\)$"
 rm -rf "$HELD_STATE" && mv "$T/state-held" "$HELD_STATE"
