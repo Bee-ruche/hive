@@ -1545,12 +1545,18 @@ check "after a kill, the next command sets the tip's files aside first: the sand
 sed 's|^SANDBOX_SECONDS=3 |SANDBOX_SECONDS=60|' "$LAUNCHER" > "$T/local-kill.sh"
 printf '%s\n' "STARTED hive/work/toy-0001 at $DEEP_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
 rm -f "$STUB_DIR/in-sandbox"
-(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_SLEEP=60 STUB_SANDBOX_WRITE=src/CLAUDE.md \
+# What it had printed is on the launcher's output already, a short line too (where stdbuf is: not on macOS).
+echo "best so far: 99 points" > "$T/says"
+(cd "$T/desk" && exec env PATH="$BASE_PATH" STUB_SANDBOX_SLEEP=60 STUB_SANDBOX_WRITE=src/CLAUDE.md STUB_SANDBOX_SAYS="$T/says" \
   bash "$T/local-kill.sh" sandbox --project Bee-ruche/toy --login alice -- make < /dev/null > "$T/out" 2> "$T/err") &
 killed=$!
 for i in $(seq 300); do [ -s "$STUB_DIR/in-sandbox" ] && break; sleep 0.2; done
+for i in $(seq 50); do grep -qx "| best so far: 99 points" "$T/out" && break; sleep 0.2; done
+shown=$(grep -cx "| best so far: 99 points" "$T/out")
 kill -9 "$killed" 2>/dev/null; wait "$killed" 2>/dev/null
 [ ! -s "$STUB_DIR/in-sandbox" ] || kill "$(cat "$STUB_DIR/in-sandbox")" 2>/dev/null
+check "sandbox: each line of the output shown as the command prints it, before its end" eval \
+  '[ "$shown" -eq 1 ] || ! PATH="$BASE_PATH" command -v stdbuf >/dev/null'
 check "a launcher killed while a command in the sandbox runs: the mark says so, the command's file and the placeholders left in the clone" eval \
   '[ -s "$STUB_DIR/in-sandbox" ] && grep -qx "made $DEEP_TIP hive-sandbox-[0-9]*-[0-9]*" "$PUT_BACK_MARK" && [ "$(cat "$CLONE/src/CLAUDE.md")" = "changed by the command" ] \
    && [ -f "$CLONE/CLAUDE.md" ] && [ ! -s "$CLONE/CLAUDE.md" ] && [ -d "$CLONE/src/.claude" ]'

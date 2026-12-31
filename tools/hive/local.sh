@@ -3636,8 +3636,15 @@ stop_disk_watch() {  # the watcher stopped, and waited for a few seconds at most
 # output is read to its end, whatever its size, and nothing of it is kept on disk.
 OUTPUT_BYTES=65536
 fenced_output() {  # <file the count of lines not shown is written to>: the standard input, fenced, on the standard output
-  LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C tr -c '\11\12\40-\176' '?' | LC_ALL=C fold -b -w 1000 \
-    | LC_ALL=C awk -v half=$((OUTPUT_BYTES / 2)) -v cut="$1" '
+  # Each line shown as the command prints it, not once some thousands of bytes wait in a program between: a search runs for
+  # hours, and an assistant whose tool ends the launcher meanwhile (seen on 31 December 2026, 40 minutes of results lost)
+  # keeps what it was shown. By stdbuf, GNU's (Linux and Git Bash have it; without it, on macOS, the lines come in blocks);
+  # and mawk, Debian's awk, waits for a full buffer of its own unless told not to.
+  local live=() awk=(awk)
+  ! command -v stdbuf >/dev/null 2>&1 || live=(stdbuf -oL)
+  case "$(awk -W version < /dev/null 2>/dev/null | head -n 1)" in mawk*) awk=(awk -W interactive) ;; esac
+  LC_ALL=C ${live[@]+"${live[@]}"} tr -d '\000-\010\013-\037\177' | LC_ALL=C ${live[@]+"${live[@]}"} tr -c '\11\12\40-\176' '?' \
+    | LC_ALL=C ${live[@]+"${live[@]}"} fold -b -w 1000 | LC_ALL=C "${awk[@]}" -v half=$((OUTPUT_BYTES / 2)) -v cut="$1" '
       BEGIN { first = 0; last = 0 }
       { n = length($0) + 3 }
       !past && shown + n <= half { print "| " $0; fflush(); shown += n; head++; next }
