@@ -116,7 +116,7 @@ jobs:
         id: touched
         run: |
           set -euo pipefail
-          python3 -I -B protocol/tools/hive/hive.py judge-unread --repo project --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
+          python3 -I -B protocol/tools/hive/hive.py judge-unread --repo project --event "$GITHUB_EVENT_NAME" --merge "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: The judge's image, and beside it the workers' sandbox's (with network; the hive's Dockerfile, the project's)
         if: steps.touched.outputs.judge != 'no'
         run: |

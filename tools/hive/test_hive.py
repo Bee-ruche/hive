@@ -13981,10 +13981,12 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         return {"if"} if judges else set()
 
     def test_a_change_no_judge_reads_waits_for_no_judge_and_every_other_is_judged(self):
-        """lieroBee, squeezeBee and tcpdumpRustBee, 31 December 2026: a pull request that adds one line to hive/tasks.jsonl
-        waited four to five minutes for the judge, and the next bee with it. The examples' step, run as it is on GitHub's
+        """Four projects, 31 December 2026: a pull request that adds one line to hive/tasks.jsonl waited three to five minutes
+        for the judge, and the next bee with it. The examples' step, run as it is on GitHub's
         merge of a pull request, two commits deep as they check it out: the hive's own files alone, plain, their tasks
-        giving the judge the options they gave, need no judge; anything else is judged, and so is what cannot be read."""
+        giving the judge the options they gave, need no judge; anything else is judged, and so is what cannot be read, a
+        checkout at the pull request's own head (a merge made there by hand has another first parent), and tasks a program
+        under bee/ names."""
         steps = []
         for example in ("project", "reference-project", "tests-project"):
             (job,) = read_workflow((self.ROOT / "examples" / example / ".github/workflows/judge-check.yml").read_text(encoding="utf-8"))["jobs"].values()
@@ -13997,13 +13999,17 @@ class TestTheJudgeCheckExample(unittest.TestCase):
         tasks = [{"id": "toy-0001", "title": "One", "files": ["a.c"], "options": {"level": 1}}, {"id": "toy-0002", "title": "Two", "files": ["b.c"]}]
         lines = lambda *rows: "".join(json.dumps(row) + "\n" for row in rows)  # noqa: E731
         base = {"hive/project.json": json.dumps({"judge": {"kind": "common", "options": {"size": 3}}}), "hive/tasks.jsonl": lines(*tasks), "hive/charter.md": "a\n",
-                "README.md": "a\n", "a.c": "a\n", "bee/plugin.py": "a\n"}
+                "README.md": "a\n", "a.c": "a\n", "bee/plugin.py": "a\n", "bee/README.md": "the tasks: hive/tasks.jsonl\n"}
         third = {"id": "toy-0003", "title": "Three", "files": ["a.c"], "options": {"level": 2}}
         for name, change, event, more, answer in (
                 ("a new task", {"hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "", "no"),
                 ("the plan, the charter, the orders", {"hive/backlog.jsonl": lines(third), "hive/charter.md": "b\n", "hive/controller.json": "{}"}, "pull_request", "", "no"),
                 ("a push", {"hive/tasks.jsonl": lines(*tasks, third)}, "push", "", "yes"),
                 ("the first open task closed: the judge's options are another's", {"hive/tasks.jsonl": lines({**tasks[0], "closed": True}, tasks[1], third)}, "pull_request", "", "yes"),
+                ("an option whose value is true in place of 1: another word for the judge", {"hive/tasks.jsonl": lines({**tasks[0], "options": {"level": True}}, tasks[1])}, "pull_request", "", "yes"),
+                ("a merge made by hand at the pull request's head", {"hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "by hand", "yes"),
+                ("tasks a program under bee/ names", {"hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "named", "yes"),
+                ("no file at all", {}, "pull_request", "", "yes"),
                 ("tasks that do not read", {"hive/tasks.jsonl": "{\n"}, "pull_request", "", "yes"),
                 ("tasks that are no text", {"hive/tasks.jsonl": b"\xff\n"}, "pull_request", "", "yes"),
                 ("the settings", {"hive/project.json": "{}", "hive/tasks.jsonl": lines(*tasks, third)}, "pull_request", "", "yes"),
@@ -14027,22 +14033,23 @@ class TestTheJudgeCheckExample(unittest.TestCase):
                             file.symlink_to(text)
                         elif text is not None:
                             file.write_bytes(text if isinstance(text, bytes) else text.encode())
-                    for command in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", said)):
+                    for command in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", said)):
                         sh("git", *command, cwd=work / "origin")
                 sh("git", "init", "--quiet", "-b", "main", str(work / "origin"), cwd=work)
-                commit({**base, "older.txt": "a\n"}, "older")
+                commit({**base, "older.txt": "a\n", **({"bee/check.py": "open(os.path.join('hive', 'tasks.jsonl'))\n"} if more == "named" else {})}, "older")
                 sh("git", "checkout", "--quiet", "-b", "change", cwd=work / "origin")
                 commit(change, "the change")
                 sh("git", "checkout", "--quiet", "main", cwd=work / "origin")
                 commit({"a.c": "main moved\n"} if "a.c" not in change else {"older.txt": "main moved\n"}, "main moved since: no change of the pull request's")
                 sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--quiet", "--no-ff", "-m", "merge", "change", cwd=work / "origin")
+                made = sh("git", "rev-parse", "HEAD", cwd=work / "origin").stdout.strip()
                 os.symlink(self.ROOT, work / "protocol")
                 for depth, expected in ((2, answer), (1, answer and "yes")):
                     shutil.rmtree(work / "project", ignore_errors=True)
                     sh("git", "clone", "--quiet", "--depth", str(depth), f"file://{work / 'origin'}", str(work / "project"), cwd=work)
                     (work / "output").write_text("")
-                    ran = subprocess.run(["bash", "-c", steps[0].rstrip("\n").replace(' >> "$', f'{more} >> "$')], cwd=work, capture_output=True, text=True, timeout=120,
-                                         env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(work / "output")})
+                    ran = subprocess.run(["bash", "-c", steps[0].rstrip("\n").replace(' >> "$', f'{more if more.startswith(" ") else ""} >> "$')], cwd=work, capture_output=True, text=True, timeout=120,
+                                         env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(work / "output"), "GITHUB_SHA": "a" * 40 if more == "by hand" else made})
                     self.assertEqual((ran.returncode, (work / "output").read_text()), (0, f"judge={expected}\n") if expected else (2, ""), ran.stderr)
                     self.assertRegex(ran.stderr, r"\A(nothing to judge|judged): .+\n\Z" if expected else r"--also: a plain file of the project")
 
@@ -27932,7 +27939,7 @@ class TestTheDoctor(Base):
         self.assertEqual((code, self.said(lines, "judge-check")),
                          (0, [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.hive_commit}, the commit the caller runs, and holds "
                                      "what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit compared with "
-                                     "the caller's, a known failure")]), lines)
+                                     "the caller's, a known failure, no judge for a change no judge reads")]), lines)
         pinned = f'          ref: "{self.hive_commit}"\n'
         self.assertIn(pinned, reference)
         for line, word, words in ((f'          ref: "{self.off_main}"\n', "WRONG", f"it checks out Bee-ruche/hive at {self.off_main}, and the caller "
@@ -27951,7 +27958,8 @@ class TestTheDoctor(Base):
         self.published_file(self.JUDGE_CHECK, reference.replace(pinned, f'          ref: "{self.off_main}"\n'))
         self.assertEqual(self.said(self.doctor()[1], "judge-check"),
                          [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.off_main}, and holds what the reference holds: set -euo "
-                                 "pipefail first in each step, no failure let pass, its commit compared with the caller's, a known failure")],
+                                 "pipefail first in each step, no failure let pass, its commit compared with the caller's, a known "
+                                 "failure, no judge for a change no judge reads")],
                          "no commit of the caller's to compare with: the caller's own line says so")
         self.published_file(self.CALLER, self.caller())
         step = lambda name: re.sub(r"      - name: " + re.escape(name) + r".*?(?=      - name: |\Z)", "", reference, flags=re.S)  # noqa: E731
@@ -27979,6 +27987,7 @@ class TestTheDoctor(Base):
                                (added("      - continue-on-error: false\n        run: python3 -B tip/check.py\n"), None),
                                (step("The judge is the one the project's run names"), "no step compares the commit it checks out with the caller's (hive.yml)"),
                                (step("Whether the change touches anything the judge reads"), "no step asks whether a judge reads the change (hive.py judge-unread)"),
+                               (reference.replace("        if: steps.touched.outputs.judge != 'no'\n", ""), "or none waits for its answer: a pull request"),
                                (step("A known failure is refused"), "no step names a known failure, which the judge must refuse")):
             with self.subTest(content=content[-200:]):
                 self.published_file(self.JUDGE_CHECK, content)
@@ -28035,7 +28044,7 @@ class TestTheDoctor(Base):
         self.assertEqual(self.said(self.doctor()[1], "judge-check"),
                          [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.old_pin}, the commit the caller runs, and holds what the "
                                  "reference holds: set -euo pipefail first in each step, no failure let pass, its commit compared with the caller's, "
-                                 "a known failure")])
+                                 "a known failure, no judge for a change no judge reads")])
         # A pin the hive's clone here does not hold: whether it reads the rules cannot be told.
         unknown = "2" * 40
         self.published_file(self.CALLER, self.caller(unknown))

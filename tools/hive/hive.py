@@ -9317,37 +9317,48 @@ def settings_on(repo, commit, branch, repository):
 HIVE_ALONE = (TASKS_FILE, "hive/backlog.jsonl", "hive/charter.md", CONTROLLER_FILE)
 
 
-def judge_unread(repo, event, also=()):
+def judge_unread(repo, event, merge, also=()):
     """(True, why) when the pull request checked out at HEAD changes nothing a judge reads, so that the project's check
     of its judge has nothing to judge again (hive.py judge-unread; docs/common-judge.md, "The project's judge check"):
     every file it changes is one of HIVE_ALONE, or of `also`, the files the project's own check names as read by no judge;
-    each a plain file there; and the tasks give the judge the options they gave it before. (False, why) for anything
-    else, a push included: whatever is not shown here is judged. HEAD is GitHub's merge of the pull request into its base
-    (actions/checkout's own choice), whose first parent is that base: the change is what lies between the two."""
+    each a plain file there; no program of the project's own under bee/ names one of those (it may read it); and the tasks
+    give the judge the options they gave it before. (False, why) for anything else, a push included: whatever is not shown
+    here is judged. HEAD must be `merge`, GitHub's own merge of the pull request into its base (GITHUB_SHA, what
+    actions/checkout takes when no ref is named), whose first parent is that base: the change is what lies between the two.
+    A merge made by hand at the pull request's head has another first parent, and hides what its second one brought."""
     if event != "pull_request":
         return False, f"a {safe_text(event, 40) or 'run'} is judged whole"
     commits = git(repo, "rev-list", "--parents", "--max-count=1", "HEAD").stdout.split()
+    if not is_sha(merge) or commits[:1] != [merge]:
+        return False, "the checkout is not GitHub's merge of the pull request (GITHUB_SHA): the project's checkout names a ref of its own"
     if len(commits) != 3 or git(repo, "cat-file", "-e", f"{commits[1]}^{{tree}}", check=False).returncode != 0:
-        return False, "the checkout is not the merge of the pull request with its base beside it (fetch-depth: 2 or more)"
+        return False, "the pull request's base is not beside its merge (fetch-depth: 2 or more)"
     listed = git_raw(repo, "diff-tree", "-r", "-z", "--no-renames", "--end-of-options", commits[1], commits[0])
     if listed.returncode != 0:
         return False, "what the pull request changes cannot be read"
     fields = listed.stdout.decode("utf-8", errors="replace").split("\0")[:-1]
     changed = dict(zip(fields[1::2], fields[::2]))
+    if not changed:
+        return False, "it changes no file: judged, as one opened to try the judge asks"
     for path, entry in sorted(changed.items()):
         before, after = entry[1:].split(" ")[:2]
         if path not in HIVE_ALONE and path not in also:
             return False, f"it changes {safe_text(path, 200)}, which the judge may read"
         if after != "100644" or before not in ("100644", "000000"):
             return False, f"{path} is taken away, or is no plain file"
+        if path in HIVE_ALONE:  # (sphereBee's bee/judge/judge_check.py reads its goal from the tasks: the file's name shows it, a document's does not)
+            named = git_raw(repo, "grep", "-l", "-F", "-e", path.rpartition("/")[2], commits[0], "--", "bee", ":(exclude)*.md")
+            if named.returncode != 1:
+                by = named.stdout.decode("utf-8", errors="replace").split("\n")[0].partition(":")[2]
+                return False, f"{safe_text(by, 200) or 'a file under bee/'} names {path}, so it may read it"
     if TASKS_FILE in changed:
         config = json.loads(blob_at(repo, commits[0], PROJECT_FILE) or b"null")
         judge = config.get("judge") if isinstance(config, dict) else None
-        options = [judge_options({"judge": judge if isinstance(judge, dict) else {}}, tasks_of((blob_at(repo, commit, TASKS_FILE) or b"").decode("utf-8").split("\n"), TASKS_FILE))
-                   for commit in commits[:2]]
-        if options[0] != options[1]:
+        given = [[f"{key}={value}" for key, value in judge_options({"judge": judge if isinstance(judge, dict) else {}}, tasks_of(
+                  (blob_at(repo, commit, TASKS_FILE) or b"").decode("utf-8").split("\n"), TASKS_FILE)).items()] for commit in commits[:2]]
+        if given[0] != given[1]:  # (as the judge is given them, in words: 1 and true are equal in Python, not there)
             return False, "its tasks give the judge other options"
-    return True, "it changes " + (", ".join(sorted(changed)) or "no file") + ": nothing a judge reads"
+    return True, "it changes " + ", ".join(sorted(changed)) + ": nothing a judge reads"
 
 
 def cmd_judge_unread(args):
@@ -9359,7 +9370,7 @@ def cmd_judge_unread(args):
         if not OUTLINE_PATH.fullmatch(path) or ".." in path.split("/") or path.split("/")[0] in ("bee", ".github", "hive"):
             raise HiveError("--also: a plain file of the project, of neither bee/, .github/ nor hive/: a judge or its check reads those")
     try:
-        unread, why = judge_unread(args.repo, args.event, also)
+        unread, why = judge_unread(args.repo, args.event, args.merge, also)
     except (HiveError, ValueError, TypeError, AttributeError, RecursionError) as error:
         unread, why = False, f"the project's files do not read ({type(error).__name__})"
     print(f"judge={'no' if unread else 'yes'}")
@@ -15585,7 +15596,7 @@ def doctor_judge_check(out, seen):
         if not lacks and not found["newer"] and pinned:
             out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
-                      "compared with the caller's, a known failure")
+                      "compared with the caller's, a known failure" + (", no judge for a change no judge reads" if any(JUDGE_RUN.search(line) for line in lines) else ""))
     if len(checks) > CALLERS_SHOWN:
         out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of {HIVE_REPOSITORY}, not shown here")
     judge = (seen.config or {}).get("judge")
@@ -15652,9 +15663,9 @@ def judge_check_lacks(seen, lines, calls):
     elif any(KNOWN_FAILURE in text for text in code) and not known_failure_held(seen.repo, seen.commit):
         lacks.append((f"{seen.published} holds no {KNOWN_FAILURE}/ folder, or no words in {KNOWN_FAILURE}.reason, which its "
                       "known failure needs", "known_held"))
-    if any(JUDGE_RUN.search(text) for text in code) and not any("hive.py judge-unread" in text for text in code):
-        lacks.append(("no step asks whether a judge reads the change (hive.py judge-unread): a pull request that only adds a task waits "
-                      "for the whole judge", "touched"))
+    if any(JUDGE_RUN.search(text) for text in code) and not all(any(word in text for text in code) for word in ("hive.py judge-unread", "outputs.judge != 'no'")):
+        lacks.append(("no step asks whether a judge reads the change (hive.py judge-unread), or none waits for its answer: a pull request "
+                      "that only adds a task waits for the whole judge", "touched"))
     return lacks
 
 
@@ -25919,6 +25930,7 @@ def main(argv=None):
                                             "judge reads (docs/common-judge.md, \"The project's judge check\")")
     p.add_argument("--repo", required=True, help="the checkout of the pull request: GitHub's merge, its base's commit beside it (fetch-depth: 2)")
     p.add_argument("--event", required=True, help="the event of the workflow's run ($GITHUB_EVENT_NAME): all but pull_request is judged")
+    p.add_argument("--merge", required=True, help="GitHub's merge of the pull request ($GITHUB_SHA): a checkout at another commit is judged")
     p.add_argument("--also", action="append", help="a file of the project that no judge reads either, by the architect's word (README.md, say; once for each)")
     p.set_defaults(run=cmd_judge_unread)
     p = sub.add_parser("doctor", help="what a project holds of what the hive needs, and what its architect has still to decide: read from a "

@@ -1960,7 +1960,8 @@ The details of each way:
   line.
 - **The project's judge check, adopted**: where the doctor's NOTE `judge-check` says the project has none, or what
   its own lacks of `examples/project/.github/workflows/judge-check.yml` (`set -euo pipefail` first in a step, a failure
-  let pass, the commits compared, a known failure), copy the reference and keep the project's own checks as its steps
+  let pass, the commits compared, a known failure, no judge for a change no judge reads), copy the reference and keep the
+  project's own checks as its steps
   (section 6). Its known failure adds files under `bee/judge/`, the judge's folder: a change of the judge, merged by the
   rule above (`docs/common-judge.md`, "The project's judge check").
 - **A result that beats other cases**, where the judge takes one result per case and the project keeps the best of

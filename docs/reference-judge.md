@@ -269,7 +269,7 @@ for its answers shows that the judge catches a wrong answer of the reference's s
 check says so in a notice, and the doctor in a NOTE on its line `judge-check`. Its forty zeros stay until
 the pin, which writes the same commit there and in the caller's lines at once (`.claude/skills/bee-architect/`, section
 7, step 2). A pull request that changes only the tasks, the plan, the charter or the controller's orders skips the steps
-that judge ("A change no judge reads waits for no judge", the same section there).
+that judge (`docs/common-judge.md`, "The project's judge check": a change no judge reads waits for no judge).
 
 ## The first project of this kind: `cjson`
 

@@ -185,8 +185,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   block of more than one line that is not a comment, or a line with `|`, `;`, `&` or `\`) and does not begin with
   `set -euo pipefail` (or `set -e -u -o pipefail`); `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
   caller's file (the step that compares the commits); no line that names a known failure, or the reference's
-  `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty; a check that runs one of
-  the hive's judges and asks nowhere whether a judge reads the change (`hive.py judge-unread`). OK when none of it.
+  `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty; a check that runs the
+  common, the reference or the tests judge and asks nowhere whether a judge reads the change (`hive.py judge-unread`), or
+  whose steps do not wait for the answer. OK when none of it.
   Those rules are the doctor's own hive's, and a project is held to those of the hive it pins: each rule is looked
   for in the pinned commit's `tools/hive/hive.py`, in the hive's clone the doctor runs from. What the pinned hive's
   doctor reads too stays in that NOTE; a rule it does not read is a NOTE of its own, from a newer hive than the
