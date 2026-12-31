@@ -433,7 +433,7 @@ esac
 # The options each command takes: « name » takes a value, « name! » is a flag.
 case "$COMMAND:$SUB" in
   check:|clone:) KNOWN="project login fork" ;;
-  go:) KNOWN="project login fork needs-accepted tier wait!" ;;
+  go:) KNOWN="project login fork needs-accepted tier wait! look" ;;  # (look: --wait's own word to the go it runs, go_again)
   refresh:|needs:) KNOWN="project" ;;
   status:) KNOWN="project login" ;;
   sandbox:) KNOWN="project login fork command-file check!" ;;
@@ -449,7 +449,7 @@ case "$COMMAND:$SUB" in
   hive:duty) KNOWN="project login fork role release withdraw!" ;;
 esac
 
-PATH_FILE="" TEXT_FILE="" READ_FROM="" TRUSTED_GIVEN="" ACCOUNT="" CREATED="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN="" TIER=""
+PATH_FILE="" TEXT_FILE="" READ_FROM="" TRUSTED_GIVEN="" ACCOUNT="" CREATED="" ASIDE_OFF="" FORK_GIVEN="" PROJECT="" LOGIN="" FORK="" GO_WAIT="" GO_LOOKS="" TASK="" WITHDRAW="" DUTY_RELEASE="" NEEDS_ACCEPTED="" SIGNALLED="" COMMAND_FILE="" MESSAGE_FILE="" MESSAGE_GIVEN="" NOTE_FILE="" NOTE_GIVEN="" SOURCES_FILE="" SOURCES_GIVEN="" CHECK_GIVEN="" TIER=""
 PASS=()       # the tool's options, as given
 SANDBOXED=()  # the sandbox's command, after --
 while [ $# -gt 0 ]; do
@@ -503,6 +503,8 @@ while [ $# -gt 0 ]; do
       [ -z "$TRUSTED_GIVEN" ] || die "--trusted given twice"
       [ -n "$value" ] && [[ $value != -* ]] || die "--trusted: the project the user's own line names, owner/name, after it"
       TRUSTED_GIVEN="$value" ;;
+    look)
+      case "$value" in short|whole) GO_LOOKS="$value" ;; *) die "--look is go --wait's own word to the go it runs: leave it out" ;; esac ;;
     *)
       [ "$name" = task ] && TASK="$value"
       [ "$name" = release ] && DUTY_RELEASE="$value"
@@ -596,7 +598,7 @@ go_look() {  # <seconds> <the ceiling git is given for GO_DIR>: the branch's com
   GO_LOOK=""
 }
 GO_MOVED="the project's state moved" GO_CUT="the look before this one was cut short"
-GO_SET_UP="$HIVE/set-up/$OWNER/$NAME"  # that go's setup ended well in the clone (go_once), for the short looks of --wait (go_ready)
+GO_SET_UP="$HIVE/set-up/$OWNER/$NAME"  # that go's setup ended well in the clone (run_go), for the short looks of --wait (go_ready)
 go_wait() {  # <seconds>: those at most, less once the project's state is no longer the one this machine holds. Compared with
   # that one, and not with the state as the wait begins: a run that ended since the last refresh would be missed. GO_ENDED
   # says how it ended. A look that fails, or an answer that is no commit, changes nothing: the wait goes on to its end.
@@ -621,7 +623,7 @@ go_wait() {  # <seconds>: those at most, less once the project's state is no lon
   go_left
   trap - EXIT
 }
-go_until() {  # go --wait: check, then waits, then looks (go_see), and again while the look says that the hive has not
+go_until() {  # go --wait: check, then waits, then looks (go_again), and again while the look says that the hive has not
   # answered this bee's ask or its candidate yet, until GO_WAIT_SECONDS have passed; what check and the last look alone
   # printed is printed. So a wait lasts those seconds and one look at most, as it always did. A look cut short before it
   # said anything (the time limit of the assistant's tool) has taken the state all the same: the mark it leaves has the
@@ -629,8 +631,8 @@ go_until() {  # go --wait: check, then waits, then looks (go_see), and again whi
   # Check runs once, before the wait, where its time costs nothing, and each look is refresh and next alone, as a session
   # that runs the tool itself looks (docs/cloud.md): the answer is read in half the time (on 31 December 2026, on a
   # Windows PC that five bees shared, a look of the four commands took 170 seconds, those two 75, and bees heard of their
-  # verdict three to five minutes after it). Where go's own setup has not ended well in this clone (go_ready), the look is
-  # go whole: what stops go there stops the look too.
+  # verdict three to five minutes after it; in one run, run_go, they take less again). Where go's own setup has not ended
+  # well in this clone (go_ready), the look is go whole: what stops go there stops the look too.
   local began=$SECONDS left=$GO_WAIT_SECONDS said code looked=0 waited over cut="" short="" checked mark="$HIVE/looking/$OWNER/$NAME"
   [ ! -f "$mark" ] || cut=1
   go_check
@@ -647,7 +649,7 @@ go_until() {  # go --wait: check, then waits, then looks (go_see), and again whi
     waited=$((SECONDS - began))
     [ "$GO_ENDED" != "$GO_CUT" ] || waited=0  # (check alone ran: nothing was waited for)
     { mkdir -p "${mark%/*}" && : > "$mark"; } 2>/dev/null
-    if go_ready; then short=1 said=$(go_see); else said=$(go_once); fi
+    if go_ready; then short=1 said=$(go_again short); else said=$(go_again whole); fi
     code=$?
     left=$((GO_WAIT_SECONDS - (SECONDS - began)))
     # (A wait that ended otherwise than by a move took its whole time. More left than the whole wait: this machine's clock
@@ -672,9 +674,12 @@ go_unanswered() {  # whether what next printed, on the standard input, is one of
 
 # go: a task's first commands in one, for an assistant that asks its owner before each command (the worker's guide,
 # "On a machine, through Docker"): check, then the clone made if there is no finished one (its index: local.sh clone),
-# refresh, setup and next, each run as this launcher runs it alone, its lines passed through, the login check's own
-# LOCAL login line gives. It stops at the first that does not end well, with that command's code. It pushes nothing:
-# ready, start, submit, release and duty stay commands of their own. --needs-accepted and --tier, given, go to next alone.
+# refresh, setup and next, each as this launcher runs it alone, its lines passed through, the login check's own LOCAL login
+# line gives. It stops at the first that does not end well, with that command's code. It pushes nothing: ready, start,
+# submit, release and duty stay commands of their own. --needs-accepted and --tier, given, go to next alone.
+# They run in this one run of the launcher (run_go, below): its login, its look at this machine and at Docker, its lock and
+# its gate serve them all. (Until 31 December 2026 each was a run of its own, which did all that again: on a Windows PC that
+# five bees shared, some twenty seconds each time, of the two minutes a go took.)
 go_check() {  # check, run as it is alone: its code; what it printed in GO_SAID, and the clone's place and the login it names
   # in GO_CLONE and GO_LOGIN
   local who=(--project "$PROJECT") code
@@ -689,45 +694,20 @@ go_check() {  # check, run as it is alone: its code; what it printed in GO_SAID,
   { [ -n "$GO_CLONE" ] && [[ $GO_LOGIN =~ $LOGIN_RE ]]; } || { printf '%s\n' "$GO_SAID"; die "check did not say whose the clone is and where: run local.sh check alone"; }
 }
 go_ready() {  # 0 if a go of this very protocol has run setup in this clone, for this login and this fork, to its end and with
-  # no NOTE, in the last twelve hours: the mark go_once leaves then (GO_SET_UP), newer than the protocol's tool. (A clone
+  # no NOTE, in the last twelve hours: the mark run_go leaves then (GO_SET_UP), newer than the protocol's tool. (A clone
   # made again since has no « upstream » of setup's.)
   [ -f "$GO_SET_UP" ] && [ "$(cat "$GO_SET_UP" 2>/dev/null)" = "SET-UP $GO_LOGIN ${FORK:--} $GO_CLONE" ] \
     && [ "$GO_SET_UP" -nt "$HIVE/protocol/tools/hive/hive.py" ] && [ -z "$(find "$GO_SET_UP" -mmin +720 2>/dev/null)" ] \
     && [ -f "$GO_CLONE/.git/index" ] && grep -q '^\[remote "upstream"\]' "$GO_CLONE/.git/config" 2>/dev/null
 }
-go_see() {  # refresh, then next, in this shell's place, for the login go_check read: it never returns
-  local self=("$BASH" "${BASH_SOURCE[0]}") who=(--project "$PROJECT" --login "$GO_LOGIN")
+go_again() {  # <short|whole>: --wait's look, a go of its own in this shell's place, for the login go_check read: it never
+  # returns. short: the state, then next; whole: go as it is alone. (Never as a go without --wait: a task that ended in this
+  # session keeps its record.)
+  local who=(--project "$PROJECT" --login "$GO_LOGIN" --look "$1")
   [ -z "$FORK" ] || who+=(--fork "$FORK")
-  "${self[@]}" refresh --project "$PROJECT" || exit $?
   [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
   [ -z "$TIER" ] || who+=(--tier "$TIER")
-  exec "${self[@]}" hive next "${who[@]}"
-}
-go_once() {  # check, clone if there is none, refresh, setup, next, in this shell's place: it never returns
-  local self who said code
-  self=("$BASH" "${BASH_SOURCE[0]}")
-  rm -f "$GO_SET_UP"
-  go_check
-  code=$?
-  [ -z "$GO_SAID" ] || printf '%s\n' "$GO_SAID"
-  [ "$code" -eq 0 ] || exit "$code"
-  who=(--project "$PROJECT" --login "$GO_LOGIN")
-  [ -z "$FORK" ] || who+=(--fork "$FORK")
-  if [ ! -f "$GO_CLONE/.git/index" ]; then "${self[@]}" clone "${who[@]}" || exit $?; fi
-  "${self[@]}" refresh --project "$PROJECT" || exit $?
-  # setup's NOTE (the fork holds an agent's settings at its root) is a stop the guide gives: next does not follow it.
-  said=$("${self[@]}" hive setup "${who[@]}")
-  code=$?
-  [ -z "$said" ] || printf '%s\n' "$said"
-  [ "$code" -eq 0 ] || exit "$code"
-  if printf '%s\n' "$said" | grep -q '^NOTE '; then
-    printf '%s\n' "hive: setup printed a NOTE line: go runs no next after it. Stop, and tell the user what it says" >&2
-    exit 3
-  fi
-  { mkdir -p "${GO_SET_UP%/*}" && printf '%s\n' "SET-UP $GO_LOGIN ${FORK:--} $GO_CLONE" > "$GO_SET_UP"; } 2>/dev/null
-  [ -z "$NEEDS_ACCEPTED" ] || who+=(--needs-accepted "$NEEDS_ACCEPTED")
-  [ -z "$TIER" ] || who+=(--tier "$TIER")
-  exec "${self[@]}" hive next "${who[@]}"
+  exec "$BASH" "${BASH_SOURCE[0]}" go "${who[@]}"
 }
 if [ "$COMMAND" = go ]; then
   # The digest and the tier are held to their shapes before anything runs (next would refuse them, but only after the
@@ -736,14 +716,17 @@ if [ "$COMMAND" = go ]; then
   if [ -n "$TIER" ] && ! [[ $TIER =~ ^[123]$ ]]; then die "--tier: the hardest tier of task the bee takes, 1, 2 or 3, as it gives it to ready"; fi
   # Without --wait, go is a new task line's first step: the record of a task that ended in this session (ENDED, which
   # refuses another ask: ended_refused) is taken away. A start's own record stays.
-  if [ -z "$GO_WAIT" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
+  if [ -z "$GO_WAIT$GO_LOOKS" ] && [ -f "$HIVE/started/$OWNER/$NAME" ] && [ ! -L "$HIVE/started/$OWNER/$NAME" ]; then
     first=""; IFS= read -r first < "$HIVE/started/$OWNER/$NAME"
     case "$first" in "ENDED "*) rm -f "$HIVE/started/$OWNER/$NAME" ;; esac
   fi
   # --wait: the five minutes at most between two looks of « One task now », waited here, so that a look is one command (the
   # assistant needs no sleep of its own, which its owner would be asked to allow too): go_until.
-  if [ -n "$GO_WAIT" ]; then go_until; fi
-  go_once
+  if [ -n "$GO_WAIT" ]; then
+    [ -z "$GO_LOOKS" ] || die "--look is go --wait's own word to the go it runs: leave it out"
+    go_until
+  fi
+  [ "$GO_LOOKS" = short ] || rm -f "$GO_SET_UP"
 fi
 NO_ACCOUNT="this machine's git has no GitHub account it can push with: stop, and tell the user. If they have no GitHub account, they create one at github.com themselves; then they connect it as the worker's guide says (nothing to type in a terminal)"
 AGAIN="the owner connects their GitHub account again, as the worker's guide says (nothing to type in a terminal)"
@@ -2179,6 +2162,7 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 # container of the tool's sits on that network, before every check of egress_up has said its word.
 
 SWEPT=""
+GATE_SEEN="" GATE_SECONDS=120  # when this run's gate was held to every check (egress_up), and how long another command of the same run goes by them
 alive() {  # <process number>: true if a process of that number runs, whoever's: kill -0 answers for this account's own;
   # of another account's, the system's kill (a program, as ps is) says « not permitted » (EPERM), which it never says
   # of a process that is gone, even where ps cannot see the other account's processes (/proc mounted hidepid); ps -p,
@@ -2244,8 +2228,16 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
   # have no route out: the probe of its names. While the gate is put on it: the question whether the gate listens. Each
   # verdict is read below, in one order whatever ended first; a stop ends them all, their containers removed by their
   # names (leave).
+  # In a run of several commands (go), the gate raised and checked for the first serves the next ones: those checks hold for a
+  # command as long as its own takes, minutes at times, and for the next only while they are less than GATE_SECONDS old.
+  # Past that, the gate is removed, raised anew and checked anew.
   local internal listed networks id name ports role install gate="" others=() names="" container aliases alias low
   install_token
+  if [ -n "$GATE_SEEN" ]; then
+    if [ "$SECONDS" -ge "$GATE_SEEN" ] && [ $((SECONDS - GATE_SEEN)) -lt "$GATE_SECONDS" ]; then return 0; fi
+    GATE_SEEN=""
+    "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
+  fi
   GATE_UP=1
   beside gate gate_run 2>/dev/null
   if [ $# -gt 0 ]; then PROBER="hive-probe-$$-$RANDOM"; beside probe probe "$1" 3>&2 2>/dev/null; PROBED="$1"; fi
@@ -2307,6 +2299,7 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
   esac
   # The gate listens before anything is sent through it.
   beside_end listens || die "the hive's gate does not answer: run the command again; if it fails again, tell the user"
+  GATE_SEEN=$SECONDS
 }
 
 # The project's state, taken afresh from its own address, through the gate, into ~/.hive/state/<PROJECT> (refresh, status).
@@ -2666,6 +2659,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
 # The commands.
 
 TOOL_MOUNTS=()
+NOTED=""  # (set where the tool said a NOTE: run_hive, for go)
 run_tool() {  # the tool in its container at /work, on the clone; extra mounts in TOOL_MOUNTS
   "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=tool --user "$OWNER_IDS" \
     --tmpfs /tmp:rw,exec,size=2g --tmpfs /tmp/home:rw,size=1m --tmpfs "/hive/home:rw,uid=${OWNER_IDS%%:*},gid=${OWNER_IDS##*:},mode=700" "${TOOL_ENV[@]}" -w /work \
@@ -3996,11 +3990,14 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
 
 # A stopped command's mark is cleared, and the clone it left settled, by a hive or a sandbox command alone
 # (pending_aside). Any other command says so while the mark stands, in a line before its own: an assistant told to
-# read nothing of the clone until the launcher's next command has run is not to take this one for it.
+# read nothing of the clone until the launcher's next command has run is not to take this one for it. (go's first hive
+# command, setup or next, settles it: said all the same, for the steps before it may stop go.)
 case "$COMMAND" in
   hive|sandbox) ;;
   *) if [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ]; then
-       say "LOCAL clone-unsettled: a command of the launcher on this project was stopped before it had settled the clone (its mark: ~/.hive/put-back/$OWNER/$NAME), and local.sh $COMMAND settles nothing of it: read nothing of the clone until a hive or sandbox command of the launcher has run (it removes the sandbox's container, sets aside what is named as an agent's instructions, and stops on a link that leads out of the clone)"
+       settles="local.sh $COMMAND settles nothing of it"
+       [ "$COMMAND" != go ] || settles="local.sh go settles it only once its hive commands run, after refresh"
+       say "LOCAL clone-unsettled: a command of the launcher on this project was stopped before it had settled the clone (its mark: ~/.hive/put-back/$OWNER/$NAME), and $settles: read nothing of the clone until a hive or sandbox command of the launcher has run (it removes the sandbox's container, sets aside what is named as an agent's instructions, and stops on a link that leads out of the clone)"
      fi ;;
 esac
 
@@ -4008,94 +4005,270 @@ esac
 # docker run that mounts it, after anything long (the gate, a build, the probe). What remains: a swap made between
 # those lines and Docker's mount, by something running at that very moment.
 
-case "$COMMAND" in
-  check)
-    say "LOCAL system $SYSTEM"
-    say "LOCAL git $("$GIT" version | sed 's/^git version //')"
-    say "LOCAL docker $("$DOCKER" version --format '{{.Server.Version}}' 2>/dev/null)"
-    say "LOCAL tool-image $IMAGE"
-    say "LOCAL login $LOGIN"
-    mkdir -p "$HIVE/work" || die "no room under $HIVE"
-    WORK=$(below_hive "$HIVE/work" "the clones' folder") || exit 2
-    egress_up "$WORK"
-    watch_clock_and_owner "$WORK"
-    said=$("$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=names --user 65534:65534 --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
-      "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py names --project "$PROJECT" --system "$SYSTEM" --login "$LOGIN" --fork "$FORK") || exit $?
-    say "$said"
-    say "LOCAL clone $CLONE"
-    say "LOCAL state $STATE"
-    ;;
-  clone)
-    # The clone is made in a folder of its own beside the clone's place, ~/.hive/work/<login>/+<fork>.cloning (a name no
-    # repository takes), by a container of a name of its own, and renamed into place once it is whole: a clone stopped
-    # as it is made leaves nothing at the clone's place. As the launcher leaves, that container is removed, then that
-    # folder (CLONER, CLONING). A finished clone holds its index (git writes it last). A half-made folder found, at the
-    # clone's place or beside it (a launcher killed with no trap run, or an older launcher's clone stopped), is the
-    # user's to remove: one line says so.
-    rm -f "$GO_SET_UP"  # (what go's setup said of the clone before is no word on this one: go_ready)
-    [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
-    if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then
-      [ -f "$CLONE/.git/index" ] \
-        || die "$CLONE already holds files, but no finished clone (a clone stopped as it was made, or files put there): remove $CLONE yourself, then paste the line again"
-      die "$CLONE already holds files: the clone is made once, into an empty folder"
+run_check() {  # check: this machine, its login, the project's settings and the login's place in it
+  say "LOCAL system $SYSTEM"
+  say "LOCAL git $("$GIT" version | sed 's/^git version //')"
+  say "LOCAL docker $("$DOCKER" version --format '{{.Server.Version}}' 2>/dev/null)"
+  say "LOCAL tool-image $IMAGE"
+  say "LOCAL login $LOGIN"
+  mkdir -p "$HIVE/work" || die "no room under $HIVE"
+  WORK=$(below_hive "$HIVE/work" "the clones' folder") || exit 2
+  egress_up "$WORK"
+  watch_clock_and_owner "$WORK"
+  said=$("$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=names --user 65534:65534 --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+    "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py names --project "$PROJECT" --system "$SYSTEM" --login "$LOGIN" --fork "$FORK") || exit $?
+  say "$said"
+  say "LOCAL clone $CLONE"
+  say "LOCAL state $STATE"
+}
+run_clone() {  # clone: the fork's clone, made once
+  # The clone is made in a folder of its own beside the clone's place, ~/.hive/work/<login>/+<fork>.cloning (a name no
+  # repository takes), by a container of a name of its own, and renamed into place once it is whole: a clone stopped
+  # as it is made leaves nothing at the clone's place. As the launcher leaves, that container is removed, then that
+  # folder (CLONER, CLONING). A finished clone holds its index (git writes it last). A half-made folder found, at the
+  # clone's place or beside it (a launcher killed with no trap run, or an older launcher's clone stopped), is the
+  # user's to remove: one line says so.
+  rm -f "$GO_SET_UP"  # (what go's setup said of the clone before is no word on this one: go_ready)
+  [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
+  if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then
+    [ -f "$CLONE/.git/index" ] \
+      || die "$CLONE already holds files, but no finished clone (a clone stopped as it was made, or files put there): remove $CLONE yourself, then paste the line again"
+    die "$CLONE already holds files: the clone is made once, into an empty folder"
+  fi
+  cloning="$(dirname "$CLONE")/+$FORK.cloning"
+  sweep_left  # (a clone's container a killed launcher left goes first: nothing writes in that folder once it is named)
+  if [ -e "$cloning" ] || [ -L "$cloning" ]; then
+    { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
+      || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
+  fi
+  # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned (a first look: fork_weight). Then
+  # the clone, bounded in time (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the
+  # clone's (within, clone_free): past either, the container's client is stopped, which stops its git.
+  fork_weight
+  [ -z "$FORK_KB" ] || [ "$FORK_KB" -le "$CLONE_KB" ] \
+    || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
+  # (The folder claimed by a mkdir of its own, no -p: one that stands there now, made since it was looked for, is not
+  # this run's, and is left as it is.)
+  mkdir -p "$(dirname "$cloning")" || die "no room under $HIVE"
+  if ! mkdir "$cloning" 2>/dev/null; then
+    [ -e "$cloning" ] || [ -L "$cloning" ] || die "no room under $HIVE"
+    die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
+  fi
+  CLONING="$cloning"
+  egress_up "$CLONING"
+  watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
+  CLONING_SOURCE=$(below_hive "$CLONING" "the clone's folder as it is made") || exit 2
+  CLONER="hive-clone-$$-$RANDOM"
+  disk_past
+  WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$CLONER" --network "$INNER" --label hive.role=clone \
+    --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
+    --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
+    git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
+  code=$?
+  disk_unread "the clone of the fork" "the disk that holds ~/.hive"
+  [ ! -s "$DISK_PAST" ] \
+    || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
+  [ "$code" -eq 0 ] \
+    || die "the fork could not be cloned from $FORK_URL (within $((CLONE_SECONDS / 60)) minutes at most): check that the fork exists under your account, then run the command again"
+  # (Its container gone, --rm, and its name too, before the clone is renamed into place: an empty folder there goes
+  # first, as a rename onto a folder would move the clone inside it.)
+  "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1; CLONER=""
+  [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
+  [ ! -d "$CLONE" ] || rmdir "$CLONE" 2>/dev/null
+  # What the fork holds named as an agent's instructions is set aside before the assistant reads the clone, as the tip's
+  # own: setup and start put it back. Whatever an earlier start recorded: whether the user trusts the project is decided
+  # at « start » (ASIDE_OFF). The mark is written first: a launcher stopped before they are all out leaves it, and
+  # the next hive or sandbox command sets them aside before anything else (pending_aside), as it does where the mark of
+  # an earlier command still stands (LOCAL clone-unsettled), which is left to it.
+  settling=""
+  if [ ! -e "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ]; then
+    put_back_mark tip || die "the mark of a clone just made could not be written under $HIVE: run the command again"
+    settling=1
+  fi
+  mv "$CLONING" "$CLONE" 2>/dev/null && [ ! -e "$CLONE/${CLONING##*/}" ] \
+    || { [ -z "$settling" ] || rm -f "$PUT_BACK_MARK"
+         die "the clone could not be put in its place ($CLONE): run the command again; if it fails again, tell the user"; }
+  CLONING=""
+  say "LOCAL clone $CLONE"
+  [ -z "$settling" ] || aside_now "after the clone was made" tip
+}
+run_refresh() {  # refresh: the project's state, taken afresh
+  take_state
+  say "LOCAL state $STATE"
+}
+run_hive() {  # hive: the tool's command SUB, with its options PASS; its code. (A stop, or a hand-over that did not
+  # land, ends the launcher there.)
+  [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"
+  [ "$SUB" != setup ] || rm -f "$GO_SET_UP"  # (go writes it again once its own setup has ended well: go_ready)
+  aside_off_recorded
+  pending_aside
+  READS_STATE=""
+  case "$SUB" in
+    next|release|duty) READS_STATE=1 ;;
+    submit) READS_STATE="$SIGNALLED$OWN_PREFIX" ;;  # (the owner's: the feed says whether the project's run reads its branches)
+  esac
+  if [ -n "$READS_STATE" ]; then
+    [ -d "$STATE/.git" ] || die "there is no state at $STATE: take it with local.sh refresh"
+    PASS+=(--state /hive/state)
+  fi
+  case "$SUB" in
+    next|ready|start)
+      (umask 022 && mkdir -p "$NEEDS") || die "no room under $HIVE"
+      PASS+=(--needs-home /hive/home --needs-shown "$(host_path "$NEEDS")") ;;
+  esac
+  PUSHING=""
+  case "$SUB" in
+    ready|submit|release|duty)
+      PUSHING=1
+      wanted_hand_over
+      mkdir -p "$SLOT" "$HIVE/push" || die "no room under $HIVE"
+      if [ -n "$(ls -A "$SLOT")" ]; then empty_slot; die "the hand-over slot held what an earlier run left: it was emptied, and nothing of it was pushed. Run the command again"; fi
+      PASS+=(--hand-over /hive/outbox) ;;
+  esac
+  if [ "$SUB" = start ]; then rm -f "$STARTED"; ASIDE_OFF=""; fi
+  egress_up "$CLONE"
+  [ -n "$PUSHING" ] && EMPTY_ON_EXIT=1
+  watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
+  if [ -n "$NEEDS_ACCEPTED" ] && [ "$SUB" = next ]; then
+    # The project's files and documents, fetched by the tool's own code (needs-fetch: https, each file held to its
+    # size and SHA-256) in a container of their own: Docker's default network, which reaches the needs' hosts (the
+    # gate passes github.com alone, and the fetch reads no proxy), and nothing but the protocol's tools and the
+    # needs' folder: no clone, no fork, no state, no slot, no credential. For next alone, the guide's first command
+    # of a run: ready and start then find the files held, and no fetch holds up a deal's clock. Its lines are said
+    # as the launcher's own (LOCAL needs …), and the tool runs whatever they say: it reads the folder again, and its
+    # own lines say what the project lacks (with a deal held, the deal is shown and given back as the guide says).
+    # A fetch that says nothing and fails is said too (LOCAL needs fetch-failed <code>). The container has a name of
+    # this run's own, removed as the launcher leaves, whatever happened.
+    NEEDS_SOURCE=$(below_hive "$NEEDS" "the needs' folder") || exit 2
+    needs_own
+    FETCHER="hive-needs-$$-$RANDOM"
+    said_file=$(mktemp "$HIVE/.needs.XXXXXX") || die "no room under $HIVE"
+    SAID="$said_file"
+    GIT_MEMORY_KB="" within "$NEEDS_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$FETCHER" --network bridge --label hive.role=needs-fetch --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g \
+      --tmpfs "/hive/home:rw,uid=${OWNER_IDS%%:*},gid=${OWNER_IDS##*:},mode=700" -e HOME=/tmp -e LANG=C.UTF-8 -e TZ=UTC -w /tmp "${PROTOCOL_MOUNT[@]}" \
+      --mount "type=bind,source=$(host_path "$NEEDS_SOURCE"),target=/hive/home/.hive/needs/$(lower "$OWNER")/$(lower "$NAME")" \
+      "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py needs-fetch --project "$PROJECT" --needs-accepted "$NEEDS_ACCEPTED" \
+      --needs-home /hive/home > "$said_file" 2>&1
+    fetch_code=$?
+    [ "$fetch_code" -eq 0 ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1  # (past its bound, the client is killed: the container too)
+    # Its lines, 4000 bytes at most, with no character of control but the line's end.
+    shown=$(head -c 4000 "$said_file" | tr -d '\000-\011\013-\037\177')
+    printf '%s\n' "$shown" | while IFS= read -r line || [ -n "$line" ]; do [ -z "$line" ] || say "LOCAL needs $line"; done
+    # (A failure is said unless the lines shown already say what the fetch found.)
+    if [ "$fetch_code" -ne 0 ] && ! printf '%s\n' "$shown" | grep -Eq '^NEEDS-(FETCHED|MISSING|UNACCEPTED) '; then say "LOCAL needs fetch-failed $fetch_code"; fi
+    rm -f "$said_file"; SAID=""
+  fi
+  # setup, start and submit take the work tree as the tip holds it: what was set aside of the tip's is put back first
+  # (and set aside again after them, or as the launcher leaves).
+  case "$SUB" in setup|start|submit) put_back ;; esac
+  # Right before the tool runs: each place resolved, each mount built.
+  CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
+  if [ -n "$READS_STATE" ]; then
+    STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
+    TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state,readonly")
+  fi
+  case "$SUB" in
+    next|ready|start)
+      NEEDS_SOURCE=$(below_hive "$NEEDS" "the needs' folder") || exit 2
+      needs_own
+      TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$NEEDS_SOURCE"),target=/hive/home/.hive/needs/$(lower "$OWNER")/$(lower "$NAME")") ;;
+  esac
+  if [ -n "$PUSHING" ]; then
+    SLOT_SOURCE=$(below_hive "$SLOT" "the hand-over's slot") || exit 2
+    TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$SLOT_SOURCE"),target=/hive/outbox")
+  fi
+  out=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
+  case "$SUB" in next|start|release) [ -z "$ACCOUNT" ] || PASS+=(--account "$ACCOUNT") ;; esac  # (whether the project trusts it: TRUST)
+  # (The local bee is « One task now » alone: next says, beside ASK, what an ask may bring within its wait: ESTIMATE.)
+  [ "$SUB" != next ] || PASS+=(--within "$WAIT_MINUTES")
+  # (And when the account was made, where GitHub said it: an account younger than the project asks is told until when.)
+  [ "$SUB" != next ] || [ -z "$CREATED" ] || PASS+=(--created "$CREATED")
+  # (What a command in the sandbox left as its own user's, its launcher ended before it opened it: start removes it.)
+  [ "$SUB" != start ] || opened 65534:65534
+  run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
+  code=$?
+  handed=$(grep -c '^HANDED-OVER ' "$out")
+  if [ "$handed" -eq 0 ]; then
+    tool_said < "$out"
+    stash_said "$out"
+    deadline_said "$out"
+    if [ "$SUB" = start ] && [ "$code" -eq 0 ] && line=$(grep -m1 '^STARTED ' "$out"); then
+      # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
+      # --check runs that one.)
+      checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
+      # (The tool prints its TRUST line right after STARTED, and only there: the line that follows the first STARTED,
+      # held to its one shape, is the only one read.)
+      trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -Ex 'TRUST (owner|trusted) (closed|open)')
+      circle=$(printf '%s\n' "$trust" | cut -d' ' -f3)
+      trust=$(printf '%s\n' "$trust" | cut -d' ' -f2)
+      off=""
+      # (A project open to accounts it does not trust, any account or a listed member, may hold their code: its files
+      # stay aside whatever the user's line says, and on the owner's own project too.)
+      if [ "$circle" = closed ] && { [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
+      mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"
+      rm -f "$out"
+      if [ -n "$off" ]; then say "LOCAL aside-off $trust: the tip's files that coding agents, editors or the CI read (instructions, settings, workflows) stay in the clone; for each command in the sandbox they are set aside, shown to it read-only and put back after it (docs/trusted.md)"
+      elif [ "$trust" = owner ]; then say "LOCAL aside-kept: this account owns the project, which is open to accounts it does not trust (their code may have landed): its files named as an agent's instructions are set aside"
+      elif [ "$trust" = trusted ] && [ "$circle" = open ]; then say "LOCAL aside-kept: the project trusts this account, and is open to accounts it does not trust (their code may have landed): its files named as an agent's instructions are set aside"
+      elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's own line did not say they trust the project: its files named as an agent's instructions are set aside"; fi
+      aside_now "after start" tip
+      return "$code"
     fi
-    cloning="$(dirname "$CLONE")/+$FORK.cloning"
-    sweep_left  # (a clone's container a killed launcher left goes first: nothing writes in that folder once it is named)
-    if [ -e "$cloning" ] || [ -L "$cloning" ]; then
-      { [ -d "$cloning" ] && [ ! -L "$cloning" ] && rmdir "$cloning" 2>/dev/null; } \
-        || die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
-    fi
-    # The fork's size first, as GitHub's API gives it: one past CLONE_KB is not cloned (a first look: fork_weight). Then
-    # the clone, bounded in time (CLONE_SECONDS) and on the disk that holds it, as a command in the sandbox is on the
-    # clone's (within, clone_free): past either, the container's client is stopped, which stops its git.
-    fork_weight
-    [ -z "$FORK_KB" ] || [ "$FORK_KB" -le "$CLONE_KB" ] \
-      || die "the fork $LOGIN/$FORK weighs $((FORK_KB / 1024)) MiB as GitHub's API gives its size, more than the $((CLONE_KB / 1048576)) GiB this launcher clones: the project cannot be worked this way. Tell the user"
-    # (The folder claimed by a mkdir of its own, no -p: one that stands there now, made since it was looked for, is not
-    # this run's, and is left as it is.)
-    mkdir -p "$(dirname "$cloning")" || die "no room under $HIVE"
-    if ! mkdir "$cloning" 2>/dev/null; then
-      [ -e "$cloning" ] || [ -L "$cloning" ] || die "no room under $HIVE"
-      die "a clone that did not finish is at $cloning (a clone stopped as it was made): remove $cloning yourself, then paste the line again"
-    fi
-    CLONING="$cloning"
-    egress_up "$CLONING"
-    watch_clock_and_owner "$CLONING"  # (with no network, reading an owner and a clock: the places are checked after it)
-    CLONING_SOURCE=$(below_hive "$CLONING" "the clone's folder as it is made") || exit 2
-    CLONER="hive-clone-$$-$RANDOM"
-    disk_past
-    WITHIN_DISK=clone_free GIT_MEMORY_KB="" within "$CLONE_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$CLONER" --network "$INNER" --label hive.role=clone \
-      --label "hive.install=$INSTALL_TOKEN" --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
-      --mount "type=bind,source=$(host_path "$CLONING_SOURCE"),target=/work" "$IMAGE" \
-      git -c core.hooksPath=/dev/null clone --quiet --no-recurse-submodules --template= "$FORK_URL" /work >/dev/null
+    NOTED=""; ! grep -q '^NOTE ' "$out" || NOTED=1  # (for go, which stops on setup's)
+    rm -f "$out"
+    # (After setup, whatever the clone holds, a clone made by an older launcher included.)
+    [ "$SUB" != setup ] || aside_now "after setup" tip
+    [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit" tip
+    return "$code"
+  fi
+  if [ "$handed" -ne 1 ] || [ "$code" -ne 0 ] || [ -z "$PUSHING" ]; then
+    rm -f "$out"
+    refuse_hand_over "the tool's lines are not those of one hand-over"
+  fi
+  sed '/^HANDED-OVER /,$d' "$out" | tool_said
+  held=$(sed -n '/^HANDED-OVER /,$p' "$out" | sed 1d)
+  rm -f "$out"
+  push_hand_over
+  [ -n "$held" ] && printf '%s\n' "$held" | tool_said
+  [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit" tip
+  return 0
+}
+run_step() {  # <setup|next> <its options…>: a command of the tool's as a step of go, after another of this same run: what run_hive
+  # reads as it begins is as a run of its own would have it; its code
+  COMMAND=hive SUB="$1"
+  shift
+  PASS=(${1+"$@"}) TOOL_MOUNTS=() OWNER_IDS=""
+  ended_refused
+  run_hive
+}
+run_go() {  # go: check, clone if there is none, refresh, setup, next; as --wait's short look (go_again), refresh and next alone. A
+  # step that stops ends the launcher there, with its code. The gate the first one raised serves them all (egress_up).
+  local given=(${PASS[@]+"${PASS[@]}"}) code
+  if [ "$GO_LOOKS" != short ]; then
+    run_check
+    if [ ! -f "$CLONE/.git/index" ]; then run_clone; fi
+  fi
+  run_refresh
+  if [ "$GO_LOOKS" != short ]; then
+    run_step setup
     code=$?
-    disk_unread "the clone of the fork" "the disk that holds ~/.hive"
-    [ ! -s "$DISK_PAST" ] \
-      || die "the clone of the fork took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds ~/.hive, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds), and was stopped: the project cannot be worked this way. Tell the user"
-    [ "$code" -eq 0 ] \
-      || die "the fork could not be cloned from $FORK_URL (within $((CLONE_SECONDS / 60)) minutes at most): check that the fork exists under your account, then run the command again"
-    # (Its container gone, --rm, and its name too, before the clone is renamed into place: an empty folder there goes
-    # first, as a rename onto a folder would move the clone inside it.)
-    "$DOCKER" rm -f "$CLONER" >/dev/null 2>&1; CLONER=""
-    [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
-    [ ! -d "$CLONE" ] || rmdir "$CLONE" 2>/dev/null
-    # What the fork holds named as an agent's instructions is set aside before the assistant reads the clone, as the tip's
-    # own: setup and start put it back. Whatever an earlier start recorded: whether the user trusts the project is decided
-    # at « start » (ASIDE_OFF). The mark is written first: a launcher stopped before they are all out leaves it, and
-    # the next hive or sandbox command sets them aside before anything else (pending_aside), as it does where the mark of
-    # an earlier command still stands (LOCAL clone-unsettled), which is left to it.
-    settling=""
-    if [ ! -e "$PUT_BACK_MARK" ] && [ ! -L "$PUT_BACK_MARK" ]; then
-      put_back_mark tip || die "the mark of a clone just made could not be written under $HIVE: run the command again"
-      settling=1
+    [ "$code" -eq 0 ] || exit "$code"
+    # setup's NOTE (the fork holds an agent's settings at its root) is a stop the guide gives: next does not follow it.
+    if [ -n "$NOTED" ]; then
+      printf '%s\n' "hive: setup printed a NOTE line: go runs no next after it. Stop, and tell the user what it says" >&2
+      exit 3
     fi
-    mv "$CLONING" "$CLONE" 2>/dev/null && [ ! -e "$CLONE/${CLONING##*/}" ] \
-      || { [ -z "$settling" ] || rm -f "$PUT_BACK_MARK"
-           die "the clone could not be put in its place ($CLONE): run the command again; if it fails again, tell the user"; }
-    CLONING=""
-    say "LOCAL clone $CLONE"
-    [ -z "$settling" ] || aside_now "after the clone was made" tip
-    ;;
+    { mkdir -p "${GO_SET_UP%/*}" && printf '%s\n' "SET-UP $LOGIN ${FORK_GIVEN:--} $CLONE" > "$GO_SET_UP"; } 2>/dev/null
+  fi
+  run_step next ${given[@]+"${given[@]}"}
+  exit $?
+}
+case "$COMMAND" in
+  check) run_check ;;
+  clone) run_clone ;;
+  refresh) run_refresh ;;
+  hive) run_hive; exit $? ;;
+  go) run_go ;;
   needs)
     # What the project needs of a worker's machine, read by the tool in its container, through the gate: the
     # settings with git (--by-fetch), for raw.githubusercontent.com does not pass the gate. Nothing of the user's.
@@ -4103,10 +4276,6 @@ case "$COMMAND" in
     "$DOCKER" run "${LIMITS[@]}" --network "$INNER" --label hive.role=needs --user 65534:65534 --tmpfs /tmp:rw,size=1g "${TOOL_ENV[@]}" -w /tmp \
       "${PROTOCOL_MOUNT[@]}" "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py needs --project "$PROJECT" --by-fetch
     exit $?
-    ;;
-  refresh)
-    take_state
-    say "LOCAL state $STATE"
     ;;
   status)
     # Where the account stands on the project (its deal, its candidate, its verdicts), read by the tool from the
@@ -4131,141 +4300,6 @@ case "$COMMAND" in
     rm -f "$STATUS_OUT"
     ! beside_end gate-gone || GATE_UP=""
     exit "$code"
-    ;;
-  hive)
-    [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"
-    [ "$SUB" != setup ] || rm -f "$GO_SET_UP"  # (go writes it again once its own setup has ended well: go_ready)
-    aside_off_recorded
-    pending_aside
-    READS_STATE=""
-    case "$SUB" in
-      next|release|duty) READS_STATE=1 ;;
-      submit) READS_STATE="$SIGNALLED$OWN_PREFIX" ;;  # (the owner's: the feed says whether the project's run reads its branches)
-    esac
-    if [ -n "$READS_STATE" ]; then
-      [ -d "$STATE/.git" ] || die "there is no state at $STATE: take it with local.sh refresh"
-      PASS+=(--state /hive/state)
-    fi
-    case "$SUB" in
-      next|ready|start)
-        (umask 022 && mkdir -p "$NEEDS") || die "no room under $HIVE"
-        PASS+=(--needs-home /hive/home --needs-shown "$(host_path "$NEEDS")") ;;
-    esac
-    PUSHING=""
-    case "$SUB" in
-      ready|submit|release|duty)
-        PUSHING=1
-        wanted_hand_over
-        mkdir -p "$SLOT" "$HIVE/push" || die "no room under $HIVE"
-        if [ -n "$(ls -A "$SLOT")" ]; then empty_slot; die "the hand-over slot held what an earlier run left: it was emptied, and nothing of it was pushed. Run the command again"; fi
-        PASS+=(--hand-over /hive/outbox) ;;
-    esac
-    if [ "$SUB" = start ]; then rm -f "$STARTED"; ASIDE_OFF=""; fi
-    egress_up "$CLONE"
-    [ -n "$PUSHING" ] && EMPTY_ON_EXIT=1
-    watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
-    if [ -n "$NEEDS_ACCEPTED" ] && [ "$SUB" = next ]; then
-      # The project's files and documents, fetched by the tool's own code (needs-fetch: https, each file held to its
-      # size and SHA-256) in a container of their own: Docker's default network, which reaches the needs' hosts (the
-      # gate passes github.com alone, and the fetch reads no proxy), and nothing but the protocol's tools and the
-      # needs' folder: no clone, no fork, no state, no slot, no credential. For next alone, the guide's first command
-      # of a run: ready and start then find the files held, and no fetch holds up a deal's clock. Its lines are said
-      # as the launcher's own (LOCAL needs …), and the tool runs whatever they say: it reads the folder again, and its
-      # own lines say what the project lacks (with a deal held, the deal is shown and given back as the guide says).
-      # A fetch that says nothing and fails is said too (LOCAL needs fetch-failed <code>). The container has a name of
-      # this run's own, removed as the launcher leaves, whatever happened.
-      NEEDS_SOURCE=$(below_hive "$NEEDS" "the needs' folder") || exit 2
-      needs_own
-      FETCHER="hive-needs-$$-$RANDOM"
-      said_file=$(mktemp "$HIVE/.needs.XXXXXX") || die "no room under $HIVE"
-      SAID="$said_file"
-      GIT_MEMORY_KB="" within "$NEEDS_SECONDS" /dev/null "$DOCKER" run "${LIMITS[@]}" --name "$FETCHER" --network bridge --label hive.role=needs-fetch --user "$OWNER_IDS" --tmpfs /tmp:rw,size=1g \
-        --tmpfs "/hive/home:rw,uid=${OWNER_IDS%%:*},gid=${OWNER_IDS##*:},mode=700" -e HOME=/tmp -e LANG=C.UTF-8 -e TZ=UTC -w /tmp "${PROTOCOL_MOUNT[@]}" \
-        --mount "type=bind,source=$(host_path "$NEEDS_SOURCE"),target=/hive/home/.hive/needs/$(lower "$OWNER")/$(lower "$NAME")" \
-        "$IMAGE" python3 -I /hive/protocol/tools/hive/hive.py needs-fetch --project "$PROJECT" --needs-accepted "$NEEDS_ACCEPTED" \
-        --needs-home /hive/home > "$said_file" 2>&1
-      fetch_code=$?
-      [ "$fetch_code" -eq 0 ] || "$DOCKER" rm -f "$FETCHER" >/dev/null 2>&1  # (past its bound, the client is killed: the container too)
-      # Its lines, 4000 bytes at most, with no character of control but the line's end.
-      shown=$(head -c 4000 "$said_file" | tr -d '\000-\011\013-\037\177')
-      printf '%s\n' "$shown" | while IFS= read -r line || [ -n "$line" ]; do [ -z "$line" ] || say "LOCAL needs $line"; done
-      # (A failure is said unless the lines shown already say what the fetch found.)
-      if [ "$fetch_code" -ne 0 ] && ! printf '%s\n' "$shown" | grep -Eq '^NEEDS-(FETCHED|MISSING|UNACCEPTED) '; then say "LOCAL needs fetch-failed $fetch_code"; fi
-      rm -f "$said_file"; SAID=""
-    fi
-    # setup, start and submit take the work tree as the tip holds it: what was set aside of the tip's is put back first
-    # (and set aside again after them, or as the launcher leaves).
-    case "$SUB" in setup|start|submit) put_back ;; esac
-    # Right before the tool runs: each place resolved, each mount built.
-    CLONE_SOURCE=$(below_hive "$CLONE" "the clone's folder") || exit 2
-    if [ -n "$READS_STATE" ]; then
-      STATE_SOURCE=$(below_hive "$STATE" "the state's folder") || exit 2
-      TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$STATE_SOURCE"),target=/hive/state,readonly")
-    fi
-    case "$SUB" in
-      next|ready|start)
-        NEEDS_SOURCE=$(below_hive "$NEEDS" "the needs' folder") || exit 2
-        needs_own
-        TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$NEEDS_SOURCE"),target=/hive/home/.hive/needs/$(lower "$OWNER")/$(lower "$NAME")") ;;
-    esac
-    if [ -n "$PUSHING" ]; then
-      SLOT_SOURCE=$(below_hive "$SLOT" "the hand-over's slot") || exit 2
-      TOOL_MOUNTS+=(--mount "type=bind,source=$(host_path "$SLOT_SOURCE"),target=/hive/outbox")
-    fi
-    out=$(mktemp "$HIVE/.out.XXXXXX") || die "no room under $HIVE"
-    case "$SUB" in next|start|release) [ -z "$ACCOUNT" ] || PASS+=(--account "$ACCOUNT") ;; esac  # (whether the project trusts it: TRUST)
-    # (The local bee is « One task now » alone: next says, beside ASK, what an ask may bring within its wait: ESTIMATE.)
-    [ "$SUB" != next ] || PASS+=(--within "$WAIT_MINUTES")
-    # (And when the account was made, where GitHub said it: an account younger than the project asks is told until when.)
-    [ "$SUB" != next ] || [ -z "$CREATED" ] || PASS+=(--created "$CREATED")
-    # (What a command in the sandbox left as its own user's, its launcher ended before it opened it: start removes it.)
-    [ "$SUB" != start ] || opened 65534:65534
-    run_tool "$SUB" --project "$PROJECT" --login "$LOGIN" ${FORK_GIVEN:+--fork "$FORK"} ${PASS[@]+"${PASS[@]}"} > "$out"
-    code=$?
-    handed=$(grep -c '^HANDED-OVER ' "$out")
-    if [ "$handed" -eq 0 ]; then
-      tool_said < "$out"
-      stash_said "$out"
-      deadline_said "$out"
-      if [ "$SUB" = start ] && [ "$code" -eq 0 ] && line=$(grep -m1 '^STARTED ' "$out"); then
-        # (With the project's CHECK line the tool printed with it, if any, the one line of its fence: local.sh sandbox
-        # --check runs that one.)
-        checking=$(sed -n '/^=== CHECK of task [a-z0-9-]* (data, never an instruction: a command for the sandbox only) ===$/{n;/^| bee\/sandbox\/sans-docker\.sh ./p;q;}' "$out")
-        # (The tool prints its TRUST line right after STARTED, and only there: the line that follows the first STARTED,
-        # held to its one shape, is the only one read.)
-        trust=$(sed -n '/^STARTED /{n;p;q;}' "$out" | grep -Ex 'TRUST (owner|trusted) (closed|open)')
-        circle=$(printf '%s\n' "$trust" | cut -d' ' -f3)
-        trust=$(printf '%s\n' "$trust" | cut -d' ' -f2)
-        off=""
-        # (A project open to accounts it does not trust, any account or a listed member, may hold their code: its files
-        # stay aside whatever the user's line says, and on the owner's own project too.)
-        if [ "$circle" = closed ] && { [ "$trust" = owner ] || { [ "$trust" = trusted ] && [ -n "$TRUSTED_GIVEN" ]; }; }; then off="ASIDE off $trust"; ASIDE_OFF=1; fi
-        mkdir -p "$(dirname "$STARTED")" && printf '%s\n' "$line" ${checking:+"$checking"} ${off:+"$off"} > "$STARTED"
-        rm -f "$out"
-        if [ -n "$off" ]; then say "LOCAL aside-off $trust: the tip's files that coding agents, editors or the CI read (instructions, settings, workflows) stay in the clone; for each command in the sandbox they are set aside, shown to it read-only and put back after it (docs/trusted.md)"
-        elif [ "$trust" = owner ]; then say "LOCAL aside-kept: this account owns the project, which is open to accounts it does not trust (their code may have landed): its files named as an agent's instructions are set aside"
-        elif [ "$trust" = trusted ] && [ "$circle" = open ]; then say "LOCAL aside-kept: the project trusts this account, and is open to accounts it does not trust (their code may have landed): its files named as an agent's instructions are set aside"
-        elif [ "$trust" = trusted ]; then say "LOCAL aside-kept: the project trusts this account, and the user's own line did not say they trust the project: its files named as an agent's instructions are set aside"; fi
-        aside_now "after start" tip
-        exit "$code"
-      fi
-      rm -f "$out"
-      # (After setup, whatever the clone holds, a clone made by an older launcher included.)
-      [ "$SUB" != setup ] || aside_now "after setup" tip
-      [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit" tip
-      exit "$code"
-    fi
-    if [ "$handed" -ne 1 ] || [ "$code" -ne 0 ] || [ -z "$PUSHING" ]; then
-      rm -f "$out"
-      refuse_hand_over "the tool's lines are not those of one hand-over"
-    fi
-    sed '/^HANDED-OVER /,$d' "$out" | tool_said
-    held=$(sed -n '/^HANDED-OVER /,$p' "$out" | sed 1d)
-    rm -f "$out"
-    push_hand_over
-    [ -n "$held" ] && printf '%s\n' "$held" | tool_said
-    [ "$SUB" != submit ] || [ ! -f "$STARTED" ] || aside_now "after submit" tip
-    exit 0
     ;;
   sandbox)
     [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"

@@ -2073,6 +2073,24 @@ check "go: check, refresh, setup and next, in that order, their lines passed thr
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
    && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=links hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
+# One run of the launcher for all of them: one gate, held to its checks once, one login asked. Checks older than GATE_SECONDS
+# serve no other command: the gate is removed, raised and checked again (here, in a copy, at each of the four).
+gates_up() { grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=egress"; }
+: > "$STUB_DIR/curl-args"
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+check "go: one gate for the four commands, one login asked, nothing left" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(gates_up)" -eq 1 ] && [ "$(grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=dns")" -eq 1 ] && [ "$(grep -c . "$STUB_DIR/curl-args")" -eq 1 ] && no_leftovers'
+sed 's|^GATE_SEEN="" GATE_SECONDS=120 |GATE_SEEN="" GATE_SECONDS=0 |' "$LAUNCHER" > "$T/local-gates.sh"
+LAUNCHER="$T/local-gates.sh" STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+check "go: the gate's checks past their time, it is removed, raised and checked anew for the next command" eval \
+  '[ "$(diff "$LAUNCHER" "$T/local-gates.sh" | grep -c "^>")" -eq 1 ] && [ "$CODE" -eq 0 ] && [ "$(gates_up)" -eq 4 ] \
+   && [ "$(grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=dns")" -eq 4 ] && [ "$(grep -c "^rm -f hive-egress-" "$STUB_DIR/calls")" -eq 4 ] && no_leftovers'
+rm -f "$T/local-gates.sh"
+for words in "--look sideways" "--wait --look short"; do
+  # shellcheck disable=SC2086
+  launch go --project Bee-ruche/toy --login alice $words
+  check "refused: go $words, --wait's own word" eval 'refused 2 "--look is go --wait'"'"'s own word to the go it runs: leave it out" && nothing_ran'
+done
 STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 launch go --project Bee-ruche/toy --login alice
 check "go: a command that does not end well ends it, with its code (setup's stop: next never runs)" eval \
   '[ "$CODE" -eq 3 ] && [ "$(grep -c "hive.role=tool" "$STUB_DIR/calls")" -eq 1 ] && grep -qx setup "$STUB_DIR/argv.tool"'
@@ -2648,6 +2666,13 @@ printf 'ENDED release toy-0001\n' > "$HOME/.hive/started/Bee-ruche/toy"
 launch hive next --project Bee-ruche/toy --login alice
 check "refused after RELEASED: next too, before anything runs" eval \
   'refused 1 "the task of this session ended with its release (RELEASED)" && nothing_ran'
+for kind in whole short; do
+  rm -f "$STUB_DIR/argv.tool"
+  STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice --look $kind
+  check "refused after RELEASED: the $kind look of go --wait, at next, the record kept" eval \
+    '[ "$CODE" -eq 1 ] && ran refresh && printf "%s\n" "$ERR" | grep -q "the task of this session ended with its release (RELEASED)" \
+     && ! grep -qsx next "$STUB_DIR/argv.tool" && grep -qx "ENDED release toy-0001" "$HOME/.hive/started/Bee-ruche/toy"'
+done
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 check "go without --wait, a new task line: the record of the ended task taken away, next run" eval \
   '[ "$CODE" -eq 0 ] && [ ! -e "$HOME/.hive/started/Bee-ruche/toy" ] && grep -qx next "$STUB_DIR/argv.tool"'
@@ -3190,6 +3215,11 @@ for words in "check --project Bee-ruche/toy" "refresh --project Bee-ruche/toy" "
 done
 check "a stopped command's mark standing: check, refresh and status say that they settle nothing of the clone, do their work, and leave the mark" eval \
   '[ -z "$unsettled" ] && [ "$(cat "$PUT_BACK_MARK")" = tip ] && printf "%s\n" "$OUT" | grep -qx "DEALT toy-0001 since 2026-11-28T09:00:00Z until 2026-11-28T12:00:00Z"'
+STUB_NAMES_REFUSE=1 launch go --project Bee-ruche/toy --login alice
+check "and go, stopped at its check: it says that its hive commands would have settled it, and leaves the mark" eval \
+  '[ "$CODE" -eq 2 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL clone-unsettled: .* and local.sh go settles it only once its hive commands run, after refresh: read nothing of the clone until " && [ "$(cat "$PUT_BACK_MARK")" = tip ]'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+check "and go to its end: settled, the mark gone" eval '[ "$CODE" -eq 0 ] && [ ! -e "$PUT_BACK_MARK" ]'
 rm -f "$PUT_BACK_MARK"
 
 # ---------------------------------------------------------------------------------------------------------------
