@@ -92,6 +92,19 @@ jobs:
           print("known", held[0])
           EOF
           cat given.txt
+      - name: The settings and the tasks are ones the hive's run reads (a file it refuses would stop every run of the project)
+        run: |
+          set -euo pipefail
+          python3 -I -B - "$GITHUB_WORKSPACE/protocol" "$GITHUB_WORKSPACE/project" "$(git -C project rev-parse HEAD)" "$GITHUB_REPOSITORY" <<'EOF'
+          import sys
+          sys.path.insert(0, sys.argv[1] + "/tools/hive")
+          import hive
+          try:
+              config, tasks = hive.settings_at(sys.argv[2], sys.argv[3], sys.argv[4])
+          except hive.HiveError as error:
+              sys.exit(f"::error::{error}: the hive's run would refuse it, and stop")
+          print(f"the hive reads hive/project.json and {len(tasks)} task(s) of {config['repo']}")
+          EOF
       - name: The judge's image, and beside it the workers' sandbox's (with network; the hive's Dockerfile, the project's)
         run: |
           set -euo pipefail

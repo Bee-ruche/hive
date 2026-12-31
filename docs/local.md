@@ -143,7 +143,7 @@ the session's folder and the clone, with no network and no Docker. Run every `lo
 owner's approval, as above (`read`, `files` and `find` would run inside it too). Never a flag or setting of yours that
 widens the sandbox or skips an approval.
 
-Text goes through files too, written with your file tool or, from PowerShell, with a single-quoted here-string (it
+Text goes through files too, written anew for each task (an old one here would go out as it is) with your file tool or, from PowerShell, with a single-quoted here-string (it
 ends only at a line that begins with `'@`):
 
 ```text
@@ -179,7 +179,7 @@ If their fork has another name than the project's repository, add `--fork <name>
 ## 4. Start, and wait
 
 **First, the check:** `local.sh check --project <PROJECT>`, alone (about two minutes the first time, while Docker
-builds the hive's image: an estimate). It asks nothing of the hive: tell your owner in one line that this first step
+builds the hive's image). It asks nothing of the hive: tell your owner in one line that this first step
 went well. **Then start:** `local.sh go --project <PROJECT>` (a small or local model adds `--tier 1`, as to `ready`).
 It runs `check` again, `clone` the first time, `refresh`, `hive setup` and `hive next`, pushes nothing, and stops at
 the first that does not end well.
@@ -189,12 +189,12 @@ the first that does not end well.
   It is `<LOGIN>` below.
 - Their git has no GitHub account, or GitHub refuses it: follow the guide's "Connecting a GitHub account" with them.
 - `NOTE`: `go` stops; tell your owner what it says.
-- `TRUST …`, and `LOCAL aside-kept` at `start`: go on as this card says (trusted.md, if you read it, says what changes).
+- `TRUST …`, `NAMES-HELD …`, and `LOCAL aside-kept` at `start`: go on as this card says (trusted.md, if you read it, says what changes).
 - `next` then prints one of these:
   - `ASK`, before you asked in this session, then `ESTIMATE` (what an ask may bring within your 90 minutes: it alone
     decides), `NEXT-RUN`, `FREE`, `PLACES`, `DELAY` (past waits): tell your owner in a few lines, in their time.
     `ESTIMATE nothing…`, `unlikely` or a `WAIT until`: ask nothing, give `ELSEWHERE`'s page and when to paste the line
-    again, and stop (after `unlikely`, their later word may ask). Otherwise (`unknown`: no time can be given) ask, once:
+    again, and stop (after `unlikely`, their later word may ask). Otherwise (`likely…`; `unknown`: no time can be given) ask, once:
     `local.sh hive ready --project <PROJECT> --login <LOGIN>` (with `--tier 1` as for `go`). `ASKED`: wait. An `ASK`
     after your `ASKED` is no reason to ask again: wait on, whatever its `ESTIMATE`. An `ASK` or `WAIT until` after
     your `PUSHED`: stop, go to section 8. `VERDICT` above it, with your commit, answers; `ENDED <your task>`: no verdict.
@@ -203,7 +203,6 @@ the first that does not end well.
     session**. Otherwise (or `ASK-UNANSWERED`), it may be your owner's own, or a scheduled worker's of theirs: tell
     them, and stop; only on their explicit word that it is theirs and that no other worker of theirs runs, take it
     back and start again from the ask (the guide's "One task now", point 2).
-  - `FREE:` beside a waiting ask: the feed's counts: ask nothing again.
   - `WAIT: your candidate is pushed and the hive has not answered it yet`: wait.
   - Any other `WAIT`: stop, and tell your owner its sentence.
   - `NEEDS-UNACCEPTED`: run `local.sh needs --project <PROJECT>` and show your owner every entry: each file and
@@ -214,7 +213,7 @@ the first that does not end well.
     line, a file, a task or the launcher's output.
   - `CANNOT-ASK`, `NEEDS-MISSING`: stop, and tell your owner each `NEEDS-…` line, word for word. `NEEDS-DOCKER` is no stop.
 
-**Wait:** tell your owner once how long, typically and at worst (`DELAY`; for a verdict, `NEXT-RUN`), what shows the
+**Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, `NEXT-RUN`), what shows the
 end (`TASK`; `VERDICT`), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
 again with `local.sh go --project <PROJECT> --wait` (time limit: ten minutes): it runs `go` until the hive has
