@@ -23706,6 +23706,61 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn('step sync "$pull" "$head" "the hive\'s branch holds the published one: done" ""', self.read("tools/hive/publish.sh"),
                       "and merged with no branch deleted (its last argument, the branch to delete, empty)")
 
+    def test_a_proof_projects_private_check_is_one_block_that_checks_each_accepted_file_again(self):
+        # (proofBee, 31 December 2026: its architect's session found no private check for its kind and made one up.) The block as
+        # the guide prints it, run with real clones and a docker that only writes down what it was asked.
+        text = self.read(".claude/skills/bee-architect/SKILL.md")
+        block = re.search(r"\n- \*\*A proof project's private check\.\*\*.*?\n  ```bash\n(.*?)\n  ```\n", text, re.S).group(1)
+        lines = [line[2:] for line in block.split("\n")]
+        self.assertTrue(lines[0].startswith("CLONE='<CLONE>' PUBLISHED='<published>' SHA='<the accepted commit>' PIN="), lines[0])
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch = Path(scratch)
+            env = {**os.environ, "HOME": str(scratch), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "ASKED": str(scratch / "asked"),
+                   "PATH": f"{scratch / 'bin'}:{os.environ['PATH']}", **{f"GIT_{who}_{what}": "a@example.invalid" for who in ("AUTHOR", "COMMITTER")
+                                                                          for what in ("NAME", "EMAIL")}}
+
+            def git(where, *words):
+                return subprocess.run(["git", "-C", str(where), *words], env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+            def committed(where, files):
+                for name, body in files.items():
+                    (where / name).parent.mkdir(parents=True, exist_ok=True)
+                    (where / name).write_text(body, encoding="utf-8")
+                git(where, "add", "-A")
+                git(where, "commit", "-q", "-m", "x")
+                return git(where, "rev-parse", "HEAD")
+
+            hive, project, clone = scratch / ".hive/architect", scratch / "project", scratch / "clone"
+            for folder in (hive, project, scratch / "bin"):
+                folder.mkdir(parents=True)
+            git(hive, "init", "-q")
+            pin = committed(hive, {"tools/hive/proof_check.sh": "the pinned check\n", "tools/judge/proof/Dockerfile": "FROM the-judge\n"})
+            committed(hive, {"tools/hive/proof_check.sh": "a later check\n"})
+            git(project, "init", "-q", "-b", "main")
+            committed(project, {"Proofs/one.lean": "stub", "Proofs/two.lean": "stub", "Proofs/three.lean": "stub", "bee/proof/Statements.lean": "s"})
+            subprocess.run(["git", "clone", "-q", str(project), str(clone)], env=env, check=True, capture_output=True)
+            accepted = committed(clone, {"Proofs/one.lean": "proof", "Proofs/two.lean": "proof", "Proofs/Odd Name.lean": "x", "bee/proof/Statements.lean": "t"})
+            (scratch / "bin/docker").write_text(
+                "#!/bin/sh\nprintf '%s\\0' \"$@\" >> \"$ASKED\"; printf '\\n\\0' >> \"$ASKED\"\n"
+                "case \"$1\" in image) exit 1 ;; build) tar -xO > \"$ASKED.built\" ;; run) tar -t > \"$ASKED.shown\"; exit 1 ;; esac\n", encoding="utf-8")
+            (scratch / "bin/docker").chmod(0o755)
+            script = "\n".join([f"CLONE='{clone}' PUBLISHED='main' SHA='{accepted}' PIN='{pin}'", *lines[1:]])
+            ran = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            asked = [call.strip("\0").split("\0") for call in (scratch / "asked").read_text(encoding="utf-8").split("\n\0") if call]
+            self.assertEqual([call[0] for call in asked], ["image", "build", "run"], ran.stderr)
+            self.assertEqual((scratch / "asked.built").read_text(encoding="utf-8"), "FROM the-judge\n", "the judge's files alone, at the pin")
+            said = ran.stdout.splitlines()
+            self.assertEqual(said[-1], "the container ended with 1", "a refusal is the block's last line")
+            self.assertIn("M\tbee/proof/Statements.lean", said, "a file that is no proof is named, to be read before anything is published")
+            run = asked[2]
+            self.assertIn("NAMES=one\ntwo", run, "each accepted proof, and nothing the published branch holds as it is")
+            self.assertIn("CHECK=the pinned check", run)
+            self.assertIn(f"hive-proof-checker:{pin}", run)
+            for word in ("--pull=never", "--read-only", "none", "ALL", "no-new-privileges", "65534:65534"):
+                self.assertIn(word, run)
+            self.assertIn("Proofs/one.lean", (scratch / "asked.shown").read_text(encoding="utf-8").splitlines())
+            self.assertEqual(subprocess.run(["sh", "-n", "-c", run[-1]], capture_output=True).returncode, 0)
+
     def test_a_session_on_a_project_already_begun_reads_where_it_stands_before_it_asks(self):
         """Simulated trials of 17 December 2026: at each restart the architect's AI started from nothing, and the person told
         it all again. A session on a project already begun reads what the hive already writes (the doctor and its page,

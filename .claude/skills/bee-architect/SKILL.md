@@ -1813,6 +1813,40 @@ The details of each way:
   before the mend, they would refuse the mend itself. The charter writes this procedure too. Do it at each publication,
   not after weeks of accepted work (miniz, 30 December 2026: a fault on invalid streams, accepted on 21 November, which
   no judgement could see any more, was found by comparing with the original).
+- **A proof project's private check.** The judge held each proof to its statement, to Lean's kernel and to a second one,
+  whatever the tip: there is no hidden case left to try. What the check sees again is that the accepted files are the
+  proofs, and that nothing else came with them: `<published>` and the accepted commit differ by `Proofs/<statement>.lean`
+  files alone, each `M` (a line of the first command below that names anything else, `bee/` first, is read before
+  anything is published), and each of those files passes the judge's three steps once more, as the hive's own proof
+  check runs them (`tools/hive/proof_check.sh`), in the judge's image built from the pinned commit, with no network.
+  One block, on any machine with Docker (tried on proofBee, 31 December 2026, in Git Bash on Windows: two proofs in
+  under a minute, the image's layers there already; its first build takes many minutes and about 5 GB; a file put back
+  to its stub: `exit 1`):
+
+  ```bash
+  CLONE='<CLONE>' PUBLISHED='<published>' SHA='<the accepted commit>' PIN='<the commit of the hive the project pins>'
+  HIVE=~/.hive/architect CHECKER="hive-proof-checker:$PIN"
+  docker image inspect "$CHECKER" > /dev/null 2>&1 \
+    || git -C "$HIVE" -c core.autocrlf=false archive "$PIN:tools/judge/proof" | docker build --quiet --tag "$CHECKER" -
+  git -C "$CLONE" fetch --quiet origin && git -C "$CLONE" diff --name-status --no-renames "origin/$PUBLISHED...$SHA"
+  NAMES=$(git -C "$CLONE" diff --name-only --no-renames --diff-filter=AM "origin/$PUBLISHED...$SHA" -- Proofs \
+    | sed -n 's#^Proofs/\([a-z][a-z0-9_]*\)\.lean$#\1#p')
+  git -C "$CLONE" -c core.autocrlf=false archive "$SHA" | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init \
+    --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --security-opt no-new-privileges \
+    --user 65534:65534 --pids-limit 512 --cpus 2 --memory 4g -e HOME=/tmp -e NAMES="$NAMES" \
+    -e CHECK="$(git -C "$HIVE" show "$PIN:tools/hive/proof_check.sh")" -w /tmp "$CHECKER" sh -c '
+  mkdir /tmp/tree && cd /tmp/tree && tar -x || exit 2
+  printf "%s\n" "$CHECK" > /tmp/check.sh; bad=0
+  for name in $NAMES; do
+    sh /tmp/check.sh "$name" > /tmp/said 2>&1; code=$?
+    [ "$code" -eq 0 ] || { bad=1; tail -n 5 /tmp/said; }
+    echo "$name: exit $code"
+  done
+  exit $bad'; echo "the container ended with $?"
+  ```
+
+  Publish on 0 alone, with one line `exit 0` for each file the first command named. That a statement says what its
+  source says, no check tells: it was read before it became a task (`docs/proof-judge.md`, section 6).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
@@ -1871,6 +1905,14 @@ The details of each way:
   and the tip's figures (the tally's `tip`: the latest acceptance's report, case by case), never on a case the tip has
   at its best (section 3; the doctor's NOTE `goals-tip`), and check them before they land with `hive doctor --plan` and
   `hive cut --plan`, then the doctor again after (`docs/cutter.md`, "When the backlog runs dry").
+  **For a proof project** a line asks the proof of a statement, so its next lines need new statements first: each in
+  `bee/proof/Statements.lean`, listed in `bee/proof/project.json`, with its stub `Proofs/<statement>.lean`, and its
+  witness where it has hypotheses. Those are the judge's own files: they go by a pull request of their own, before the
+  backlog's lines that name them, each statement read against its source (an agent session merges it as its brief lets
+  it merge its own pull requests, and names the new statements to the person). Before it lands, prove each statement
+  yourself and run the block of "A proof project's private check" (above) on a commit of a throwaway clone that holds
+  your proofs, which stay out of the repository: a statement nobody has proved may be false, and wastes every bee that
+  tries it.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.
 - **What the feed and the tally raise**: a project that starves (nothing left to do), stuck tasks, deals given back
   because a machine cannot run the sandbox, errors of the judge, of the hive or of a push, a feed whose
