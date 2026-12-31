@@ -1286,7 +1286,8 @@ class TestTheJudgeInContainers(Base):
         self.refused(KEEPS_STATE, "its answers are not the reference's")
 
     def test_a_run_has_room_for_its_driver_and_no_other_process(self):
-        self.assertEqual(self.judge(self.candidate({"port/upper.c": FORKS}))[0], 0, "it could start no process: it answered right")
+        code, report, said = self.judge(self.candidate({"port/upper.c": FORKS}))
+        self.assertEqual(code, 0, f"it could start no process: it answered right ({report.get('reason')}; {said[-2000:]})")
         # the reference's own driver is the project's program, not a candidate's: it has the room of a build (here it
         # starts a helper process and waits for it, as a sanitizer's check for leaks does)
         text = (TOY / "harness/reference_driver.c").read_text()

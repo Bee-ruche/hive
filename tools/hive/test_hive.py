@@ -44375,6 +44375,13 @@ print("{}")
         self.assertFalse(busy.exists(), "let go")
 
         # (its own process group, not the machine's processes by their script's name: another test's tick may run beside it)
+        # (Windows' own table may still name an ended process for a moment, on a slow machine: read again there alone)
+        for _ in range(50 if sys.platform in ("msys", "cygwin") else 0):
+            try:
+                os.killpg(ticking.pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
         with self.assertRaises(ProcessLookupError, msg="no toucher outlives its tick"):
             os.killpg(ticking.pid, 0)
 
