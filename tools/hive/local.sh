@@ -3496,16 +3496,23 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
 }
 disk_blame() {  # what the assistant does after a stop for the disk. The room is lost to every program of this machine: with
   # Docker's own disk on it (Windows, macOS), another image's build or another worker takes it too (seen on 31 December
-  # 2026: a build of 4 GB beside a command that wrote 40 MB). A clone that holds less than half the bound, room left on
-  # the disk: the command is no likely cause, and may be run once more, under the same bound. (A command that hides what
-  # it wrote from du gains that one run, no more: the watch never reads the clone.)
-  local first="" now="" held=""
+  # 2026: a build of 4 GB beside a command that wrote 40 MB). A clone that holds less than half the bound, the room still
+  # lost now that the command's container is gone (what the command wrote and removed itself comes back), and some left:
+  # the command is no likely cause, and may be run once more for the task (the record of its start is kept in
+  # ~/.hive/disk-stopped), under the same bound. (A command that hides what it wrote from du gains that one run, no more:
+  # the watch never reads the clone.)
+  local first="" now="" held="" back="" started="" once="" mark="$HIVE/disk-stopped/$OWNER/$NAME"
   read -r first now < <(cut -d " " -f 1,2 "$DISK_FILE")
+  { IFS= read -r started < "$HIVE/started/$OWNER/$NAME"; } 2>/dev/null
+  { IFS= read -r once < "$mark"; } 2>/dev/null
+  back=$(free_kb "$CLONE")
   held=$(GIT_MEMORY_KB="" within 60 /dev/null du -sk "$CLONE" 2>/dev/null | cut -f 1)
-  if [[ $held =~ ^[0-9]{1,12}$ ]] && [[ $now =~ ^[0-9]+$ ]] && [ "$now" -ge "$SANDBOX_FREE_KB" ] && [ $((held * 2)) -lt "$SANDBOX_WRITE_KB" ]; then
+  if [[ $held =~ ^[0-9]{1,12}$ ]] && [[ $now =~ ^[0-9]+$ ]] && [ "$now" -ge "$SANDBOX_FREE_KB" ] && [ $((held * 2)) -lt "$SANDBOX_WRITE_KB" ] \
+      && [[ $first =~ ^[0-9]+$ ]] && [[ $back =~ ^[0-9]+$ ]] && [ $(((first - back) * 2)) -ge "$SANDBOX_WRITE_KB" ] \
+      && [ -n "$started" ] && [ "$once" != "$started" ] && mkdir -p "${mark%/*}" 2>/dev/null && { printf '%s\n' "$started" > "$mark"; } 2>/dev/null; then
     printf '%s' "The clone holds $((held / 1024)) MiB in all: another program of this machine (Docker building an image, another worker) likely took that room, not the command. Run the command once more; stopped so again, tell your owner and stop"
   else
-    printf '%s' "What it wrote stays in the clone: tell your owner, and never run the command again as it is"
+    printf '%s' "What it wrote and did not remove stays in the clone: tell your owner, and never run the command again as it is"
   fi
 }
 stop_disk_watch() {  # the watcher stopped, and waited for a few seconds at most: one busy asking Docker or the disk takes
@@ -4291,9 +4298,10 @@ case "$COMMAND" in
     # (--entrypoint /bin/sh: the image's own ENTRYPOINT, if any, never stands in front of the deadline's shell, nor a
     # command its PATH names sh; --no-healthcheck: no HEALTHCHECK of the image's runs beside it, out of its reach. That sh
     # is still the image's, as all the command runs is: the deadline in the container is a bound at best, and the one
-    # that holds is the launcher's, by the container's name. Its /tmp holds 1 GiB at most, within its memory.)
+    # that holds is the launcher's, by the container's name. Its /tmp holds 1 GiB at most, within its memory. And no log
+    # of Docker's keeps what it prints, which would fill Docker's own disk: the launcher reads it as it comes.)
     RUN=(create "${LIMITS[@]}" --network none --label hive.role=sandbox --label "hive.project=$OWNER/$NAME" --label "hive.install=$INSTALL_TOKEN" --user "$user" \
-      --name "$sandboxing" --entrypoint /bin/sh --no-healthcheck -e HOME=/tmp/home -e LANG=C.UTF-8 \
+      --name "$sandboxing" --entrypoint /bin/sh --no-healthcheck --log-driver none -e HOME=/tmp/home -e LANG=C.UTF-8 \
       --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work "${MOUNTS[@]}" ${PROOF_MOUNT[@]+"${PROOF_MOUNT[@]}"})
     SANDBOXED=(-c "$SANDBOX_DEADLINE" hive-deadline "$SANDBOX_SECONDS" "${SANDBOXED[@]}")
     # (Before a placeholder is made or the command runs, the mark that a command in the sandbox may have left the clone

@@ -705,6 +705,13 @@ instruction against the base, which holds the same harness, and found nothing; t
 `__builtin_cpu_supports` write that instruction; in a harness, glibc's `<sys/platform/x86.h>`, from 2.34 on, answers
 without it. In a judged file, any of them is a suspect.)
 
+**It reads the settings and the tasks as the run does.** `hive/project.json` and `hive/tasks.jsonl` are read on the
+published branch: a file the run refuses, once merged, stops every run of the project, and no check of the judge's
+sees it. The step « The settings and the tasks are ones the hive's run reads » asks the hive's own tool, at the commit
+the project pins, to load them as a run loads them (`settings_on`), and says what it refuses before the merge. The case
+met, on 31 December 2026: a second account invited (`members.only`) beside `backoff_hours` 0, which the hive allows for
+one account alone.
+
 **A project that runs without it, or with a copy older than the reference, adopts it.** The doctor's NOTE
 `judge-check` says what the project's own lacks: no workflow that checks out `Bee-ruche/hive`, a step of more than one
 command that does not begin with `set -euo pipefail`, a failure let pass, no step that compares the commit it checks

@@ -155,8 +155,8 @@ cat > "$T/bin/cygpath" <<'STUBS'
 #!/usr/bin/env bash
 [ "$1" = -m ] && { [ -z "${STUB_CYGPATH_MARK:-}" ] || printf 'W:'; printf '%s' "$2"; }
 STUBS
-# The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, then of every
-# later one, for each place asked about: df-calls.<its cksum>), as GNU stat -f -c '%a %S' says it (blocks free, and
+# The room free on a file system as the case says (STUB_DF_FREE: the kibibytes of the first answer, of the second, and so
+# on, the last one for every later look, for each place asked about: df-calls.<its cksum>), as GNU stat -f -c '%a %S' says it (blocks free, and
 # their size: 2048 bytes here); none, for a place that begins with STUB_DF_FAIL; else stat itself.
 cat > "$T/bin/stat" <<STUBS
 #!/usr/bin/env bash
@@ -166,7 +166,7 @@ fi
 if [ -n "\${STUB_DF_FREE:-}" ] && [ "\$1 \$2 \$3" = "-f -c %a %S" ]; then
   f="\$STUB_DIR/df-calls.\$(printf '%s' "\$4" | cksum | cut -d' ' -f1)"
   n=\$(cat "\$f" 2>/dev/null || echo 0); echo \$((n + 1)) > "\$f"
-  set -- \$STUB_DF_FREE; [ "\$n" -eq 0 ] || shift
+  set -- \$STUB_DF_FREE; while [ "\$n" -gt 0 ] && [ \$# -gt 1 ]; do shift; n=\$((n - 1)); done
   echo "\$((\$1 / 2)) 2048"
 else exec $(command -v stat) "\$@"; fi
 STUBS
@@ -2676,7 +2676,7 @@ check "sandbox: no network, never root, the clone, its guarded names read-only, 
    && grep -qx "type=tmpfs,target=/work/.git,tmpfs-size=67108864" "$STUB_DIR/mounts.sandbox" && grep -qx "type=bind,source=$CLONE/.git/HEAD,target=/work/.git/HEAD,readonly" "$STUB_DIR/mounts.sandbox" \
    && ! grep -q "/hive/outbox\|/.git/config" "$STUB_DIR/mounts.sandbox" && grep -qx "make check" "$STUB_DIR/args.sandbox" && grep -qx "type=bind,source=$HOME/.hive/needs/bee-ruche/toy,target=/needs,readonly" "$STUB_DIR/mounts.sandbox"'
 check "sandbox: its memory with no swap beyond it, its /tmp and its .git's tmpfs of bounded sizes" eval \
-  'grep -q "^create .* --memory 2g --memory-swap 2g .* --label hive.role=sandbox .* --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work " "$STUB_DIR/calls" \
+  'grep -q "^create .* --memory 2g --memory-swap 2g .* --label hive.role=sandbox .* --log-driver none .* --tmpfs /tmp:rw,exec,mode=1777,size=1g -w /work " "$STUB_DIR/calls" \
    && grep -q "^run .* --memory 2g --memory-swap 2g .* --label hive.role=links " "$STUB_DIR/calls"'
 # On Windows, where Docker shows the clone as root's, what the sandbox's user may write (the first bee of a tests project
 # could not make its case in cases/): what root holds opened before the command, what the command made after it, by a
@@ -4115,9 +4115,16 @@ disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'
 disk_case "more than 8 GiB of the clone's disk taken" "100000000 90000000"
 check "sandbox: a small clone, the room lost: another program is named, and the command may run once more" eval \
   'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .*, and was stopped, its container removed\. The clone holds [0-9]* MiB in all: another program .* Run the command once more; stopped so again, tell your owner and stop\$"'
+disk_case "the same task stopped so again" "100000000 90000000"
+check "sandbox: another program is named once for a task: its second stop is never run again as it is" eval \
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .* What it wrote and did not remove stays in the clone: tell your owner, and never run the command again as it is\$"'
+rm -rf "$HOME/.hive/disk-stopped"
+disk_case "more than 8 GiB taken, then given back" "100000000 90000000 99000000"
+check "sandbox: the room back once the container is gone: the command took it, and is never run again as it is" eval \
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .* What it wrote and did not remove stays in the clone: .*\$" && [ ! -e "$HOME/.hive/disk-stopped/Bee-ruche/toy" ]'
 disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
 check "sandbox: a full disk: never run again as it is, however small the clone" eval \
-  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .* What it wrote stays in the clone: tell your owner, and never run the command again as it is\$"'
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .* What it wrote and did not remove stays in the clone: tell your owner, and never run the command again as it is\$"'
 # A command that took the disk and ended before the next look (its output held open past it): no container left to
 # remove, but the line said all the same, and the run failed.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -5221,7 +5228,7 @@ cloud_card_holds() {
       'goes to the sandbox **as one word**' 'An `ASK` after your `ASKED` is no reason to ask again.' '**only if you made it in this session**' \
       '**Never end your turn to ask whether to keep waiting: a wait is no question.**' 'Whenever you stop while your ask waits, take it back first, except after `hive: STOP`.' \
       'git -C hive merge-base --is-ancestor <PIN> origin/main && git -C hive archive <PIN> tools/judge/proof tools/hive/proof_check.sh' \
-      '**on a machine of your owner'"'"'s, start no Docker**' 'The same holds for `--note` and `--source`.' 'ask for nothing, whatever `next` prints then (`ASK` included)' \
+      '**on a machine of your owner'"'"'s, start no Docker and build nothing**' "hive.yml | grep 'run\.yml@'\` must print one line" 'The same holds for `--note` and `--source`.' 'ask for nothing, whatever `next` prints then (`ASK` included)' \
       'does not read that signal yet, give nothing back' 'give `--model undeclared`**' 'Speak to your owner in the language they write in'; do
     printf %s "$text" | grep -qF -- "$section" || { echo "the cloud card does not say: $section"; return 1; }
   done

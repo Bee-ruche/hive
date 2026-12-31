@@ -98,11 +98,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I -B - "$GITHUB_WORKSPACE/protocol" "$GITHUB_WORKSPACE/project" "$(git -C project rev-parse HEAD)" "$GITHUB_REPOSITORY" <<'EOF'
-          import sys
+          import json, os, sys
           sys.path.insert(0, sys.argv[1] + "/tools/hive")
           import hive
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              branch = json.load(f)["repository"]["default_branch"]
           try:
-              config, tasks = hive.settings_at(sys.argv[2], sys.argv[3], sys.argv[4])
+              config, tasks = hive.settings_on(sys.argv[2], sys.argv[3], branch, sys.argv[4])
           except hive.HiveError as error:
               sys.exit(f"::error::{error}: the hive's run would refuse it, and stop")
           print(f"the hive reads hive/project.json and {len(tasks)} task(s) of {config['repo']}")

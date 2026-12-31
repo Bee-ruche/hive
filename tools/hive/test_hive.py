@@ -13919,30 +13919,35 @@ class TestTheJudgeCheckExample(unittest.TestCase):
 
     def test_it_reads_the_settings_and_the_tasks_as_the_run_does(self):
         """The same step in each example's judge check, before anything is built: the settings and the tasks of the checkout,
-        read as the hive's run reads them (settings_at). A file the run refuses fails the project's own check, said, before
+        read as the hive's run reads them (settings_on). A file the run refuses fails the project's own check, said, before
         it lands and stops every run (seen on 31 December 2026: a second account in members.only beside backoff_hours 0,
-        merged with every check green). Its step, run as it is on each example, then on those two settings."""
+        merged with every check green). Its step, run as it is on each example, then on those two settings, then on a
+        published branch that is not the repository's default one."""
         for example in ("project", "reference-project", "tests-project"):
             with self.subTest(example=example), tempfile.TemporaryDirectory() as folder:
                 (job,) = read_workflow((self.ROOT / "examples" / example / ".github/workflows/judge-check.yml").read_text(encoding="utf-8"))["jobs"].values()
-                step, = [step["run"] for step in job["steps"] if "settings_at" in step.get("run", "")]
+                step, = [step["run"] for step in job["steps"] if "settings_on" in step.get("run", "")]
                 self.assertTrue(step.startswith("set -euo pipefail\n"), step)
                 work = Path(folder)
                 shutil.copytree(self.ROOT / "examples" / example / "hive", work / "project/hive")
                 data = json.loads((work / "project/hive/project.json").read_text(encoding="utf-8"))
                 sh("git", "init", "--quiet", "-b", "main", str(work / "project"), cwd=work)
                 (work / "protocol").symlink_to(self.ROOT)
-                ran = []
-                for only in (data["members"]["only"], [*data["members"]["only"], 350913671]):
-                    data["members"]["only"] = only
+                (work / "event.json").write_text(json.dumps({"repository": {"default_branch": "main"}}), encoding="utf-8")
+                ran, one = [], data["members"]["only"]
+                for only, published in ((one, "main"), ([*one, 350913671], "main"), (one, "master")):
+                    data["members"]["only"], data["published"] = only, published
                     (work / "project/hive/project.json").write_text(json.dumps(data), encoding="utf-8")
                     sh("git", "add", "-A", cwd=work / "project")
                     sh("git", "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--quiet", "-m", "settings", cwd=work / "project")
                     ran.append(subprocess.run(["bash", "-c", step], cwd=work, capture_output=True, text=True, timeout=120,
-                                              env={**os.environ, "GITHUB_WORKSPACE": str(work), "GITHUB_REPOSITORY": data["repo"]}))
+                                              env={**os.environ, "GITHUB_WORKSPACE": str(work), "GITHUB_REPOSITORY": data["repo"],
+                                                   "GITHUB_EVENT_PATH": str(work / "event.json")}))
                 self.assertEqual((ran[0].returncode, ran[0].stdout.split(" and ")[0]), (0, "the hive reads hive/project.json"), ran[0].stderr)
                 self.assertEqual(ran[1].returncode, 1, ran[1].stdout)
                 self.assertIn("::error::hive/project.json: backoff_hours", ran[1].stderr)
+                self.assertEqual(ran[2].returncode, 1, ran[2].stdout)
+                self.assertIn("::error::hive/project.json: published: the repository's default branch (main)", ran[2].stderr)
 
     def test_its_tip_holds_the_declared_history_as_the_runs_does(self):
         """The run gives the judge a base whose repository holds the commits of judge.history, read by id (with_history),
