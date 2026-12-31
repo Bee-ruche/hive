@@ -1783,10 +1783,10 @@ The details of each way:
   Such a change (a script, a case, the plug-in, `judge.require`, the pin) lands whenever it is ready: each deal is
   judged by the judge version it was dealt under (its files, its settings, its pin's code), and new deals get the
   current one (`docs/common-judge.md`, "Changing the judge while deals run"). No pause, no disabled workflow, no empty
-  tally: merge the judge's files into `<branch>` first (a proof project's statements go the other way: "The next tasks,
-  before the backlog runs dry", below), then the settings on `<published>` that use them (for the
+  tally: merge the judge's files into `<branch>` first, then the settings on `<published>` that use them (for the
   person, one `merge.sh` line, their two numbers in that order: "The person's merges: `merge.sh`, one typed yes"), and run
-  `hive doctor`. An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`); the
+  `hive doctor`. (A proof project's new statements alone go the other way, `<published>` first: "The next tasks, before
+  the backlog runs dry", below.) An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`); the
   tally (`judges.live`) and the doctor (`judges`) name the versions live. Each acceptance under an older version is
   measured again by the current judge at the next run: what it finds worse is listed in the tally
   (`judges.regressions`) and the doctor's NOTE `judges`, and is work to cut, never a refusal (what it could not measure is in
