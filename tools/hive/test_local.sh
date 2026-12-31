@@ -2226,6 +2226,8 @@ check "go, a new session's first step, keeps the copy's version, whatever an ear
 printf '%s\n' "$FIRST_VERSION" > "$TOY_VERSION"
 STUB_TOOL_OUT="$(said "NEXT-RUN in about 5 minutes")" STUB_LOOK_SAYS="" step 'go --wait --project Bee-ruche/toy --login alice --tier 9'
 check "go --wait begins no session: the version kept" eval 'named "$FIRST_VERSION"'
+step 'go --project Bee-ruche/toy --login alice --look short'
+check "go --wait's own looks begin none either" eval 'named "$FIRST_VERSION" && [ "$(cat "$TOY_VERSION")" = "$FIRST_VERSION" ]'
 touch -d '13 hours ago' "$TOY_VERSION"
 step "$NEXT_STEP"
 check "past twelve hours the version kept is no longer a session's: the copy's" eval \
@@ -2240,6 +2242,19 @@ echo "# changed" >> "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py"
 step 'go --project Bee-ruche/toy --login alice'
 check "a version changed since is not begun with: made again" eval \
   '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION" && git -C "$VERSIONS/$SECOND_VERSION" diff --quiet HEAD'
+# Two sessions that begin at once: another's version comes between this one's last look and its rename, which then moves
+# this one into it. It goes from there: the version reads as its commit alone, and is not made again under the other.
+rm -rf "${VERSIONS:?}/${SECOND_VERSION:?}"
+cat > "$T/bin/mv" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in */versions/new.*) cp -R -p "$1" "$2"; echo moved-into >> "$STUB_DIR/mv.calls" ;; esac
+exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"
+STUB
+chmod +x "$T/bin/mv"
+step 'go --project Bee-ruche/toy --login alice'
+rm -f "$T/bin/mv"
+check "a version another session made at the same moment serves, and this one's copy does not stay in it" eval \
+  '[ "$CODE" -eq 0 ] && [ -s "$STUB_DIR/mv.calls" ] && tools_from "$VERSIONS/$SECOND_VERSION" && [ -z "$(ls -d "$VERSIONS"/new.* "$VERSIONS/$SECOND_VERSION"/new.* 2>/dev/null)" ]'
 rm -f "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py"
 step "$NEXT_STEP"
 check "a version half removed: made again" eval '[ "$CODE" -eq 0 ] && tools_from "$VERSIONS/$SECOND_VERSION" && [ -f "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py" ]'

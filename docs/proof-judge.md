@@ -354,8 +354,11 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
   imports no other proof in this first version: nothing a later candidate writes rests on an earlier one.
 - **An accepted proof is integrated** as any candidate is: its file replaces the stub. The statements stay as they
   are, their bodies open: the next candidate imports the statements alone, never a proof.
-- **The proof at the tip** (`docs/cutter.md`): the tip judged as a candidate for a planned task, its own file of the
-  task judged as a candidate's is: a stub, « failing »; a proof, « passing ». An answer records the kind's own call
+- **The proof at the tip** (`docs/cutter.md`): a planned task whose file at the tip is still its stub is shown to fail
+  by reading it, and published at the next cut: keep the stub's form (`import Statements`, then the theorem of the
+  contract above with `sorry` for its body, and lines of comment if any). For any other file, the tip judged as a
+  candidate for the task, its own file of the
+  task judged as a candidate's is: one the judge refuses, « failing »; a proof, « passing ». An answer records the kind's own call
   and every file of `tools/judge/proof/` beside the protocol's other judge programs (`judge_identity`), and holds
   across the commits that change only other tasks' files, for the reason `docs/cutter.md` gives.
 - **The doctor and the measure** read the manifest as the kind does; the doctor holds each open task to one statement's

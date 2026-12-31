@@ -61,7 +61,8 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
 - **One step at a time.** Each message begins with where they are (the status line, below): the step you are
   working in, as « Étape 2 sur 5 », and the percentage of the way, the one printed by the doctor you ran last in this
   session with the page (its line `doctor: Step 2/5, The judge: N % of the way …`, or `doctor: Étape 2/5, Le juge : N %
-  du chemin …` with `--lang fr`; on Windows or macOS, in the `~/.hive/architect-status-<owner>__<name>.txt` that command wrote in this
+  du chemin …` with `--lang fr`; once contributions are accepted, `doctor: At work: …` or `doctor: Au travail : …`: give
+  that sentence in place of a step; on Windows or macOS, in the `~/.hive/architect-status-<owner>__<name>.txt` that command wrote in this
   session), never one you work out or guess, nor one from a file you did not see written; before the doctor's first
   run, 0 %. The doctor reads the project as GitHub has it (the clone's last fetch): what you prepare on the machine
   counts once the launch has published it. Until then the percentage stays where it was, the page may name an earlier
@@ -207,7 +208,7 @@ judge. After each step you complete, write the page again, read-only, in the arc
 French, `--lang en` otherwise: the page speaks those two; in another language, say its « What you do now » in theirs),
 and open it for the architect. On Linux:
 `hive doctor --project <PROJECT> --repo <CLONE> --network --gh --page ~/.hive/progress/<owner>__<name> --lang <en|fr>`,
-whose line `doctor: Step …` (or `doctor: Étape …`) gives the step and the percentage you repeat; then open it
+whose line `doctor: Step …` (or `doctor: Étape …`; at work, `doctor: At work: …` or `doctor: Au travail : …`) gives what you repeat; then open it
 with the line the doctor prints after « to open it: » (`xdg-open …`; in WSL, `explorer.exe …` where WSL may start
 Windows' programs, whose exit code says nothing: it ends with 1 even when the page opened, so read no failure in it; or else an address, `file://wsl.localhost/<distribution>/…`, which the architect pastes in their
 Windows browser's address bar: give it to them as it is). On Windows or macOS the doctor runs in a container, by one command
@@ -229,7 +230,7 @@ before anything else, and go on with the sitting it is in. When the project they
 files (a `hive/project.json` in `<CLONE>`, or on GitHub), give no first message of the whole way: before you ask them
 anything, read where it stands from what the hive already writes, read-only, in this order. The hive taken afresh
 (below), then the doctor with its page, as above (`--network --gh --page …` on Linux; off Linux, `due-tick.sh --standing`,
-as above): its line `doctor: Step …` gives the step, the percentage and what is ready
+as above): its line `doctor: …` gives the step, the percentage, what was accepted and what is ready
 on the machine but not yet published, and its MISSING and WRONG lines what is left. In `<CLONE>`, `git -C <CLONE> status`
 and `git -C <CLONE> branch -a`, for what is written and not yet pushed, and the files themselves: `hive/charter.md`,
 whose first section holds the answers of section 1 (never asked again), and `hive/project.json`, the values already
@@ -1925,7 +1926,8 @@ The details of each way:
   `bee/proof/Statements.lean`, listed in `bee/proof/project.json`, with its stub `Proofs/<statement>.lean`, and its
   witness where it has hypotheses (`docs/proof-judge.md`, section 6, its gate too). They go into `<published>` by a pull
   request of their own, then into `<branch>` by the sync, and the backlog's lines that name them come after: no task
-  names a statement the branch lacks. They are the judge's own files: each statement is read against its source (the person's
+  names a statement the branch lacks. The cut then publishes them with no `--failing` and no wait: a stub shows that the
+  tip fails its task (`docs/cutter.md`, "The proof at the tip"). They are the judge's own files: each statement is read against its source (the person's
   `merge.sh` line; an agent session merges it as its brief lets it merge its own pull requests, and names the new
   statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project, and
   run `private-proofs.sh` (above) there on the commit that holds your proofs: a `HOLDS` line for each new statement, and

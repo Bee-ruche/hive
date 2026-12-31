@@ -371,7 +371,7 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
     || line CANNOT "" "the gate neither passed nor refused the proposal (what the container said: $notes/gate.err)" 2
   checked="$(printf '%s\n' "$said" | grep -E '^CHECKED ')"
-  local shape='^CHECKED [0-9a-f]{64} against [0-9a-f]{40}(; backlog [0-9a-f]{64})?(; shown to fail at the tip[^;]+){0,2}$'  # (no count above 255: Git Bash takes none)
+  local shape='^CHECKED [0-9a-f]{64} against [0-9a-f]{40}(; backlog [0-9a-f]{64})?(; shown to fail at the tip[^;]+){0,3}$'  # (no count above 255: Git Bash takes none)
   [ "${#checked}" -le 4400 ] && [[ "$checked" =~ $shape ]] || line CANNOT "" "the gate's CHECKED line is not of the shape cut-check prints" 2
   passed="$(printf '%s\n' "$said" | grep -E '^PASSED ')"
   shape='^PASSED ([0-9]{1,6}) new, ([0-9]{1,6}) closed; [ -~]+$'

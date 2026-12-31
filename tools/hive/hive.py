@@ -5892,13 +5892,13 @@ def proposal_held(repo, entry, config, tasks, settings, tip, state_folder, dealt
                 raise  # (a proposal that changes the backlog is held to the published one: unread, it is not held)
             published_backlog, unread = {}, True  # (else fewer files carry a proof: none is carried that should not be; and no task is added)
         published_tasks = blob_at(repo, settings, TASKS_FILE)
-        shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, published_backlog))
+        shown = shown_at_the_tip(repo, state_folder, config, new, tip, owned_files(tasks, published_backlog), published_backlog)
         paths_at_tip = tip_paths(repo, tip)
     except (HiveError, ValueError, TypeError, RecursionError, OSError):
         log("a proposal could not be held to the gate: the project's published backlog, its tip or the state cannot be read; "
             "the duty ends at no cost")
         return end(unchecked, "gate inputs")
-    failing, passing = ({task_id for task_id, answer in shown.items() if answer == word} for word in ("failing", "passing"))
+    failing, passing = ({task_id for task_id, answer in shown.items() if answer in words} for words in (("failing", "stub"), ("passing",)))
 
     def gate(live):
         return cut_check(config, tasks, proposal, live, done, paths_at_tip, failing, passing, published_backlog, unread) \
@@ -6376,7 +6376,8 @@ def reverted_of(repo, tip, ledger):
 
 
 def taken_back(repo, tip, commits):
-    """{commit: the newest later commit of `tip`'s history whose tree is its first parent's} for those of `commits` the
+    """{commit: the newest later commit of `tip`'s history whose tree is its first parent's, one that made that tree
+    before one that only kept it} for those of `commits` the
     branch took back (reverted_changes' shape); a history git cannot list gives none, a git out of its time stops
     (HiveError)."""
     listed = git_raw(repo, "log", "--topo-order", "--format=%H %T %P", f"--max-count={REVERTS_READ}", need_sha(tip), timeout=600) if commits else None
@@ -6399,16 +6400,19 @@ def taken_back(repo, tip, commits):
             if order[other] >= order[commit]:
                 break
             if git_raw(repo, "merge-base", "--is-ancestor", commit, other).returncode == 0:
-                found[commit] = other
-                break
+                found.setdefault(commit, other)
+                if parents[other] and trees.get(parents[other][0]) != before:  # (it made that tree, where a commit that changes
+                    found[commit] = other                                      # nothing, made on top of the revert, only kept it)
+                    break
     return found
 
 
 def due_taken_back(repo, tip, commits):
     """Those of `commits`, acceptances the published branch does not hold, that the hive's branch took back since
     (taken_back), with those it had integrated between one of them and its revert, which went with it: nothing of them is
-    left to publish. A revert the branch took back in its turn takes nothing away. A git out of its time gives none: each
-    stays due."""
+    left to publish. A revert the branch took back in its turn takes nothing away (read by shape as well: one taken back
+    once other work had landed is not seen, and its acceptance waits, said in the note `reverted`). A git out of its time
+    gives none: each stays due."""
     try:
         reverts = taken_back(repo, tip, commits)
         undone = taken_back(repo, tip, set(reverts.values()))
@@ -10127,8 +10131,8 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
     candidate; `paths`: the files of the project's tip (work_tip: the branch the hive writes, where a volunteer's
     work starts). `failing`: the new tasks whose goal is « correct » shown to fail at the project's tip (a task the
     project's code passes already would be accepted for nothing): by a run of the judge, whose answer the project's
-    run wrote to its state (shown_at_the_tip), or by the architect's word (--failing), which the gate takes and
-    prints, and cannot check. `passing`: those a run of the judge showed the tip passes already: refused, whatever
+    run wrote to its state, or by its file there, a stub the judge always refuses (shown_at_the_tip), or by the
+    architect's word (--failing), which the gate takes and prints, and cannot check. `passing`: those a run of the judge showed the tip passes already: refused, whatever
     word is given. A goal on a figure needs neither: it holds a proof (check_goals), which a candidate that changes
     nothing never gives.
 
@@ -10192,7 +10196,7 @@ def cut_check(config, published, proposal, live, done, paths, failing=(), passin
                             "or empty, and is not published")
         elif goal.get("kind") != "metric" and task_id not in failing:
             refusals.append(f"{task_id}: goal « correct »: not shown to fail at the project's tip, by a run of the judge (the state's "
-                            f"{TIP_FILE}) or by the architect's word (--failing)")
+                            f"{TIP_FILE}), by a proof project's stub there, or by the architect's word (--failing)")
         for other in task.get("needs") or []:
             if other not in done:
                 refusals.append(f"{task_id}: it needs {other}, which is not done: publish it once it is")
@@ -10288,10 +10292,10 @@ def cmd_cut_check(args):
     paths = tip_paths(args.repo, tip)
     planned, unread = backlog_at(args.repo, commit, config, published)
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in proposal.items() if t not in published}, tip,
-                             owned_files(published, planned))
-    judged, passing = ({t for t, answer in shown.items() if answer == word} for word in ("failing", "passing"))
+                             owned_files(published, planned), planned or {})
+    judged, passing, stubs = ({t for t, answer in shown.items() if answer == word} for word in ("failing", "passing", "stub"))
     failing = set(args.failing or ())
-    refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | failing, passing, planned, unread is not None)
+    refusals = cut_check(config, published, proposal, live, ledger.done(), paths, judged | stubs | failing, passing, planned, unread is not None)
     refusals += lines_refusals(blob_at(args.repo, commit, TASKS_FILE), data)  # (the bytes: what is published is them)
     refusals += held[1] if held else []
     for refusal in refusals:
@@ -10307,9 +10311,11 @@ def cmd_cut_check(args):
           + (f"; backlog: {held[2]} planned, {config['cutter']['changes']} at most (cutter.changes)" if held else ""))
     # What was checked, so that what is published can be held to it: the file's own SHA-256, the published commit it was
     # held against, the new tasks whose goal is « correct » that a run of the judge showed to fail at the tip (an answer
-    # the project's run wrote to its state), and the cutter's word on them (a claim, which the gate cannot check).
+    # the project's run wrote to its state), those whose file there is a stub the judge always refuses, and the cutter's
+    # word on them (a claim, which the gate cannot check).
     print(f"CHECKED {hashlib.sha256(data).hexdigest()} against {commit}" + (f"; backlog {hashlib.sha256(held[0]).hexdigest()}" if held else "")
           + (f"; shown to fail at the tip by the judge: {', '.join(sorted(judged))}" if judged else "")
+          + (f"; shown to fail at the tip, a stub there: {', '.join(sorted(stubs))}" if stubs else "")
           + (f"; shown to fail at the tip, by the cutter's word: "
           f"{', '.join(sorted(t for t in failing if t in proposal))}" if failing else ""))
 
@@ -10696,7 +10702,8 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                   `proven`: of the cleared lines, those a cut may publish now: a goal on a figure, which needs no
                   proof, or a « correct » one the judge showed to fail at this very tip, for this line, under this
                   judge (the cut itself also takes an older answer that still holds at this tip: proof_holds,
-                  which the forecast cannot ask without the project's history); none when the proofs or the tip are unknown, or the judge cannot answer (TIP_KINDS)
+                  which the forecast cannot ask without the project's history); none when the proofs or the tip are unknown, the judge
+                  cannot answer (TIP_KINDS), or the project is of the proof kind, whose stubs show it and are not read here (proof_stubs)
       cuts        how often a cut duty is dealt (trusted.cut_hours), or none where the project trusts no account to cut
       room        how many more members the project could take now (`more`), and what bounds it (`limited_by`, each code
                   at that least): « dealable », the open tasks a member new to the project could be dealt now (no probe,
@@ -10736,6 +10743,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
         # The lines that need a task closed without being done, directly or through other lines of the backlog
         # (closed_needs): never published as they are, so no stock.
         stranded = len(closed_needs(backlog, {t for t, row in rows.items() if row["status"] == "closed"}, done))
+        passing = 0
         if proofs is not None and tip is not None and config["judge"]["kind"] in TIP_KINDS:
             newest = max(proofs.values(), key=lambda entry: entry["at"], default=None)
             judge = (newest["tools"] if newest else None, settings_digest(config))
@@ -10745,13 +10753,16 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
                 return entry if held else None
 
             # A « failing » proves once TIP_AGREE runs gave it (tip_status); a « passing » keeps the line back for good.
-            proven = sum(1 for t, task in clear.items() if (task.get("goal") or {"kind": "correct"}).get("kind") == "metric"
-                         or (here(t, task) or {}).get("answer") == "failing" and here(t, task)["runs"] >= TIP_AGREE)
+            # (A proof project's stubs prove without an answer, and are not read here: its cleared lines are counted, less
+            # those the judge said the tip passes, which no cut publishes.)
             passing = sum(1 for t, task in clear.items() if (here(t, task) or {}).get("answer") == "passing")
+            if config["judge"]["kind"] != "proof":
+                proven = sum(1 for t, task in clear.items() if (task.get("goal") or {"kind": "correct"}).get("kind") == "metric"
+                             or (here(t, task) or {}).get("answer") == "failing" and here(t, task)["runs"] >= TIP_AGREE)
         usable = len(backlog) - stranded
         stock = {"cleared": cleared, "proven": proven, "waiting": usable - cleared, "needs_closed": stranded,
                  "runs_out": runs_out(left + usable) if left + usable else None}
-        if proven is not None:
+        if proven is not None or passing:
             stock["passing"] = passing
     cutters = trusted_accounts(config, "cut")
     cuts = {"hours": config["trusted"]["cut_hours"]} if cutters else None
@@ -10788,7 +10799,7 @@ def forecast(config, tallied, lines, deals, instant, backlog=None, proofs=None, 
     def suggest(code, count=None):
         said["suggestions"].append({"code": code, **({"count": count} if count is not None else {})})
 
-    publishable = None if stock is None else stock["cleared"] if stock["proven"] is None else stock["proven"]
+    publishable = None if stock is None else stock["cleared"] - stock.get("passing", 0) if stock["proven"] is None else stock["proven"]
     if publishable and left < aim:
         suggest("cut_now", publishable)
     unproven = 0 if not stock or stock["proven"] is None else stock["cleared"] - stock["proven"] - stock["passing"]
@@ -10875,7 +10886,7 @@ def forecast_lines(repository, said, as_of):
         lines.append("stock: the backlog holds nothing more" + (f" that can be published: its {stock['needs_closed']} line(s) need a task closed "
                                                                 "without being done" if stock["needs_closed"] else ""))
     else:
-        proven = "" if stock["proven"] is None else (
+        proven = (f" ({stock['passing']} the tip passes already)" if stock.get("passing") else "") if stock["proven"] is None else (
             f" ({stock['proven']} publishable now, {stock['cleared'] - stock['proven'] - stock['passing']} waiting for the proof at the tip"
             + (f", {stock['passing']} the tip passes already" if stock["passing"] else "") + ")")
         closed = f" ({stock['needs_closed']} more need a task closed without being done, and are left out)" if stock["needs_closed"] else ""
@@ -11082,7 +11093,7 @@ def cmd_cut(args):
     state, and the files of the tip of the branch the hive writes. Holds what it proposes to the gate (cut_check), then
     writes it to --out (each published line as it is, a closed one with « closed »: true, the new ones after them) and
     prints what it did as JSON: ids, codes and numbers, and the proposal's SHA-256; a task « correct » it publishes from
-    the backlog says on whose word it was shown to fail (« shown »: « judge » or « word »). A proposal the gate refuses
+    the backlog says what showed that it fails (« shown »: « judge », « stub » or « word »). A proposal the gate refuses
     is not written. It changes nothing of the project. --plan, in place of --out: a dry run on a backlog the architect
     has not published yet (« Changing the plan », docs/cutter.md), read as the published one is read; what it would
     publish is printed (« dry_run », the plan's SHA-256) and nothing is written: a proposal is cut from a published
@@ -11107,9 +11118,9 @@ def cmd_cut(args):
     tip = work_tip(args.repo, config)
     paths, word = tip_paths(args.repo, tip), set(args.failing or ())
     shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in backlog.items() if t not in published}, tip,
-                             owned_files(published, backlog))
-    judged, passing = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing"))
-    failing = judged | word
+                             owned_files(published, backlog), backlog)
+    judged, passing, stubs = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing", "stub"))
+    failing = judged | stubs | word
     paced = open_aim(config, lines, ledger.deals(), instant)
     counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
                     config=config, exempt=own_accounts(ledger.events, config))
@@ -11117,9 +11128,9 @@ def cmd_cut(args):
                          failing, passing, paced["aim"])
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
                     "open_more": config["cutter"]["open_more"]}
-    for entry in said["added"]:  # whose word a task « correct » from the backlog is published on: the judge's, or the architect's
+    for entry in said["added"]:  # what a task « correct » from the backlog is published on: the judge's word, its stub, or the architect's word
         if entry["from"] == "backlog" and (backlog[entry["id"]].get("goal") or {"kind": "correct"}).get("kind") != "metric":
-            entry["shown"] = "judge" if entry["id"] in judged else "word"
+            entry["shown"] = "judge" if entry["id"] in judged else "stub" if entry["id"] in stubs else "word"
     check_goals(config, proposal)
     check_links(proposal)
     refusals = cut_check(config, published, proposal, live, done, paths, failing, passing, backlog)
@@ -11204,7 +11215,8 @@ def backlog_of(raw, config, published):
 # A refusal can come from the judge's own limits as well as from the unit (a run that passes its time on a slow
 # machine): harmless for a candidate, which only loses its turn, but a task published on a false « failing » would be
 # accepted for nothing. So « failing » proves only once two runs in a row said it, six hours apart (TIP_AGREE);
-# « passing », which only keeps a task back, acts at once, and is asked again a day later.
+# « passing », which only keeps a task back, acts at once, and is asked again a day later. A proof project's stub is not
+# asked about: no run of the judge accepts it, and reading it is enough (proof_stubs).
 #
 # All of it is an extra: whatever fails in it is said in the log, and the run goes on without it (tip_work).
 
@@ -11212,6 +11224,11 @@ TIP_FILE = "tip.json"  # in the state: for each planned task « correct », the 
 TIP_ASKS = 2  # the most planned tasks one run asks about (each costs a judgement's time); the others wait for the next run
 TIP_ANSWERS = ("failing", "passing", "unknown")  # the judge refused the tip as a candidate (1), found it correct (0), failed to judge (2)
 TIP_KINDS = ("reference", "proof")  # the kinds that can answer: the common judge compares a candidate with the tip, which always passes against itself
+STUB_FILE = re.compile(r"Proofs/([a-z][a-z0-9_]{0,63})\.lean\Z")  # a proof project's task's one file (tools/judge/proof.py: PROOFS, NAME)
+STUB = re.compile(rb"\Aimport Statements\n(?:\n|--[^\r\n]*\n)*theorem _root_\.Statements\.([a-z][a-z0-9_]{0,63})\.solution : "
+                  rb"type_of% @Statements\.\1 := sorry\n*\Z")
+STUB_BYTES = 4096  # a longer file is no stub
+STUB_MANIFEST_BYTES, STUB_STATEMENTS_BYTES = 64 << 10, 1 << 20  # (tools/judge/proof.py: MANIFEST_BYTES, STATEMENTS_BYTES)
 TIP_AGREE = 2  # « failing » proves once this many runs in a row gave it, each at a tip where the answer before it still held
 TIP_APART_HOURS = 6  # ... each this long at least after the one before it: a machine slow for an hour does not say it twice
 # An answer that still holds at the tip is asked again only this long after it was given: a « failing » said once, to
@@ -11657,10 +11674,48 @@ def tip_status(repo, answers, task, tip, owned, config, diffs=None, judge=(None,
     return entry["answer"] if proves and proof_holds(repo, entry, task, tip, owned, config, diffs, judge) else None
 
 
-def shown_at_the_tip(repo, state_folder, config, tasks, tip, owned):
-    """{task id: « failing » or « passing »}: what the judge's answers about the tip, in the state, show of these tasks
-    whose goal is « correct » at `tip`, the commit of the branch the hive writes (tip_status; `owned`: the files of the
-    project's tasks, owned_files). What the cutter's deterministic rules (cut) and its gate (cut_check) take as the proof that
+def proof_stubs(repo, tip, config):
+    """A function of a task: True when, at `tip`, the one file of this proof project's task is a statement's stub: byte for
+    byte, but for lines of comment, `import Statements` and that statement's theorem with `sorry` for its proof, for a
+    statement the tip's manifest lists and whose theorem opens a line of its Statements.lean, in the namespace of that
+    name and in no comment. No run of the judge accepts
+    it, on a slow machine or a fast one (docs/proof-judge.md: a proof that rests on `sorry` is refused), so reading it
+    shows that the tip fails the task, at once. A file that is anything else is the judge's to say, and so is a name one
+    of the two lacks: no proof of it could be accepted, and the judge's « unknown » keeps such a line back. (What neither
+    says, a Statements.lean that does not compile or a manifest the judge refuses, stops every task of the project alike,
+    the open ones first, and is the project's own check's to refuse.) False for every task of a project of another kind,
+    or of a manifest that does not read as the judge reads it."""
+    names, theorems = [], set()
+    if config["judge"]["kind"] == "proof":
+        try:
+            names = json.loads((blob_at(repo, tip, "bee/proof/project.json", most=STUB_MANIFEST_BYTES) or b"{}").decode("utf-8")).get("statements")
+            text = re.sub(r"/-.*?-/", "", (blob_at(repo, tip, "bee/proof/Statements.lean", most=STUB_STATEMENTS_BYTES) or b"").decode("utf-8"), flags=re.S)
+            inside = re.findall(r"^namespace Statements\n(.*?)^end Statements$", text, re.M | re.S)
+            if len(inside) == 1 and not re.search(r"^namespace ", inside[0], re.M):  # (any other layout is the judge's to read)
+                theorems = set(re.findall(r"^theorem ([a-z][a-z0-9_]*)(?!\.(?!\{)|[\w'!?])", inside[0], re.M))
+        except (HiveError, ValueError, AttributeError, RecursionError):
+            pass
+
+    def stub(task):
+        files = task.get("files") or []
+        found = STUB_FILE.match(files[0]) if len(files) == 1 and isinstance(files[0], str) else None
+        if not (found and isinstance(names, list) and found.group(1) in names and found.group(1) in theorems):
+            return False
+        try:
+            held = STUB.match(blob_at(repo, tip, files[0], most=STUB_BYTES) or b"")
+            return held is not None and held.group(1) == found.group(1).encode()
+        except HiveError:  # (a link, a folder, a file longer than a stub)
+            return False
+    return stub
+
+
+def shown_at_the_tip(repo, state_folder, config, tasks, tip, owned, planned):
+    """{task id: « failing », « passing » or « stub »}: what the judge's answers about the tip, in the state, show of these
+    tasks whose goal is « correct » at `tip`, the commit of the branch the hive writes (tip_status; `owned`: the files of
+    the project's tasks, owned_files); « stub » where they show nothing and the task's file there is a stub, which the judge
+    refuses always (proof_stubs), for the tasks of `planned` alone, the published backlog's (cut_check holds such a task to
+    be the line as it reads): a task nobody planned, written by the hand that proposes it, is shown by the architect's word
+    as before, never by a stub it happens to name. What the cutter's deterministic rules (cut) and its gate (cut_check) take as the proof that
     a task fails at the tip, or passes there. Nothing at all for a project whose judge cannot answer (TIP_KINDS). The
     cutter holds an answer to the project's judge settings as its file says them now, and to the judge programs of the
     newest answer the state holds: which commit of the hive the project's run uses, it cannot tell, and the newest
@@ -11670,10 +11725,10 @@ def shown_at_the_tip(repo, state_folder, config, tasks, tip, owned):
         return {}
     answers, diffs, shown = read_tip_answers(state_folder), {}, {}
     newest = max(answers.values(), key=lambda entry: entry["at"], default=None)
-    judge = (newest["tools"] if newest else None, settings_digest(config))
+    judge, stub = (newest["tools"] if newest else None, settings_digest(config)), proof_stubs(repo, tip, config)
     for task_id, task in tasks.items():
         if (task.get("goal") or {"kind": "correct"}).get("kind") != "metric":
-            status = tip_status(repo, answers, task, tip, owned, config, diffs, judge)
+            status = tip_status(repo, answers, task, tip, owned, config, diffs, judge) or ("stub" if task_id in planned and stub(task) else None)
             if status:
                 shown[task_id] = status
     return shown
@@ -11697,11 +11752,13 @@ def planned_questions(config, published, backlog, done, paths):
 def tip_questions(repo, config, published, backlog, done, tip, answers, instant, judge):
     """The planned tasks the judging job asks about in a run, at most TIP_ASKS: among planned_questions, those whose
     latest answer does not hold at the tip under this judge (proof_holds), or holds and was given longer ago than
-    TIP_AGAIN_HOURS says for it; never one whose « failing » proves already. The ones never asked first, then the one
+    TIP_AGAIN_HOURS says for it; never one whose « failing » proves already, nor one whose file is a stub, which shows it
+    without asking (proof_stubs). The ones never asked first, then the one
     asked longest ago, in the backlog's order between equals. Beyond the bound, the rest wait for the next run. The
     judging job and the write job both work it out, from the same plan, ledger and state: the write job takes answers
     for these tasks alone (tip_answers_held)."""
     planned, diffs, waiting = planned_questions(config, published, backlog, done, tip_paths(repo, tip)), {}, []
+    stub = proof_stubs(repo, tip, config)
     for position, (task_id, task) in enumerate(planned.items()):
         entry = answers.get(task_id)
         holds = entry is not None and proof_holds(repo, entry, task, tip, owned_files(published, backlog), config, diffs, judge)
@@ -11709,6 +11766,8 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, instant,
             continue  # proven: the cutter publishes it
         if holds and instant < parse_iso(entry["at"]) + dt.timedelta(hours=TIP_AGAIN_HOURS[entry["answer"]]):
             continue  # (an answer that still holds: asked again once its time has come)
+        if stub(task):
+            continue  # (shown to fail already: the cutter reads it too)
         waiting.append((entry["at"] if entry else "", position, task))
     return [task for _, _, task in sorted(waiting, key=lambda item: item[:2])[:TIP_ASKS]]
 
@@ -13994,7 +14053,8 @@ PROGRESS_SAY = {
         "summary": "Step {step}/5, {title}: {pct} % of the way, each step a fifth ({done} of {total} points the doctor checks)",
         "summary_ready": "; {ready} more ready on your machine, not yet published",
         "at_work": "The hive has worked on it already: accepted contributions so far, {accepted}. The percentage is the setting up alone.",
-        "summary_at_work": "; the hive has worked on it already, accepted contributions so far: {accepted} (the percentage is the setting up alone)",
+        "summary_at_work": "At work: contributions accepted so far, {accepted}. The setting up alone, step {step}/5, {title}: {pct} % ({done} of "
+                           "{total} points the doctor checks)",
     },
     "fr": {
         "kicker": "La Ruche · l'avancement de votre projet", "title": "{repository} dans la ruche", "title_none": "Votre projet dans la ruche",
@@ -14057,7 +14117,8 @@ PROGRESS_SAY = {
         "summary": "Étape {step}/5, {title} : {pct} % du chemin, chaque étape un cinquième ({done} sur {total} points vérifiés par le docteur)",
         "summary_ready": " ; {ready} de plus prêts sur votre machine, pas encore publiés",
         "at_work": "La ruche y a déjà travaillé : contributions acceptées à ce jour, {accepted}. Le pourcentage ne dit que la mise en place.",
-        "summary_at_work": " ; la ruche y a déjà travaillé, contributions acceptées à ce jour : {accepted} (le pourcentage ne dit que la mise en place)",
+        "summary_at_work": "Au travail : contributions acceptées à ce jour, {accepted}. La mise en place seule, étape {step}/5, {title} : {pct} % ({done} "
+                           "sur {total} points vérifiés par le docteur)",
     },
 }
 
@@ -14313,10 +14374,10 @@ def progress_summary(out, seen, lang="en", found=None, local=None):
     steps, current, _ = found or progress_steps(out, seen)
     step, done, total = progress_where(steps, current)
     ready, accepted = len(progress_ready(steps, local, progress_unpushed(out, seen))), progress_accepted(seen)
-    return (PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
-                                                 pct=progress_way(steps), done=done, total=total)
-            + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else "")
-            + (PROGRESS_SAY[lang]["summary_at_work"].format(accepted=accepted) if accepted else ""))
+    # (At work, what it did comes first: « 33 % of the way » still read as the project's own, said after it, 31 December 2026.)
+    return (PROGRESS_SAY[lang]["summary_at_work" if accepted else "summary"].format(
+                accepted=accepted, step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0], pct=progress_way(steps), done=done, total=total)
+            + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else ""))
 
 
 PROGRESS_LOCAL_BRANCHES = 200  # (a clone of more branches than this is not read for what is ready: unknown)
@@ -16848,7 +16909,7 @@ def doctor_judge(out, seen):
         out.say("NOTE", "judge", f"the tip holds no proof file for {len(unwritten)} statement(s) ({shown}): "
                                  "the run does not ask the judge whether the tip fails their task (it asks only about a task whose file the tip "
                                  "holds), though the judge, asked, refuses a missing file as it refuses a stub (failing); the architect's word "
-                                 "stands for those tasks (a stub in each lets the run ask: docs/cutter.md, \"The proof at the tip\")")
+                                 "stands for those tasks (a stub in each shows it at once: docs/cutter.md, \"The proof at the tip\")")
     if "statements" in manifest:
         doctor_witnesses(out, entries, module)
     doctor_judge_tasks(out, seen, kind, manifest, module)

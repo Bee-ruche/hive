@@ -43,7 +43,7 @@ a sub-step goes wrong or is not read that time (a run of the doctor without `--n
 December 2026 had counted the points of all five steps at once, and a person read 64, 85 and then 92 % while still at
 steps 3 and 4 as incoherent. What the person's AI has prepared on the machine and not yet published (the clone's own branches, read by
 the doctor's own checks in a view of their own, with no network, the clone left unchanged) is a lighter part of the
-bars and a line of its own, never in a percentage. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 54 % of the way …`), for the
+bars and a line of its own, never in a percentage. The doctor also prints that figure on a line of its own (`doctor: Step 3/5, …: 54 % of the way …`; once a contribution is accepted, `doctor: At work: …` with their count first), for the
 person's AI to repeat. What the page offers to copy is the hive's own text alone, with the project's name and the
 clone's path in it, never a line of the doctor's. It loads nothing, every text in it is escaped,
 its one script (the Copy button) is allowed by its hash in its Content-Security-Policy, and it names no token, e-mail

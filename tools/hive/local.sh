@@ -457,9 +457,10 @@ version_kept() {  # <~/.hive/protocol's commit>: it is kept whole at ~/.hive/ver
   if cp -R -p "$HIVE/protocol" "$VERSIONS/$name" && touch "$VERSIONS/$name" && [ "$(version_of "$VERSIONS/$name")" = "$1" ] && [ ! -e "$VERSIONS/$1" ]; then
     mv "$VERSIONS/$name" "$VERSIONS/$1"
   fi
-  # (What another session made meanwhile serves as well. Should the rename have moved this one into it, that version no
-  # longer reads as its commit alone: the next session to begin makes it again.)
+  # (What another session made meanwhile serves as well; the rename may have moved this one into it: it goes from there,
+  # or that version would no longer read as its commit alone, and be made again under the steps that run from it.)
   [ ! -e "$VERSIONS/$name" ] || rm -rf "${VERSIONS:?}/${name:?}"
+  [ ! -e "$VERSIONS/$1/$name" ] || rm -rf "${VERSIONS:?}/${1:?}/${name:?}"
   [ -f "$VERSIONS/$1/tools/hive/local.sh" ] && [ -f "$VERSIONS/$1/tools/hive/hive.py" ]
 } 2>/dev/null
 session_version() {  # <the words after the command>: runs this step from its session's version, in this shell's place
@@ -468,7 +469,7 @@ session_version() {  # <the words after the command>: runs this step from its se
   for word in "$@"; do
     [ "$word" != -- ] || break
     [ "$before" != --project ] || project="$word"
-    [ "$word" != --wait ] || first=""
+    case "$word" in --wait|--look) first="" ;; esac
     before="$word"
   done
   [[ $project =~ ^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$ ]] || return 0  # (none, or no project's name: refused further on)

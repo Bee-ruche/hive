@@ -125,8 +125,8 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
 - `closed`: the stuck tasks it closed (three members accepted elsewhere failed on each, and the judge refused a
   candidate of one of them at least on it); `added`: what it added,
   `from` `easier` (a stuck task cut again with a lower goal) or `backlog` (a planned task whose needs are done); a
-  planned task « correct » also says on whose word it was shown to fail at the tip: `shown` `judge` (a run of the
-  project's judge) or `word` (the architect's, `--failing`).
+  planned task « correct » also says what showed that the tip fails it: `shown` `judge` (a run of the
+  project's judge), `stub` (a proof project's file, still a stub the judge always refuses) or `word` (the architect's, `--failing`).
 - `for_the_cutter`: stuck tasks it closed and could not cut again (`no_rule`: a goal « correct »; `at_the_floor`,
   `under_the_floor`: the goal cannot go lower, or, for `under_the_floor`, it no longer asks what `judge.require` asks:
   your new task's goal then holds the bound the gate names when `cut-check` refuses it; `signalled`: most of its
@@ -402,7 +402,8 @@ hive cut-check --project <PROJECT> --repo . --state ~/.hive/cutter-state --propo
 It prints `REFUSED <reason>` for each reason it refuses the file, or `PASSED …` (with `--backlog`, ending with
 `; backlog: <k> planned, …`: the lines your backlog adds) then
 `CHECKED <sha256> against <commit>` (and `; backlog <sha256>` with `--backlog`, then `; shown to fail at the tip by the
-judge: <ids>` for the new tasks « correct » the project's judge showed to fail). If it refuses, mend your own
+judge: <ids>` for the new tasks « correct » the project's judge showed to fail, `; shown to fail at the tip, a stub
+there: <ids>` for a proof project's). If it refuses, mend your own
 lines and run it again, at most twice; then publish what `hive cut` proposed alone, if it changes anything, and
 report the refusals. Never remove a refusal by another way than mending the line it names.
 

@@ -22048,6 +22048,15 @@ class TestTheForecast(unittest.TestCase):
         self.assertEqual(hive.forecast(config, self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, other_judge, tip)["stock"]["proven"], 1)
         self.assertIsNone(hive.forecast(config, self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, proofs, None)["stock"]["proven"],
                           "no tip: the proofs cannot be told")
+        proof = hive.forecast(self.config(judge={**JUDGE, "kind": "proof"}), self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, proofs, tip)
+        self.assertEqual((proof["stock"]["proven"], "prove_backlog" in self.codes(proof), "cut_now" in self.codes(proof)), (None, False, True),
+                         "a proof project's stubs show it, and the forecast does not read them: a cut is suggested, no word asked for")
+        config = self.config(judge={**JUDGE, "kind": "proof"})
+        held = {"toy-0012": answer(12, answer="passing", settings=hive.settings_digest(config))}
+        proof = hive.forecast(config, self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, held, tip)
+        self.assertEqual(([item for item in proof["suggestions"] if item["code"] == "cut_now"], proof["stock"]["passing"]), ([{"code": "cut_now", "count": 5}], 1),
+                         "the line the judge said the tip passes is published by no cut")
+        self.assertTrue(any("6 line(s) cleared by what they need (1 the tip passes already)" in text for text in hive.forecast_lines("Bee-ruche/toy", proof, "x")))
         common = hive.forecast(self.config(), self.tallied(left=2), self.accepted(9), {}, self.NOW, backlog, proofs, tip)
         self.assertEqual((common["stock"]["proven"], "prove_backlog" in self.codes(common)), (None, False), "a judge that cannot answer")
         lines = hive.forecast_lines("Bee-ruche/toy", said, "x")
@@ -22446,11 +22455,11 @@ class TestTheTipAsACandidate(Base):
     def written(self):
         return json.loads((self.v.state / hive.TIP_FILE).read_text())
 
-    def shown(self, line, config=None):
+    def shown(self, line, config=None, planned=True):
         """What the cutter's rules read of this line at the hive's tip, as `hive cut` reads it."""
         sh("git", "fetch", "--quiet", "origin", cwd=self.v.harvest)
         return hive.shown_at_the_tip(self.v.harvest, self.v.state, config or self.v.load()[0], {line["id"]: line}, self.v.tip(),
-                                     hive.owned_files(self.v.load()[1], {line["id"]: line}))
+                                     hive.owned_files(self.v.load()[1], {line["id"]: line}), {line["id"]: line} if planned else {})
 
     def test_the_judging_job_asks_the_write_job_records_and_the_cutter_publishes(self):
         line = planned_leaf(2, ["src/a.c"])  # the tip's src/a.c answers nothing: the tip fails the task
@@ -22754,6 +22763,84 @@ class TestTheTipAsACandidate(Base):
                          "a name the judge's path reaches that is neither in its digest nor set apart for its reason")
         self.assertLessEqual({"clean_report", "JUDGE_STOP_SECONDS", "TIP_FAULT", "judge_figures"}, reached & readers)
         self.assertEqual({"condition_met", "goal_met", "requirement_met"} & reached, set(), "the project's goals are read after, not here")
+
+    def test_a_proof_projects_stub_shows_at_once_that_the_tip_fails_its_task(self):
+        """proofBee, 31 December 2026: eighteen planned proofs waited for two quiet runs six hours apart, two at a time,
+        though each file was the stub no run of the judge accepts. The cut, the gate and the run read it at the tip: a
+        stub, byte for byte but for its comments, of a statement the manifest lists; anything else is the judge's to say."""
+        toy = REGISTRY / "tools/judge/proof_toy"
+        self.v = World(Path(self.tmp.name) / "proofs", {"judge": {"kind": "proof", "timeout_seconds": 1800}, "protected": ["tests/**", "bee/**"]},
+                       project="leaf", beside=self.w, tasks=[{"id": "leaf-0001", "title": "Prove another", "files": ["Proofs/another.lean"]}])
+        for path in sorted(p for p in toy.rglob("*") if p.is_file()):
+            self.v.upstream_commit(str(path.relative_to(toy)), path.read_bytes())
+        self.v.state.mkdir(exist_ok=True)
+        (self.v.state / hive.LEDGER_FILE).write_text("")  # (a project before its first run)
+        line = lambda number, name, **more: {"id": f"leaf-{number:04d}", "title": f"Prove {name}", "files": [f"Proofs/{name}.lean"], **more}  # noqa: E731
+        lines = [line(2, "add_comm"), line(3, "double"), line(4, "nobody")]
+        stub = (toy / "Proofs/add_comm.lean").read_text()
+        self.v.upstream_commit("Proofs/nobody.lean", stub.replace("add_comm", "nobody"))  # (no statement of the manifest)
+        self.plan_backlog(*lines)
+        said = self.cut()
+        self.assertEqual(said["added"], [{"id": "leaf-0002", "from": "backlog", "shown": "stub"}, {"id": "leaf-0003", "from": "backlog", "shown": "stub"}])
+        self.assertEqual(said["waiting"], [{"id": "leaf-0004", "because": "not_shown_failing"}])
+        code, printed = self.cutter("cut-check", "--proposal", str(Path(self.tmp.name) / "proposal.jsonl"))
+        self.assertRegex(printed, r"\APASSED 2 new, 0 closed;.*\nCHECKED [0-9a-f]{64} against [0-9a-f]{40}; shown to fail at the tip, a stub there: "
+                                  r"leaf-0002, leaf-0003\n\Z")
+        shape = re.search(r"local shape='([^']+)'", (REGISTRY / "tools/hive/cutter.sh").read_text()).group(1)
+        self.assertRegex(printed.split("\n")[1], shape, "cutter.sh reads the line as it is printed")
+        config, tasks, _ = self.v.load()
+        asked = lambda: [task["id"] for task in hive.tip_questions(  # noqa: E731
+            self.v.harvest, config, tasks, {entry["id"]: entry for entry in lines}, set(), self.v.tip(), hive.read_tip_answers(self.v.state), hive.parse_iso(NOW),
+            self.identity())]
+        shown = lambda: self.shown(lines[0]).get("leaf-0002")  # noqa: E731
+        self.assertEqual(shown(), "stub")
+        self.assertEqual(asked(), ["leaf-0004"], "the run asks the judge nothing about a stub")
+        # A task nobody planned, its hand's own words over a stub's file: shown by the architect's word alone, as before.
+        self.assertEqual(self.shown(lines[0], planned=False), {})
+        proposal = Path(self.tmp.name) / "proposal.jsonl"
+        cut = proposal.read_bytes()
+        proposal.write_bytes(cut + (hive.task_json(line(5, "sum_upto")) + "\n").encode())
+        self.assertNotEqual(self.cutter("cut-check", "--proposal", str(proposal))[0], 0)
+        self.assertEqual(self.cutter("cut-check", "--proposal", str(proposal), "--failing", "leaf-0005")[0], 0, "refused for that alone")
+        proposal.write_bytes(cut)
+        # What is not the stub, whatever it looks like, is asked about.
+        for other in (stub.replace(":= sorry", ":= by sorry"), stub.replace(":= sorry", ":= Nat.add_comm"), stub.replace("add_comm", "double"), "add_comm",
+                      stub.replace("import Statements\n", "import Statements\n/- "), stub + "theorem more : True := trivial\n", stub.replace("\n", "\r\n"),
+                      stub.replace("-- Not", "-- " + "x" * hive.STUB_BYTES + " Not"), stub.replace("import Statements\n", "")):
+            with self.subTest(file=other[:120]):
+                self.v.upstream_commit("Proofs/add_comm.lean", other)
+                self.assertIsNone(shown())
+                self.assertEqual(asked()[0], "leaf-0002")
+        self.v.upstream_commit("Proofs/add_comm.lean", stub.replace("-- Not proved yet", "-- Hard: see section 5\n--\n\n-- Not proved yet"))
+        self.assertEqual(shown(), "stub", "its comments are the architect's")
+        self.assertIsNone(self.shown({**lines[0], "files": ["Proofs/add_comm.lean", "Proofs/double.lean"]}).get("leaf-0002"), "one file, one statement")
+        # The judge's « passing », while it holds, keeps the line back whatever the file reads.
+        tools, settings = self.identity()
+        (self.v.state / hive.TIP_FILE).write_text(json.dumps({"leaf-0002": {
+            "tip": self.v.tip(), "line": hive.line_digest(lines[0]), "answer": "passing", "at": NOW, "runs": 1, "run": "f" * 32, "tools": tools, "settings": settings}}))
+        self.assertEqual(shown(), "passing")
+        # A statement the manifest lists and Statements.lean lacks, or holds as the start of another's name alone: no proof
+        # of it could be accepted, and the judge says « unknown ». A manifest that does not read as the judge reads it shows nothing.
+        (self.v.state / hive.TIP_FILE).unlink()
+        self.assertEqual(shown(), "stub")
+        statements = (toy / "bee/proof/Statements.lean").read_text()
+        for other in (statements.replace("theorem add_comm ", "theorem add_com "), statements.replace("theorem add_comm ", "theorem add_comm' "),
+                      statements.replace("theorem add_comm ", "-- theorem add_comm "), "",
+                      statements.replace("theorem add_comm (a b : Nat) : a + b = b + a := sorry", "/- as before:\ntheorem add_comm (a b : Nat) : a + b = b + a := sorry -/"),
+                      statements.replace("theorem add_comm (a b : Nat) : a + b = b + a := sorry", "") + "\ntheorem add_comm (a b : Nat) : a + b = b + a := sorry\n",
+                      statements.replace("theorem add_comm ", "namespace More\ntheorem add_comm ")):
+            with self.subTest(statements=(other or "")[-300:]):
+                self.v.upstream_commit("bee/proof/Statements.lean", other)
+                self.assertIsNone(shown())
+                self.assertEqual(asked()[0], "leaf-0002")
+        self.v.upstream_commit("bee/proof/Statements.lean", statements.replace("theorem add_comm ", "theorem add_comm.{u} "))
+        self.assertEqual(shown(), "stub", "its universes named")
+        self.v.upstream_commit("bee/proof/Statements.lean", statements)
+        self.assertEqual(shown(), "stub")
+        for manifest in ("{", "[]", '{"statements": "add_comm"}', '{"statements": 3}', "\ufeff" + (toy / "bee/proof/project.json").read_text()):
+            with self.subTest(manifest=manifest):
+                self.v.upstream_commit("bee/proof/project.json", manifest)
+                self.assertIsNone(shown())
 
     def test_what_the_judging_step_says_of_the_tip_is_believed_only_for_the_questions_that_were_due(self):
         """The judging job runs the tip's code: what it hands over about the tip is held, whole or not at all, to what it
@@ -31570,7 +31657,7 @@ class TestCuts(Base):
         fixes = {"id": "toy-0007", "title": "Fix f1", "files": ["lib.c"]}  # a goal « correct »
         seen = []
         for clock, answer, outcome in (("12:00:00", "passing", "refused"), ("12:10:00", None, "refused"), ("12:20:00", "failing", "cut")):
-            def shown(repo, state, config, tasks, tip, integrated):
+            def shown(repo, state, config, tasks, tip, integrated, planned):
                 seen.append((sorted(tasks), tip))
                 return {"toy-0007": answer} if answer else {}
             with self.subTest(answer=answer), mock.patch.dict(os.environ, {"HIVE_NOW": f"2026-11-12T{clock}Z"}), \
@@ -32068,7 +32155,7 @@ class TestPublishCut(Base):
     def test_the_gate_takes_the_judges_answers_from_the_state_the_project_holds(self):
         text = task_lines([*TASKS, {"id": "toy-0007", "title": "Fix f1", "files": ["lib.c"]}])  # a goal « correct »
 
-        def shown(repo, state, config, tasks, tip, integrated):  # the answer the state's own file holds
+        def shown(repo, state, config, tasks, tip, integrated, planned):  # the answer the state's own file holds
             held = Path(state, hive.TIP_FILE)
             return {"toy-0007": "failing"} if held.is_file() and held.read_text() == "failing at the tip" else {}
         with mock.patch.object(hive, "shown_at_the_tip", side_effect=shown):
@@ -34775,15 +34862,16 @@ class TestTheDoctorAndTheMembers(Base):
                     with mock.patch.object(hive, "blob_at", return_value=feed):
                         states = {label: state for _, subs in hive.progress_steps(out, seen)[0] for label, state, _ in subs}
                     self.assertNotEqual(states[read_by[check]], "done", "the sub-step that check reads")
-        # The hive at work already, its step held back by a check the doctor cannot read: the summary and the page say so
-        # beside the percentage (two projects that published for weeks read « 33 % of the way », 31 December 2026).
+        # The hive at work already, its step held back by a check the doctor cannot read: the summary begins with that, and
+        # the page says it beside the percentage (projects that published for weeks read « 33 % of the way », 31 December 2026).
         out.lines = [("CANNOT" if name == "judge-check" else "OK", name, "fine") for name in self.PROGRESS_CHECKS]
         with mock.patch.object(hive, "blob_at", return_value=feed):
-            for lang, said in (("en", "; the hive has worked on it already, accepted contributions so far: 2 ("),
-                               ("fr", " ; la ruche y a déjà travaillé, contributions acceptées à ce jour : 2 (")):
+            for lang, said in (("en", "At work: contributions accepted so far, 2. The setting up alone, step "),
+                               ("fr", "Au travail : contributions acceptées à ce jour, 2. La mise en place seule, étape ")):
                 for events, there in ((Ledger.events * 2 + [{"type": "verdict", "result": "refused", "member_id": 101}, {"type": "deal"}], True), ([], False)):
                     with self.subTest(lang=lang, events=len(events)), mock.patch.object(Ledger, "events", events):
-                        self.assertEqual(said in hive.progress_summary(out, seen, lang), there)
+                        self.assertEqual(hive.progress_summary(out, seen, lang).startswith(said), there)
+                        self.assertEqual("% of the way" in hive.progress_summary(out, seen, lang) or "% du chemin" in hive.progress_summary(out, seen, lang), not there)
                         self.assertEqual({"en": "accepted contributions so far, 2.", "fr": "contributions acceptées à ce jour, 2."}[lang]
                                          in hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang), there)
         # The judge's check written but waiting for the pin (its forty zeros, the doctor's WRONG that names them): the check
@@ -39444,6 +39532,15 @@ class TestWhatIsDue(Base):
         self.assertIn(("NOTE", "reverted", {"tasks": "1", "commit": third}), self.items(lines))
         with mock.patch.object(hive, "git_raw", side_effect=hive.HiveError("git log: timeout")):
             self.assertEqual(hive.due_taken_back(self.w.upstream, self.w.tip(), [third]), set(), "a git out of its time: it stays due")
+        # A commit that changes nothing, made on top of the revert (a sync's), is not taken for the revert.
+        revert = self.w.tip()
+        empty = sh("git", "commit-tree", f"{revert}^{{tree}}", "-p", revert, "-m", "Nothing", cwd=self.w.upstream).stdout.strip()
+        sh("git", "update-ref", "refs/heads/main", empty, cwd=self.w.upstream)
+        self.assertEqual(self.items(self.due()[1], "DUE"), accept(second, "toy-0002", 2, 2))
+        take_back(revert)
+        self.assertEqual(self.items(self.due()[1], "DUE"), accept(third, "toy-0003", 3, 3), "the revert is taken back under it")
+        take_back(self.w.tip())
+        self.assertEqual(self.items(self.due()[1], "DUE"), accept(second, "toy-0002", 2, 2))
         # The revert taken back in its turn: the acceptance stands again; and that taken back too: it does not.
         for turn, taken in enumerate((False, True)):
             take_back(self.w.tip())

@@ -458,7 +458,7 @@ within `cutter.changes` lines added or closed:
 2. **The backlog's tasks are published** as said above, each once its parent is closed or done, its files are on the
    tip (but those it says it creates, `creates`) and none is protected, and, for a goal « correct », once a run of the judge showed it to fail at the tip: the
    project's own run asks the judge ("The proof at the tip", below), or, the manual way, the architect runs it and
-   gives their word (`--failing <id>`). A line not shown to fail yet waits (`not_shown_failing`); one a run of the
+   gives their word (`--failing <id>`); a proof project's stub shows it at once. A line not shown to fail yet waits (`not_shown_failing`); one a run of the
    judge showed the tip passes already waits (`shown_passing`): the task is done, or empty, whatever word is given. A
    line the gate would refuse waits (`gate`) for the architect to mend it, and the rest of the cut goes on. A line
    that needs a task closed without being done waits for ever (`needs_closed`, "The map"), for the architect to
@@ -531,7 +531,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   now (`proven`: a goal on a figure, or a « correct » one the judge showed to fail twice at this very tip, for this
   line, under this judge) from those that wait for the proof at the tip, and those the tip passes already (`passing`:
   kept back for good). The cut itself also takes an older answer that
-  holds across changes to other tasks' files, the hive files and the workflows ("The proof at the tip").
+  holds across changes to other tasks' files, the hive files and the workflows ("The proof at the tip"). For a proof
+  project, whose stubs the cut reads and the forecast does not, it tells the cleared lines alone.
   Each says how long it lasts at that pace (in hours under a day), and until when: the middle figure, and a probable
   range from the count's own spread, one standard deviation of a count of acceptances, (√k − 1)² to (√k + 1)² of
   them, about two chances in three. With few acceptances the range is wide, and it says so.
@@ -603,7 +604,7 @@ starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub star
 2. **The deterministic cutter** applies its rules ("The deterministic cutter", above). A planned task « correct » is
    published at the first cycle after two quiet runs of the project's hive (no candidate, no task held), six hours
    apart, judged the tip as a candidate for it and saw it fail ("The proof at the tip"): the cutter runs nothing of the
-   project, and waits for that answer.
+   project, and waits for that answer; a proof project's, whose file is still a stub, at the first cycle.
    - A task is **stuck** when at least three distinct members **who have had a candidate accepted elsewhere** on the
      project, before they failed on this task, failed on it: the judge examined their candidate and refused it
      (`judge_refused`, `goal_not_met`, `requirement_not_met`), they let a deal on it run out, or they gave a deal on it
@@ -728,7 +729,8 @@ prints every reason it finds to refuse it, and passes it only if there is none (
 - **no task is empty**: a goal on a figure holds a proof, which a candidate that changes nothing never gives; a new
   task whose goal is « correct » is one a run of the judge showed to fail at the project's tip: the judge's answer,
   which the project's run wrote to its state, for that very line, at the tip or at an earlier tip it still holds at
-  ("The proof at the tip"); or, the manual way, the architect's word (`--failing <id>`), which the gate prints and
+  ("The proof at the tip"); or a proof project's, whose file at the tip is still a stub (there too); or, the manual
+  way, the architect's word (`--failing <id>`), which the gate prints and
   cannot check. A new task a run of the judge showed the tip passes already is refused, whatever word is given.
 
 The backlog a cut changes is held with it (`--backlog`): a line of the published backlog is never removed or changed
@@ -741,7 +743,8 @@ plan"), may rewrite a line not published yet or take it out, which `--backlog` r
 
 A proposal that passes is named by its bytes: `cut-check` prints its SHA-256 and the published commit it was held
 against (`CHECKED`), then the new tasks « correct » the judge showed to fail (`shown to fail at the tip by the judge:
-<ids>`) and those the architect's word names (`shown to fail at the tip, by the cutter's word: <ids>`); what is
+<ids>`), those a stub shows (`shown to fail at the tip, a stub there: <ids>`) and those the architect's word names
+(`shown to fail at the tip, by the cutter's word: <ids>`); what is
 published is that file, on that commit; a deal made in between, or an answer of the judge that no longer holds, is
 caught by running the gate again just before publishing.
 
@@ -793,6 +796,21 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   asked again six hours later or more, and published a cycle after that. A machine slow for hours on end can still
   say it twice: the rule bounds what a passing slowness does, no more. `passing`, which only keeps a task back, acts
   at once, and is asked again a day later: a wrong one keeps a task back a day.
+- **A proof project's stub is read, not asked about.** The file of a planned proof is a stub until someone proves it:
+  `import Statements`, then `theorem _root_.Statements.<name>.solution : type_of% @Statements.<name> := sorry`. No run
+  of the judge accepts that file, on a slow machine or a fast one: a proof that rests on `sorry` is refused
+  ([proof-judge.md](proof-judge.md)). So the cut, the gate and the project's run read the file at the tip: where it is
+  that stub, byte for byte but for lines of comment (`--`), for a statement the tip's manifest lists and whose `theorem
+  <name>` opens a line of `bee/proof/Statements.lean`, between its `namespace Statements` and `end Statements`, a task the published backlog plans is shown
+  to fail at once, by no one's word and no run of the judge, and the run asks nothing about it. A file that is anything
+  else is asked about as above, and so is a name either of the two lacks; a new task no line of the backlog plans needs
+  the architect's word, as before; and an answer `passing` that holds still keeps the line back. What
+  this gives up: no run of the judge comes before such a task is published, so a `Statements.lean` that does not compile,
+  or a manifest the judge refuses, is no longer met there. It is met by the statements' gate,
+  which `hive measure` runs and which a proof project's own check runs before `main` ([proof-judge.md](proof-judge.md)):
+  a proof project keeps that check required. (Until 31 December 2026 a
+  proof project's next tasks waited for two quiet runs six hours apart, two tasks at a time: its architect gave their
+  word instead, by checks made by hand.)
 - **Who writes it, with which right.** The judging job hands its answers to the write job inside `verdicts.json`, the
   file that job already takes by name; the write job (`hive.py apply`) writes `tip.json` with the token it already
   holds to write `hive-state`. No new file between jobs, no new step, no new right, no secret. The write job works out
@@ -850,7 +868,7 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   answer is carried until the pin moves. That fails safe, and it is why a proof may be refused after the hive changes
   how it reads a project's file.
 - **`--failing`** stays the architect's manual way: the architect runs the project's check at the tip, in the judge's
-  container, and gives their word (their assistant's, where it made that run as the architect's own session; never a
+  container, and gives their word (no need for a proof project's stubs; their assistant's, where it made that run as the architect's own session; never a
   cutter's session's). The gate prints it as before. A run of the judge that showed the tip passes the
   task wins over it.
 - **A line the tip passes already** waits (`shown_passing`): the task is done, or empty. It is asked again a day later.
