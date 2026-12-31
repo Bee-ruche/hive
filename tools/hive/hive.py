@@ -15273,7 +15273,7 @@ def doctor_next(out, seen, calls):
                                          f"all; move both uses lines to a commit of the hive's main that holds it ({NEXT_RUN}): {path}")
         elif minutes == "0":
             out.say("NOTE", "next-run", f"{path} gives next_minutes 0: the project is at rest, no run asks for the next and no machine waits; the "
-                                        f"runs come only when GitHub's schedule, or a person, starts one (from 10 to 180 wakes it: {NEXT_RUN})")
+                                        f"runs come only when GitHub's schedule, or a person, starts one, never on a push (from 10 to 180 wakes it: {NEXT_RUN})")
         else:
             out.say("OK", "next-run", f"{path} asks for the next run after each run, every {minutes} minutes, at {ref}, guarded on {guard}")
 
@@ -17081,8 +17081,8 @@ def doctor_suspects(out, seen):
     instruction count's) and whose judge.require puts no bound of 0 or less on suspects (« suspects », « max ») is
     WRONG: the judge's suspicious constructs count through that figure (docs/common-judge.md, "The suspicious
     constructs"), which a project bounds for its measured gains. A guardian's waiver (judge.waive) stays the project's to
-    give. A project that bounds it and whose files hold no suspects.py is told so by a NOTE (check-suspects): its workers
-    learn of a suspect by the refusal alone, never where it is. Nothing is said for another kind, or a project whose goals ask no gain."""
+    give. A project that bounds it and whose published branch holds no file named suspects.py is told so by a NOTE
+    (check-suspects): its workers learn of a suspect by the refusal alone, never where it is. Nothing is said for another kind, or a project whose goals ask no gain."""
     if seen.config is None or seen.tasks is None or seen.config["judge"]["kind"] != "common":
         return
     gains = sorted({condition.get("name") for where, goal in still_to_do(seen) if goal.get("kind") == "metric"
@@ -17094,7 +17094,7 @@ def doctor_suspects(out, seen):
     if bounded:
         out.say("OK", "goals-suspects", f"judge.require bounds suspects at {bounded[0]}, and goals still to do ask measured gains")
         if not any(path.rpartition("/")[2] == "suspects.py" for path in tip_paths(seen.repo, seen.commit)):
-            out.say("NOTE", "check-suspects", "no file of the project is the hive's suspects.py: a worker whose change adds a suspect, bytes that spell "
+            out.say("NOTE", "check-suspects", "the published branch holds no file named suspects.py, the hive's: a worker whose change adds a suspect, bytes that spell "
                                               "one by chance included, learns it by a refusal that does not say where; copy it with analysis.py and run it "
                                               "in the project's check (docs/common-judge.md, \"Seeing the suspects before submitting\")")
         return

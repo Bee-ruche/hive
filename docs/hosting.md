@@ -98,7 +98,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   requirements may have changed since it was written): the task is closed and cut again, the line mended.
 - `goals-suspects`, for a common project whose goals still to do ask a measured gain (`gain_<metric>`): WRONG when
   `judge.require` puts no bound of 0 or less on `suspects` ([common-judge.md](common-judge.md), "What stops the count is
-  refused where it is taken"). Where it does, and none of the project's files is the hive's `suspects.py`, the NOTE
+  refused where it is taken"). Where it bounds it and the published branch holds no file named `suspects.py`, the NOTE
   `check-suspects` says that its workers cannot see where a suspect is before the judge refuses it
   ([common-judge.md](common-judge.md), "Seeing the suspects before submitting").
 - `goals-instructions`, for a common project: a NOTE for each goal still to do that asks a gain in instructions
@@ -1296,8 +1296,10 @@ Its parts:
 - **A project with no task left to do is put at rest: `next_minutes: 0`.** The job that waits holds one of the
   account's GitHub machines from one run to the next (20 at once on a free account, for all its repositories), so an
   idle project takes a machine from the others all day (31 December 2026: nine projects, nine machines, and a run that
-  waited its turn). Give the figure back with the next tasks, and start one run by hand (below).
-- **After the first commit that sets it on a project whose runs had stopped or came by GitHub's schedule alone, start one
+  waited its turn). At rest, no push starts a run: GitHub's schedule and people do. The feed then ages between two
+  runs, and a watchdog would soon say it is stale: where the project has one, set `"paused": true` in
+  `hive/project.json` as well, which it does not alarm for. Undo both with the next tasks, and start one run by hand (below).
+- **After the first commit that sets `next_minutes` on a project whose runs had stopped or came by GitHub's schedule alone, start one
   run by hand** (`gh workflow run hive.yml --repo <owner/name>`, or the workflow's page): the chain begins with a run, and the
   schedule's next one may be hours away (31 December 2026: two projects, none in the four hours before).
 

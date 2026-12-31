@@ -27465,6 +27465,7 @@ class TestTheDoctor(Base):
                                  (self.next_job(permissions="    permissions: write-all\n"), "OK", "asks for"),
                                  (self.next_job(given=""), "WRONG", "gives next_minutes no value (with:): the job is then skipped at every run"),
                                  (self.next_job(given="    with:\n      next_minutes: 0\n"), "NOTE", "gives next_minutes 0: the project is at rest"),
+                                 (self.next_job(guard="", given="    with:\n      next_minutes: 0\n"), "WRONG", "its job has no guard"),
                                  (self.next_job(given="    with:\n      next_minutes: 00\n"), "WRONG", "gives next_minutes 00, not a whole number from 10 to 180"),
                                  (self.next_job(given="    with:\n      next_minutes: 5\n"), "WRONG", "gives next_minutes 5, not a whole number from 10 to 180"),
                                  (self.next_job(given="    with:\n      next_minutes: 360\n"), "WRONG", "not a whole number from 10 to 180"),
@@ -28254,8 +28255,8 @@ class TestTheDoctor(Base):
 
     def test_a_measured_gain_asks_suspects_bounded_at_zero(self):
         """A common project whose goals still to do ask a measured gain (gain_<metric>) and whose judge.require puts no bound
-        of 0 or less on suspects is WRONG (goals-suspects); bounded, OK, with a NOTE (check-suspects) while no file of the project is
-        the hive's suspects.py; goals on no gain_ figure say nothing."""
+        of 0 or less on suspects is WRONG (goals-suspects); bounded, OK, with a NOTE (check-suspects) while the published branch
+        holds no file named suspects.py; goals on no gain_ figure say nothing."""
         gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
         plugin = "class Project:\n    pass\n"
         code, lines = self.exact_project(plugin, gain, metrics=("sure_frames", "gain_frames"))
