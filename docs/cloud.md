@@ -115,7 +115,7 @@ S=~/.hive/state/<PROJECT>; if [ -d $S/.git ]; then git -C $S fetch -q --depth 1 
      stop. Otherwise, `unknown` included, ask, once (a proof project: first section 6, up to its image, then STATE and `hive next`
      again, which must still say so): `hive ready --project <PROJECT> --login <LOGIN>`. `ASKED`: wait.
      An `ASK` after your `ASKED` is no reason to ask again.
-   - `TASK <id>`: section 4.
+   - `TASK <id>`: section 4 (a proof project with no image yet: section 6 up to its image first).
    - `WAIT: your ask of … is pushed …` or `WAIT: your candidate is pushed …`: wait, **only if you made it in this
      session**. An ask that was there before you, or `ASK-UNANSWERED`: tell your owner and stop; only on their word
      that it is theirs and that no other worker of theirs runs, take it back (`--withdraw`, below) and start again.

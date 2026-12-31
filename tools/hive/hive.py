@@ -13941,7 +13941,7 @@ PROGRESS_SAY = {
         "bee": "Launch your first bee: open a new session of your AI in an empty folder, such as ~/hive-desk, and paste this line "
                "there yourself. It is your own account, the project's first volunteer; what it meets tests the whole chain.",
         "settings_unread": "The doctor (the hive's tool that checks your project) did not ask GitHub this time: your AI runs it again "
-                           "with --network and --gh, or on Windows and macOS, the block of docs/architect.md, \"On Windows or macOS\".",
+                           "with --network and --gh, or on Windows and macOS, by the command of docs/architect.md, \"On Windows or macOS\".",
         "owner_unknown": "The doctor cannot tell your own work from a volunteer's: it knows your account by its number, which it "
                          "reads from GitHub as the repository's owner; it could not read it, or the repository is an organization's.",
         "open_laxer": "Your project is open to anyone, with values laxer than the open preset's: your AI shows which.",
@@ -14000,7 +14000,7 @@ PROGRESS_SAY = {
                "collez-y cette ligne vous-même. C'est votre propre compte, le premier bénévole du projet ; ce qu'il rencontre teste "
                "toute la chaîne.",
         "settings_unread": "Le docteur (l'outil de la ruche qui vérifie votre projet) n'a pas interrogé GitHub cette fois : votre IA "
-                           "le relance avec --network et --gh, ou sous Windows et macOS, le bloc de docs/architect.md, « On Windows or macOS ».",
+                           "le relance avec --network et --gh, ou sous Windows et macOS, par la commande de docs/architect.md, « On Windows or macOS ».",
         "owner_unknown": "Le docteur ne peut pas distinguer votre travail de celui d'un bénévole : il reconnaît votre compte à son "
                          "numéro, qu'il lit sur GitHub comme propriétaire du dépôt ; il n'a pas pu le lire, ou le dépôt est celui d'une organisation.",
         "open_laxer": "Votre projet est ouvert à tous, avec des valeurs plus souples que celles du réglage d'ouverture : votre IA vous "
@@ -14085,7 +14085,7 @@ def progress_steps(out, seen):
 
     config = seen.config or {}
     repository = config.get("repo") or seen.repository
-    check_again = ("Run the doctor again with --network (and --gh, on Linux, for the Actions settings); on Windows or macOS, the block of "
+    check_again = ("Run the doctor again with --network and --gh (for the Actions settings); on Windows or macOS, by the command of "
                    "docs/architect.md, \"On Windows or macOS\"", None)
     events = seen.ledger.events if seen.ledger is not None else []
     # A first run: the feed's time, which every run writes on hive-state (a ledger line alone may be none of a run's).
@@ -14584,6 +14584,13 @@ def cmd_doctor(args):
     repository, repo = repository_of(args), args.repo
     if getattr(args, "gh", False) and not getattr(args, "network", False):
         raise HiveError("--gh asks GitHub about the repository's settings: with --network alone")
+    args.doctor_answers = None
+    if getattr(args, "answers", None) is not None:
+        if args.gh or not args.network:
+            raise HiveError("--answers is a source of GitHub's answers of its own: with --network, and not with --gh")
+        args.doctor_answers = DoctorAnswers(args.answers, repository)
+    if getattr(args, "asks_first", False) and args.doctor_answers is None:
+        raise HiveError("--asks-first goes with --answers")
     listed = settings_list(args.registry)
     # --plan: the backlog as the architect means to publish it, read in place of the published one (a plan that cannot
     # be opened as a plain file ends here, with 2; one that opens and does not read as a backlog is WRONG backlog).
@@ -14593,6 +14600,10 @@ def cmd_doctor(args):
     # older git does not, and the refusal of a clone that would fetch, below, is the guard there.)
     os.environ["GIT_NO_LAZY_FETCH"] = "1"
     try:
+        if getattr(args, "asks_first", False) and doctor_asks_first(args, repository, repo):
+            for path in args.doctor_answers.wanted[:DUE_ASK_MOST]:
+                print(f"ASK {path}")
+            sys.exit(0)
         kept = []
         failed = doctor(args, repository, repo, listed, kept=kept)
         if getattr(args, "page", None):
@@ -14601,12 +14612,40 @@ def cmd_doctor(args):
             local = progress_local(args, repository, repo, listed)
             progress_write(args.page, progress_page(*kept, lang=lang, found=found, local=local))
             print(f"doctor: {progress_summary(*kept, lang=lang, found=found, local=local)}", file=sys.stderr)
+        if args.doctor_answers is not None:
+            for path in args.doctor_answers.wanted[:DUE_ASK_MOST]:
+                print(f"ASK {path}")
     finally:
         if saved is None:
             os.environ.pop("GIT_NO_LAZY_FETCH", None)
         else:
             os.environ["GIT_NO_LAZY_FETCH"] = saved
     sys.exit(1 if failed else 0)
+
+
+def doctor_asks_first(args, repository, repo):
+    """--asks-first: whether a question the doctor asks GitHub has no answer yet in the folder given (--answers). The checks
+    that ask are run alone, what they say dropped: a few seconds, where the whole doctor, which fetches the project's needs and
+    runs its judge's plugin, takes many; the caller's host asks them all, and the doctor is run whole once."""
+    out, seen = Doctor(), Seen(repo, repository, args.registry)
+    out.say = lambda *_: None
+    seen.network, seen.gh = True, args.doctor_answers
+    if fetches_what_it_reads(repo):
+        return False  # (the doctor says so)
+    seen.branches, seen.published = remote_branches(repo)
+    if seen.published is None:
+        return False
+    seen.commit = seen.branches[seen.published]
+    guarded(out, "settings", doctor_settings, seen)
+    if seen.config is not None:  # (those no answer decides, all at once: the checks below stop at the first they miss)
+        for name in branches_asked(seen.config["branch"], seen.published).values():
+            args.doctor_answers.answer(branch_rules_question(repository, name))
+        for path in ("", "/rulesets?per_page=100", "/rulesets?targets=tag&per_page=100", f"/collaborators?affiliation=all&per_page={COLLABORATORS_PAGE}",
+                     "/actions/permissions", "/actions/permissions/workflow", "/actions/permissions/fork-pr-contributor-approval", "/actions/workflows/watchdog.yml"):
+            args.doctor_answers.answer(f"repos/{repository}{path}")
+    for check, step in (("members", lambda _, s: members_reach(s)), ("rulesets-branches", doctor_rulesets), ("default-branch", doctor_repository)):
+        guarded(out, check, step, seen)
+    return bool(args.doctor_answers.wanted)
 
 
 class Seen:
@@ -14633,7 +14672,7 @@ def doctor(args, repository, repo, listed, out=None, kept=None):
     if kept is not None:  # (doctor --page: what the checks found and said, read once they are over)
         kept.extend((out, seen))
     seen.network, seen.plan = getattr(args, "network", False), getattr(args, "planned", None)
-    seen.gh = seen.network and getattr(args, "gh", False) is True
+    seen.gh = seen.network and (getattr(args, "gh", False) is True or getattr(args, "doctor_answers", None) or False)
     if fetches_what_it_reads(repo):
         out.say("WRONG", "clone", "a partial clone, or one with a promisor remote, whose git would fetch the files it reads: take a full clone")
         return True
@@ -15905,6 +15944,15 @@ def doctor_github(path):
     return data if isinstance(data, (dict, list)) else None
 
 
+def doctor_public(seen, path):
+    """doctor_github's answer, for a question that needs no account; among the answers the caller's host asked, where the
+    doctor was given them (--answers), which then asks GitHub nothing."""
+    if isinstance(seen.gh, DueAnswers):
+        how, data = seen.gh.answer(path)
+        return data if how == "ok" and isinstance(data, (dict, list)) else None
+    return doctor_github(path)
+
+
 # The branches the hive's tools make on the project's repository, each read as a name of its kind against the repository's
 # rulesets (doctor_rulesets): publish.sh's (an architect working alone, docs/architect.md, "Working alone"), the cutter's,
 # and those the architect's guide and launch.sh push for their own pull requests (GUIDE_PREFIX: trial 1 pushed one past
@@ -15963,7 +16011,7 @@ def doctor_rulesets(out, seen):
         out.say("CANNOT", "rulesets-branches", "the repository's rulesets are not read: the doctor reads no address unless --network is given")
         return
     repo = seen.config["repo"]
-    listed = doctor_github(f"repos/{repo}/rulesets?per_page=100")
+    listed = doctor_public(seen, f"repos/{repo}/rulesets?per_page=100")
     if not isinstance(listed, list):
         out.say("CANNOT", "rulesets-branches", "GitHub's list of the repository's rulesets could not be read (with no account, GitHub answers 60 "
                                                "questions an hour)")
@@ -15978,7 +16026,7 @@ def doctor_rulesets(out, seen):
         return
     found, unread = [], []
     for entry in active:
-        ruleset = doctor_github(f"repos/{repo}/rulesets/{entry['id']}")
+        ruleset = doctor_public(seen, f"repos/{repo}/rulesets/{entry['id']}")
         conditions = ruleset.get("conditions") if isinstance(ruleset, dict) else None
         names = conditions.get("ref_name") if isinstance(conditions, dict) else None
         rules = ruleset.get("rules") if isinstance(ruleset, dict) else None
@@ -16045,10 +16093,11 @@ RULES_PER_PAGE = 100  # one page of GitHub's rules for a branch: more fills no r
 
 def doctor_ask(seen, path):
     """(how, data): GitHub's answer at https://api.github.com/<path>. With --gh, through the caller's own gh (due_github:
-    its account, as gh reads it from its own configuration; the doctor reads no token and hands none to anything);
+    its account, as gh reads it from its own configuration; the doctor reads no token and hands none to anything); with
+    --answers, among the files the caller's host wrote from its own gh's answers (DoctorAnswers);
     otherwise with no account (doctor_github: a fixed address, no cookie)."""
     if seen.gh:
-        return due_github(path, use_gh=True)
+        return due_github(path, use_gh=seen.gh)
     data = doctor_github(path)
     return ("ok", data) if data is not None else ("error", None)
 
@@ -16068,10 +16117,20 @@ def settings_fix(repository):
     return f"the person runs bash ~/.hive/architect/{SETTINGS_TOOL} {repository} in their own terminal, and types yes ({SETTINGS_DOC})"
 
 
+def branches_asked(branch, published):
+    """The branches whose rules the doctor reads (doctor_branch_rules), by what each stands for."""
+    return {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE,
+            "revert": REVERT_BRANCH_PROBE}
+
+
+def branch_rules_question(repository, branch):
+    return f"repos/{repository}/rules/branches/{urllib.parse.quote(branch, safe='/')}?per_page={RULES_PER_PAGE}"
+
+
 def branch_rules(seen, repository, branch):
     """{rule type: [ruleset ids]} of the rules GitHub applies to `branch` (its rules for a branch: every active ruleset
     whose patterns name it, as GitHub reads them), or None when its answer cannot be had or read."""
-    how, data = doctor_ask(seen, f"repos/{repository}/rules/branches/{urllib.parse.quote(branch, safe='/')}?per_page={RULES_PER_PAGE}")
+    how, data = doctor_ask(seen, branch_rules_question(repository, branch))
     if how != "ok" or not isinstance(data, list) or len(data) >= RULES_PER_PAGE:
         return None
     found = {}
@@ -16227,8 +16286,7 @@ def doctor_branch_rules(out, seen, repository, published, fix, default=None):
     rulesets that someone else than the repository's admins may bypass, or anyone on the hive's branch and hive-state, is
     WRONG) and the accounts that may push."""
     branch, said, wrong, cannot, notes, ids = seen.config["branch"], [], [], [], [], set()
-    asked = {"other": OTHER_BRANCH_PROBE, "branch": branch, "state": STATE_BRANCH, "published": published, "own": OWN_BRANCH_PROBE,
-             "revert": REVERT_BRANCH_PROBE}
+    asked = branches_asked(branch, published)
     applied = {}
     for name, ref in asked.items():
         applied[name] = branch_rules(seen, repository, ref)
@@ -16527,7 +16585,7 @@ def members_reach(seen):
     only = members["only"]
     if seen.network:
         # The repository's owner first: listed, it is read with no age floor, as a member the file trusts is (unguarded).
-        repository = doctor_github(f"repos/{seen.config['repo']}")
+        repository = doctor_public(seen, f"repos/{seen.config['repo']}")
         owner = repository.get("owner") if isinstance(repository, dict) and isinstance(repository.get("full_name"), str) \
             and repository["full_name"].casefold() == seen.config["repo"].casefold() else None
         if isinstance(owner, dict) and owner.get("type") == "User" and type(owner.get("id")) is int:
@@ -16545,7 +16603,7 @@ def members_reach(seen):
     listed_owner = reach["repo_owner"] if reach["repo_owner"] in only else None
     for account in only[:MEMBERS_ASKED_MOST]:
         reach["asked"] += 1
-        user = doctor_github(f"user/{account}")
+        user = doctor_public(seen, f"user/{account}")
         if not isinstance(user, dict) or user.get("id") != account or not stamp(user.get("created_at")):
             reach["barred"].append((account, "GitHub's answer about it could not be read"))
             continue
@@ -18791,6 +18849,27 @@ class DueAnswers:
             return "ok", json.loads(body.decode("utf-8"))
         except (ValueError, RecursionError):
             return "error", None
+
+
+def doctor_askable(project):
+    """A pattern of the questions the doctor asks GitHub's API about the project (owner/name, in any case of its letters: the
+    settings name it too) and the accounts it lists, and nothing else: what --answers may name as an ASK line, and what the
+    caller's host asks with its own gh (tools/hive/due-tick.sh --standing holds the same pattern, and the tests hold the two
+    to each other). Each is a GET that changes nothing."""
+    value = r"[A-Za-z0-9._/%-]+"
+    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))(?:user/[0-9]{{1,20}}|repos/(?i:{re.escape(project)})"
+                      rf"(?:/rulesets(?:\?per_page=100|\?targets=tag&per_page=100|/[0-9]{{1,20}})|/rules/branches/{value}\?per_page=100"
+                      r"|/collaborators\?affiliation=all&per_page=100|/actions/permissions(?:/workflow|/fork-pr-contributor-approval)?"
+                      r"|/actions/workflows/watchdog\.yml)?)\Z")
+
+
+class DoctorAnswers(DueAnswers):
+    """DueAnswers, for the doctor's own questions (doctor --network --answers <folder>): the repository's settings read by an
+    account that may see them, on a machine where the doctor runs in a container that has none (Windows, macOS)."""
+
+    def __init__(self, folder, project):
+        super().__init__(folder, project)
+        self.askable = doctor_askable(project)
 
 
 # What gh is not handed from the caller's environment when the hive asks GitHub through it (due --gh, doctor --gh): another
@@ -25701,6 +25780,11 @@ def main(argv=None):
     p.add_argument("--gh", action="store_true", help="with --network: ask GitHub about the repository's settings with the caller's own gh (its "
                                                      "account, as gh reads it; the doctor reads no token): the bypass lists and the Actions "
                                                      "settings, which GitHub shows an admin of the repository alone")
+    p.add_argument("--answers", help="with --network: a folder of GitHub's answers the caller's host asked with its own gh "
+                                     "(tools/hive/due-tick.sh --standing --gh), in place of GitHub: a question not answered yet reads as "
+                                     "not answered, and is named on an ASK line at the end")
+    p.add_argument("--asks-first", action="store_true", help="with --answers: while a question has no answer yet, name the questions on "
+                                                             "their ASK lines and end there, in a few seconds, no check said")
     p.add_argument("--page", help="also write the architect's progress page there (a folder of this machine): one static index.html, "
                                   "the five steps and their sub-steps, what can be shared now, the next action with its command")
     p.add_argument("--lang", choices=PROGRESS_LANGUAGES, default="en",

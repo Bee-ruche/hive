@@ -61,7 +61,7 @@ nothing more of a developer: they talk to you as they would to anyone. Every mes
 - **One step at a time.** Each message begins with where they are (the status line, below): the step you are
   working in, as « Étape 2 sur 5 », and the percentage of the way, the one printed by the doctor you ran last in this
   session with the page (its line `doctor: Step 2/5, The judge: N % of the way …`, or `doctor: Étape 2/5, Le juge : N %
-  du chemin …` with `--lang fr`; on Windows or macOS, in the `~/.hive/architect-status-<owner>__<name>.txt` that block wrote in this
+  du chemin …` with `--lang fr`; on Windows or macOS, in the `~/.hive/architect-status-<owner>__<name>.txt` that command wrote in this
   session), never one you work out or guess, nor one from a file you did not see written; before the doctor's first
   run, 0 %. The doctor reads the project as GitHub has it (the clone's last fetch): what you prepare on the machine
   counts once the launch has published it. Until then the percentage stays where it was, the page may name an earlier
@@ -210,9 +210,9 @@ and open it for the architect. On Linux:
 whose line `doctor: Step …` (or `doctor: Étape …`) gives the step and the percentage you repeat; then open it
 with the line the doctor prints after « to open it: » (`xdg-open …`; in WSL, `explorer.exe …` where WSL may start
 Windows' programs, whose exit code says nothing: it ends with 1 even when the page opened, so read no failure in it; or else an address, `file://wsl.localhost/<distribution>/…`, which the architect pastes in their
-Windows browser's address bar: give it to them as it is). On Windows or macOS the doctor runs in a container
-(`docs/architect.md`, "On Windows or macOS"), whose block writes the page to `~/.hive/progress/<owner>__<name>/index.html` (its
-`PAGE_LANG` line sets the language): open it with `open` on macOS, or `cmd //c start "" "$HOME/.hive/progress/<owner>__<name>/index.html"`
+Windows browser's address bar: give it to them as it is). On Windows or macOS the doctor runs in a container, by one command
+you run (`docs/architect.md`, "On Windows or macOS"): `bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --standing --gh --lang <en|fr>`,
+which writes the page to `~/.hive/progress/<owner>__<name>/index.html`: open it with `open` on macOS, or `cmd //c start "" "$HOME/.hive/progress/<owner>__<name>/index.html"`
 in Git Bash. The page shows, at the top, the percentage of the way and what the person does now, with the command,
 the line or the sentence to paste and a Copy button; then the five steps, each with its percentage, a small bar, one
 plain sentence and its sub-steps; then what can be shared (once the project is open, the line to share); it acts on
@@ -228,8 +228,8 @@ own AI", comes first, which this guide gave them at the end of sitting 1), you r
 before anything else, and go on with the sitting it is in. When the project they name (`<PROJECT>` and `<CLONE>` from their words alone, as below) already holds the hive's
 files (a `hive/project.json` in `<CLONE>`, or on GitHub), give no first message of the whole way: before you ask them
 anything, read where it stands from what the hive already writes, read-only, in this order. The hive taken afresh
-(below), then the doctor with its page, as above (`--network --gh --page …` on Linux; off Linux, the block of
-`docs/architect.md`, "On Windows or macOS"): its line `doctor: Step …` gives the step, the percentage and what is ready
+(below), then the doctor with its page, as above (`--network --gh --page …` on Linux; off Linux, `due-tick.sh --standing`,
+as above): its line `doctor: Step …` gives the step, the percentage and what is ready
 on the machine but not yet published, and its MISSING and WRONG lines what is left. In `<CLONE>`, `git -C <CLONE> status`
 and `git -C <CLONE> branch -a`, for what is written and not yet pushed, and the files themselves: `hive/charter.md`,
 whose first section holds the answers of section 1 (never asked again), and `hive/project.json`, the values already
@@ -412,8 +412,8 @@ them. `<CLONE>` is that clone's path and `<PROJECT>` the project's repository as
 architect's words and from nothing else; if they name none, ask. `hive` below means
 `python3 -I ~/.hive/architect/tools/hive/hive.py`. `<branch>` is the branch the hive writes (`branch` in
 `hive/project.json`), `<published>` the repository's default branch. The hive's commands run on Linux. On Windows
-(in Git Bash) or macOS, the doctor, the tally and a dry cut run in a container of the hive's tool image, as
-`docs/architect.md`, "On Windows or macOS", prints them whole, and the architect's cutter runs its whole cycle with
+(in Git Bash) or macOS, the doctor, the tally and a dry cut run in a container of the hive's tool image, by one command
+(`docs/architect.md`, "On Windows or macOS"), and the architect's cutter runs its whole cycle with
 `tools/hive/cutter.sh` (the cutter's guide, "On any machine with Docker"); `hive measure` does not yet: the architect
 runs it on a Linux machine of theirs, or in a container of their own ("5. Measuring", "Off Linux"). **A project that already runs in the hive** begins at section 10.
 
@@ -1952,8 +1952,10 @@ with section 9. None of the commands below pushes or runs anything of the projec
 a folder of their own (`mktemp -d`), and git fetches into the clone (objects and the branches under
 `refs/remotes/origin`, never its work tree or its own branches): the first line does, and `hive tally` and `hive cut`
 fetch a tip the clone lacks. Off Linux, the doctor, the tally and a dry cut run in a container of the hive's tool
-image, on fresh clones of what GitHub holds now rather than on `<CLONE>`: `docs/architect.md`, "On Windows or
-macOS", prints that block whole, and the architect runs it.
+image, on fresh clones of what GitHub holds now rather than on `<CLONE>`, and you run them all by one command:
+`bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --standing --gh --lang <en|fr>` (`docs/architect.md`, "On Windows or
+macOS"), then read the file it names in place of the lines below. `--gh` reads GitHub as the account `gh auth status` names: an
+administrator of the repository, or the doctor says CANNOT for its settings.
 
 **The commands, in order**, each time, once the hive is taken afresh (the top of this guide):
 

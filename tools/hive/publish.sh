@@ -22,7 +22,8 @@
 # --look: another pull request of the project, one the architect or their session merges by a command of their own (the charter's, say):
 # whether it can be merged now at that head, its checks green, mergeable, and no run writing. It reads and says READY, WAIT or
 # PERSON: it opens, merges and deletes nothing, --merge refused with it. With --wait alone does this script wait: it looks
-# again every half minute while the answer is WAIT, that many minutes at most (1 to 120).
+# again every 45 seconds while the answer is WAIT, that many minutes at most (1 to 120). Never for the published branch brought
+# to the hive's: its head is a commit the hive's own runs hold their jobs on, and its next step is this script's, without --sha.
 # A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
 # the commit merged, so it brings nothing the published branch does not hold (the person's own changes there included).
@@ -339,15 +340,19 @@ EOF
   ask said checks "repos/$project/commits/$head/check-runs?per_page=100" \
     "[.total_count, ([.check_runs[] | select(.status == \"completed\") | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.status != \"completed\") | select(.started_at == null or ($now - (.started_at | fromdateiso8601)) < 21600)] | length)] | map(tostring) | join(\" \")"
   read -r count red going <<<"$said"
+  ask said checks "repos/$project/commits/$head/status?per_page=100" '.statuses | length | tostring'
+  [[ "$count $said" =~ ^[0-9]{1,6}\ [0-9]{1,3}$ ]] && count=$((count + said)) || count=""  # (a check may be a commit's status alone)
   ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
   ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
   [[ "${count:-} ${red:-} ${going:-} $dark $pends" =~ ^[0-9]{1,6}(\ [0-9]{1,3}){4}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
   [ "$red $dark" = "0 0" ] || line PERSON look "pr=$pr commit=$head state=check-failed" "a check failed: gh pr checks $pr --repo $project says which" 10
   [ "$count" -le 100 ] || line PERSON look "pr=$pr commit=$head state=checks-many" "$count checks: more than one reading of GitHub gives" 10
   [ "$going $pends" = "0 0" ] || line WAIT look "pr=$pr commit=$head state=checks" "a check runs" 11
-  if [ "$merge" = blocked ] || [ "$count" = 0 ]; then
+  if [ "$merge" = blocked ] || [ "$merge" = unstable ] || [ "$count" = 0 ]; then
     [ "$old" != young ] || line WAIT look "pr=$pr commit=$head state=checks" "its checks have not begun, or GitHub has not counted them yet" 11
     [ "$merge" != blocked ] || line PERSON look "pr=$pr commit=$head state=blocked" "no check runs and none failed, yet a rule of $base_ref holds it: its page says which" 10
+    # (« unstable » with nothing red nor going: one that never ended, begun more than six hours ago)
+    [ "$merge" != unstable ] || line PERSON look "pr=$pr commit=$head state=check-stuck" "a check has not ended for six hours: gh pr checks $pr --repo $project says which" 10
     line PERSON look "pr=$pr commit=$head state=no-check" "no check ran on this head for ten minutes: none is green, so whether it may be merged is the guide's, or the person's, to say" 10
   fi
   window || line WAIT look "pr=$pr commit=$head state=window" "a run of the project judges or writes now: a merge would throw its answers away" 11

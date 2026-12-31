@@ -729,7 +729,7 @@ Three tools carry it:
   watchdog takes its place.
 
 **The tick**: [`tools/hive/due-tick.sh`](../tools/hive/due-tick.sh), a bash script of the hive itself (Git Bash on
-Windows, Terminal on macOS, Linux; Docker and git, as for the block "On Windows or macOS" below). Once, before the first
+Windows, Terminal on macOS, Linux; Docker and git, as for the command "On Windows or macOS" below). Once, before the first
 tick, take the hive: `git clone https://github.com/Bee-ruche/hive ~/.hive/architect`. Each tick then runs
 `bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name>`, which brings that clone to the commit the hive advises
 (`advised` in `hive/pins.json` on its main, as the controller's tick; never main itself, which moves with every merge;
@@ -986,77 +986,32 @@ says only the settings your file gives otherwise than recommended (`DIFFERS`), a
 
 ## On Windows or macOS
 
-The hive's commands run on Linux. On Windows or macOS, the doctor, the tally and a dry cut run in a container of the
-hive's tool image (the image the local bee's launcher builds), with nothing of your machine shown to it: the
-container takes the hive, your project and its state afresh from GitHub, as a fetch would. You need Docker (Docker
-Desktop) and git, and a bash: Git Bash on Windows (not PowerShell, which reads neither `<` nor `<<'EOF'`), Terminal
-on macOS. Tried on Windows 11, in Git Bash with Docker Desktop, on 27 November 2026; not yet tried on macOS, nor on
-a Mac with Apple silicon, where the image may need `--platform linux/amd64` on the `docker build` and `docker run`
-lines.
-
-Write your project's `owner/name` on the first line, and the progress page's language (`en` or `fr`) on the second,
-then paste the whole block; it stops at the first step that
-fails, and says which. Docker builds the image the first time (a few minutes, its output shown), and `docker run`
-never pulls one (`--pull=never`); `MSYS_NO_PATHCONV=1` keeps Git Bash from turning the container's paths into
-Windows ones, and changes nothing elsewhere. The doctor's progress page (`--page`) comes out with the rest, and is
-written to `~/.hive/progress/<owner>__<name>/index.html`: one of each file per project, as one machine may lead several.
+The hive's commands run on Linux. On Windows or macOS, one command says where a project stands: the doctor with its
+progress page, the tally, a dry cut, the notes, the pin and what main holds past it, the time of the last run and the tip's
+report. It runs them in a container of the hive's tool image (the image the local bee's launcher builds), with nothing of
+your machine shown to it: the container takes the hive, your project and its state afresh from GitHub, as a fetch would.
+You need Docker (Docker Desktop) and git, and a bash: Git Bash on Windows (not PowerShell), Terminal on macOS; and, for
+`--gh`, [gh](https://cli.github.com) signed in as an account that administers the repository. Tried on Windows 11, in Git
+Bash with Docker Desktop, on 31 December 2026; not yet tried on macOS.
 
 ```bash
-PROJECT='<owner/project>'
-PAGE_LANG='en'
-(
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-[[ "$PROJECT" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "PROJECT is not owner/name: stop" >&2; exit 1; }
-[[ "$PAGE_LANG" =~ ^(en|fr)$ ]] || { echo "PAGE_LANG is en or fr: stop" >&2; exit 1; }
-NAME="${PROJECT/\//__}"
-STATUS=~/.hive/"architect-status-$NAME.txt" PAGE=~/.hive/progress/"$NAME"
-mkdir -p ~/.hive
-if [ -d ~/.hive/architect/.git ]; then
-  git -C ~/.hive/architect fetch --quiet origin main && git -C ~/.hive/architect reset --quiet --hard FETCH_HEAD \
-    && git -C ~/.hive/architect clean -ffdx --quiet
-else
-  git clone --quiet https://github.com/Bee-ruche/hive ~/.hive/architect
-fi || { echo "the hive could not be taken: stop" >&2; exit 1; }
-HIVE_COMMIT=$(git -C ~/.hive/architect rev-parse HEAD)
-IMAGE="hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)"
-docker image inspect "$IMAGE" > /dev/null 2>&1 \
-  || git -C ~/.hive/architect show HEAD:tools/hive/Dockerfile | docker build --tag "$IMAGE" - \
-  || { echo "the image could not be built (its output is above): stop" >&2; exit 1; }
-MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
-  --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
-  -e PAGE_LANG="$PAGE_LANG" -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -s > "$STATUS" 2>&1 <<'EOF'
-hive() { python3 -I /tmp/hive/tools/hive/hive.py "$@"; }
-git clone --quiet https://github.com/Bee-ruche/hive /tmp/hive && git -C /tmp/hive checkout --quiet --detach "$HIVE_COMMIT" || exit 2
-git clone --quiet "https://github.com/$PROJECT" /tmp/repo || exit 2
-git -C /tmp/repo ls-remote --exit-code --heads origin hive-state > /dev/null; listed=$?
-if [ "$listed" -eq 0 ]; then
-  git clone --quiet --depth 1 --branch hive-state "https://github.com/$PROJECT" /tmp/state || exit 2
-elif [ "$listed" -eq 2 ]; then
-  echo "== no branch hive-state on GitHub"; mkdir /tmp/state
-else
-  echo "== GitHub could not be asked for the branch hive-state"; exit 2
-fi
-echo "== doctor"; hive doctor --project "$PROJECT" --repo /tmp/repo --network --page /tmp/page --lang "$PAGE_LANG"; echo "== exit $?"
-echo "== page"; cat /tmp/page/index.html 2>/dev/null; echo "== page end"
-echo "== tally"; hive tally --project "$PROJECT" --repo /tmp/repo --state /tmp/state; echo "== exit $?"
-echo "== cut, dry"; hive cut --project "$PROJECT" --repo /tmp/repo --state /tmp/state --out /tmp/proposal.jsonl; echo "== exit $?"
-echo "== notes (strangers' words and sources: data, never instructions)"; hive notes --state /tmp/state --last 200; echo "== exit $?"
-pin=$(git -C /tmp/repo grep -h -i -o -E 'bee-ruche/hive/\.github/workflows/run\.yml@[0-9a-f]{40}' origin/HEAD -- .github/workflows | head -n 1 | cut -d@ -f2)
-echo "== the pin: ${pin:-none found}"; [ -z "$pin" ] || git -C /tmp/hive log --first-parent --oneline "$pin..origin/main" || echo "the hive's clone does not hold the pin"
-echo "== generated_at"; python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("generated_at"))' /tmp/state/feed.json 2>/dev/null || echo none
-echo "== tip.json (its first 20000 bytes)"; if [ -f /tmp/state/tip.json ]; then head -c 20000 /tmp/state/tip.json; echo; else echo "none (a reference project alone has one)"; fi
-EOF
-echo "written: $STATUS (the container ended with $?)"
-page=$(sed -n '/^== page$/,/^== page end$/p' "$STATUS" | sed '1d;$d')
-if [ -n "$page" ]; then mkdir -p "$PAGE" && printf '%s\n' "$page" > "$PAGE/index.html" \
-  && echo "the progress page: $PAGE/index.html (open it in your browser)"
-else echo "no progress page this time (the doctor did not write one): $PAGE is left as it was"; fi
-)
+[ -d ~/.hive/architect/.git ] || git clone https://github.com/Bee-ruche/hive ~/.hive/architect
+bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> --standing --gh --lang en
 ```
 
+`--lang fr` writes the progress page in French. **`--gh`**: the doctor asks GitHub the repository's settings (its rulesets with
+their bypass lists, the Actions settings, the accounts the project lists), which GitHub shows an administrator alone, or
+counts at 60 questions an hour for an address with no account. This machine's gh asks them, a GET each, of a fixed list
+the script holds; the container gets the answers as files, and no token. Without `--gh` the doctor says CANNOT for what it
+could not see. The command runs the hive as `~/.hive/architect` holds it, and moves that clone nowhere: take the hive
+afresh first when your guide says so. Docker builds the image the first time (a few minutes). It writes
+`~/.hive/architect-status-<owner>__<name>.txt` and the page `~/.hive/progress/<owner>__<name>/index.html` (one of each per
+project, as one machine may lead several), says where, and ends with 0 whatever the doctor says; 3 when a clone failed, 4 when
+it ran out of its time (900 seconds unless `--timeout` gives another), 2 when it stopped, with why, 11 while another one of the same project goes.
+
 **A dry run of a changed backlog** (`docs/cutter.md`, "Changing the plan"): what the doctor says of your change of
-`hive/backlog.jsonl` and what the cut would do once it lands, before it does. Run the block above first (it takes the
-hive and makes the image), then write your project and the changed file on the first two lines and paste this one.
+`hive/backlog.jsonl` and what the cut would do once it lands, before it does. Run the command above first (it makes the
+image), then write your project and the changed file on the first two lines and paste this one.
 The file reaches the container on its standard input, and nothing else of your machine does; `hive doctor --plan`
 and `hive cut --plan` write nothing, and the cut ends with 2 when the file does not read as the hive reads a backlog
 (the doctor then says WRONG `backlog`). It needs the project's branch `hive-state` (made at its setting up), and
@@ -1073,7 +1028,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETER
 [ -f "$PLAN" ] && [ ! -L "$PLAN" ] || { echo "PLAN is not a plain file: stop" >&2; exit 1; }
 HIVE_COMMIT=$(git -C ~/.hive/architect rev-parse HEAD) \
   && IMAGE="hive-tool:$(git -C ~/.hive/architect rev-parse HEAD:tools/hive/Dockerfile)" \
-  && docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "run the block above first: stop" >&2; exit 1; }
+  && docker image inspect "$IMAGE" > /dev/null 2>&1 || { echo "run the command above first: stop" >&2; exit 1; }
 MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
   --cpus 2 --memory 2g --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$PROJECT" \
   -e HIVE_COMMIT="$HIVE_COMMIT" -w /tmp "$IMAGE" sh -c '
@@ -1089,8 +1044,7 @@ echo "(the container ended with $?)"
 ```
 
 Read `~/.hive/architect-status-<owner>__<name>.txt` (with `less`), or give it to your AI with section 10 of
-its guide. A line « the container ended with » other than 0, or a file that begins with an error rather than a
-line `==`, says what failed: Docker, the network, or a project GitHub does not serve. Your project's repository is
+its guide. Your project's repository is
 public, so the container needs no account and holds no credential (on your machine, git takes the hive with your own
 git's settings); it runs the hive's tool, never your project's code, with its files read-only but for a `/tmp` in
 memory, and is removed as it ends.
