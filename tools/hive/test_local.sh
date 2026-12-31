@@ -190,12 +190,14 @@ STUBS
 # Another run that takes the project's lock over between the launcher's reading of it and its rename (STUB_MV_RETAKE: that
 # run's process number, written in the lock the first time it is renamed).
 # A lock over the builder that will not be renamed, so cannot be set aside (STUB_MV_STUCK).
+# Another session's copy of a version that comes just before this one's rename (STUB_MV_INTO: moved-into in mv.calls).
 cat > "$T/bin/mv" <<STUBS
 #!/usr/bin/env bash
 case "\${STUB_MV_RETAKE:-}:\$1" in
   [0-9]*:*/locks/Bee-ruche/toy) [ -e "\$STUB_DIR/retaken" ] || { : > "\$STUB_DIR/retaken"; echo "\$STUB_MV_RETAKE" > "\$1/pid"; } ;;
 esac
 [ -z "\${STUB_MV_STUCK:-}" ] || case "\$1" in */locks/.builder) exit 1 ;; esac
+[ -z "\${STUB_MV_INTO:-}" ] || case "\$1" in */versions/new.*) cp -R -p "\$1" "\$2"; echo moved-into >> "\$STUB_DIR/mv.calls" ;; esac
 exec $(command -v mv) "\$@"
 STUBS
 chmod +x "$T/bin/uname" "$T/bin/id" "$T/bin/cygpath" "$T/bin/stat" "$T/bin/ps" "$T/bin/kill" "$T/bin/mv"
@@ -2245,14 +2247,7 @@ check "a version changed since is not begun with: made again" eval \
 # Two sessions that begin at once: another's version comes between this one's last look and its rename, which then moves
 # this one into it. It goes from there: the version reads as its commit alone, and is not made again under the other.
 rm -rf "${VERSIONS:?}/${SECOND_VERSION:?}"
-cat > "$T/bin/mv" <<'STUB'
-#!/usr/bin/env bash
-case "$1" in */versions/new.*) cp -R -p "$1" "$2"; echo moved-into >> "$STUB_DIR/mv.calls" ;; esac
-exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"
-STUB
-chmod +x "$T/bin/mv"
-step 'go --project Bee-ruche/toy --login alice'
-rm -f "$T/bin/mv"
+STUB_MV_INTO=1 step 'go --project Bee-ruche/toy --login alice'
 check "a version another session made at the same moment serves, and this one's copy does not stay in it" eval \
   '[ "$CODE" -eq 0 ] && [ -s "$STUB_DIR/mv.calls" ] && tools_from "$VERSIONS/$SECOND_VERSION" && [ -z "$(ls -d "$VERSIONS"/new.* "$VERSIONS/$SECOND_VERSION"/new.* 2>/dev/null)" ]'
 rm -f "$VERSIONS/$SECOND_VERSION/tools/hive/hive.py"
