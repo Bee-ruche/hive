@@ -60,7 +60,8 @@
 # project into this launcher's store, never from the clone. It is built with the network, as its own Dockerfile says
 # (every pilot's installs packages), on this machine, before any sandbox: that file is one of the project's protected
 # ones. It is read first (no frontend of its own, no cache mount, every image pinned by its digest: dockerfile_held)
-# and built in a builder of the launcher's own, which sees none of the daemon's images (project_builder). A project whose commit holds no
+# and built in a builder of the launcher's own, which sees none of the daemon's images (project_builder); once built, it is
+# kept for the next commands, as long as the project's bee/sandbox and this launcher stay the same (made_image). A project whose commit holds no
 # bee/sandbox/Dockerfile but the proof judge's manifest (bee/proof/project.json) gets the hive's proof checker instead:
 # the proof judge's image, built from tools/judge/proof of the hive at the commit the project's run uses, a commit of the
 # hive's main (hive_pin, proof_checker). Every proof project gets the hive's check of one proof file, read-only, taken
@@ -374,6 +375,9 @@ disk_unread() {  # <what was not run> <the disk it writes to>: a stop, if within
 
 HIVE="$HOME/.hive"
 COMMAND="${1:-}"
+LAUNCHER_DIGEST=""  # (this launcher's own bytes, read first: a newer one put in its place while it runs is not taken for it)
+[ "$COMMAND" != sandbox ] || LAUNCHER_DIGEST=$(sha256 "${BASH_SOURCE[0]}")
+SANDBOX_MADE=""
 [ $# -gt 0 ] && shift
 
 # do: the command line of one step, read from hive-do.txt in the session's folder, then run as if given here. An
@@ -1827,11 +1831,52 @@ docker_free() {  # the kibibytes free on Docker's disk, as the watcher reads it;
   [[ $said =~ ^([0-9]{1,12})\ ([0-9]{1,6})$ ]] && printf '%s\n' $(( BASH_REMATCH[1] * BASH_REMATCH[2] / 1024 ))
   return 0
 }
-# A project's image is built with three labels: hive.image=sandbox, hive.image.project=<owner/name> (in lower case) and
-# hive.image.install=<this launcher's token> (install_token), which no project's text knows. Each build leaves the image
+# A project's image is built with four labels: hive.image=sandbox, hive.image.project=<owner/name> (in lower case),
+# hive.image.install=<this launcher's token> (install_token), which no project's text knows, and hive.image.made, which
+# tells whether it serves again (image_made). Each build leaves the image
 # it replaces under no name: after it, this install's older images of the project's sandbox, so labelled, are removed
-# (never another image, never the one just built; one a container still uses stays, as Docker keeps it). An image an
-# older launcher built carries no such label, and stays.
+# (never another image, never the one that holds the project's tag; one a container still uses stays, as Docker keeps it). An
+# image an older launcher built carries no such label, and stays.
+SANDBOX_ID="" SANDBOX_VOLUMES=""  # the sandbox's image by its own id, a digest of what it holds, and the volumes it declares, in one answer of Docker's
+image_made() {  # SANDBOX_MADE: a digest of this install's token, the project, git's name of the bee/sandbox built (TIP_TREE:
+  # its very files, modes and names) and the launcher that reads its Dockerfile and builds it (LAUNCHER_DIGEST). No
+  # project's text can hold it for the files of another commit, or for a launcher to come: it does not know the token.
+  # Nothing if one of them is not known: no image is then kept.
+  SANDBOX_MADE=""
+  [ -n "$INSTALL_TOKEN" ] && [ -n "$TIP_TREE" ] && [[ $LAUNCHER_DIGEST =~ ^[0-9a-f]{64}$ ]] || return 0
+  SANDBOX_MADE=$(printf '%s %s %s %s' "$INSTALL_TOKEN" "$(lower "$OWNER/$NAME")" "$TIP_TREE" "$LAUNCHER_DIGEST" | sha256)
+}
+made_image() {  # true if the image of the project's tag is the one this install built from the tip's very bee/sandbox, read by
+  # this very launcher (SANDBOX_MADE): SANDBOX_ID and SANDBOX_VOLUMES are its own. Asked before a build, which it spares:
+  # every command of a task finds the same files, and building them again from the builder's cache, the image handed over
+  # again, took 40 of the 95 seconds of an empty command, on 31 December 2026 on Windows. And asked after one: the tag is
+  # one for every install of this machine, and another may have given it its own build meanwhile.
+  # (Asked as {{.ID}}, the name of docker's own structure, not {{.Id}}, which sends docker to the raw answer: there
+  # Docker 29 leaves out the volumes of an image that declares none, and a question that names them fails whole.)
+  local said
+  SANDBOX_ID="" SANDBOX_VOLUMES=""
+  [ -n "$SANDBOX_MADE" ] || return 1
+  said=$(docker_said image inspect --format '{{.ID}}|{{index .Config.Labels "hive.image.made"}}|{{json .Config.Volumes}}' "$SANDBOX_IMAGE") || return 1
+  [[ ${said%%|*} =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  case "${said#*|}" in "$SANDBOX_MADE|"*) ;; *) return 1 ;; esac
+  SANDBOX_ID="${said%%|*}"
+  said="${said#*|}"
+  SANDBOX_VOLUMES="${said#"$SANDBOX_MADE|"}"
+}
+TIP_TREE="" TIP_PROOF="" TIP_RECIPE=""
+tip_look() {  # one look at the store, one git: true if it holds the tip whole, by the ref a fetch of it leaves once all of
+  # it is there (refs/sandbox/tip: a fetch cut short may leave objects, never the ref). Then TIP_TREE, git's name of its
+  # bee/sandbox, TIP_PROOF and TIP_RECIPE, 1 if it holds bee/proof/project.json and bee/sandbox/Dockerfile.
+  local known="" tree="" proof="" recipe="" there='^[0-9a-f]{40} (blob|tree|commit)$'
+  { IFS= read -r known; IFS= read -r tree; IFS= read -r proof; IFS= read -r recipe; } < <(
+    printf '%s\n' refs/sandbox/tip "$TIP:bee/sandbox" "$TIP:bee/proof/project.json" "$TIP:bee/sandbox/Dockerfile" \
+      | store_git cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null)
+  TIP_TREE="" TIP_PROOF="" TIP_RECIPE=""
+  [ "$known" = "$TIP commit" ] || return 1
+  case "$tree" in *" tree") TIP_TREE="${tree% tree}" ;; esac
+  [[ ! $proof =~ $there ]] || TIP_PROOF=1
+  [[ ! $recipe =~ $there ]] || TIP_RECIPE=1
+}
 prune_sandbox_images() {
   local current ids id
   current=$(docker_said image inspect --format '{{.Id}}' "$SANDBOX_IMAGE") && [[ $current =~ ^sha256:[0-9a-f]{64}$ ]] || return 0
@@ -4241,7 +4286,8 @@ case "$COMMAND" in
       SANDBOXED=(sh -c "$checking")
     fi
     ensure_store
-    store_fetch --quiet --no-tags "$PROJECT_URL" "$TIP" && store_git cat-file -e "$TIP^{commit}" 2>/dev/null \
+    # (Fetched once for a start: the next commands find it whole in the store, by the ref that fetch left.)
+    tip_look || { store_fetch --quiet --no-tags "$PROJECT_URL" "+$TIP:refs/sandbox/tip" && tip_look; } \
       || die "the project's commit the last start was on could not be fetched from $PROJECT_URL: run the command again"
     # A start that left the tip's files named as an agent's instructions in the clone (ASIDE_OFF): for the command in the
     # sandbox they are set aside as for anyone, shown to it read-only from there, and put back once it has ended and
@@ -4257,8 +4303,15 @@ case "$COMMAND" in
     CONTEXT_DIR=$(mktemp -d "$HIVE/push/.context.XXXXXX") || die "no room under $HIVE"
     COPY="$CONTEXT_DIR"
     PROOF_MOUNT=()
-    if store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then hive_pin; proof_check_mount; fi
-    if ! store_git cat-file -e "$TIP:bee/sandbox/Dockerfile" 2>/dev/null && store_git cat-file -e "$TIP:bee/proof/project.json" 2>/dev/null; then
+    if [ -n "$TIP_PROOF" ]; then hive_pin; proof_check_mount; fi
+    # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
+    # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
+    SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
+    install_token
+    image_made
+    if [ -n "$TIP_RECIPE" ] && made_image; then
+      :  # (this install's own, built from these very files by this very launcher: nothing to build)
+    elif [ -z "$TIP_RECIPE" ] && [ -n "$TIP_PROOF" ]; then
       proof_checker  # (a project whose judge is of the proof kind, with no image of its own: the hive's proof checker)
     else
       # Every entry of bee/sandbox a plain file, before anything of it is written here: some tar (Git Bash's) writes a
@@ -4276,9 +4329,6 @@ case "$COMMAND" in
       blobs_written "$TIP" bee/sandbox "$CONTEXT_DIR" \
         || die "the project's bee/sandbox could not be written into the build's context as git holds it (a name this machine cannot write, or no room): its sandbox's image is not built here. Tell the user"
       [ -f "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's commit holds no bee/sandbox/Dockerfile: it has no sandbox's image for this machine"
-      # Its tag: a digest of the project's name, in lower case as GitHub reads it (owner and name joined by a « - » would
-      # give a-b/c and a/b-c one tag, and may be longer than a tag may be).
-      SANDBOX_IMAGE="hive-sandbox:$(printf '%s' "$(lower "$OWNER/$NAME")" | sha256 | cut -c1-16)"
       [ ! -L "$CONTEXT_DIR/bee/sandbox/Dockerfile" ] || die "the project's bee/sandbox/Dockerfile is a link: its sandbox's image is not built here"
       dockerfile_held "$CONTEXT_DIR/bee/sandbox/Dockerfile"
       build_settings
@@ -4290,18 +4340,26 @@ case "$COMMAND" in
       BUILD_DISK=docker_free BUILD_AFTER=project_built
       build_or_say "build-sandbox-$(lower "$OWNER")__$(lower "$NAME").log" "the project's sandbox's image (bee/sandbox/Dockerfile)" /dev/null \
         --builder "$PROJECT_BUILDER" --load -t "$SANDBOX_IMAGE" --label hive.image=sandbox --label "hive.image.project=$(lower "$OWNER/$NAME")" \
-        --label "hive.image.install=$INSTALL_TOKEN" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
+        --label "hive.image.install=$INSTALL_TOKEN" --label "hive.image.made=$SANDBOX_MADE" "$(host_path "$CONTEXT_DIR/bee/sandbox")"
       BUILD_DISK="" BUILD_AFTER=""
+      made_image \
+        || die "Docker did not give back the sandbox's image just built here ($SANDBOX_IMAGE: no answer, or another install of this machine built its own meanwhile): nothing was run. Run the command again; if it fails again, tell the user"
     fi
     # The image's own settings are the project's text too: a VOLUME it declares (or takes from its base) would have
     # Docker give the container a place of its own to write there, outside every bound of the sandbox, its read-only
     # root's included. An image that declares any runs no command here. (Its ENTRYPOINT and its HEALTHCHECK are set aside
     # at the run: /bin/sh is the container's first program, and runs the launcher's deadline.)
-    volumes=$(docker_said image inspect --format '{{json .Config.Volumes}}' "$SANDBOX_IMAGE") \
-      || die "Docker did not say what the sandbox's image ($SANDBOX_IMAGE) declares: nothing was run. Run the command again; if it fails again, tell the user"
-    case "$volumes" in
+    # (Its id and its volumes in one answer, and the container made from that id, never from the tag: the image read here
+    # is the one that runs. The hive's proof checker is read here, a project's own image by made_image above.)
+    if [ -z "$SANDBOX_ID" ]; then
+      SANDBOX_VOLUMES=$(docker_said image inspect --format '{{.ID}}|{{json .Config.Volumes}}' "$SANDBOX_IMAGE") && SANDBOX_ID="${SANDBOX_VOLUMES%%|*}" \
+        && [[ $SANDBOX_ID =~ ^sha256:[0-9a-f]{64}$ ]] \
+        || die "Docker did not say what the sandbox's image ($SANDBOX_IMAGE) declares: nothing was run. Run the command again; if it fails again, tell the user"
+      SANDBOX_VOLUMES="${SANDBOX_VOLUMES#*|}"
+    fi
+    case "$SANDBOX_VOLUMES" in
       null|"{}") ;;
-      *) die_word "the project's sandbox's image declares a volume (below), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here. Tell the user" "$volumes" ;;
+      *) die_word "the project's sandbox's image declares a volume (below), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here. Tell the user" "$SANDBOX_VOLUMES" ;;
     esac
     watch_clock_and_owner "$CLONE"  # (with no network, reading an owner and a clock: the places are checked after it)
     # The tip's files set aside stay aside: each is shown to the command read-only at its path, from where it was set
@@ -4381,7 +4439,7 @@ case "$COMMAND" in
     put_back_mark "made $TIP $sandboxing" "names${HELD_NAMES[*]+ ${HELD_NAMES[*]}}" "git $GIT_DIGEST" "held $HELD_DIGEST" \
       || die "the mark of a command in the sandbox could not be written under $HIVE: nothing was run"
     # (sandbox_view's mounts, each from out of the clone: as many as the command line holds with every other word.)
-    sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
+    sandbox_shown "$DOCKER" "${RUN[@]}" "$SANDBOX_ID" "${SANDBOXED[@]}"
     PUT_BACK_PENDING="${PUT_BACK_PENDING:-ran}"  # (whatever it leaves, the clone is listed again as the launcher leaves, if links_left does not)
     # (Root's pass once the placeholders are made, so that it closes those at the clone's root with the guarded names;
     # one that does not end well stops here, and the launcher leaves as after any stop: opened. Before it stops, once:
@@ -4395,7 +4453,7 @@ case "$COMMAND" in
     SANDBOXING="$sandboxing"
     # (From here on, a clone the launcher cannot list or clear is moved aside whole, as the launcher leaves too.)
     QUARANTINE_OK=1
-    sandbox_run "${RUN[@]}" ${SHOWN_MOUNTS[@]+"${SHOWN_MOUNTS[@]}"} "$SANDBOX_IMAGE" "${SANDBOXED[@]}"
+    sandbox_run "${RUN[@]}" ${SHOWN_MOUNTS[@]+"${SHOWN_MOUNTS[@]}"} "$SANDBOX_ID" "${SANDBOXED[@]}"
     code=$?
     # Its container gone before the clone is listed: --rm removes it once it ends; past its bound it was removed by its
     # name. Looked for by its name once more, removed and waited for: if it will not go, this stops here, the mark kept,

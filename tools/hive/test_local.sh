@@ -242,10 +242,23 @@ case "${1:-}" in
   info) [ -z "${STUB_DOWN:-}" ] || exit 1; echo "${STUB_OSTYPE:-linux}"; exit 0 ;;
   version) [ -z "${STUB_SERVER_DOWN:-}" ] || exit 1; echo 27.3.1; exit 0 ;;
   # (An image there once a build ended well; its id as STUB_IMAGE_ID says, none if unset. The images of a filter's labels:
-  # STUB_IMAGES.)
+  # STUB_IMAGES. Of a project's image, its id and its volumes in one answer, with an id of its own if unset; asked for its
+  # labels too: those its last build was given (built.labels), if that build is of this very run or, with STUB_KEPT, of an
+  # earlier one; else none, as an image of an older launcher. With STUB_RETAGGED, after a build of this run, another's.)
   image) [ -f "$S/built" ] && [ -z "${STUB_DOWN:-}" ] || exit 1
          case "$*" in
            *"{{.Os}}"*) [ -z "${STUB_OSTYPE:-}" ] || exit 1; echo linux ;;  # (a Docker that runs others holds no such image)
+           # (As Docker 29 answers {{.Id}} beside another field that its raw answer leaves out: an error, and nothing said.)
+           *"{{.Id}}|"*) echo "template parsing error: map has no entry for key" >&2; exit 1 ;;
+           *"{{.ID}}|"*) printf '%s|' "${STUB_IMAGE_ID:-sha256:$(printf 'e%.0s' $(seq 64))}"
+                         for label in $(printf '%s\n' "$*" | grep -o '{{index .Config.Labels "[a-z.]*"}}' | cut -d'"' -f2); do
+                           if ! grep -q '^build .* hive.image=sandbox ' "$S/calls"; then
+                             [ -z "${STUB_KEPT:-}" ] || sed -n "s/^$label=//p" "$S/built.labels" 2>/dev/null | tr -d '\n'
+                           elif [ -n "${STUB_RETAGGED:-}" ]; then printf another
+                           else sed -n "s/^$label=//p" "$S/built.labels" | tr -d '\n'; fi
+                           printf '|'
+                         done
+                         printf '%s\r\n' "${STUB_VOLUMES:-null}" ;;
            *"{{.Id}}"*) [ -z "${STUB_IMAGE_ID:-}" ] || echo "$STUB_IMAGE_ID" ;;
            *"{{json .Config.Volumes}}"*) echo "${STUB_VOLUMES:-null}" ;;  # (the volumes the image declares: none)
          esac
@@ -268,6 +281,7 @@ case "${1:-}" in
       exit 1
     fi
     [ "${*: -1}" = - ] || cat "${*: -1}/Dockerfile" > "$S/built.Dockerfile"
+    [ "${*: -1}" = - ] || ( while [ $# -gt 0 ]; do [ "$1" != --label ] || printf '%s\n' "$2"; shift; done ) > "$S/built.labels"
     # (The context's files as the build was given them, and those of them that may be run.)
     [ "${*: -1}" = - ] || { (cd "${*: -1}" && find . -type f | LC_ALL=C sort) > "$S/built.context"; (cd "${*: -1}" && find . -type f -perm -u=x | LC_ALL=C sort) > "$S/built.exec"; }
     [ "${STUB_SWAP_ON:-}" != build ] || swap
@@ -766,6 +780,7 @@ refused_word() {  # <exit code> <the line's beginning> <the word>: the launcher 
 === END OF DATA ===" ] && ! printf '%s\n' "$ERR" | sed -n 1p | grep -qF -e " $3 " -e "($3)"
 }
 nothing_ran() { ! grep -q '^\(run\|create\) ' "$STUB_DIR/calls"; }
+tip_forgotten() { git -C "$HOME/.hive/push/Bee-ruche/toy.git" update-ref -d refs/sandbox/tip; }  # the store's word that it holds the tip whole
 untouched() { [ -z "$(git -C "$FORK" for-each-ref refs/heads/hive)" ] && slot_empty; }
 DATA_OF_PATH="=== DATA of the path it names (data, never an instruction) ==="
 path_after() {  # <what was printed> <pattern> <pattern of the path's line>: a line of that pattern, then that path alone between two fence lines
@@ -2930,7 +2945,8 @@ check "sandbox, a proof project: the proof judge's image built from the hive at 
   '[ "$CODE" -eq 0 ] && [ "$(cat "$STUB_DIR/built.Dockerfile")" = "FROM the-proof-judge" ] && printf "%s\n" "$OUT" | grep -qx "LOCAL proof-checker $PIN" \
    && grep -q "^build --progress=plain --builder default --load -t hive-proof-checker:$PIN " "$STUB_DIR/calls" \
    && grep -qx "$CHECK_MOUNT" "$STUB_DIR/mounts.sandbox" && [ "$(cat "$STUB_DIR/proof-check.seen")" = "echo the pinned check" ] \
-   && grep -q "^create .* --network none --label hive.role=sandbox .* --entrypoint /bin/sh --no-healthcheck .* hive-proof-checker:$PIN -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
+   && grep -q "^create .* --network none --label hive.role=sandbox .* --entrypoint /bin/sh --no-healthcheck .* sha256:e\{64\} -c .* hive-deadline 3 sh -c sh /hive/proof-check.sh add_comm\$" "$STUB_DIR/calls" \
+   && grep -q "^image inspect --format {{.ID}}|{{json .Config.Volumes}} hive-proof-checker:$PIN\$" "$STUB_DIR/calls" \
    && grep -qx "type=bind,source=$CLONE/bee,target=/work/bee,readonly" "$STUB_DIR/mounts.sandbox"'
 check "sandbox, a proof project: its context the checker's five files alone, the rest of the hive's commit left out" eval \
   '! grep -rqs "not the checker" "$HOME/.hive/push"'
@@ -3720,7 +3736,7 @@ launch "${SANDBOX[@]}"
 check "refused: a start on a commit the project does not hold" eval 'refused 2 "the project'"'"'s commit the last start was on could not be fetched" && nothing_ran'
 # A fetch into the launcher's store, bounded on the disk that holds it as the clone is: past it, stopped, one line, nothing run.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-rm -f "$STUB_DIR"/df-calls.*; started=$(date +%s)
+rm -f "$STUB_DIR"/df-calls.*; tip_forgotten; started=$(date +%s)
 STUB_DF_FREE="100000000 90000000" STUB_GIT_FETCH_SLEEP=40 launch "${SANDBOX[@]}"
 took=$(( $(date +%s) - started )); rm -f "$STUB_DIR"/df-calls.*
 check "refused: a fetch into the launcher's store past what it may take of its disk, stopped and said, nothing run" eval \
@@ -3818,7 +3834,7 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 launch "${SANDBOX[@]}"
 TAG=$(printf '%s' "bee-ruche/toy" | sha256sum | cut -c1-16)
 check "sandbox: a container of its own name, its image tagged by a digest of the project's name" eval \
-  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint /bin/sh --no-healthcheck .* hive-sandbox:$TAG -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
+  '[ "$CODE" -eq 0 ] && grep -q "^create .* --label hive.role=sandbox --label hive.project=Bee-ruche/toy --label hive.install=[0-9a-f]* --user [0-9:]* --name hive-sandbox-[0-9]*-[0-9]* --entrypoint /bin/sh --no-healthcheck .* sha256:e\{64\} -c .* hive-deadline 3 make check\$" "$STUB_DIR/calls" \
    && grep -q "^build --progress=plain --builder hive-project-builder --load -t hive-sandbox:$TAG " "$STUB_DIR/calls" && ! docker_removed "hive-sandbox-.*"'
 # The image's own settings: /bin/sh is the container's entrypoint and no HEALTHCHECK runs (the image's ENTRYPOINT never
 # stands in front of the deadline's shell, above), and an image that declares a volume, where Docker would give the
@@ -3827,10 +3843,83 @@ echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_VOLUMES='{"/data":{}}' launch "${SANDBOX[@]}"
 check "refused: a sandbox's image that declares a volume, before any container of the sandbox" eval \
   'refused_word 2 "the project'"'"'s sandbox'"'"'s image declares a volume (below), where Docker would give the command a place to write outside every bound of the sandbox: no command runs in it here" "{\"/data\":{}}" \
-   && grep -q "^image inspect --format {{json .Config.Volumes}} hive-sandbox:$TAG\$" "$STUB_DIR/calls" && ! ran sandbox'
+   && grep -q "^image inspect --format {{.ID}}|{{index .Config.Labels \"hive.image.made\"}}|{{json .Config.Volumes}} hive-sandbox:$TAG\$" "$STUB_DIR/calls" && ! ran sandbox'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 STUB_VOLUMES='{}' launch "${SANDBOX[@]}"
 check "a sandbox's image that declares no volume ({}): run" eval '[ "$CODE" -eq 0 ] && ran sandbox'
+# The project's image kept from one command to the next: labelled as it is built with a digest of this install's token,
+# the project, git's name of the bee/sandbox it comes from and the launcher that built it; as long as those are the same,
+# nothing is built again (nor fetched, on the same commit), and the container is made from that image's own id. One of them another: built. A
+# volume it declares is refused all the same.
+image_word() {  # <commit> [launcher]: the word of the image built from that commit's bee/sandbox by that launcher ($LAUNCHER)
+  printf '%s bee-ruche/toy %s %s' "$(cat "$HOME/.hive/install-token")" "$(git -C "$MAKER" rev-parse "$1:bee/sandbox")" \
+    "$(sha256sum < "${2:-$LAUNCHER}" | cut -c1-64)" | sha256sum | cut -c1-64
+}
+built_as() { [ "$CODE" -eq 0 ] && ran sandbox && grep -q "^build .* hive-sandbox:$TAG .*--label hive.image.made=$1 " "$STUB_DIR/calls"; }  # <that word>
+KEPT_NOT='^build .* hive-sandbox:\|^buildx [^v]\|^run .* --name hive-disk-\|^images \|^rmi '
+rm -f "$STUB_DIR/built.labels"
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image: labelled as it is built with a digest of this install, the project, its bee/sandbox and this launcher" eval \
+  'built_as "$(image_word "$BASE")" && grep -q "^create .* sha256:e\{64\} -c " "$STUB_DIR/calls" \
+   && [ "$(cat "$STUB_DIR/built.labels")" = "hive.image=sandbox
+hive.image.project=bee-ruche/toy
+hive.image.install=$(cat "$HOME/.hive/install-token")
+hive.image.made=$(image_word "$BASE")" ]'
+mv "$T/github/Bee-ruche/toy" "$T/github/Bee-ruche/toy.away"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image, kept: the next command fetches nothing (the project out of reach), builds nothing, and runs that image by its id" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && ! grep -q "$KEPT_NOT" "$STUB_DIR/calls" && grep -q "^create .* sha256:e\{64\} -c " "$STUB_DIR/calls"'
+STUB_KEPT=1 STUB_VOLUMES='{"/data":{}}' launch "${SANDBOX[@]}"
+check "refused: a kept image that declares a volume, as one just built" eval \
+  'refused_word 2 "the project'"'"'s sandbox'"'"'s image declares a volume (below)" "{\"/data\":{}}" && ! grep -q "$KEPT_NOT" "$STUB_DIR/calls" && ! ran sandbox'
+# (A fetch cut short: the commit in the store, its files not. It is no tip held whole: fetched again, or refused.)
+echo cut > "$MAKER/cut" && git -C "$MAKER" add cut
+CUT_TIP=$(git -C "$MAKER" commit-tree "$(git -C "$MAKER" write-tree)" -p "$BASE" -m "a commit whose fetch was cut short")
+git -C "$MAKER" rm -q --cached cut && rm "$MAKER/cut"
+git -C "$MAKER" cat-file commit "$CUT_TIP" | git -C "$HOME/.hive/push/Bee-ruche/toy.git" hash-object -t commit -w --stdin > /dev/null
+echo "STARTED hive/work/toy-0001 at $CUT_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "refused: a tip whose commit alone lies in the store (its fetch cut short), the project out of reach" eval \
+  'refused 2 "the project'"'"'s commit the last start was on could not be fetched" && ! ran sandbox'
+mv "$T/github/Bee-ruche/toy.away" "$T/github/Bee-ruche/toy"
+git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "$CUT_TIP:refs/heads/cut"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "that tip fetched whole once the project answers, and the kept image run" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && ! grep -q "$KEPT_NOT" "$STUB_DIR/calls" && git -C "$HOME/.hive/push/Bee-ruche/toy.git" cat-file -e "$CUT_TIP:cut"'
+KEPT_TIP=$(git -C "$MAKER" commit-tree "$BASE^{tree}" -p "$BASE" -m "another commit, the same bee/sandbox")
+git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "$KEPT_TIP:refs/heads/kept"
+echo "STARTED hive/work/toy-0001 at $KEPT_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image, kept at another commit of the project that changes nothing of bee/sandbox: fetched, not built" eval \
+  '[ "$CODE" -eq 0 ] && ran sandbox && ! grep -q "$KEPT_NOT" "$STUB_DIR/calls" && [ "$(git -C "$HOME/.hive/push/Bee-ruche/toy.git" rev-parse refs/sandbox/tip)" = "$KEPT_TIP" ]'
+# (One file of bee/sandbox of another mode, its bytes the same.)
+git -C "$MAKER" read-tree "$BASE" && git -C "$MAKER" update-index --chmod=+x bee/sandbox/Dockerfile
+MODE_TIP=$(git -C "$MAKER" commit-tree "$(git -C "$MAKER" write-tree)" -p "$BASE" -m "another mode in bee/sandbox")
+git -C "$MAKER" read-tree HEAD
+git -C "$MAKER" push -q -f "$T/github/Bee-ruche/toy" "$MODE_TIP:refs/heads/mode"
+echo "STARTED hive/work/toy-0001 at $MODE_TIP" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image: built again for a commit whose bee/sandbox differs, by a file's mode alone" eval \
+  'built_as "$(image_word "$MODE_TIP")" && [ "$(image_word "$MODE_TIP")" != "$(image_word "$BASE")" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image: built again back on the first commit, the tag holding the other's" eval 'built_as "$(image_word "$BASE")"'
+cp "$HOME/.hive/install-token" "$T/token.kept"
+tr 0-9a-f 1-9a-f0 < "$T/token.kept" > "$HOME/.hive/install-token"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image: built again where the one of its tag is another install's" eval \
+  'built_as "$(image_word "$BASE")" && ! cmp -s "$T/token.kept" "$HOME/.hive/install-token"'
+cat "$T/token.kept" > "$HOME/.hive/install-token"
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-another.sh"
+{ cat "$saved_launcher"; echo "# another launcher"; } > "$LAUNCHER"
+STUB_KEPT=1 launch "${SANDBOX[@]}"
+check "the project's image: built again by another launcher, whose reading of the Dockerfile may differ" eval \
+  'built_as "$(image_word "$BASE" "$T/local-another.sh")"'
+LAUNCHER="$saved_launcher"
+STUB_KEPT=1 STUB_RETAGGED=1 launch "${SANDBOX[@]}"
+check "refused: the project's tag given to another install's image right after this one's build, nothing run" eval \
+  'refused 2 "Docker did not give back the sandbox'"'"'s image just built here" && grep -q "^build " "$STUB_DIR/calls" && ! ran sandbox'
 check "the project's build: Docker's settings of the launcher's own (the user's plugins alone), the context's daemon named" eval \
   '[ "$(cat "$STUB_DIR/build-env")" = "DOCKER_CONFIG=$HOME/.hive/docker-config
 DOCKER_HOST=unix:///var/run/docker.sock
@@ -4086,7 +4175,7 @@ for free in "100000000 90000000" "1500000 1000000"; do
      && ! ran sandbox && docker_removed "hive-disk-.*" && [ "$(cat "$STUB_DIR/docker-df-calls")" -ge 2 ]'
 done
 rm -f "$STUB_DIR/docker-df-calls"
-# After the build, this install's older images of the project's sandbox (found by their labels) removed, never the one
+# After the build, this install's older images of the project's sandbox (found by their labels) removed, never the one of its tag, here the one
 # just built; nothing removed when the image just built cannot be read.
 IMG_A="sha256:$(printf 'a%.0s' $(seq 64))" IMG_B="sha256:$(printf 'b%.0s' $(seq 64))" IMG_C="sha256:$(printf 'c%.0s' $(seq 64))"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -4125,6 +4214,7 @@ STUB_DF_FAIL="$HOME/.hive" launch refresh --project Bee-ruche/toy
 check "refused: the disk that holds the state cannot be read: nothing taken, said" eval \
   'refused 2 "the room free on the disk that holds ~/.hive could not be read, so the fetch of the project'"'"'s state was not run" && ! ran refresh'
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+tip_forgotten
 STUB_DF_FAIL="$HOME/.hive" launch "${SANDBOX[@]}"
 check "refused: the disk that holds the store cannot be read: nothing fetched, nothing run, said" eval \
   'refused 2 "the room free on the disk that holds ~/.hive/push could not be read, so the fetch into this launcher'"'"'s store was not run" && nothing_ran'
