@@ -1826,8 +1826,10 @@ The details of each way:
   own proof check, in the judge's image at the commit of the hive the project pins, each in a container with no network
   (three proofs in half a minute; the image is built once per pin, about 5 GB and many minutes). So statements that
   landed on `<published>` since the acceptance stop nothing, and one mended there is what its proof is held to. Publish on
-  `PASSED` (0) alone. `REFUSED` (1): publish nothing, and tell the person: the judge accepted that file, or its statement
-  changed since. `CANNOT` (2): it says nothing of the work; mend what it names and run it again. 3: the proofs it checked
+  `PASSED` (0) alone, before `<published>` moves again. `REFUSED` (1): publish nothing, and tell the person: the judge
+  accepted that file, or its statement changed since (a proof of a statement mended or taken out goes back to its stub on
+  `<branch>` with that change, or it stops every later publication, and its task is cut again). `CANNOT` (2): it says
+  nothing of the work; mend what it names and run it again. 3: the proofs it checked
   hold, and the merge brings something else, which it checked in nothing (an `OTHER` line each, `bee/` first): read each
   before anything is published. That a statement says what its source says, no check tells: it was read before it became
   a task (`docs/proof-judge.md`, section 6).

@@ -34,14 +34,21 @@ main() {
   LIST="$(mktemp)" && SAID="$(mktemp)" || cannot "no room for a temporary file"
 
   git -C "$clone" fetch --quiet origin || cannot "the project could not be fetched"
+  # (by its name too: a clone of one branch alone would keep an older tip)
+  git -C "$clone" fetch --quiet origin "+refs/heads/$published:refs/remotes/origin/$published" 2> /dev/null || cannot "GitHub's copy of the project holds no branch $published"
   # (its tip by its id from here on: Git Bash would rewrite « refs/…:.github/… » as a list of Windows paths)
   tip="$(git -C "$clone" rev-parse --verify --quiet "refs/remotes/origin/$published^{commit}")" || cannot "GitHub's copy of the project holds no branch $published"
   git -C "$clone" merge-base "$tip" "$sha" > /dev/null || cannot "$sha is not in the clone, or shares no commit with $published"
   # (What is checked is what would be published: statements added or mended on the published branch since are the ones its
   # proofs are held to.)
   tree="$(git -C "$clone" merge-tree --write-tree --no-messages "$tip" "$sha" 2> /dev/null)" && [[ "$tree" =~ ^[0-9a-f]{40}$ ]] \
-    || cannot "$sha does not merge into $published without a conflict (or this git is older than 2.38): bring $published into the hive's branch, and check its next accepted commit"
-  git -C "$clone" diff --name-status -z --no-renames "$tip" "$tree" > "$LIST" || cannot "what $sha brings over $published could not be read"
+    || cannot "$sha does not merge into $published without a conflict (or this git is older than 2.38): settle it as $published is brought into the hive's branch, and check its next accepted commit"
+  git -C "$clone" diff --name-status -z --no-renames --ignore-submodules=none "$tip" "$tree" > "$LIST" || cannot "what $sha brings over $published could not be read"
+  # (git writes a tree out as its .gitattributes say, and may run a program of this machine's for it: with one of the
+  # commit's, what is checked would not be what is published.)
+  while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+    [ "${path##*/}" != .gitattributes ] || cannot "$sha changes a .gitattributes, which the judge refuses from a task: publish nothing, and tell the person"
+  done < "$LIST"
   caller="$(git -C "$clone" show "$tip:.github/workflows/hive.yml")" || cannot "$published holds no .github/workflows/hive.yml"
   pin="$(printf '%s\n' "$caller" | tr -d '\r' \
     | sed -n -E "s|^[[:space:]]*uses:[[:space:]]*[\"']?[A-Za-z0-9-]+/[A-Za-z0-9._-]+/\.github/workflows/run\.yml@([0-9a-f]{40})[\"']?[[:space:]]*(#.*)?\$|\1|p" | sort -u)"
@@ -75,14 +82,15 @@ main() {
     CONTAINER="hive-private-proof-$$-$count"
     # (In the background and waited for: bash runs a trap only between two commands, and a stop must take the container now.)
     # shellcheck disable=SC2016  # (the container's own words)
-    git -C "$clone" -c core.autocrlf=false archive "$tree" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
+    git -C "$clone" -c core.autocrlf=false -c core.eol=lf archive "$tree" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
       --label hive.role=private-proof --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --security-opt no-new-privileges \
       --user 65534:65534 --pids-limit 512 --cpus 2 --memory "${memory}m" --memory-swap "${memory}m" -e HOME=/tmp -e "NAME=$name" -e "CHECK=$check" \
       -w /tmp "$checker" sh -c 'tree=$(mktemp -d) && cd "$tree" && tar -x || exit 2; [ -n "$CHECK" ] || exit 2; exec sh -c "$CHECK" proof-check "$NAME"' \
       > "$SAID" 2>&1 &
-    wait $!
+    CLIENT=$!
+    wait "$CLIENT"
     code=$?
-    CONTAINER=""
+    CONTAINER="" CLIENT=""
     case "$code" in
       0) echo "HOLDS $name" ;;
       1) said; echo "REFUSED $name"; worst=1 ;;
@@ -94,16 +102,18 @@ main() {
   [ "$worst" = 0 ] || cannot "a proof above could not be checked"
   [ "$count" -gt 0 ] || cannot "$sha brings no proof over $published: there is nothing to check"
   [ "$others" = 0 ] || { echo "$count proof(s) hold, and $others other change(s) came with them (OTHER), checked by nothing here: read them before anything is published"; return 3; }
-  echo "PASSED: $count proof(s) hold, and $sha brings nothing else over $published"
+  echo "PASSED: $count proof(s) hold, and $sha brings nothing else over $published at $tip"
 }
 
 cannot() { printf 'CANNOT: %s\n' "$1"; exit 2; }
 said() { tail -n 8 "$SAID" | tr -d '\000-\010\013-\037\177' | cut -c1-400 | sed 's/^/  | /'; }
 clean() {
+  # (its client first: one stopped as it asked for the container could still make it once it was looked for)
+  [ -z "$CLIENT" ] || { kill "$CLIENT"; wait "$CLIENT"; } 2> /dev/null
   [ -z "$CONTAINER" ] || docker rm -f "$CONTAINER" > /dev/null 2>&1
   rm -f "$LIST" "$SAID"
 }
-CONTAINER="" LIST="" SAID=""
+CONTAINER="" CLIENT="" LIST="" SAID=""
 trap clean EXIT
 trap 'exit 2' HUP INT TERM
 main "$@"

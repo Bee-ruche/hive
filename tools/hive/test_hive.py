@@ -23771,9 +23771,12 @@ class TestTheArchitectsGuide(unittest.TestCase):
                                      env={**env, **more}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
                 asked = (scratch / "asked").read_text(encoding="utf-8").splitlines() if (scratch / "asked").exists() else []
                 return ran.returncode, ran.stdout.splitlines(), [line for line in asked if line.startswith("run ")]
+
+            def passed(sha):
+                return f"PASSED: 2 proof(s) hold, and {sha} brings nothing else over main at {git(project, 'rev-parse', 'main')}"
             good = committed(clone, {"Proofs/one.lean": "proof", "Proofs/two.lean": "proof"})
             code, said, runs = checked(good)
-            self.assertEqual((code, said[-3:]), (0, ["HOLDS one", "HOLDS two", f"PASSED: 2 proof(s) hold, and {good} brings nothing else over main"]), said)
+            self.assertEqual((code, said[-3:]), (0, ["HOLDS one", "HOLDS two", passed(good)]), said)
             self.assertEqual(len(runs), 2, "each in a container of its own")
             for word in ("--pull=never ", "--network none ", "--read-only ", "--cap-drop ALL ", "--security-opt no-new-privileges ", "--user 65534:65534 ",
                          "--memory 5048m ", f" hive-proof-checker:{pin} sh -c "):
@@ -23805,7 +23808,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             # it: the waiting proofs still pass, and none of them is said to come with the commit. One mended: its proof is held to it.
             committed(project, {**caller(pin), "bee/proof/Statements.lean": "for four", "Proofs/four.lean": "sorry"})
             code, said, runs = checked(good, HELD="1")
-            self.assertEqual((code, said, len(runs)), (0, ["HOLDS one", "HOLDS two", f"PASSED: 2 proof(s) hold, and {good} brings nothing else over main"], 2))
+            self.assertEqual((code, said, len(runs)), (0, ["HOLDS one", "HOLDS two", passed(good)], 2))
             older = committed(clone, {"Proofs/three.lean": "for three"})
             self.assertEqual(checked(older, HELD="1")[1][-3:], ["REFUSED three", "HOLDS two", "REFUSED: a proof above does not hold: publish nothing"])
             committed(project, {"bee/proof/Statements.lean": "for three"})
@@ -23816,11 +23819,25 @@ class TestTheArchitectsGuide(unittest.TestCase):
             self.assertIn("does not merge into main without a conflict", said[-1])
             committed(project, {"Proofs/two.lean": "sorry", "bee/proof/Statements.lean": "s"})
             committed(clone, {"Proofs/three.lean": "sorry"})
+            # A .gitattributes of the commit's has git write out another file than the one published, or run a program here: nothing runs.
+            git(clone, "checkout", "-q", "-b", "aside")
+            for place in (".gitattributes", "Proofs/.gitattributes"):
+                code, said, runs = checked(committed(clone, {place: "*.lean filter=x\n"}), HELD="1")
+                self.assertEqual((code, runs), (2, []))
+                self.assertIn("changes a .gitattributes", said[-1])
+                committed(clone, {place: None})
+            git(clone, "checkout", "-q", "-")
             # Something else came with the proofs: said, and never 0. A file it could not check: 2. One refused: 1, whatever the others say.
             other = committed(clone, {"bee/proof/Statements.lean": "t", "Proofs/Odd Name.lean": "proof", "Proofs/three.lean": None})
             code, said, runs = checked(other)
             self.assertEqual((code, len(runs), sorted(line for line in said if line.startswith("OTHER"))),
                              (3, 2, ["OTHER A Proofs/Odd\\ Name.lean", "OTHER D Proofs/three.lean", "OTHER M bee/proof/Statements.lean"]))
+            # (a submodule too, whatever the clone's own settings say of submodules)
+            git(clone, "config", "diff.ignoreSubmodules", "all")
+            git(clone, "update-index", "--add", "--cacheinfo", f"160000,{good},sub")
+            git(clone, "commit", "-q", "-m", "x")
+            self.assertIn("OTHER A sub", checked(git(clone, "rev-parse", "HEAD"))[1])
+            git(clone, "rm", "-q", "--cached", "sub")
             code, said, _ = checked(committed(clone, {"Proofs/two.lean": "slow"}))
             self.assertEqual((code, said[-1]), (2, "CANNOT: a proof above could not be checked"))
             self.assertIn("NOT-CHECKED two (exit 6)", said)
