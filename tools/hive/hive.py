@@ -23593,22 +23593,20 @@ def feed_tasks(feed):
     return kept
 
 
-def never_again(state, login, tasks):
-    """The project's tasks (`tasks`) the hive never deals to this login's account again, as the state's ledger says and
+def never_again(events, login, account, tasks):
+    """The project's tasks (`tasks`) the hive never deals to this account again (its number, `account`, where the caller
+    gave it, as the plan compares; else the numbers `events`, the state's ledger, gives its login), as that ledger says and
     the plan reads it (Ledger.kept_from): those it gave back as out of its reach or because its assistant would not do
     them, the probes it answered or let run out. For what next says can be dealt (feed_room, estimate): a worker alone
     before such a task waited 90 minutes, its owner's quota paying each look, for a deal that could not come (31 December
     2026). Of the ledger's lines only this account's, held to scalars of the names kept_from reads (as
     ask_patience_from): ids the tool compares and counts, no text. A ledger this tool does not read names none."""
-    _, events = state_ledger(state)
-    kept = set()
-    for number in member_numbers(events, login):
-        ledger = Ledger.__new__(Ledger)  # (kept_from reads its events alone)
-        ledger.events = [{key: value for key, value in event.items() if key in PATIENCE_FIELDS and type(value) in (str, int, bool)}
-                         for event in events if event.get("member_id") == number and event.get("type") in ("expired", "verdict")
-                         and isinstance(event.get("task"), str)]
-        kept |= ledger.kept_from(number, tasks)
-    return kept & set(tasks)
+    numbers = {account} if account is not None else member_numbers(events, login)
+    ledger = Ledger.__new__(Ledger)  # (kept_from reads its events alone)
+    ledger.events = [{key: value for key, value in event.items() if key in PATIENCE_FIELDS and type(value) in (str, int, bool)}
+                     for event in events if type(event.get("member_id")) is int and event["member_id"] in numbers
+                     and event.get("type") in ("expired", "verdict") and isinstance(event.get("task"), str)]
+    return set().union(*(ledger.kept_from(number, tasks) for number in {event["member_id"] for event in ledger.events})) & set(tasks)
 
 
 def feed_room(feed, kept=()):
@@ -24038,7 +24036,8 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=()):
                                "its member gives it back, which nobody can foresee")
         if ends[0] > bound:
             return f"nothing before {iso(ends[0])}", (f"no task of tier {tier} or below looks free now: each is held by a member, or shares a "
-                                                      f"file with one held, and the first deal held ends at {iso(ends[0])} with the project's "
+                                                      f"file with one held{', or is never dealt to this account again' if len(lasting) + fresh > mine else ''}, "
+                                                      f"and the first deal held ends at {iso(ends[0])} with the project's "
                                                       "grace, unless its member delivers or gives it back first")
         return "unknown", (f"no task of tier {tier} or below looks free now; the first deal held ends at {iso(ends[0])} with the project's "
                            "grace, within the bound, unless its member delivers first")
@@ -24341,10 +24340,11 @@ def cmd_next(args):
         covered = None if wait or young or level != "unknown" or untold else base_full(feed, args.login)
         asked = None if wait or young or covered is not None else waiting_ask(clone, fork, args.login, state)
         since = asked if asked is None or now() - asked < dt.timedelta(hours=ASK_PATIENCE_HOURS) else ask_patience_from(state, args.login, asked, config)
+        events = state_ledger(state)[1] if within is not None or asked is not None else []  # (read once, for what follows)
         if within is not None and asked is None:
             # (The newest alone. One further from now than the bound, by this machine's clock, is not what this worker waited
             # for; a ledger this tool cannot read says nothing here: the guide then sends to status, which says it.)
-            at, line = next(ending_lines(state_ledger(state)[1], args.login), (None, None))
+            at, line = next(ending_lines(events, args.login), (None, None))
             if at and abs(now() - parse_iso(at)) <= dt.timedelta(minutes=within):
                 print(line)
         if wait:
@@ -24377,7 +24377,7 @@ def cmd_next(args):
                 # tasks that look free, the places, the waits measured; and, where nothing is to be had, other projects.
                 cadence = caller_cadence(clone, commit, config["published"])
                 measured, read = state_delays(state)
-                kept = never_again(state, args.login, tasks)
+                kept = never_again(events, args.login, getattr(args, "account", None), tasks)
                 form, why = measured_estimate(*estimate(feed, tasks, commit, cadence, tier, within, config["grace_hours"], kept), measured, within)
                 print(f"ESTIMATE {form}: {why}")
                 print(f"NEXT-RUN {run_line(feed, cadence)}")
@@ -24399,7 +24399,7 @@ def cmd_next(args):
             # While an ask waits, what can be dealt now, as the feed just read says (docs/practices.md, P07): numbers
             # alone, asking nothing. Tasks the project published since the run that wrote the feed (a cut merged while it
             # went) are said beside them, never « no task left »: the next run deals them (feed_lag).
-            room = room_line(feed_room(feed, never_again(state, args.login, tasks)), feed_lag(feed, tasks, commit))
+            room = room_line(feed_room(feed, never_again(events, args.login, getattr(args, "account", None), tasks)), feed_lag(feed, tasks, commit))
             if room:
                 print(f"FREE: {room}")
             if within is not None:

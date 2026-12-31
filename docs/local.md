@@ -291,7 +291,7 @@ short of its goal, never a wrong or an empty one; say nothing of what the try sh
   Add `--signal cannot_hold` here only (never on `cannot_run` or a submit): the task cannot hold as written (false, vacuous, self-contradicting), after an honest
   try, never because it is hard.
 - `cannot_run`: this machine cannot run the sandbox, or the needs showed up unmet after the ask. In a new
-  session, after `CANNOT-ASK` (maybe for another machine), only their later word that this one can lets you ask again (`ready`).
+  session, after `CANNOT-ASK` (maybe for another machine), only their later word that one now can lets you ask again (`ready`).
 - `assistant_refused`: you will not do it, by your own rules or your provider's.
 
 A release, a lapse or a refusal before the judge costs the first wait, doubled past three of them in a

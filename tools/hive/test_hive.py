@@ -8906,7 +8906,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"ESTIMATE unknown: no task of tier [123] or below looks free now: a held one frees when its member's candidate is refused, or its member "
     r"gives it back, which nobody can foresee",
     rf"ESTIMATE nothing before {INSTANT}: no task of tier [123] or below looks free now: each is held by a member, or shares a file with one "
-    rf"held, and the first deal held ends at {INSTANT} with the project's grace, unless its member delivers or gives it back first",
+    rf"held(, or is never dealt to this account again)?, and the first deal held ends at {INSTANT} with the project's grace, unless its member delivers or gives it back first",
     rf"ESTIMATE unknown: no task of tier [123] or below looks free now; the first deal held ends at {INSTANT} with the project's grace, within "
     r"the bound, unless its member delivers first",
     r"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but (the project's workflows could not be read here: its next "
@@ -38154,6 +38154,8 @@ class TestTheEstimate(unittest.TestCase):
         self.assertTrue(self.said(feed, published, kept={"toy-0001"})[0].startswith("likely within "), "a task published since the feed is dealt")
         both = self.feed(self.entry("toy-0001", files=["a.c"]), self.entry("toy-0002", "dealt", files=["b.c"]))
         self.assertEqual(self.said(both, kept={"toy-0001"})[0], "unknown", "another's task may come free")
+        held = {**both, "deals": {"x": {"task": "toy-0002", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z"}}}
+        self.assertIn("shares a file with one held, or is never dealt to this account again, and the first", self.said(held, kept={"toy-0001"})[1])
         probe = self.feed(self.entry("toy-0001", files=["a.c"], kind="probe"))
         self.assertEqual((self.said(probe)[0], self.said(probe, kept={"toy-0001"})[0]), ("unknown", "nothing"))
 
@@ -38167,13 +38169,18 @@ class TestTheEstimate(unittest.TestCase):
                   {"type": "expired", "member_id": 7, "task": "toy-0006", "released": "out_of_reach", "fault": "the hive's"},
                   {"type": "expired", "member_id": 8, "task": "toy-0007", "released": "out_of_reach"},
                   {"type": "expired", "member_id": 7, "task": ["toy-0008"], "released": "out_of_reach"},
-                  {"type": "expired", "member_id": 7, "task": "toy-0099", "released": "out_of_reach"}]
-        tasks = {f"toy-{n:04d}": {"id": f"toy-{n:04d}", **({"kind": "probe"} if n == 5 else {})} for n in range(1, 9)}
-        with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(hive.never_again(folder, "alice", tasks), set(), "no ledger read: none")
-            (Path(folder) / "ledger.jsonl").write_text("".join(json.dumps(line) + "\n" for line in ledger) + "not json\n", encoding="utf-8")
-            self.assertEqual(hive.never_again(folder, "alice", tasks), {"toy-0001", "toy-0002", "toy-0005"})
-            self.assertEqual(hive.never_again(folder, "bob", tasks), set())
+                  {"type": "expired", "member_id": 7, "task": "toy-0099", "released": "out_of_reach"},
+                  {"type": "expired", "member_id": [7], "task": "toy-0010", "released": "out_of_reach"},
+                  # (toy-0009: a probe it answered; toy-0010: the same refusal of a task that is no probe, dealt again)
+                  {"type": "verdict", "member": "alice", "member_id": 7, "task": "toy-0009", "result": "refused", "reason": hive.ANSWER_REASONS[0], "probe": 1},
+                  {"type": "verdict", "member": "alice", "member_id": 7, "task": "toy-0010", "result": "refused", "reason": hive.ANSWER_REASONS[0]}]
+        tasks = {f"toy-{n:04d}": {"id": f"toy-{n:04d}", **({"kind": "probe"} if n in (5, 9) else {})} for n in range(1, 11)}
+        own = {"toy-0001", "toy-0002", "toy-0005", "toy-0009"}
+        self.assertEqual(hive.never_again([], "alice", None, tasks), set(), "no ledger read: none")
+        self.assertEqual(hive.never_again(ledger, "alice", None, tasks), own)
+        self.assertEqual(hive.never_again(ledger, "bob", None, tasks), set())
+        # The account's number, where the launcher gives it, is what the plan compares: a login may pass to another account.
+        self.assertEqual((hive.never_again(ledger, "renamed", 7, tasks), hive.never_again(ledger, "alice", 9, tasks)), (own, set()))
 
     def test_free_tasks_and_a_chain_of_runs_give_a_time_rounded_up_to_the_looks(self):
         """The next run is due by the feed's instant and next_minutes (the last one wrote the feed after it began): its
@@ -38434,7 +38441,10 @@ class TestTheEstimateLine(Volunteer):
         words = [line.split()[0] for line in self.spoken(said)]
         self.assertEqual((code, words), (0, ["ASK:", "ESTIMATE", "NEXT-RUN", "FREE:", "PLACES", "DELAY", "ELSEWHERE:"]), said + self.err)
         self.assertIn(f"ESTIMATE nothing: the {len(left)} task(s) of tier 3 or below left to do are never dealt to this account again", said)
-        self.assertIn(f"FREE: 0 task(s) of tier 1, 0 of tier 2 and 0 of tier 3 look free in the feed; {len(left)} more never dealt to this account again", said)
+        free = f"FREE: 0 task(s) of tier 1, 0 of tier 2 and 0 of tier 3 look free in the feed; {len(left)} more never dealt to this account again"
+        self.assertIn(free, said)
+        with mock.patch.object(hive, "waiting_ask", return_value=hive.now()):
+            self.assertIn(free, self.next()[1], "beside an ask that waits, the same")
 
     def test_beside_ask_what_an_ask_made_now_may_bring(self):
         self.w.run()  # (the hive's first run: a feed written at NOW, and nothing in it for alice)

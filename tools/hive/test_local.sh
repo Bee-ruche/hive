@@ -2493,6 +2493,7 @@ reset_world
 mv "$FORK" "$T/fork-aside"
 STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready")" launch "${READY[@]}"
 check "refused: a push that does not land" eval 'refused 2 "the push to your fork did not land" && slot_empty'
+check "a push that does not land: no instant of a push said" eval '! grep -q "^LOCAL time " "$T/out"'
 mv "$T/fork-aside" "$FORK"
 
 # The project's owner, as its own bee: its branches of the project's own repository, under hive-own/, and no other.
@@ -2528,6 +2529,7 @@ RELEASE=$(commit_tree "$EMPTY_TREE" "$(release_message toy-0001)")
 STUB_HANDOVER="$(hand_over release hive/release/toy-0001 "$RELEASE" toy-0001)" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/release/toy-0001")" \
   launch hive release --project Bee-ruche/toy --login alice --task toy-0001 --deal d --because out_of_reach
 check "release: RELEASED" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "RELEASED $RELEASE" ] && [ "$(fork_ref hive/release/toy-0001)" = "$RELEASE" ]'
+check "release: the instant of the push, once, right after RELEASED" eval '[ "$(grep -c "^LOCAL time " "$T/out")" = 1 ] && grep -A 1 "^RELEASED " "$T/out" | tail -n 1 | grep -q "$SAID_TIME"'
 reset_world
 STUB_HANDOVER="$(hand_over release hive/release/toy-0002 "$RELEASE" toy-0002)" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/release/toy-0002")" \
   launch hive release --project Bee-ruche/toy --login alice --task toy-0001 --deal d --because out_of_reach
@@ -2561,6 +2563,7 @@ case_submit() {  # <name> <hand-over folder> <condition…>
 MARKER=$(candidate toy-0001)
 case_submit "submit: the candidate pushed, resting on the project's commit, PUSHED" "$(hand_over submit hive/submit/toy-0001 "$MARKER" "$BASE" main toy-0001)" eval \
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "PUSHED %s to alice/toy hive/submit/toy-0001\nTHEN: the hive judges it." "$MARKER")" ] && [ "$(fork_ref hive/submit/toy-0001)" = "$MARKER" ]'
+check "submit: the instant of the push, once, right after PUSHED" eval '[ "$(grep -c "^LOCAL time " "$T/out")" = 1 ] && grep -A 1 "^PUSHED " "$T/out" | tail -n 1 | grep -q "$SAID_TIME"'
 # One task now, one task: once the candidate is pushed (or the deal given back), no other ask, start or sandbox in the
 # session, until a new task line starts it again (go, without --wait); next stays after a submit (go --wait's look for
 # the verdict), not after a release; ready --withdraw stays.

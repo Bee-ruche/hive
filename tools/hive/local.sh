@@ -2594,12 +2594,12 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     release|duty-release) say "RELEASED $H_COMMIT" ;;
     withdraw) say "WITHDRAWN" ;;
   esac
-  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ)"  # (the push's: a submit's comes minutes after its step began)
   # A task's candidate pushed, or its deal given back: the session's task has ended (ended_refused).
   case "$WANT_ACTION" in
     submit|release) mkdir -p "$(dirname "$STARTED")" && printf 'ENDED %s %s\n' "$WANT_ACTION" "$TASK" > "$STARTED" ;;
   esac
   [ "$WANT_ACTION" != submit ] || PUSHED_NOW=1
+  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ)"  # (the push's: a submit's comes minutes after its step began)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
