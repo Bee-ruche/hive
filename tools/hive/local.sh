@@ -3433,7 +3433,7 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
   fi
   if [ -s "$DISK_FILE" ]; then
     if grep -q ' ended$' "$DISK_FILE"; then how="; it had ended by itself"; else how=", and was stopped, its container removed"; fi
-    say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds)$how. What it wrote stays in the clone: tell your owner, and never run the command again as it is"
+    say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds)$how. $(disk_blame)"
     [ "$code" -ne 0 ] || code=1
   fi
   return "$code"
@@ -3493,6 +3493,20 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
       fi
     done ) < /dev/null > /dev/null 2>&1 &
   SANDBOX_DISK=$!
+}
+disk_blame() {  # what the assistant does after a stop for the disk. The room is lost to every program of this machine: with
+  # Docker's own disk on it (Windows, macOS), another image's build or another worker takes it too (seen on 31 December
+  # 2026: a build of 4 GB beside a command that wrote 40 MB). A clone that holds less than half the bound, room left on
+  # the disk: the command is no likely cause, and may be run once more, under the same bound. (A command that hides what
+  # it wrote from du gains that one run, no more: the watch never reads the clone.)
+  local first="" now="" held=""
+  read -r first now < <(cut -d " " -f 1,2 "$DISK_FILE")
+  held=$(GIT_MEMORY_KB="" within 60 /dev/null du -sk "$CLONE" 2>/dev/null | cut -f 1)
+  if [[ $held =~ ^[0-9]{1,12}$ ]] && [[ $now =~ ^[0-9]+$ ]] && [ "$now" -ge "$SANDBOX_FREE_KB" ] && [ $((held * 2)) -lt "$SANDBOX_WRITE_KB" ]; then
+    printf '%s' "The clone holds $((held / 1024)) MiB in all: another program of this machine (Docker building an image, another worker) likely took that room, not the command. Run the command once more; stopped so again, tell your owner and stop"
+  else
+    printf '%s' "What it wrote stays in the clone: tell your owner, and never run the command again as it is"
+  fi
 }
 stop_disk_watch() {  # the watcher stopped, and waited for a few seconds at most: one busy asking Docker or the disk takes
   # its stop only once that ends (a trap waits for the command it interrupts), so past STOP_SECONDS it is killed outright

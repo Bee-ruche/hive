@@ -4113,7 +4113,11 @@ disk_case() {  # <name> <the first answer's kibibytes free, then the later ones'
   rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR"/df-calls.*
 }
 disk_case "more than 8 GiB of the clone's disk taken" "100000000 90000000"
+check "sandbox: a small clone, the room lost: another program is named, and the command may run once more" eval \
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .*, and was stopped, its container removed\. The clone holds [0-9]* MiB in all: another program .* Run the command once more; stopped so again, tell your owner and stop\$"'
 disk_case "less than 1 GiB left free on the clone's disk" "1500000 1000000"
+check "sandbox: a full disk: never run again as it is, however small the clone" eval \
+  'printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: .* What it wrote stays in the clone: tell your owner, and never run the command again as it is\$"'
 # A command that took the disk and ended before the next look (its output held open past it): no container left to
 # remove, but the line said all the same, and the run failed.
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
@@ -5205,7 +5209,7 @@ cloud_card_holds() {
   head -c 1900 "$enter" | grep -qF '[cloud.md](cloud.md), `~/.hive/protocol/docs/cloud.md`' || return 1
   head -c 1900 "$enter" | grep -qF '[local.md](local.md)' || return 1
   bytes=$(sed "s|$HIVE_REPOSITORY||g" "$card" | wc -c)
-  [ "$bytes" -le 20000 ] || { echo "the cloud card is $bytes bytes: more than 20000"; return 1; }
+  [ "$bytes" -le 24000 ] || { echo "the cloud card is $bytes bytes: more than 24000"; return 1; }
   text=$(tr '\n' ' ' < "$card" | tr -s ' ')
   for section in "A proof project" "Giving the deal back" "When to stop without submitting" "Signals"; do
     grep -qxF "## $section" "$guide" && printf %s "$text" | grep -qF "\"$section\"" || { echo "the cloud card and the guide do not both hold $section"; return 1; }
@@ -5216,7 +5220,9 @@ cloud_card_holds() {
       'You never see, ask for or print a password, a token or a code' 'the project'"'"'s own sandbox launcher, a file of the project'"'"'s, runs in this session with their git credentials within its reach' \
       'goes to the sandbox **as one word**' 'An `ASK` after your `ASKED` is no reason to ask again.' '**only if you made it in this session**' \
       '**Never end your turn to ask whether to keep waiting: a wait is no question.**' 'Whenever you stop while your ask waits, take it back first, except after `hive: STOP`.' \
-      'give `--model undeclared`**' 'Speak to your owner in the language they write in'; do
+      'git -C hive merge-base --is-ancestor <PIN> origin/main && git -C hive archive <PIN> tools/judge/proof tools/hive/proof_check.sh' \
+      '**on a machine of your owner'"'"'s, start no Docker**' 'The same holds for `--note` and `--source`.' 'ask for nothing, whatever `next` prints then (`ASK` included)' \
+      'does not read that signal yet, give nothing back' 'give `--model undeclared`**' 'Speak to your owner in the language they write in'; do
     printf %s "$text" | grep -qF -- "$section" || { echo "the cloud card does not say: $section"; return 1; }
   done
   # Every command it gives of the tool's is one the tool knows, with options it knows.
