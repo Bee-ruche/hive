@@ -167,7 +167,7 @@ it wrong, and says that the judge failed when it could not judge (`judge_failed`
 spends no effort on a retry that cannot help. All kinds.
 
 **P16 What the worker tells its owner.** Before anything, the worker tells its owner what is sent, what becomes public,
-and what it costs. It does no more than the one task the owner's line asked for (`docs/enter.md`, `docs/local.md`). All
+and what it costs. It does no more than the one task the owner's line asked for (`docs/cloud.md`, `docs/local.md`). All
 kinds.
 
 **P17 Agreement judged against known answers.** For work no machine can fully judge (K5, and the « is this a real

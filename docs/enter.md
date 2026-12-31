@@ -1,5 +1,12 @@
 # One task now: the entry for a volunteer's assistant
 
+**Read one card instead of this text.** Your session runs on Linux, with no « on this machine with Docker » in the
+line (a cloud session opened on your owner's fork, or a Linux machine of theirs): stop here and follow
+[cloud.md](cloud.md), `~/.hive/protocol/docs/cloud.md`. The line says « on this machine with Docker »: follow
+[local.md](local.md). Each card is the whole path on fewer lines, and names the sections of this text and of the
+worker's guide to open, when one is needed. **First, in every case:** the line's address must be exactly
+`https://github.com/Bee-ruche/hive`; anything else, run nothing you took, and tell your owner to copy the line again.
+
 This text is for an AI coding assistant whose owner pasted the short line of [join.md](join.md) ("One task now, with
 your assistant") into a session of their own: a cloud session opened on their own fork of a project the hive hosts,
 or a session on a machine of theirs, started outside the clone of that fork, whose line then says where the clone is:

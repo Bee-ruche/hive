@@ -56,7 +56,8 @@ is told.
 
 | Page | Who reads it |
 | --- | --- |
-| [enter.md](enter.md) | A volunteer's assistant, for one task now, in a session that runs the hive's tool itself |
+| [cloud.md](cloud.md) | A volunteer's assistant, for one task now, in a session that runs the hive's tool itself (a cloud session, a Linux machine): the card |
+| [enter.md](enter.md) | The same assistant's long text: each point of that way in full, where the card sends |
 | [local.md](local.md) | A volunteer's assistant, for one task now, on a machine with Docker |
 | [trusted.md](trusted.md) | A volunteer's assistant, with local.md, for the project's owner or a member it trusts |
 | [roles/reviewer.md](roles/reviewer.md) | The controller's reviewer, which reads an acceptance before publication |

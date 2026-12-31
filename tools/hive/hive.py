@@ -1279,7 +1279,7 @@ def config_of(raw, path, repository=None):
                                 f"(a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}) in {PROJECT_FILE} and publishes it")
             raise HiveError(f"{path}: {key}: a whole number of hours, from {least} to {BACKOFF_MAX_HOURS}"
                             + (f" (0 only while members.only names one account alone; {PROJECT_FILE} is the project's, its architect's to set)"
-                               if key == "backoff_hours" and config[key] == 0 else ""))
+                               if key == "backoff_hours" and type(config[key]) is int and config[key] == 0 else ""))
     # What the project takes from one candidate and what a run spends (limits): whole numbers, from 1 to the most the
     # hive takes for each (LIMITS_MOST: what its machine and its workflow carry), and the files a candidate may leave
     # changed no heavier together than CHANGED_BYTES_MOST. The hive's own constants bound what a run does besides.
@@ -15576,7 +15576,8 @@ def doctor_tool_files(out, seen):
                                        "already have run it on the worker's machine; take it out of the project")
 
 
-# A system's package manager asked to install, in a Dockerfile's text (bytes): the flags stand before or after the word.
+# A system's package manager asked to install, in a Dockerfile's text (bytes, its comments out and its continued lines
+# joined): the flags stand before or after the word.
 INSTALLS = re.compile(rb"\b(?:apt-get|apt|apk|dnf|yum)\b[^\n&|;]*\s(?:install|add)\s")
 
 
@@ -15601,7 +15602,7 @@ def doctor_needs(out, seen):
             recipe = blob_at(seen.repo, seen.tip, DOCKERFILE)
         except HiveError:  # (none, not a plain file, or too large: nothing to read here)
             recipe = None
-        if recipe is not None and INSTALLS.search(recipe):
+        if recipe is not None and INSTALLS.search(re.sub(rb"(?m)^[ \t]*#.*$", b"", recipe).replace(b"\\\r\n", b" ").replace(b"\\\n", b" ")):
             out.say("NOTE", "needs", f"the sandbox's image installs packages ({DOCKERFILE}) and the settings name no program: a worker "
                                      "without Docker (a cloud session) learns that its machine lacks one only once it holds a task. Name "
                                      "those the tasks' checks run (docs/hosting.md, \"What a project holds\")")

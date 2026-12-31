@@ -544,7 +544,7 @@ Work for the hive on <owner/project> with me, one task now: take https://github.
 
 On a machine of your own, add at its end where the clone is: "The clone is at <path>."
 
-Your assistant follows [enter.md](enter.md), the hive's entry text. First it tells you, in your language and in a few
+Your assistant follows [cloud.md](cloud.md), this way's short card, which [enter.md](enter.md), the hive's entry text, names first. First it tells you, in your language and in a few
 lines, what it is about to do, and goes on: it waits for no yes (in the scheduled-task way, it tells you in the
 session). What it keeps to, and tells you when you ask:
 

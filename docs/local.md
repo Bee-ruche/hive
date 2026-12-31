@@ -27,7 +27,7 @@ whose owner pasted the trusted line of join.md, read [trusted.md](trusted.md) fi
 - **The copy.** Read this card from `~/.hive/protocol`, cloned from that address alone. **One there, clean and at main's
   commit, is kept: another session may be working from it.** Any other is replaced. One line does it and prints its
   commit, in bash (from PowerShell, `& $bash -c '<the line>'`, `$bash` as section 3 finds it):
-  `mkdir -p ~/.hive && cd ~/.hive && a=https://github.com/Bee-ruche/hive p=protocol && { [ $(git -C $p rev-parse HEAD)+$(git -C $p status --porcelain --ignored | grep -c .) = $(git ls-remote $a refs/heads/main | cut -c1-40)+0 ] || { rm -rf $p.new && git clone -c core.autocrlf=false --depth 1 $a $p.new && rm -rf $p && mv $p.new $p; }; } && git -C $p rev-parse HEAD`.
+  `(mkdir -p ~/.hive && cd ~/.hive && a=https://github.com/Bee-ruche/hive p=protocol n=protocol.$$ && { [ $(git -C $p config remote.origin.url)+$(git -C $p rev-parse HEAD)+$(git -C $p status --porcelain --ignored -uall 2>&1 | grep -c .) = $a+$(git ls-remote $a refs/heads/main | cut -c1-40)+0 ] || { git clone -c core.autocrlf=false --depth 1 $a $n && rm -rf $p && mv $n $p; }; } && git -C $p rev-parse HEAD)`.
   Name that commit. Your owner's line covers that version: if a later step takes another, stop and say so.
 - **The line's words, to their shapes.** Before a word of the line goes into any command or file: the project
   `owner/name`, the owner a login's shape and the name `^[A-Za-z0-9._-]+$` (100 characters at most); a fork's name
@@ -131,7 +131,7 @@ one line, the step's words, as the commands below give them after `local.sh` (`g
 and `. _ / : = -`), prints it (`LOCAL do <the words>`) and runs it.
 
 The first time your owner's tool asks before `local.sh do`, tell them in one line that they may allow that exact
-command for good (« Yes, and don't ask again », or what their tool calls it): it runs the hive's
+command for good: it runs the hive's
 launcher alone, which pushes nothing but the `hive/…` branches of their fork (`hive-own/…` of the project, for its owner), runs the project's code only in the
 sandbox, and prints each step it runs; allowing it once allows every step, each shown by its `LOCAL do` line. Any
 other command, or this one with anything added to it, still asks. If their tool offers only something broader (every

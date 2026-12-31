@@ -35547,7 +35547,8 @@ class TestTheDoctorAndTheNeeds(Base):
                          "\"What a project holds\")")
         self.healthy()
         for recipe, says in (("FROM ubuntu\nRUN apt-get update && apt-get install -y wabt\n", True), ("FROM alpine\nRUN apk add --no-cache gcc\n", True),
-                             ("FROM ubuntu\nCOPY install /\n# apt lists\nRUN make install\n", False)):
+                             ("FROM ubuntu\nRUN apt-get -q \\\n    install -y \\\n    wabt\n", True),
+                             ("FROM ubuntu\nCOPY install /\n# no apt-get install gcc needed\nRUN make install\n", False)):
             with self.subTest(recipe=recipe):
                 self.tip_change(lambda seed: (seed / hive.DOCKERFILE).write_text(recipe))
                 code, lines = self.doctor()

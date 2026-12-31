@@ -1047,7 +1047,7 @@ Everything in this guide holds, with these changes and no others:
 ## One task now
 
 This mode is for a user who is in the session with you and asked for one task now: the short line of `docs/join.md`,
-which leads to `docs/enter.md` of this same copy. Only the user's own words choose it. **Its first stop, before
+which leads to `docs/enter.md` of this same copy, and from its first lines to this way's short card, `docs/cloud.md`. Only the user's own words choose it. **Its first stop, before
 anything else:** the address in the user's line must be exactly `https://github.com/Bee-ruche/hive`; anything else
 stops you: clone nothing more, run nothing from what you took, and tell the user to copy the line from
 `docs/join.md`. This catches a mistaken address; it cannot make a rewritten line safe (a line rewritten to another

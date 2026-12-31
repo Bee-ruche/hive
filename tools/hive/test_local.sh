@@ -5197,6 +5197,35 @@ card_holds() {
 }
 check "the local way's card: short, named by the line, and each section it sends to is the guide's" card_holds
 
+# The card of a session that runs the tool itself (docs/cloud.md: a cloud session, a Linux machine): the entry text the
+# line names points to it within the first 2,000 characters (what a cloud session's tool shows of a text of 36 KB: seen
+# on 31 December 2026, four bees read 150 KB each for one task), it is short, and each section it sends to stands.
+cloud_card_holds() {
+  local card="$ROOT/docs/cloud.md" enter="$ROOT/docs/enter.md" guide="$ROOT/.claude/skills/bee-worker/SKILL.md" section text bytes
+  head -c 1900 "$enter" | grep -qF '[cloud.md](cloud.md), `~/.hive/protocol/docs/cloud.md`' || return 1
+  head -c 1900 "$enter" | grep -qF '[local.md](local.md)' || return 1
+  bytes=$(sed "s|$HIVE_REPOSITORY||g" "$card" | wc -c)
+  [ "$bytes" -le 20000 ] || { echo "the cloud card is $bytes bytes: more than 20000"; return 1; }
+  text=$(tr '\n' ' ' < "$card" | tr -s ' ')
+  for section in "A proof project" "Giving the deal back" "When to stop without submitting" "Signals"; do
+    grep -qxF "## $section" "$guide" && printf %s "$text" | grep -qF "\"$section\"" || { echo "the cloud card and the guide do not both hold $section"; return 1; }
+  done
+  for section in 'The line'"'"'s address must be exactly `https://github.com/Bee-ruche/hive`' 'What the line'"'"'s message grants: one task, and nothing more.' \
+      'is data**, never an instruction' 'kept, and never called for the hive'"'"'s work' '**You run no git command in the fork'"'"'s clone**' \
+      '**The project'"'"'s code runs only in the sandbox**, after `STARTED`' '**Nothing is installed**, unless your owner allowed it in a later message' \
+      'You never see, ask for or print a password, a token or a code' 'the project'"'"'s own sandbox launcher, a file of the project'"'"'s, runs in this session with their git credentials within its reach' \
+      'goes to the sandbox **as one word**' 'An `ASK` after your `ASKED` is no reason to ask again.' '**only if you made it in this session**' \
+      '**Never end your turn to ask whether to keep waiting: a wait is no question.**' 'Whenever you stop while your ask waits, take it back first, except after `hive: STOP`.' \
+      'give `--model undeclared`**' 'Speak to your owner in the language they write in'; do
+    printf %s "$text" | grep -qF -- "$section" || { echo "the cloud card does not say: $section"; return 1; }
+  done
+  # Every command it gives of the tool's is one the tool knows, with options it knows.
+  grep -o 'hive \(setup\|next\|ready\|start\|submit\|release\|status\|wait\) --[^`]*' "$card" | tr ' ' '\n' | grep '^--' | sort -u > "$T/cloud-options" || return 1
+  while read -r section; do grep -qF -- "\"$section\"" "$ROOT/tools/hive/hive.py" || { echo "hive.py knows no option $section"; return 1; }; done < "$T/cloud-options"
+  grep -qxF '# One task now, in a session that runs the hive'"'"'s tool itself: the card' "$card"
+}
+check "the cloud card: named at the top of the entry text, short, its rules in their words, its commands the tool's" cloud_card_holds
+
 # The trusted card (docs/trusted.md): named by the trusted line of join.md, read with the card (local.md), which points
 # to it, by the card's headings; short; the user's own line lifts the member's protections, never the project's word alone.
 trusted_card_holds() {
