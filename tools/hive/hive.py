@@ -9869,17 +9869,32 @@ def cmd_tally(args):
     lines = [line for line in map(tally_line, ledger.events) if line is not None]
     result = tally(tasks, lines, instant, members=active_members(ledger, instant, config), taken=taken_accounts(ledger, config), config=config,
                    exempt=own_accounts(ledger.events, config))
-    print(json.dumps({"project": config["project"], "published": commit, **result, **judges_tallied(ledger, config)}, sort_keys=True, indent=1,
-                     ensure_ascii=True))
+    judges = judges_tallied(ledger, config)
+    if judges and judges["judges"]["regressions"]:  # (read again with what the branch took back, which asks the project's tip)
+        try:
+            tip = work_tip(args.repo, config)
+        except HiveError as error:  # (each stays listed, as with a history that does not say)
+            log(f"NOTE: whether the branch took back what the current judge finds worse could not be read: {error}")
+            tip = None
+        judges = judges_tallied(ledger, config, regressions_taken_back(args.repo, tip, judges["judges"]["regressions"]))
+    print(json.dumps({"project": config["project"], "published": commit, **result, **judges}, sort_keys=True, indent=1, ensure_ascii=True))
 
 
-def judges_tallied(ledger, config):
+def regressions_taken_back(repo, tip, regressions):
+    """The commits of these entries (judges_tallied) that the branch the hive writes took back since (due_taken_back, by the
+    history's shape): nothing of them is left at the tip to win back. (31 December 2026: a project's doctor asked at each
+    reading for a task that wins back an acceptance reverted the same evening.) No tip, or a git out of its time: none."""
+    return due_taken_back(repo, tip, [entry["commit"] for entry in regressions]) if regressions and is_sha(tip) else set()
+
+
+def judges_tallied(ledger, config, back=frozenset()):
     """The tally's « judges », where any deal was dealt under a judge version (judge_version) or the project retires one:
     « live », {version: {« deals »: its live deals, « until »: the latest of their ends}} (« none »: deals whose line
     names no version, judged by the run's own judge), which the project's grace then follows; « retired », the versions
     the project's file retires; « regressions », the acceptances under an older version that the current judge, measuring
     them again (rebaseline lines), refuses (« failing ») or finds short of a requirement (« short »): work for the cutter,
-    whose tasks win back what the current judge finds lost; « unmeasured », those it could not judge (« unknown »: its
+    whose tasks win back what the current judge finds lost, but those of `back`, which the branch took back since
+    (regressions_taken_back); « unmeasured », those it could not judge (« unknown »: its
     machine, or a piece it does not know), which say nothing either way. Each entry is the line's fields, each held to
     its form (a commit id, a task id, versions, the answer's word, figures by name): nothing else of the line."""
     live = ledger.live_judges()
@@ -9890,7 +9905,8 @@ def judges_tallied(ledger, config):
     settled = {e["commit"] for e in kept if e["answer"] != "unknown"}
     unknown = {e["commit"]: e for e in kept if e["answer"] == "unknown" and e["commit"] not in settled}  # (the latest try of each)
     return {"judges": {"live": live, "retired": sorted(config["judge"].get("retire", {})),
-                       "regressions": [e for e in kept if e["answer"] == "failing" or (e["answer"] == "passing" and e["short"])],
+                       "regressions": [e for e in kept if (e["answer"] == "failing" or (e["answer"] == "passing" and e["short"]))
+                                       and e["commit"] not in back],
                        "unmeasured": list(unknown.values())}}
 
 
@@ -11196,6 +11212,10 @@ def cmd_cut(args):
                          failing, passing, paced["aim"])
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
                     "open_more": config["cutter"]["open_more"]}
+    for entry in said["waiting"]:  # why the gate holds a line of the plan back, apart from the JSON, which holds ids, codes and numbers alone
+        if entry["because"] == "gate":
+            for refusal in new_task_refusals(config, entry["id"], backlog[entry["id"]], options_known(config, published)):
+                log(f"the gate holds back {refusal}")
     for entry in said["added"]:  # what a task « correct » from the backlog is published on: the judge's word, its stub, or the architect's word
         if entry["from"] == "backlog" and (backlog[entry["id"]].get("goal") or {"kind": "correct"}).get("kind") != "metric":
             entry["shown"] = "judge" if entry["id"] in judged else "stub" if entry["id"] in stubs else "word"
@@ -14949,9 +14969,11 @@ def doctor_judges(out, seen):
     if idle:
         out.say("NOTE", "judges", "judge.retire names version(s) no live deal holds: " + ", ".join(idle) + ": take them out of the file once "
                                   "their deals have ended (they retire nothing more)")
-    if judges["regressions"]:
-        out.say("NOTE", "judges", f"{len(judges['regressions'])} acceptance(s) under an older judge the current judge finds worse "
-                                  "(the tally's judges.regressions: " + ", ".join(f"{e['commit'][:12]} {e['answer']}" for e in judges["regressions"]
+    back = regressions_taken_back(seen.repo, seen.tip, judges["regressions"])
+    regressions = [e for e in judges["regressions"] if e["commit"] not in back]
+    if regressions:
+        out.say("NOTE", "judges", f"{len(regressions)} acceptance(s) under an older judge the current judge finds worse "
+                                  "(the tally's judges.regressions: " + ", ".join(f"{e['commit'][:12]} {e['answer']}" for e in regressions
                                                                                   if isinstance(e.get("commit"), str)) + "): cut tasks that win it back")
     if judges["unmeasured"]:
         out.say("NOTE", "judges", f"{len(judges['unmeasured'])} acceptance(s) under an older judge the current judge could not measure again "

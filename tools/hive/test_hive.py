@@ -22375,6 +22375,9 @@ class TestTheCutCommand(Base):
         printed, _ = self.step(self.job("cut-2"), "cut", "--project", "Bee-ruche/toy", "--repo", "project", "--state", "state", "--out", str(out))
         self.assertEqual((json.loads(printed)["waiting"], json.loads(printed)["added"]), ([{"id": "toy-0009", "because": "gate"}], []),
                          "a line of the backlog the gate would refuse waits for the architect")
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as told:
+            self.step(self.job("cut-2b"), "cut", "--project", "Bee-ruche/toy", "--repo", "project", "--state", "state", "--out", str(out))
+        self.assertIn("the gate holds back toy-0009: notes: not something a task says (", told.getvalue(), "and says why, beside its JSON")
         with mock.patch.object(hive, "cut_check", return_value=["toy-0001: a refusal"]), self.assertRaises(SystemExit) as stopped:
             self.step(self.job("cut-4"), "cut", "--project", "Bee-ruche/toy", "--repo", "project", "--state", "state", "--out", str(out) + "2")
         self.assertEqual((stopped.exception.code, os.path.exists(str(out) + "2")), (2, False), "what the gate refuses is not written")
@@ -26981,6 +26984,16 @@ class TestJudgeVersions(Base):
         self.assertTrue(lines[1].startswith(f"NOTE judges: judge.retire names version(s) no live deal holds: {older}"), lines)
         self.assertTrue(lines[2].startswith("NOTE judges: 1 acceptance(s) under an older judge the current judge finds worse"), lines)
         self.assertIn(f"{result['commit'][:12]} failing", lines[2])
+        # The branch took that acceptance back: nothing of it is left to win back, and neither the doctor nor the tally asks for it.
+        repo = self.w.harvest
+        reverted = sh("git", "commit-tree", f"{result['commit']}^^{{tree}}", "-p", result["commit"], "-m", "a revert, by its shape", cwd=repo).stdout.strip()
+        for tip, asked in ((result["commit"], 1), (reverted, 0), (None, 1)):
+            seen.repo, seen.tip = repo, tip
+            with self.subTest(tip=tip), mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                hive.doctor_judges(hive.Doctor(), seen)
+                self.assertEqual(out.getvalue().count("the current judge finds worse"), asked)
+                back = hive.regressions_taken_back(repo, tip, said["regressions"])
+                self.assertEqual(len(hive.judges_tallied(ledger, config, back)["judges"]["regressions"]), asked)
         # A worker whose deal is under a retired version reads it in its task's data.
         self.assertTrue(hive.judge_retired_for({"judges": {"current": current, "retired": [older]}}, {"judge": older}))
         self.assertFalse(hive.judge_retired_for({"judges": {"current": current, "retired": [current]}}, {"judge": current}), "never the current one")
