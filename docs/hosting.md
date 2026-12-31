@@ -493,6 +493,7 @@ and hands no token (gh reads its own).
 ```bash
 bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge] [--own] [--workflow hive.yml]
 bash tools/hive/publish.sh --project <owner/name> [--merge]     # the published branch brought to the hive's alone
+bash tools/hive/publish.sh --project <owner/name> --look <n> --sha <its head> [--wait <minutes>]   # whether a pull request may be merged now; writes nothing
 ```
 
 `--sha` is a commit of the hive's branch that the architect's private check passed: the script never picks one, and
@@ -1211,8 +1212,8 @@ the name is made of (the launcher, the page), the new pin's judge has the same n
 Nothing is to be retired then: the feed's `judges.current` is still that version once the new pin runs, and `due` and
 the doctor stop naming it at the first deal the new pin deals.
 **A new project pins `advised` itself**, not main's head: main moves with every merge, reviewed for projects or
-not, and `advised` is the commit the hive has weighed for them (the architect's controller and the routine's tick,
-`due-tick.sh`, run the hive at it too, never at main's head). The files a
+not, and `advised` is the commit the hive has weighed for them (the architect's controller runs the hive at it too, and
+the routine's tick, `due-tick.sh`, runs its `hive.py` and image, never main's head). The files a
 project copies from the hive's `examples/` are taken as that commit holds them (`git show <advised>:examples/...`):
 the doctor holds the watchdog to the example at the pinned commit. A pin newer than `advised` is the lead's own
 choice.

@@ -40446,12 +40446,12 @@ sys.exit(done.returncode)
                 "base": {"ref": base}, "user": {"login": by or self.LOGIN}}
 
     def open_pull(self, number=12, head=None, files=("lib.c",), changed=None, mergeable=True, merge="clean", checks=None, created="2026-11-12T11:50:00Z",
-                  draft=False, base="stable"):
+                  draft=False, base="stable", updated="2026-11-12T11:55:00Z"):
         """The answers about one pull request open: its state, its files and its head's checks (green by default)."""
         head = head or self.S
         return {f"GET repos/{self.P}/pulls/{number}": {"state": "open", "draft": draft, "mergeable": mergeable, "mergeable_state": merge,
                                                        "head": {"sha": head}, "changed_files": len(files) if changed is None else changed,
-                                                       "created_at": created, "base": {"ref": base}},
+                                                       "created_at": created, "updated_at": updated, "base": {"ref": base}},
                 f"GET repos/{self.P}/pulls/{number}/files?per_page=100": [{"filename": name} if isinstance(name, str) else
                                                                         {"filename": name[0], "previous_filename": name[1]} for name in files],
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&actor={self.LOGIN}&per_page=100&page=1": checks if checks is not None else {
@@ -40912,12 +40912,14 @@ sys.exit(done.returncode)
                 self.assertEqual(bool(self.writes(asked)), expected[1] == "MERGED", "a merge only when the step says MERGED")
         # --look: the same window, and a pull request's checks as GitHub counts them, read for one the architect merges by a command
         # of their own; nothing is ever written
-        checks = lambda completed=(), queued=(), going=(), statuses=(): {  # noqa: E731
-            f"GET repos/{self.P}/commits/{self.S}/check-runs?status={state}&per_page=100": {"check_runs": list(runs)}
-            for state, runs in (("completed", completed), ("queued", queued), ("in_progress", going))} | {
+        checks = lambda completed=(), queued=(), going=(), statuses=(), total=None: {  # noqa: E731
+            f"GET repos/{self.P}/commits/{self.S}/check-runs?per_page=100": {
+                "total_count": len(completed) + len(queued) + len(going) if total is None else total,
+                "check_runs": [{**run, "status": state} for state, runs in (("completed", completed), ("queued", queued), ("in_progress", going)) for run in runs]},
             f"GET repos/{self.P}/commits/{self.S}/status?per_page=100": {"statuses": list(statuses)}}
         goes, red = {"started_at": "2026-11-12T11:55:00Z", "conclusion": None}, {"started_at": "2026-11-12T11:55:00Z", "conclusion": "failure"}
         green, hour = {**goes, "conclusion": "success"}, "2026-11-12T10:00:00Z"
+        passed = checks(completed=[green])
         for case, more, expected in (
                 ("green between runs", {}, (10, "READY", "base=stable")), ("into the hive's branch", self.open_pull(base="main"), (10, "READY", "base=main")),
                 ("a change of the settings: who may merge it is the guide's", self.open_pull(files=("hive/project.json",)), (10, "READY", "base=stable")),
@@ -40931,11 +40933,20 @@ sys.exit(done.returncode)
                 ("a status is pending", {**self.open_pull(merge="blocked"), **checks(statuses=[{"state": "pending", "created_at": "2026-11-12T11:55:00Z"}])},
                  (11, "WAIT", "state=checks")),
                 ("no check yet", {**self.open_pull(merge="blocked"), **checks()}, (11, "WAIT", "state=checks")),
-                ("a rule holds it, an hour on", {**self.open_pull(merge="blocked", created=hour), **checks(completed=[green])}, (10, "PERSON", "state=blocked")),
+                # (« clean » from GitHub says nothing of checks a branch does not require, nor of those not there yet)
+                ("clean, no check yet", checks(), (11, "WAIT", "state=checks")),
+                ("clean, no check yet on a new push to an old pull request", {**self.open_pull(created=hour), **checks()}, (11, "WAIT", "state=checks")),
+                ("clean, no check at all", {**self.open_pull(created=hour, updated=hour), **checks()}, (10, "PERSON", "state=no-check")),
+                ("clean, a check waits", checks(completed=[green], queued=[{**goes, "started_at": None}]), (11, "WAIT", "state=checks")),
+                ("clean, a check failed", checks(completed=[green, red]), (10, "PERSON", "state=check-failed")),
+                ("clean, a check that runs since the day before", checks(completed=[green], going=[{**goes, "started_at": "2026-11-11T11:00:00Z"}]), (10, "READY", "base=stable")),
+                ("clean, skipped and neutral", checks(completed=[green, {**green, "conclusion": "skipped"}, {**green, "conclusion": "neutral"}]), (10, "READY", "base=stable")),
+                ("more checks than one reading gives", checks(completed=[green], total=101), (10, "PERSON", "state=checks-many")),
+                ("a rule holds it, ten minutes on", {**self.open_pull(merge="blocked", created=hour, updated=hour), **checks(completed=[green])}, (10, "PERSON", "state=blocked")),
                 ("a check failed, another runs", {**self.open_pull(merge="blocked"), **checks(completed=[red], going=[goes])}, (10, "PERSON", "state=check-failed")),
                 ("a status failed", {**self.open_pull(merge="unstable"), **checks(statuses=[{"state": "error"}])}, (10, "PERSON", "state=check-failed"))):
             with self.subTest(look=case):
-                code, said, asked = self.publish(self.world(**{**self.open_pull(), **more}), "--project", self.P, "--look", "12", "--sha", self.S)
+                code, said, asked = self.publish(self.world(**{**self.open_pull(), **passed, **more}), "--project", self.P, "--look", "12", "--sha", self.S)
                 self.assertEqual((code, said.split(" pr=")[0]), (expected[0], f"{expected[1]} look"), said)
                 self.assertIn(f"commit={self.S} {expected[2]}:", said)
                 self.assertEqual(self.writes(asked), [])
@@ -40950,14 +40961,15 @@ sys.exit(done.returncode)
                 self.assertIn(expected[2] + ":", said)
         # (--wait looks again while the answer is WAIT, and ends at the first other one, or with its minutes)
         runs = f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20"
-        turns = self.world(**{**self.open_pull(), **judging, runs: {"__seq__": [judging[runs]] * 2 + [{"workflow_runs": []}]}})
+        turns = self.world(**{**self.open_pull(), **passed, **judging, runs: {"__seq__": [judging[runs]] * 2 + [{"workflow_runs": []}]}})
         code, said, asked = self.publish(turns, "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "10")
         self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (10, "READY look", []), said)
         self.assertEqual(sum(f"repos/{self.P}/pulls/12" in words for words in asked), 3, "twice a run judged, then none")
-        code, said, asked = self.publish(self.world(**{**self.open_pull(), **judging}), "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "1")
+        code, said, asked = self.publish(self.world(**{**self.open_pull(), **passed, **judging}), "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "1")
         self.assertEqual((code, said.split(" pr=")[0], sum(f"repos/{self.P}/pulls/12" in words for words in asked)), (11, "WAIT look", 3),
-                         "a minute: at the start, half a minute on, and at its end")
+                         "a minute: at the start, 45 seconds on, and past its end")
         for argv in (("--look", "12"), ("--look", "x", "--sha", self.S), ("--look", "12", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--own"),
+                     ("--look", "", "--sha", self.S), ("--look", "", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--wait", ""), ("--look", "", "--sha", ""), ("--sha", ""),
                      ("--sha", self.S, "--wait", "5"), ("--look", "12", "--sha", self.S, "--wait", "0"), ("--look", "12", "--sha", self.S, "--wait", "121")):
             with self.subTest(argv=argv):
                 code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv)

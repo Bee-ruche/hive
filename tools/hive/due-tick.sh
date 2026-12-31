@@ -7,7 +7,8 @@
 #
 # Once, before the first tick: git clone https://github.com/<the hive: its tools/hive/address> ~/.hive/architect (each tick then brings it to
 # the commit hive/pins.json advises on the hive's main, never to main itself, and never back from a later commit of main that a
-# session took; what the tick runs is the advised commit). --cpus and --memory bound the container
+# session took; hive.py and the image are the advised commit's; this script is the one of the commit the clone is at, which that
+# session ran too). --cpus and --memory bound the container
 # (2 and 2g unless given, more than 0 CPUs, 1500m of memory at least as its /tmp in memory may take 1g, no swap beyond
 # it), --timeout its time (900 seconds unless given, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.

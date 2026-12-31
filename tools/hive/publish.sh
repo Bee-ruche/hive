@@ -76,11 +76,11 @@ project="" sha="" merge=0 own=0 look="" wait_="" workflow="hive.yml"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) [ $# -ge 2 ] || refused "--project needs owner/name"; project="$2"; shift 2 ;;
-    --sha) [ $# -ge 2 ] || refused "--sha needs the commit the private check passed"; sha="$2"; shift 2 ;;
+    --sha) [ -n "${2:-}" ] || refused "--sha needs the commit the private check passed"; sha="$2"; shift 2 ;;
     --merge) merge=1; shift ;;
     --own) own=1; shift ;;
-    --look) [ $# -ge 2 ] || refused "--look needs the pull request's number"; look="$2"; shift 2 ;;
-    --wait) [ $# -ge 2 ] || refused "--wait needs a number of minutes"; wait_="$2"; shift 2 ;;
+    --look) [ -n "${2:-}" ] || refused "--look needs the pull request's number"; look="$2"; shift 2 ;;
+    --wait) [ -n "${2:-}" ] || refused "--wait needs a number of minutes"; wait_="$2"; shift 2 ;;
     --workflow) [ $# -ge 2 ] || refused "--workflow needs the caller's file name"; workflow="$2"; shift 2 ;;
     *) refused "a word this script does not read (publish.sh --project <owner/name> [--sha <commit>] [--merge] [--own] [--look <n>] [--wait <minutes>] [--workflow <file>])" ;;
   esac
@@ -102,8 +102,9 @@ if [ -n "$wait_" ]; then
   slept=0 SECONDS=0
   while :; do
     said="$("$BASH" "${BASH_SOURCE[0]}" --project "$project" --look "$look" --sha "$sha" --workflow "$workflow")"; code=$?
+    [ -n "$said" ] || line CANNOT look "pr=$look commit=$sha" "a look ended with no word (exit code $code): run it again" 2
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
-    sleep 30; slept=$((slept + 30))
+    sleep 45; slept=$((slept + 45))
   done
   printf '%s\n' "$said"
   exit "$code"
@@ -186,9 +187,11 @@ github hive --method GET -H "Accept: application/vnd.github.raw+json" "repos/$pr
   || unanswered github "asked=settings" "hive/project.json on the published branch could not be read"
 branch_name "$hive" || line CANNOT github "asked=settings" "the settings' branch is not of a shape this script reads" 2
 [ "$hive" != "$published" ] || [ -n "$look" ] || line DONE sync "" "the project publishes the hive's own branch: there is nothing to publish" 0
-ask published_tip branch "repos/$project/branches/$published" .commit.sha
-ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
-[[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
+if [ -z "$look" ]; then  # (a look reads neither)
+  ask published_tip branch "repos/$project/branches/$published" .commit.sha
+  ask hive_tip branch "repos/$project/branches/$hive" .commit.sha
+  [[ "$published_tip" =~ ^[0-9a-f]{40}$ && "$hive_tip" =~ ^[0-9a-f]{40}$ ]] || line CANNOT github "asked=branch" "a branch's commit of a shape this script does not read" 2
+fi
 
 window() {  # status 0 when no run of the caller's workflow plans, records, judges or writes (a run not over after sixteen
   # hours is a ghost, as due counts it: hive.py's DUE_GHOST_HOURS, past its jobs' bounds and a wait behind the run before it;
@@ -311,9 +314,10 @@ LIST
 
 look() {  # look PR HEAD: one line on a pull request the architect merges by a command of their own: whether now is the moment. It
   # reads alone. What the merge brings, and who may make it, is not read here: that is the guide's ("The person's merges")
-  local pr="$1" head="$2" detail open merged_ draft mergeable merge at old base_ref red waits runs dark pends
+  # (young: changed less than ten minutes ago, a push of its head included: its checks may not be on GitHub yet)
+  local pr="$1" head="$2" detail open merged_ draft mergeable merge at old base_ref count red going said dark pends
   ask detail pull "repos/$project/pulls/$pr" \
-    "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (if (($now - (.created_at | fromdateiso8601)) > 3600) then \"old\" else \"young\" end), .base.ref] | @tsv"
+    "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (if (($now - (.updated_at | fromdateiso8601)) > 600) then \"old\" else \"young\" end), .base.ref] | @tsv"
   IFS=$'\t' read -r open merged_ draft mergeable merge at old base_ref <<EOF
 $detail
 EOF
@@ -324,24 +328,28 @@ EOF
   [ "${base_ref:-}" = "$published" ] || [ "${base_ref:-}" = "$hive" ] \
     || line PERSON look "pr=$pr commit=$head state=base" "it goes into neither $published nor $hive" 10
   case "$mergeable:$merge" in
-    true:clean|true:has_hooks) ;;
     null:*|*:unknown) line WAIT look "pr=$pr commit=$head state=mergeable" "GitHub has not computed yet whether it merges" 11 ;;
     *:dirty) line PERSON look "pr=$pr commit=$head state=conflict" "it is in conflict with $base_ref: bring that branch into it, and push" 10 ;;
     *:behind) line PERSON look "pr=$pr commit=$head state=behind" "the rule of $base_ref wants that branch in it first: bring it in, and push" 10 ;;
-    *:unstable|*:blocked)  # (a check that runs or failed, required or not, or another rule: the commit's checks and statuses say which, as in state_of)
-      ask red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
-      ask waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
-      ask runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
-      ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
-      ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
-      [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
-      [ "$red $dark" = "0 0" ] || line PERSON look "pr=$pr commit=$head state=check-failed" "a check failed: gh pr checks $pr --repo $project says which" 10
-      if [ "$waits $runs $pends" != "0 0 0" ]; then line WAIT look "pr=$pr commit=$head state=checks" "a check runs" 11; fi
-      # (none runs and none failed: its checks not begun yet, or all over a moment ago, for an hour after it was opened; past it, a rule)
-      [ "$old" != young ] || line WAIT look "pr=$pr commit=$head state=checks" "its checks have not begun, or GitHub has not counted them yet" 11
-      line PERSON look "pr=$pr commit=$head state=blocked" "no check runs and none failed, yet a rule of $base_ref holds it: its page says which" 10 ;;
+    true:clean|true:has_hooks|true:unstable|*:blocked) ;;
     *) line PERSON look "pr=$pr commit=$head state=blocked" "GitHub does not find it mergeable: its page says why" 10 ;;
   esac
+  # (its checks and statuses, whatever GitHub's word: « clean » is said of a branch that requires none before the first of
+  # them exists, 31 December 2026's reading. One that failed is said at once; one that runs is waited for six hours, a job's own bound)
+  ask said checks "repos/$project/commits/$head/check-runs?per_page=100" \
+    "[.total_count, ([.check_runs[] | select(.status == \"completed\") | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.status != \"completed\") | select(.started_at == null or ($now - (.started_at | fromdateiso8601)) < 21600)] | length)] | map(tostring) | join(\" \")"
+  read -r count red going <<<"$said"
+  ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
+  ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
+  [[ "${count:-} ${red:-} ${going:-} $dark $pends" =~ ^[0-9]{1,6}(\ [0-9]{1,3}){4}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
+  [ "$red $dark" = "0 0" ] || line PERSON look "pr=$pr commit=$head state=check-failed" "a check failed: gh pr checks $pr --repo $project says which" 10
+  [ "$count" -le 100 ] || line PERSON look "pr=$pr commit=$head state=checks-many" "$count checks: more than one reading of GitHub gives" 10
+  [ "$going $pends" = "0 0" ] || line WAIT look "pr=$pr commit=$head state=checks" "a check runs" 11
+  if [ "$merge" = blocked ] || [ "$count" = 0 ]; then
+    [ "$old" != young ] || line WAIT look "pr=$pr commit=$head state=checks" "its checks have not begun, or GitHub has not counted them yet" 11
+    [ "$merge" != blocked ] || line PERSON look "pr=$pr commit=$head state=blocked" "no check runs and none failed, yet a rule of $base_ref holds it: its page says which" 10
+    line PERSON look "pr=$pr commit=$head state=no-check" "no check ran on this head for ten minutes: none is green, so whether it may be merged is the guide's, or the person's, to say" 10
+  fi
   window || line WAIT look "pr=$pr commit=$head state=window" "a run of the project judges or writes now: a merge would throw its answers away" 11
   line READY look "pr=$pr commit=$head base=$base_ref" "green, mergeable and no run writes: merge it now, at that very head (--match-head-commit)" 10
 }
