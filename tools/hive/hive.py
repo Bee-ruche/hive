@@ -14970,7 +14970,8 @@ def doctor_judges(out, seen):
     if idle:
         out.say("NOTE", "judges", "judge.retire names version(s) no live deal holds: " + ", ".join(idle) + ": take them out of the file once "
                                   "their deals have ended (they retire nothing more)")
-    back = regressions_taken_back(seen.repo, seen.tip, judges["regressions"])
+    # (the branch the hive writes as the clone holds it: this check comes before doctor_branch, which gives seen.tip)
+    back = regressions_taken_back(seen.repo, (seen.branches or {}).get(seen.config["branch"]), judges["regressions"])
     regressions = [e for e in judges["regressions"] if e["commit"] not in back]
     if regressions:
         out.say("NOTE", "judges", f"{len(regressions)} acceptance(s) under an older judge the current judge finds worse "

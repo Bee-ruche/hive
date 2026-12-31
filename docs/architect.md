@@ -190,7 +190,8 @@ it this line. It follows a short card, [pass.md](pass.md), in place of the long 
 > ~/.hive/architect and follow its docs/pass.md. You may merge its publications, its cuts and your own pull requests.
 
 Its last sentence is your permission to merge, for that session alone, and never for what stays yours (below). Leave it
-out, and your AI opens each of these pull requests and gives you the line that merges it.
+out, and your AI opens each of these pull requests and gives you the line that merges it (the sync and the backlog's lines,
+which carry no stake, it merges all the same: "Merging what your AI prepares").
 
 ### Merging what your AI prepares
 

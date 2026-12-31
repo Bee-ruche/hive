@@ -83,6 +83,7 @@ asked() {  # asked VAR WHAT PATH JQ: GitHub's answer in VAR, or the line (never 
   local got__
   if got__="$(api "$3" --jq "$4")"; then printf -v "$1" '%s' "$got__"; return 0; fi
   case "$(cat "$scratch/said" 2>/dev/null)" in
+    *"rate limit"*|*"HTTP 429"*) unread WAIT "pr=$number asked=$2" "GitHub answers this account no more for now (its rate limit): run it again later" 11 ;;
     *"HTTP 4"[0-9][0-9]*) unread CANNOT "pr=$number asked=$2" "GitHub refused the question: $(said_gh)" 2 ;;
     *) unread WAIT "pr=$number asked=$2" "GitHub did not answer now: run it again in a few minutes" 11 ;;
   esac
@@ -333,6 +334,7 @@ window() {
       ".workflow_runs[] | select(((.head_repository.full_name // \"\") | ascii_downcase) == ((.repository.full_name // \"$lower\") | ascii_downcase)) | select(.status != \"completed\") | select(($now - ([.created_at, .run_started_at] | map(select(. != null) | fromdateiso8601) | max // 0)) <= 57600) | \"\(.id) \(.status)\"")"; then
       case "$(cat "$scratch/said" 2>/dev/null)" in
         *"HTTP 404"*) return 0 ;;
+        *"rate limit"*|*"HTTP 429"*) line WAIT "pr=$number asked=runs" "GitHub answers this account no more for now (its rate limit): run it again later" 11 ;;
         *"HTTP 4"[0-9][0-9]*) line CANNOT "pr=$number asked=runs" "GitHub refused the question: $(said_gh)" 2 ;;
         *) line WAIT "pr=$number asked=runs" "GitHub did not answer now: run it again in a few minutes" 11 ;;
       esac

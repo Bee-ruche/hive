@@ -24471,7 +24471,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "`gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>`",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
-                     "**No publication without its private check** (section 5), and none of a commit after one that failed it.",
+                     "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
                      "Stop no container you did not start", "**A refusal is final.**", "**No secret** in a file, a commit, a task or a message",
                      "Private cases stay out of the repository, the tasks and the pull requests.",
@@ -26995,7 +26995,7 @@ class TestJudgeVersions(Base):
         repo = self.w.harvest
         reverted = sh("git", "commit-tree", f"{result['commit']}^^{{tree}}", "-p", result["commit"], "-m", "a revert, by its shape", cwd=repo).stdout.strip()
         for tip, asked in ((result["commit"], 1), (reverted, 0), (None, 1)):
-            seen.repo, seen.tip = repo, tip
+            seen.repo, seen.branches = repo, {config["branch"]: tip}
             with self.subTest(tip=tip), mock.patch("sys.stdout", new_callable=io.StringIO) as out:
                 hive.doctor_judges(hive.Doctor(), seen)
                 self.assertEqual(out.getvalue().count("the current judge finds worse"), asked)
@@ -27446,6 +27446,20 @@ class TestTheDoctor(Base):
 
     def decided(self, lines):
         return [line[len("DECIDE "):] for line in lines if line.startswith("DECIDE ")]
+
+    def test_an_acceptance_the_branch_took_back_is_no_work_to_win_back(self):
+        """The whole doctor, on 31 December 2026's case: an acceptance the current judge finds worse is work for the cutter,
+        until the hive's branch takes it back."""
+        self.healthy()
+        self.w.upstream_commit("work.txt", "an accepted work\n")
+        accepted = self.w.tip()
+        self.state_branch(json.dumps({"type": "rebaseline", "at": NOW, "run": "r", "commit": accepted, "parent": "b" * 40, "task": "toy-0001",
+                                      "from": "1" * 12, "judge": "2" * 12, "answer": "failing", "report": {}, "short": []}) + "\n")
+        self.assertIn(f"{accepted[:12]} failing", self.text(self.doctor()[1], "judges"))
+        sh("git", "rm", "--quiet", "work.txt", cwd=self.w.seed)
+        sh("git", "commit", "--quiet", "-m", "a revert, by its shape", cwd=self.w.seed)
+        sh("git", "push", "--quiet", "origin", "main", cwd=self.w.seed)
+        self.assertNotIn("the current judge finds worse", self.text(self.doctor()[1], "judges"))
 
     def test_the_callers_triggers_are_those_whose_runs_the_hive_reads(self):
         self.healthy()
@@ -55130,7 +55144,9 @@ sys.exit(4)
         self.assertIn("state=window", self.run_it(self.P, "backlog", "8", self.B)[1], "a run that begins while the rest is read")
         self.assertEqual(self.merges(), [])
         self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 0, "a launch's mend: the project is paused")
-        for said_, code_, word in (("gh: Bad Gateway (HTTP 502)\n", 11, "WAIT backlog pr=8 asked=runs"), ("gh: Forbidden (HTTP 403)\n", 2, "CANNOT backlog pr=8 asked=runs")):
+        for said_, code_, word in (("gh: Bad Gateway (HTTP 502)\n", 11, "WAIT backlog pr=8 asked=runs"), ("gh: Forbidden (HTTP 403)\n", 2, "CANNOT backlog pr=8 asked=runs"),
+                                   ("gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", 11, "WAIT backlog pr=8 asked=runs"),
+                                   ("gh: Too Many Requests (HTTP 429)\n", 11, "WAIT backlog pr=8 asked=runs")):
             self.setUp()
             self.github({**self.github(), "runs": said_})
             code, said = self.run_it(self.P, "backlog", "8", self.B)
