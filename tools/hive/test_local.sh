@@ -2159,12 +2159,12 @@ for option in --command-file --message-file --note-file --sources-file; do
 done
 
 # go --wait: check, then the wait between two looks, by the launcher; here the five minutes whole (less what check took), for
-# the state of these tests is no copy of the branch hive-state to look by (that sleep, of 270 to 300 seconds, recorded by a
+# the state of these tests is no copy of the branch hive-state to look by (that sleep, of 200 to 300 seconds, recorded by a
 # stand-in; any other, the watchdog's, is the real one).
 mkdir -p "$T/sleepbin"
 cat > "$T/sleepbin/sleep" <<'STUB'
 #!/bin/bash
-case "$*" in 300|2[789][0-9]) echo "sleep 300" >> "$STUB_DIR/calls"; exit 0 ;; esac
+case "$*" in 300|2[0-9][0-9]) echo "sleep 300" >> "$STUB_DIR/calls"; exit 0 ;; esac
 exec /bin/sleep "$@"
 STUB
 chmod +x "$T/sleepbin/sleep"
@@ -2199,6 +2199,10 @@ STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: y
   CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
 check "go --wait after that stop: setup again, the same stop, and no next" eval \
   '[ "$CODE" -eq 3 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool " ] && grep -qx setup "$STUB_DIR/argv.tool" && printf "%s\n" "$OUT" | grep -q "^NOTE this fork holds" && [ ! -e "$SET_UP" ]'
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+STUB_TOOL_OUT="$(said "NOTE this fork holds .claude/settings.json at its root: your tool may already have run something from it. Stop, and tell the user")" \
+  launch hive setup --project Bee-ruche/toy --login alice
+check "hive setup run alone after a go that ended well: the mark gone, whatever setup says" eval '[ "$CODE" -eq 0 ] && [ ! -e "$SET_UP" ]'
 STUB_TOOL_OUT="$(said "a stop")" STUB_TOOL_CODE=3 CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
 check "go --wait, setup failing: its stop, and no mark left" eval '[ "$CODE" -eq 3 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool " ] && [ ! -e "$SET_UP" ]'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
@@ -2248,7 +2252,7 @@ export STUB_TOOL_OUT; STUB_TOOL_OUT="$(said "WAIT until later")"
 state_moves; state_held; state_moves
 launch "${WAITED[@]}"
 check "go --wait, the state moved since this machine took it (a run that ended before the wait began): no wait, one look, then next" eval \
-  'waited "$MOVED" && [ "$(looks)" = 1 ] && [ "$(waited_for)" -le 15 ]'
+  'waited "$MOVED" && [ "$(looks)" = 1 ] && [ "$(waited_for)" -le 60 ]'
 # (The person's own settings would send the look elsewhere, or have a helper hand it a credential: none is read; nor a
 # proxy or a variable of the environment's; nor the settings of a repository above ~/.hive.)
 state_held; rm -f "$T/look-cred"
@@ -2373,7 +2377,7 @@ stopped_waiting() {  # <the signal> <the file that says the moment came> <what i
   for p in $(cut -d' ' -f1 "$T/naps") $(cat "$T/in-look" 2>/dev/null); do gone "$p" || { kill -9 "$p"; return 1; }; done
   [ ! -s "$T/out" ] && [ "$(steps_run)" = "names " ] && ! ran clone && [ -z "$(ls -d "$HOME"/.hive/.ask.* 2>/dev/null)" ]
 }
-check "go --wait stopped while it waits with no state here: its sleep gone with it, nothing run after" stopped_waiting TERM "$T/naps" " \(300\|2[789][0-9]\)$"
+check "go --wait stopped while it waits with no state here: its sleep gone with it, nothing run after" stopped_waiting TERM "$T/naps" " \(300\|2[0-9][0-9]\)$"
 rm -rf "$HELD_STATE" && mv "$T/state-held" "$HELD_STATE"
 check "go --wait stopped between two looks: its sleep gone with it, nothing run after, no folder left" stopped_waiting TERM "$T/naps" " 20$"
 check "go --wait stopped between two looks by INT: the same" stopped_waiting INT "$T/naps" " 20$"

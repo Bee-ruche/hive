@@ -821,7 +821,7 @@ Everything in this guide holds, with these changes and no others:
   allow, in place of five. With `--wait`, it runs `check`, then waits by itself, five minutes at most, until the hive has
   run (the project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your
   candidate, is not answered yet: runs that answer others do not end it. `LOCAL waited` says which. Each of its looks is
-  `refresh` and `next` alone once `go` has run `hive setup` to its end in this clone, with no `NOTE`, and `go` whole before that.
+  `refresh` and `next` alone while the last `go` here ran `hive setup` to its end, with no `NOTE`, in the last twelve hours; else `go` whole.
 - **`do`: one command, always the same.** `bash ~/.hive/protocol/tools/hive/local.sh do` runs the command line that
   `hive-do.txt`, a file of the session's folder, holds: one line, the launcher's words after `local.sh` (letters,
   digits, spaces and `. _ / : = -`, no quote). Every step can then be the same command, character for character,

@@ -8,8 +8,9 @@
 # clone, then here with git. The hive cannot tell the commits apart from pushed ones.
 #
 #   local.sh go      --project <owner/name> [--login <login>] [--fork <name>] [--tier <1-3>] [--wait]   (check, clone if none, refresh,
-#                                                                  setup, next, which alone takes the tier; --wait: once the hive has
-#                                                                  answered, or after five minutes)
+#                                                                  setup, next, which alone takes the tier; --wait: check, the wait
+#                                                                  until the hive has answered, five minutes at most, then refresh
+#                                                                  and next, or go whole where go's setup has not ended well)
 #   local.sh do      (the words of one of these commands, after local.sh, read from hive-do.txt in the session's folder)
 #   local.sh check   --project <owner/name> [--login <login>] [--fork <name>]
 #   local.sh clone   --project <owner/name> [--login <login>] [--fork <name>]
@@ -3967,6 +3968,7 @@ case "$COMMAND" in
     # folder (CLONER, CLONING). A finished clone holds its index (git writes it last). A half-made folder found, at the
     # clone's place or beside it (a launcher killed with no trap run, or an older launcher's clone stopped), is the
     # user's to remove: one line says so.
+    rm -f "$GO_SET_UP"  # (what go's setup said of the clone before is no word on this one: go_ready)
     [ ! -L "$CLONE" ] || die "the clone's place ($CLONE) is a link: the clone is put in a folder of its own there. Remove that link yourself, then paste the line again"
     if [ -e "$CLONE" ] && [ -n "$(ls -A "$CLONE" 2>/dev/null)" ]; then
       [ -f "$CLONE/.git/index" ] \
@@ -4068,6 +4070,7 @@ case "$COMMAND" in
     ;;
   hive)
     [ -d "$CLONE/.git" ] || die "there is no clone at $CLONE: make it with local.sh clone"
+    [ "$SUB" != setup ] || rm -f "$GO_SET_UP"  # (go writes it again once its own setup has ended well: go_ready)
     aside_off_recorded
     pending_aside
     READS_STATE=""
