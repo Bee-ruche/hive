@@ -40970,6 +40970,8 @@ sys.exit(done.returncode)
                 ("more checks than one reading gives", checks(completed=[green], total=101), (10, "PERSON", "state=checks-many")),
                 ("a status alone, green", checks(statuses=[{"state": "success", "created_at": "2026-11-12T11:55:00Z"}]), (10, "READY", "base=stable")),
                 ("unstable, all over a moment ago", {**self.open_pull(merge="unstable"), **checks(completed=[green])}, (11, "WAIT", "state=checks")),
+                ("unstable, the last one over a minute ago on an old head", {**self.open_pull(merge="unstable", created=hour, updated=hour), **checks(
+                    completed=[{**green, "completed_at": "2026-11-12T11:59:00Z"}])}, (11, "WAIT", "state=checks")),
                 ("unstable, one that never ended", {**self.open_pull(merge="unstable", created=hour, updated=hour), **checks(
                     completed=[green], going=[{**goes, "started_at": "2026-11-11T11:00:00Z"}])}, (10, "PERSON", "state=check-stuck")),
                 ("a rule holds it, ten minutes on", {**self.open_pull(merge="blocked", created=hour, updated=hour), **checks(completed=[green])}, (10, "PERSON", "state=blocked")),
@@ -42723,6 +42725,9 @@ if " doctor " in script:  # (--standing: the questions with no answer yet, all o
     given = json.load(open(os.path.join(fake, "given.json"))) if "--answers" in arguments else None
     asks = next((left for left in ([q for q in some if hashlib.sha256(q.encode()).hexdigest() not in given]
                                    for some in json.loads(os.environ["FAKE_QUESTIONS"])) if left), []) if given is not None else []
+    if os.environ.get("FAKE_CRASH"):
+        print("OK published: stable\nTraceback (most recent call last):\nKeyError: 'x'")
+        sys.exit(1)
     if not asks or "--asks-first" not in arguments:
         print("OK published: stable\ndoctor: the progress page is /tmp/page/index.html\ndoctor: to open it, give your browser the file /tmp/page/index.html")
         print("doctor: Step 3/5\nWRONG tasks: one")
@@ -42903,10 +42908,10 @@ print(json.dumps({"asked": path}))
         self.assertTrue(1 < max(together) <= 6, f"asked side by side, six at a time at most: {together}")
         # (the doctor names its questions, twice, then is run whole once)
         self.assertEqual((self.tmp / "rounds").read_text().count("round"), 3)
-        self.assertEqual(self.standing_file(), "== doctor\nOK published: stable\ndoctor: Step 3/5\nWRONG tasks: one\n== exit 1\n"
+        self.assertEqual(self.standing_file(), f"== the hive at {self.taken}\n== doctor\nOK published: stable\ndoctor: Step 3/5\nWRONG tasks: one\n== exit 1\n"
                                                "== page\n<!doctype html>\n<p>the page</p>\n== page end\n== tally\n{}\n== exit 0\n")
         self.assertEqual((self.home / ".hive/progress/Bee-ruche__toy/index.html").read_text(), "<!doctype html>\n<p>the page</p>\n")
-        self.assertIn("(the doctor ended with 1)", out)
+        self.assertIn("the doctor ended with 1)", out)
         run = next(line for line in log.splitlines() if line.startswith("run "))
         self.assertIn(f"-e HIVE_COMMIT={self.taken} ", run, "the hive as this clone holds it, not the advised commit")
         self.assertIn("-e PAGE_LANG=fr ", run)
@@ -42917,8 +42922,15 @@ print(json.dumps({"asked": path}))
         self.assertEqual(sh("git", "rev-parse", "HEAD", cwd=self.hive).stdout.strip(), self.taken, "the clone moved nowhere")
         for command in ("hive tally ", "hive cut ", "hive notes ", "log --first-parent", "generated_at", "tip.json"):
             self.assertIn(command, (self.tmp / "rest.sh").read_text())
-        # (the routine's own notes are never touched: a tick may go beside it)
+        # (the routine's own notes are never touched: a tick may go beside it; and who may push is kept nowhere)
         self.assertEqual((self.notes("args"), self.notes("out")), (None, None))
+        self.assertFalse((self.home / ".hive/due/Bee-ruche__toy.standing.answers").exists())
+        # (behind main: read as this clone holds it, and said)
+        TestTheTick.pins(self, json.dumps({"advised": self.advised, "holes": [], "note": "newer"}))
+        code, out, err, log = self.tick("Bee-ruche/toy", "--standing", "--gh", code=0, more={"FAKE_QUESTIONS": json.dumps(self.STANDING)})
+        self.assertEqual(code, 0, (out, err))
+        self.assertTrue(self.standing_file().startswith(f"== the hive at {self.taken}, 1 commit(s) behind its main: take it afresh"), self.standing_file()[:200])
+        self.assertIn("1 commit(s) behind its main", out)
 
     def test_where_a_project_stands_without_gh_or_without_a_page(self):
         page = self.home / ".hive/progress/Bee-ruche__toy/index.html"
@@ -42941,9 +42953,13 @@ print(json.dumps({"asked": path}))
         self.assertNotIn("ASK ", self.standing_file())
 
     def test_where_a_project_stands_stops_with_why_and_writes_nothing(self):
-        for argv, more, expected, words in ((("--lang", "de"), {}, 2, "--lang: en or fr"), ((), {"FAKE_CLONE": "13"}, 3, "a clone failed"),
-                                            ((), {"FAKE_CODE": "2"}, 2, "could not be read"), (("--timeout", "3"), {"FAKE_SLEEP": "30"}, 4, "ran out of its 3 seconds")):
+        before = self.home / ".hive/architect-status-Bee-ruche__toy.txt"
+        code, out, err, log = self.standing("--lang", "de")
+        self.assertEqual((code, self.standing_file(), "--lang: en or fr" in err), (2, None, True), (out, err))
+        for argv, more, expected, words in (((), {"FAKE_CLONE": "13"}, 3, "a clone failed"), ((), {"FAKE_CODE": "2"}, 2, "could not be read"),
+                                            ((), {"FAKE_CRASH": "1"}, 2, "could not be read"), (("--timeout", "3"), {"FAKE_SLEEP": "30"}, 4, "ran out of its 3 seconds")):
             with self.subTest(argv=argv, more=more):
+                before.write_text("an earlier run's")  # (never taken for this one's)
                 code, out, err, log = self.standing(*argv, more=more)
                 self.assertEqual((code, self.standing_file()), (expected, None), (out, err))
                 self.assertIn(words, out + err)
@@ -42968,6 +42984,7 @@ print(json.dumps({"asked": path}))
         bad = ["user", "user/", "user/1/repos", "user/x", "users/bee", "repos/Bee-ruche/toyxjs", f"repos/{P}x", f"repos/{P}/", f"repos/{P}/pulls/12", f"repos/{P}/rulesets",
                f"repos/{P}/rulesets/x", f"repos/{P}/rulesets/1/history", f"repos/{P}/rulesets?per_page=1000", f"repos/{P}/rules/branches/a b?per_page=100",
                f"repos/{P}/rules/branches/{{branch}}?per_page=100", f"repos/{P}/rules/branches/:branch?per_page=100", f"repos/{P}/rules/branches/:repo/x?per_page=100",
+               f"repos/{P}/rules/branches/../../../x?per_page=100", f"repos/{P}/rules/branches/a..b?per_page=100",
                f"repos/{P}/rules/branches/st$x?per_page=100", f"repos/{P}/collaborators", f"repos/{P}/actions/permissions/access", f"repos/{P}/actions/secrets",
                f"repos/{P}/actions/workflows/hive.yml", f"repos/{P}\n", f"repos/{P} --method DELETE", f" repos/{P}", "user/1\n", "user/" + "1" * 21,
                f"repos/{P}/rules/branches/{'b' * 2000}?per_page=100", ""]

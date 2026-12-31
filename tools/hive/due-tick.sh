@@ -135,7 +135,7 @@ askable_doctor() {  # askable_doctor PROJECT PATH: status 0 when PATH is a quest
   # letters, or of an account by its number (hive.py doctor_askable: the same pattern)
   local value='[A-Za-z0-9._/%-]+' rest_
   [ "${#2}" -le 2000 ] || return 1
-  [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) ]] || return 1
+  [[ ! "$2" =~ :(owner|repo|branch)($|[^A-Za-z0-9_]) && "$2" != *..* ]] || return 1  # (no branch's name holds « .. »)
   [[ ! "$2" =~ ^user/[0-9]{1,20}$ ]] || return 0
   rest_="repos/$1"
   [ "$(printf '%s' "${2:0:${#rest_}}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$rest_" | tr '[:upper:]' '[:lower:]')" ] || return 1
@@ -190,6 +190,15 @@ exec_bounded() {  # exec_bounded DEADLINE NAME OUT ERR IN ARG…: docker exec, k
   wait "$pid"; code=$?
 }
 
+asks_done() {  # asks_done (tick_with_answers' variables): the asks in flight waited for; sets code (4 past the deadline, 2 for an answer not written)
+  local q_
+  for q_ in $asks_; do
+    wait "$q_"
+    case $? in 0) ;; 4) code=4 ;; *) [ "$code" = 4 ] || code=2; echo "an answer of gh's could not be written" >> "$notes.err" ;; esac
+  done
+  asks_="" going=0
+}
+
 standing_written() {  # standing_written (tick_with_answers' variables): --standing's last step, once the doctor said its lines: the rest read
   # in the same container, then the one file the person's AI reads and the page; 0 once both are written; sets code on a failure
   local file_="$HOME/.hive/architect-status-${project/\//__}.txt" page_="$HOME/.hive/progress/${project/\//__}" text_
@@ -208,10 +217,10 @@ echo "== tip.json (its first 20000 bytes)"; if [ -f /tmp/state/tip.json ]; then 
 EOF
   exec_bounded "$deadline" "$name" "$notes.rest" "$notes.err" "$notes.rest.sh" "$name" sh -s
   [ "$code" = 0 ] || return 1
-  { echo "== doctor"
+  { echo "== $behind_"; echo "== doctor"
     grep -a -v -E '^(ASK |doctor: (the progress page is|to open it|or paste)[ ,:])' "$notes.out"  # (what the host was to ask, and where the page is in the container)
     echo "== exit $code_due"; cat "$notes.rest"; } > "$file_.new" && mv "$file_.new" "$file_" || { echo "$file_ could not be written: stop" >&2; code=2; return 1; }
-  echo "written: $file_ (the doctor ended with $code_due)"
+  echo "written: $file_ ($behind_; the doctor ended with $code_due)"
   text_="$(sed -n '/^== page$/,/^== page end$/p' "$notes.rest" | sed '1d;$d')"
   if [ -n "$text_" ] && mkdir -p "$page_" && printf '%s\n' "$text_" > "$page_/index.html"; then echo "the progress page: $page_/index.html (open it in your browser)"
   else echo "no progress page this time: $page_ is left as it was"; fi
@@ -243,7 +252,7 @@ esac'
   answers="$notes.answers"
   rm -rf "$answers" && mkdir "$answers" || { echo "$answers could not be made: stop" >&2; return 2; }
   deadline=$(( $(date +%s) + seconds ))
-  trap 'docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
+  trap '[ -z "$asks_" ] || kill $asks_ 2>/dev/null; docker kill '"$name"' > /dev/null 2>&1; docker rm -f '"$name"' > /dev/null 2>&1; exit 4' TERM INT
   MSYS_NO_PATHCONV=1 docker run --pull=never --rm -d --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g --pids-limit 4096 \
     --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
     -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$hive_repository" -e HIVE_COMMIT="$commit" -e LIMIT="$seconds" -e PAGE_LANG="$page_lang" -w /tmp "$image" sleep "$seconds" \
@@ -265,7 +274,10 @@ mkdir /tmp/answers'"$state_"
     first_=""; [ "$standing:$with" != 1:1 ] || [ "$round" -ge "$ASK_ROUNDS" ] || first_=" --asks-first"
     exec_bounded "$deadline" "$name" "$notes.out" "$notes.err" /dev/null -e ARGS="$args$first_" "$name" sh -c "$call_"
     code_due="$code"
-    case "$standing:$code_due" in 0:0|0:2|0:10|0:11|1:0|1:1) code=0 ;; *) break ;; esac  # (the doctor's 1: a line MISSING or WRONG)
+    case "$standing:$code_due" in 0:0|0:2|0:10|0:11|1:0) code=0 ;;
+      1:1) grep -a -q -E '^doctor: ' "$notes.out" || break; code=0 ;;  # (a line MISSING or WRONG, its page written; a crash ends with 1 too)
+      *) break ;;
+    esac
     [ "$round" -lt "$ASK_ROUNDS" ] || break
     grep -a -q '^ASK ' "$notes.out" || break
     while read -r _ path; do
@@ -278,15 +290,16 @@ mkdir /tmp/answers'"$state_"
       # (side by side, ASK_TOGETHER at a time: each waits on GitHub, and a program started on Windows takes a while of its own)
       ask_github "$gh" "$path" "$file" "$deadline" & asks_="$asks_ $!"
       asked=$((asked + 1)) going=$((going + 1))
-      if [ "$going" -ge "$ASK_TOGETHER" ]; then for q_ in $asks_; do wait "$q_" || code=4; done; asks_="" going=0; [ "$code" = 0 ] || break; fi
+      if [ "$going" -ge "$ASK_TOGETHER" ]; then asks_done; [ "$code" = 0 ] || break; fi
     done <<EOF
 $(grep -a '^ASK ' "$notes.out" | head -n 40)
 EOF
-    for q_ in $asks_; do wait "$q_" || code=4; done; asks_="" going=0
+    asks_done
   done
   [ "$standing" != 1 ] || [ "$code" != 0 ] || ! standing_written || code_due=0  # (written: 0, whatever the doctor's own code)
   docker rm -f "$name" > /dev/null 2>&1
   rm -f "$answers.tar"
+  [ "$standing" != 1 ] || rm -rf "$answers"  # (who may push, who may pass the rules: read, and kept nowhere)
   trap - TERM INT
   case "$code" in
     0) code="$code_due" ;;
@@ -359,7 +372,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
-  local megabytes notes args code next hive main_tip advised kept made=0 commit image lock token name pid elapsed gh=0 q_ hive_repository standing=0 page_lang=en
+  local megabytes notes args code next hive main_tip advised kept made=0 commit image lock token name pid elapsed gh=0 q_ hive_repository standing=0 page_lang=en behind_=""
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
@@ -417,6 +430,10 @@ main() {
   if [ "$standing" = 1 ]; then  # (the hive as this clone holds it, which the container takes from GitHub by its commit)
     advised="$(git -C "$hive" rev-parse --verify --quiet 'HEAD^{commit}')" && git -C "$hive" merge-base --is-ancestor "$advised" "$main_tip" 2>/dev/null \
       || { echo "$hive is not at a commit of the hive's main: take it afresh (the guide, section 1): stop" >&2; return 2; }
+    behind_="$(git -C "$hive" rev-list --count "$advised..$main_tip" 2>/dev/null)"
+    behind_="the hive at $advised$([ "${behind_:-0}" = 0 ] || printf '%s' ", ${behind_} commit(s) behind its main: take it afresh for the newest reading")"
+    # (what an earlier run wrote is never taken for this one's)
+    rm -f "$HOME/.hive/architect-status-${project/\//__}.txt"
   else
     advised="$(git -C "$hive" show "$main_tip:hive/pins.json" 2>/dev/null | head -c 65536 | pins_advised)"
   fi
@@ -512,7 +529,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 }
 # END address
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable askable_doctor sha256_of ask_github exec_bounded standing_written tick_with_answers bounded busy_gone take_busy let_go_busy pins_advised main hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable askable_doctor sha256_of ask_github exec_bounded asks_done standing_written tick_with_answers bounded busy_gone take_busy let_go_busy pins_advised main hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

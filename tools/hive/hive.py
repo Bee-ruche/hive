@@ -18857,7 +18857,7 @@ def doctor_askable(project):
     caller's host asks with its own gh (tools/hive/due-tick.sh --standing holds the same pattern, and the tests hold the two
     to each other). Each is a GET that changes nothing."""
     value = r"[A-Za-z0-9._/%-]+"
-    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))(?:user/[0-9]{{1,20}}|repos/(?i:{re.escape(project)})"
+    return re.compile(rf"(?=[\s\S]{{1,2000}}\Z)(?![\s\S]*:(?:owner|repo|branch)(?![A-Za-z0-9_]))(?![\s\S]*\.\.)(?:user/[0-9]{{1,20}}|repos/(?i:{re.escape(project)})"
                       rf"(?:/rulesets(?:\?per_page=100|\?targets=tag&per_page=100|/[0-9]{{1,20}})|/rules/branches/{value}\?per_page=100"
                       r"|/collaborators\?affiliation=all&per_page=100|/actions/permissions(?:/workflow|/fork-pr-contributor-approval)?"
                       r"|/actions/workflows/watchdog\.yml)?)\Z")

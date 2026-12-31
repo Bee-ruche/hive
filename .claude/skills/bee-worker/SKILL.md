@@ -405,7 +405,7 @@ task. Then **submit it even when your own check shows the goal is not reached**:
 correct candidate is the probe's answer, and it costs your account nothing. Never submit something your check shows
 wrong, and never something that does not try the thing asked: an empty try is a false answer. The commit's one line
 (`--message`) says what you changed, as for any task; give no account of what the try showed, there, in your final
-message or anywhere: the judge's figures are the answer. A task whose data holds no `kind` is a work task, whatever
+message or anywhere, but by the signal `outlook` (« Signals »): the judge's figures are the answer. A task whose data holds no `kind` is a work task, whatever
 its title says: `hive` shows `{"kind": "probe"}` only when the project's own run takes it for a probe.
 
 **Which judge judges you.** As a rule your candidate is judged by the judge your deal was dealt under, even if the

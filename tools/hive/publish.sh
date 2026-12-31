@@ -316,7 +316,7 @@ LIST
 look() {  # look PR HEAD: one line on a pull request the architect merges by a command of their own: whether now is the moment. It
   # reads alone. What the merge brings, and who may make it, is not read here: that is the guide's ("The person's merges")
   # (young: changed less than ten minutes ago, a push of its head included: its checks may not be on GitHub yet)
-  local pr="$1" head="$2" detail open merged_ draft mergeable merge at old base_ref count red going said dark pends
+  local pr="$1" head="$2" detail open merged_ draft mergeable merge at old base_ref count red going fresh said dark pends
   ask detail pull "repos/$project/pulls/$pr" \
     "[.state, (.merged | tostring), (.draft | tostring), (.mergeable | tostring), (.mergeable_state // \"unknown\"), .head.sha, (if (($now - (.updated_at | fromdateiso8601)) > 600) then \"old\" else \"young\" end), .base.ref] | @tsv"
   IFS=$'\t' read -r open merged_ draft mergeable merge at old base_ref <<EOF
@@ -338,8 +338,9 @@ EOF
   # (its checks and statuses, whatever GitHub's word: « clean » is said of a branch that requires none before the first of
   # them exists, 31 December 2026's reading. One that failed is said at once; one that runs is waited for six hours, a job's own bound)
   ask said checks "repos/$project/commits/$head/check-runs?per_page=100" \
-    "[.total_count, ([.check_runs[] | select(.status == \"completed\") | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.status != \"completed\") | select(.started_at == null or ($now - (.started_at | fromdateiso8601)) < 21600)] | length)] | map(tostring) | join(\" \")"
-  read -r count red going <<<"$said"
+    "[.total_count, ([.check_runs[] | select(.status == \"completed\") | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.status != \"completed\") | select(.started_at == null or ($now - (.started_at | fromdateiso8601)) < 21600)] | length), ([.check_runs[] | select(.completed_at != null and ($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+  read -r count red going fresh <<<"$said"
+  [ "${fresh:-0}" = 0 ] || old=young  # (one ended less than ten minutes ago: GitHub's word on the whole may be the one before)
   ask said checks "repos/$project/commits/$head/status?per_page=100" '.statuses | length | tostring'
   [[ "$count $said" =~ ^[0-9]{1,6}\ [0-9]{1,3}$ ]] && count=$((count + said)) || count=""  # (a check may be a commit's status alone)
   ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"

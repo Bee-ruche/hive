@@ -996,6 +996,7 @@ Bash with Docker Desktop, on 31 December 2026; not yet tried on macOS.
 
 ```bash
 [ -d ~/.hive/architect/.git ] || git clone https://github.com/Bee-ruche/hive ~/.hive/architect
+git -C ~/.hive/architect fetch --quiet origin main && git -C ~/.hive/architect reset --quiet --hard FETCH_HEAD
 bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> --standing --gh --lang en
 ```
 
@@ -1003,8 +1004,8 @@ bash ~/.hive/architect/tools/hive/due-tick.sh <owner/name> --standing --gh --lan
 their bypass lists, the Actions settings, the accounts the project lists), which GitHub shows an administrator alone, or
 counts at 60 questions an hour for an address with no account. This machine's gh asks them, a GET each, of a fixed list
 the script holds; the container gets the answers as files, and no token. Without `--gh` the doctor says CANNOT for what it
-could not see. The command runs the hive as `~/.hive/architect` holds it, and moves that clone nowhere: take the hive
-afresh first when your guide says so. Docker builds the image the first time (a few minutes). It writes
+could not see. The second line takes the hive afresh; the third runs it as `~/.hive/architect` holds it, moves that clone
+nowhere, and says when it is behind main. Docker builds the image the first time (a few minutes). It writes
 `~/.hive/architect-status-<owner>__<name>.txt` and the page `~/.hive/progress/<owner>__<name>/index.html` (one of each per
 project, as one machine may lead several), says where, and ends with 0 whatever the doctor says; 3 when a clone failed, 4 when
 it ran out of its time (900 seconds unless `--timeout` gives another), 2 when it stopped, with why, 11 while another one of the same project goes.
