@@ -1783,7 +1783,8 @@ The details of each way:
   Such a change (a script, a case, the plug-in, `judge.require`, the pin) lands whenever it is ready: each deal is
   judged by the judge version it was dealt under (its files, its settings, its pin's code), and new deals get the
   current one (`docs/common-judge.md`, "Changing the judge while deals run"). No pause, no disabled workflow, no empty
-  tally: merge the judge's files into `<branch>` first, then the settings on `<published>` that use them (for the
+  tally: merge the judge's files into `<branch>` first (a proof project's statements go the other way: "The next tasks,
+  before the backlog runs dry", below), then the settings on `<published>` that use them (for the
   person, one `merge.sh` line, their two numbers in that order: "The person's merges: `merge.sh`, one typed yes"), and run
   `hive doctor`. An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`); the
   tally (`judges.live`) and the doctor (`judges`) name the versions live. Each acceptance under an older version is
@@ -1821,13 +1822,15 @@ The details of each way:
   bash ~/.hive/architect/tools/hive/private-proofs.sh <CLONE> <published> <the accepted commit>
   ```
 
-  It gives each `Proofs/<statement>.lean` the commit brings to the hive's own proof check, in the judge's image at the
-  commit of the hive the project pins, each in a container with no network (three proofs in half a minute; the image is
-  built once per pin, about 5 GB and many minutes). Publish on `PASSED` (0) alone. `REFUSED` (1): publish nothing, and
-  tell the person, as the judge accepted that file. `CANNOT` (2): it says nothing of the work; mend what it names and run
-  it again. 3: the proofs it checked hold, and the commit brings something else, which it checked in nothing (an `OTHER`
-  line each, `bee/` first): read each before anything is published. That a statement says what its source says, no check
-  tells: it was read before it became a task (`docs/proof-judge.md`, section 6).
+  It merges the commit into `<published>` aside, and gives each `Proofs/<statement>.lean` that merge brings to the hive's
+  own proof check, in the judge's image at the commit of the hive the project pins, each in a container with no network
+  (three proofs in half a minute; the image is built once per pin, about 5 GB and many minutes). So statements that
+  landed on `<published>` since the acceptance stop nothing, and one mended there is what its proof is held to. Publish on
+  `PASSED` (0) alone. `REFUSED` (1): publish nothing, and tell the person: the judge accepted that file, or its statement
+  changed since. `CANNOT` (2): it says nothing of the work; mend what it names and run it again. 3: the proofs it checked
+  hold, and the merge brings something else, which it checked in nothing (an `OTHER` line each, `bee/` first): read each
+  before anything is published. That a statement says what its source says, no check tells: it was read before it became
+  a task (`docs/proof-judge.md`, section 6).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no

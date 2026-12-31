@@ -323,7 +323,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   WRONG for what lacks, with `tools/hive/settings.sh` as its fix ("The repository's settings", below; a project it set
   before it restricted more than the creation of tags runs it again); CANNOT for a ruleset it cannot read, and for more
   than 20 rulesets on tags. A NOTE where the published branch restricts updates (every merge then needs a bypass), and
-  where the owner's branches `hive-own/...` are restricted. With `--gh`, a NOTE for each ruleset's bypass list, which
+  where the owner's branches `hive-own/...` are restricted (a person's own repository: an organization's has no such
+  branches, and is told nothing of them). With `--gh`, a NOTE for each ruleset's bypass list, which
   GitHub shows an admin alone (CANNOT past 20 of them), and WRONG where a guard is held only by rulesets that someone
   else than the repository's admins (the role Repository admin, an organization's admins) may bypass, or anyone at all
   on the hive's branch and `hive-state`: a role Write, a team, an app (GitHub Actions' own among them) or a deploy key in

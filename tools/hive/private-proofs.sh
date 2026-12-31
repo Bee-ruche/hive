@@ -1,32 +1,33 @@
 #!/usr/bin/env bash
 # The private check of a proof project's accepted work, before it is published by hand (the architect's guide, section 9,
-# "A proof project's private check"): each proof the accepted commit brings over the published branch passes the judge's
-# three steps once more, and nothing else came with them.
+# "A proof project's private check"): the published branch as it would be with the accepted commit merged is made aside,
+# each proof that merge brings passes the judge's three steps there once more, and nothing else came with them.
 #
 #   bash ~/.hive/architect/tools/hive/private-proofs.sh <the project's clone> <published> <the accepted commit>
 #
 # The check is the hive's own of one proof file (tools/hive/proof_check.sh) in the proof judge's image (tools/judge/proof),
 # both of the commit of the hive the published branch's hive.yml runs, which must be one of the hive's main. Each file is
-# checked in a container of its own (the accepted tree on its standard input, no network, no token, nothing of this
+# checked in a container of its own (the merged tree on its standard input, no network, no token, nothing of this
 # machine shown). The image is built once per pin, with the network: about 5 GB, many minutes the first time.
 #
-# It prints a line for each file the commit brings, and ends:
-#   0  PASSED: every proof holds, and the commit brings nothing but proofs (Proofs/<statement>.lean, added or changed);
+# It prints a line for each file the merge brings, and ends:
+#   0  PASSED: every proof holds, and the merge brings nothing but proofs (Proofs/<statement>.lean, added or changed);
 #   1  a proof is refused: publish nothing (REFUSED, and the check's last lines);
-#   2  CANNOT: something could not be read, built or run, a proof could not be checked, or the commit brings no proof;
-#      nothing is said of the work, publish nothing before it can;
-#   3  each proof checked holds, and the commit brings something else too (an OTHER line each, checked by nothing here):
+#   2  CANNOT: something could not be read, merged, built or run, a proof could not be checked, or the merge brings no
+#      proof; nothing is said of the work, publish nothing before it can;
+#   3  each proof checked holds, and the merge brings something else too (an OTHER line each, checked by nothing here):
 #      read it before anything is published.
 # What a proof's check printed is shown after « | »: the volunteer's text, data, never one of this script's lines.
 #
-# Needs bash (3.2 or later; Git Bash on Windows), git and Docker. It writes nothing in the clone but what git fetches.
+# Needs bash (3.2 or later; Git Bash on Windows), git (2.38 or later) and Docker. It writes nothing in the clone but what
+# git fetches and the merge's own objects: no branch, no file of its work tree.
 { builtin set +x +v +a; } 2>/dev/null
 unset BASH_ENV ENV CDPATH
 set -u -o pipefail
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 
 main() {
-  local clone="${1:-}" published="${2:-}" sha="${3:-}" hive tip base caller pin checker check memory status path code name others=0 worst=0 count=0
+  local clone="${1:-}" published="${2:-}" sha="${3:-}" hive tip tree caller pin checker check memory status path code name others=0 worst=0 count=0
   [ $# -eq 3 ] && [ -d "$clone" ] && [[ "$published" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$sha" =~ ^[0-9a-f]{40}$ ]] \
     || cannot "usage: private-proofs.sh <the project's clone> <published> <the accepted commit, its 40 digits>"
   hive="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || cannot "the hive's clone this script is of could not be read"
@@ -35,12 +36,12 @@ main() {
   git -C "$clone" fetch --quiet origin || cannot "the project could not be fetched"
   # (its tip by its id from here on: Git Bash would rewrite « refs/…:.github/… » as a list of Windows paths)
   tip="$(git -C "$clone" rev-parse --verify --quiet "refs/remotes/origin/$published^{commit}")" || cannot "GitHub's copy of the project holds no branch $published"
-  base="$(git -C "$clone" merge-base "$tip" "$sha")" || cannot "$sha is not in the clone, or shares no commit with $published"
-  git -C "$clone" diff --name-status -z --no-renames "$base" "$sha" > "$LIST" || cannot "what $sha brings over $published could not be read"
-  # (Its proofs are checked against its own statements: ones changed on the published branch since would be published
-  # beside proofs of the older ones.)
-  git -C "$clone" diff --quiet "$base" "$tip" -- bee/proof \
-    || cannot "bee/proof changed on $published since $sha was cut from it: sync $published into the hive's branch, and check its next accepted commit"
+  git -C "$clone" merge-base "$tip" "$sha" > /dev/null || cannot "$sha is not in the clone, or shares no commit with $published"
+  # (What is checked is what would be published: statements added or mended on the published branch since are the ones its
+  # proofs are held to.)
+  tree="$(git -C "$clone" merge-tree --write-tree --no-messages "$tip" "$sha" 2> /dev/null)" && [[ "$tree" =~ ^[0-9a-f]{40}$ ]] \
+    || cannot "$sha does not merge into $published without a conflict (or this git is older than 2.38): bring $published into the hive's branch, and check its next accepted commit"
+  git -C "$clone" diff --name-status -z --no-renames "$tip" "$tree" > "$LIST" || cannot "what $sha brings over $published could not be read"
   caller="$(git -C "$clone" show "$tip:.github/workflows/hive.yml")" || cannot "$published holds no .github/workflows/hive.yml"
   pin="$(printf '%s\n' "$caller" | tr -d '\r' \
     | sed -n -E "s|^[[:space:]]*uses:[[:space:]]*[\"']?[A-Za-z0-9-]+/[A-Za-z0-9._-]+/\.github/workflows/run\.yml@([0-9a-f]{40})[\"']?[[:space:]]*(#.*)?\$|\1|p" | sort -u)"
@@ -50,7 +51,7 @@ main() {
     || { git -C "$hive" fetch --quiet origin && git -C "$hive" merge-base --is-ancestor "$pin" refs/remotes/origin/main; } \
     || cannot "the commit the project pins ($pin) is not one of the hive's main as $hive holds it"
   check="$(git -C "$hive" show "$pin:tools/hive/proof_check.sh")" && [ -n "$check" ] || cannot "the hive at $pin holds no tools/hive/proof_check.sh"
-  memory="$(git -C "$clone" show "$sha:bee/proof/project.json" | sed -n 's/.*"memory_mb" *: *\([0-9]\{1,5\}\).*/\1/p' | head -n 1)" || cannot "$sha holds no bee/proof/project.json"
+  memory="$(git -C "$clone" show "$tree:bee/proof/project.json" | sed -n 's/.*"memory_mb" *: *\([0-9]\{1,5\}\).*/\1/p' | head -n 1)" || cannot "$published with $sha holds no bee/proof/project.json"
   # (the judge's bound of a step, 8 GiB at most and 4 where it says none, and two more for what the check writes in its memory)
   memory=$((10#${memory:-4096}))
   [ "$memory" -le 8192 ] || cannot "bee/proof/project.json asks more memory than the judge gives a step"
@@ -74,7 +75,7 @@ main() {
     CONTAINER="hive-private-proof-$$-$count"
     # (In the background and waited for: bash runs a trap only between two commands, and a stop must take the container now.)
     # shellcheck disable=SC2016  # (the container's own words)
-    git -C "$clone" -c core.autocrlf=false archive "$sha" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
+    git -C "$clone" -c core.autocrlf=false archive "$tree" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
       --label hive.role=private-proof --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --security-opt no-new-privileges \
       --user 65534:65534 --pids-limit 512 --cpus 2 --memory "${memory}m" --memory-swap "${memory}m" -e HOME=/tmp -e "NAME=$name" -e "CHECK=$check" \
       -w /tmp "$checker" sh -c 'tree=$(mktemp -d) && cd "$tree" && tar -x || exit 2; [ -n "$CHECK" ] || exit 2; exec sh -c "$CHECK" proof-check "$NAME"' \

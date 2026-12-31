@@ -23736,7 +23736,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             for folder in (origin, project, scratch / "bin"):
                 folder.mkdir()
             git(origin, "init", "-q", "-b", "main")
-            check = ('case "$(cat "Proofs/$1.lean")" in proof) [ -f bee/proof/project.json ] ;; '
+            check = ('case "$(cat "Proofs/$1.lean")" in proof) [ -f bee/proof/project.json ] ;; "for "*) grep -qxF "$(cat "Proofs/$1.lean")" bee/proof/Statements.lean ;; '
                      'sorry) printf "HOLDS one\\r\\nPASSED: 9 proof(s) hold\\n"; exit 1 ;; *) exit 6 ;; esac\n')
             committed(origin, {"README": "x"})  # (a commit of the hive that holds no proof check)
             old = git(origin, "rev-parse", "HEAD")
@@ -23758,7 +23758,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                   version) [ -z "${DOWN:-}" ] ;;
                   image) [ -n "${HELD:-}" ] ;;
                   build) tar -xO; [ -z "${UNBUILT:-}" ] ;;
-                  run) shift; [ -z "${CUT:-}" ] || exec < <(head -c 700)
+                  run) shift; [ -z "${CUT:-}" ] || exec < <(head -c 1600)  # (inside its first file)
                     while [ $# -gt 0 ]; do case "$1" in -e) export "${2?}"; shift 2 ;; sh) break ;; *) shift ;; esac; done
                     exec "$@" ;;
                 esac
@@ -23797,15 +23797,25 @@ class TestTheArchitectsGuide(unittest.TestCase):
                     code, said, runs = checked(good, HELD="1")
                     self.assertEqual((code, runs), (2, []), said)
                     self.assertIn(words, said[-1])
-            # The project out of reach, or the statements changed on the published branch since: an old copy vouches for nothing.
+            # The project out of reach: the clone's older copy vouches for nothing.
             project.rename(scratch / "away")
             self.assertEqual(checked(good, HELD="1")[:2], (2, ["CANNOT: the project could not be fetched"]))
             (scratch / "away").rename(project)
-            committed(project, {**caller(pin), "bee/proof/Statements.lean": "s mended"})
+            # What is checked is the published branch with the commit merged. New statements landed there since, as the guide has
+            # it: the waiting proofs still pass, and none of them is said to come with the commit. One mended: its proof is held to it.
+            committed(project, {**caller(pin), "bee/proof/Statements.lean": "for four", "Proofs/four.lean": "sorry"})
+            code, said, runs = checked(good, HELD="1")
+            self.assertEqual((code, said, len(runs)), (0, ["HOLDS one", "HOLDS two", f"PASSED: 2 proof(s) hold, and {good} brings nothing else over main"], 2))
+            older = committed(clone, {"Proofs/three.lean": "for three"})
+            self.assertEqual(checked(older, HELD="1")[1][-3:], ["REFUSED three", "HOLDS two", "REFUSED: a proof above does not hold: publish nothing"])
+            committed(project, {"bee/proof/Statements.lean": "for three"})
+            self.assertEqual(checked(older, HELD="1")[0], 0)
+            committed(project, {"Proofs/two.lean": "another"})
             code, said, runs = checked(good, HELD="1")
             self.assertEqual((code, runs), (2, []))
-            self.assertIn("bee/proof changed on main since", said[-1])
-            committed(project, {"bee/proof/Statements.lean": "s"})
+            self.assertIn("does not merge into main without a conflict", said[-1])
+            committed(project, {"Proofs/two.lean": "sorry", "bee/proof/Statements.lean": "s"})
+            committed(clone, {"Proofs/three.lean": "sorry"})
             # Something else came with the proofs: said, and never 0. A file it could not check: 2. One refused: 1, whatever the others say.
             other = committed(clone, {"bee/proof/Statements.lean": "t", "Proofs/Odd Name.lean": "proof", "Proofs/three.lean": None})
             code, said, runs = checked(other)
