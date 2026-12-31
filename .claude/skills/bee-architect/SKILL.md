@@ -342,7 +342,7 @@ demandent rien »):
   changes nothing): when it last ticked and its pace, what that tick did (« That tick only WAITED », with its `WAIT`
   line), its last ticks, and what waits for the person rather than for it (« Waiting for you: … already told to
   you »); count from its last tick, and say that one tick more is possible.
-- **The opening**: its merge counts from the next run, about `next_minutes` later.
+- **The opening**: its merge counts from the next run, a few minutes later (`next_minutes` at most).
 
 **Announced at step 1: the bee's session.** Step 3 ends with the architect's own work accepted by the judge, made by
 their own bee, which is a separate session of their assistant, opened by them in an empty folder such as

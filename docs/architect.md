@@ -230,7 +230,7 @@ and tells you when to come back. You never have to tell it when to look: when yo
 - **the launch**: four waits of 30 minutes at most (the judge check, the pause's pull request, the check once it is
   merged, the first run): most often under an hour, two at worst;
 - **a run of your project**: one starts two or three minutes after a bee's push, once the run under way has ended, and
-  every 20 minutes while nobody pushes (`next_minutes` in your `hive.yml`), and a run judges each candidate within
+  every 20 minutes while nobody pushes or merges (`next_minutes` in your `hive.yml`), and a run judges each candidate within
   your judge's time;
 - **your first bee's task**: half an hour to an hour and a half, its session waiting up to 90 minutes each time and
   looking by itself each time the hive has run, at least every five minutes;

@@ -13018,9 +13018,15 @@ behind() {  # 0: a run of this workflow on this branch, asked for by hand since 
   [[ "$said" =~ ^[1-9][0-9]*$ ]]
 }
 if (( pause > 0 )); then
-  say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed or asked for a run after this one began (two minutes from now at the soonest)"
-  over=$(( $(date -u +%s) + pause )) looks=0 unread=0
-  [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]] || { sleep "$pause"; over=0; }  # nothing to compare a push with
+  say "this run began at ${started:-an unknown time}; waits ${pause}s, so that a run starts every $MINUTES minutes, or as soon as somebody pushed, merged or asked for a run after this one began (two minutes from now at the soonest)"
+  over=$(( $(date -u +%s) + pause )) looks=0 unread=0 settled=0
+  if [[ "$started" =~ ^$time$ && "$since" =~ ^[0-9]+$ ]]; then
+    pushed
+    (( $? != 3 )) || settled=1  # merged while the run worked: the next one begins as soon as it may
+  else  # nothing to compare a push with
+    sleep "$pause"
+    over=0
+  fi
   while now="$(date -u +%s)"; (( over > now )); do
     if (( now >= quiet )) && behind; then say "a run asked for by hand waits behind this one: it does not wait"; break; fi
     if (( looks >= 0 && now >= quiet )); then
@@ -13030,9 +13036,13 @@ if (( pause > 0 )); then
         0) if room; then say "somebody pushed after this run began: the next run does not wait"; break; fi
            say "somebody pushed after this run began, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
            looks=-1 ;;
-        3) if room; then say "$branch is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, and the next run does not wait"; break; fi
-           say "$branch is at another commit than this run's, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
-           looks=-1 ;;
+        3) (( settled > 0 )) || settled=$(( now + 300 ))  # merged since: five minutes for what is merged behind it (a publication, then the published branch into the hive's)
+           if (( settled > now )); then :
+           elif room; then say "$branch is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, and the next run does not wait"; break
+           else
+             say "$branch is at another commit than this run's, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
+             looks=-1
+           fi ;;
         2) unread=$(( unread + 1 )) ;;
       esac
     fi
@@ -13352,7 +13362,10 @@ if n <= int(os.environ.get("FAIL_" + kind, "0")):
     sys.exit("HTTP 502: Bad Gateway")
 if kind == "dispatch":
     sys.exit(0)
-if kind in ("look", "own", "room"):  # the n-th answer PUSHES gives to a look (its last one again after it), ROOM's to the free question
+if kind == "look" and not os.path.exists(os.path.join(fake, "clock")):  # the one made as the job starts, before any wait: EARLY's answer, not counted
+    os.remove(count)
+    answer = os.environ["EARLY"]
+elif kind in ("look", "own", "room"):  # the n-th answer PUSHES gives to a look (its last one again after it), ROOM's to the free question
     given = json.loads(os.environ["ROOM" if kind == "room" else "PUSHES" if kind == "look" else "OWN_PUSHES"])
     answer = given if kind == "room" else given[min(n, len(given)) - 1]
     if answer == "refused":
@@ -13451,7 +13464,7 @@ else:
     OWN = [(123, "in_progress", "master", 300), (99, "completed", "master", 1500)]
 
     def step(self, minutes="20", started_ago=300, runs=None, fails=None, ref=None, run_id=None, jq=False, hours_ago=True, language="C.UTF-8",
-             jobless=(), minutes_ago=True, jobs=None, others=None, pushes=None, own_pushes=None, room=(1000, 1000), sha=SHA):
+             jobless=(), minutes_ago=True, jobs=None, others=None, pushes=None, own_pushes=None, room=(1000, 1000), sha=SHA, early=None):
         """The step, run with bash -e as the runner runs it, gh and sleep replaced by stand-ins: gh answers this run's
         jobs (the first began `started_ago` seconds ago), the workflow's runs (`runs`: by default this one, in
         progress, and an older one, over) and another run's jobs (none for a run in `jobless`, jobs[run] for a run in
@@ -13460,10 +13473,10 @@ else:
         run's jobs, dispatch); date cannot tell the time six hours ago unless hours_ago, nor 30 minutes ago unless
         minutes_ago; the step's language is `language` (LANG and LC_ALL). While it waits it looks for a push: `pushes` are
         GitHub's answers, one a look (look; "refused": none), `own_pushes` those about the pushes to the project's own
-        repository, `room` how many of an hour's questions are left, of how many; `sha` is the commit this run ran at. The clock goes on by what sleep is
+        repository, `room` how many of an hour's questions are left, of how many; `sha` is the commit this run ran at, `early` GitHub's answer to the look made as the job starts (by default: no push, the branch at that commit). The clock goes on by what sleep is
         asked for. (exit code, what it printed, the questions gh
         was asked but for the looks', the seconds slept, those of one wait together); the looks' questions about pushes are left in
-        self.looked, how many asked whether a run waits behind this one in self.behind, and what it wrote in the job's summary in self.summary."""
+        self.looked, how many asked whether a run waits behind this one in self.behind, those made as the job starts in self.early, and what it wrote in the job's summary in self.summary."""
         folder = Path(tempfile.mkdtemp(prefix="next-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / "bin").mkdir()
@@ -13488,19 +13501,22 @@ else:
                        "RUN_ID": self.RUN_ID if run_id is None else run_id, "SHA": sha, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
                        "JOBS_JSON": jobs_said, "RUNS_JSON": runs_said,
                        "OWN_JQ": self.OWN_JQ, "LOOK_JQ": self.LOOK_JQ, "PUSH_JQ": self.PUSH_JQ, "ROOM_JQ": self.ROOM_JQ, "BEHIND_JQ": self.BEHIND_JQ,
-                       "PUSHES": "" if pushes is None else json.dumps(pushes), "OWN_PUSHES": json.dumps(own_pushes or [[]]),
+                       "EARLY": json.dumps(early or self.look()), "PUSHES": "" if pushes is None and early is None else json.dumps(pushes or [self.look()]), "OWN_PUSHES": json.dumps(own_pushes or [[]]),
                        "ROOM": json.dumps(room if isinstance(room, str) else {"resources": {"core": {"remaining": room[0], "limit": room[1]}}}),
                        "USE_JQ": "1" if jq else "0", "LANG": language, "LC_ALL": language, "GITHUB_STEP_SUMMARY": str(folder / "summary"),
                        "GITHUB_OUTPUT": str(folder / "output"),
                        "GHOST_JOBS": json.dumps({**{str(run): held for run, held in (jobs or {}).items()}, **{str(run): 0 for run in jobless}}),
                        **{f"FAIL_{kind}": str(count) for kind, count in (fails or {}).items()}}
         ran = subprocess.run(["bash", "-e", "-c", self.STEP], env=environment, capture_output=True, text=True, timeout=60)
-        asked, slept, self.looked, self.behind, waits = [], [], [], 0, False
+        asked, slept, self.looked, self.behind, waits, self.named, self.early = [], [], [], 0, False, set(), 0
         for line in (folder / "gh.log").read_text().splitlines() if (folder / "gh.log").exists() else []:
+            self.named |= set(re.findall(r" -f ref=(refs/heads/\S+) --jq ", line))
             line = line.replace(f" -f ref={environment['WORKFLOW_REF'].partition('@')[2]} --jq ", " -f ref=refs/heads/master --jq ")  # (a look names the run's own branch)
             if line.startswith("sleep "):
                 slept[len(slept) - waits:] = [(slept[-1] if waits else 0) + int(line.split()[1])]
                 waits = True
+            elif line == self.LOOK and not slept:
+                self.early += 1
             elif line in (self.LOOK, self.PUSHES_ASKED, self.ROOM_ASKED):
                 self.looked.append(line)
             elif "&per_page=20 --jq " in line:
@@ -13523,8 +13539,8 @@ else:
         self.assertEqual((code, asked), (0, [self.JOBS, *self.RUNS, self.DISPATCH]), said)
         (pause,) = slept
         self.assertTrue(890 <= pause <= 900, pause)
-        self.assertIn(f"waits {pause}s, so that a run starts every 20 minutes, or as soon as somebody pushed or asked for a run after this one began (two minutes from now at the soonest)", said)
-        self.assertEqual(self.looked, [self.LOOK] * 26, "a look at each half minute of the wait, but for its first two minutes")
+        self.assertIn(f"waits {pause}s, so that a run starts every 20 minutes, or as soon as somebody pushed, merged or asked for a run after this one began (two minutes from now at the soonest)", said)
+        self.assertEqual((self.early, self.looked), (1, [self.LOOK] * 26), "a look as it starts, then at each half minute of the wait, but for its first two minutes")
         self.assertIn("next run: asked for the next run of hive.yml on master", said)
         self.assertNotIn("::warning::", said)
         code, said, asked, slept = self.step(started_ago=3600)
@@ -13534,6 +13550,7 @@ else:
         self.assertEqual((code, asked[-1]), (0, "api --method POST repos/Bee-ruche/toyBee/actions/workflows/hive-run.yaml/dispatches -f ref=feature/x"),
                          said)
         self.assertTrue(10730 <= slept[0] <= 10740, slept)
+        self.assertEqual(self.named, {"refs/heads/feature/x"}, "a look asks where the run's own branch is")
 
     def test_a_push_after_the_run_began_starts_the_next_run_at_once(self):
         """A bee's ask or its candidate waits for no clock: while the job waits it looks each half minute at the fork
@@ -13573,17 +13590,29 @@ else:
     def test_a_merge_into_the_runs_branch_starts_the_next_run_too(self):
         """What is merged into the project's branch while its run works puts that run's answers off (Moved: nothing is
         written, and the next run plans again): on 31 December 2026 a candidate its judge had found correct waited
-        twenty minutes more for that. A look says the commit the branch is at: another one than this run's starts the
-        next run, two minutes after this one's work, with the same room kept; the next one runs at the new commit, so
-        that one merge starts one run. A branch GitHub does not name, or a run whose own commit is not said, starts none."""
+        sixteen minutes for that one. A look says the commit the branch is at: another one than this run's as the
+        job starts means it moved while the run worked, and the next run starts two minutes after this one's work, with
+        the same room kept. What is merged later, while the job waits (its first two minutes included), starts it five minutes after it was seen: a publication is followed by the published
+        branch's own merge into the hive's, which needs a moment without a run too. A branch GitHub does not
+        name, or a run whose own commit is not said, starts none."""
         other = "6" * 40
-        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)])
+        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)], early=self.look(400, at=other))
         self.assertEqual((code, asked, slept, self.looked), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [120], [self.LOOK, self.ROOM_ASKED]), said)
         self.assertIn("next run: master is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, "
                       "and the next run does not wait", said)
         self.assertNotIn("::warning::", said)
         code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None), self.look(None, own=1, at=other)], own_pushes=["refused"])
-        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [180], [self.LOOK] * 3 + [self.ROOM_ASKED]), said)
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [480], [self.LOOK] * 13 + [self.ROOM_ASKED]), said)
+        self.assertIn("and the next run does not wait", said)
+        code, said, asked, slept = self.step(pushes=[self.look(None, at=other)])  # (merged in the first two minutes: the window is just open)
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [420], [self.LOOK] * 11 + [self.ROOM_ASKED]), said)
+        # A push in those five minutes is taken at once; the run's own time, where it comes first, ends the wait as ever.
+        code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None, at=other), self.look(5, at=other)])
+        self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [180]), said)
+        self.assertIn("somebody pushed after this run began: the next run does not wait", said)
+        code, said, asked, slept = self.step(started_ago=900, pushes=[self.look(None), self.look(None, at=other)])
+        self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [300]), said)
+        self.assertNotIn("at another commit", said)
         code, said, asked, slept = self.step(pushes=[self.look(3, at=other)])
         self.assertIn("somebody pushed after this run began: the next run does not wait", said)
         for answer, sha in ((self.look(400, at=None), self.SHA), (self.look(400, at=other), ""), (self.look(400), self.SHA)):
@@ -13591,7 +13620,7 @@ else:
                 code, said, asked, slept = self.step(pushes=[answer], sha=sha)
                 self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [900], [self.LOOK] * 26), said)
                 self.assertNotIn("::warning::", said)
-        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)], room=(499, 1000))
+        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)], early=self.look(400, at=other), room=(499, 1000))
         self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [900], [self.LOOK, self.ROOM_ASKED]), said)
         self.assertIn("master is at another commit than this run's, and less than half of the questions", said)
 

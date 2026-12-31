@@ -1292,7 +1292,7 @@ Its parts:
 - `permissions: actions: write`, given to that job alone. The run's job keeps what it had (`contents: write`,
   `actions: read`): no job of the run gains anything.
 - `next_minutes`, a whole number from 10 to 180 (20 in the example): the minutes between the starts of two runs while
-  nobody pushes; a push starts the next one sooner (step 2, below). 0, the input's default, asks for nothing, and so
+  nobody pushes or merges; a push or a merge starts the next one sooner (step 2, below). 0, the input's default, asks for nothing, and so
   does a value outside those bounds (with a warning in the run's log).
 - **A project with no task left to do is put at rest: `next_minutes: 0`.** The job that waits holds one of the
   account's GitHub machines from one run to the next (20 at once on a free account, for all its repositories), so an
@@ -1364,9 +1364,11 @@ The third:
    - the same question says which commit the run's branch is at. **Another commit than this run's (`github.sha`) ends
      the wait too**: something was merged there meanwhile. A run whose branch moves before it writes keeps nothing of
      what it judged ("What a run reads, and when"), and the next one judges it again: that waited for `next_minutes`
-     before (on 31 December 2026 a candidate already found correct waited sixteen minutes for its next run). What is
-     merged while this job waits ends the wait as well, and new tasks are dealt the sooner. The run asked for is at the
-     branch's commit of that moment, so that one merge starts one run;
+     before (on 31 December 2026 a candidate already found correct waited sixteen minutes for its next run). The job
+     looks once as it starts: a branch that had moved by then, while the run worked, starts the next run as soon as two
+     minutes have passed. What is merged later, while the job waits, starts it five minutes after it was seen: a publication
+     is followed by the published branch's merge into the hive's (`publish.sh`), which needs a moment without a run
+     too. The run asked for is at the branch's commit of that moment, so that a merge starts one run (two at most, where a run already waited at the older commit);
    - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
      reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
      alone: the hive pushes to `hive-state` at every run, which is no news;
@@ -1384,8 +1386,8 @@ The third:
    - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
      answered about the pushes. A run whose start could not be read looks at nothing;
    - a job's token that holds `actions: write` alone may ask all these questions (the three about pushes tried in a job
-     of `Bee-ruche/hive` on 27 December 2026, of that repository and of another public one; the one about runs is of the
-     kind step 3 asks).
+     of `Bee-ruche/hive` on 27 December 2026, and the first with the branch's commit on 31 December, of that repository
+     and of other public ones; a branch that is not there is said as none; the one about runs is of the kind step 3 asks).
 3. It lists the latest runs of the caller's workflow that are the project's own (of its repository, started by the
    schedule, by hand or by a push; here as wherever the hive reads them, a pull request's run, a fork's above all,
    counts for nothing), and asks for nothing if a run other than its own, on the same
@@ -1439,7 +1441,7 @@ What it can and cannot do:
   next, and do no work.
 
 **Is the chain alive?** In the Actions tab, on the workflow's page ("Hive"), a run should start about every
-`next_minutes`, or sooner after a push (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
+`next_minutes`, or sooner after a push or a merge (`gh run list --workflow hive.yml --limit 10` says the same, with each run's event:
 `workflow_dispatch` for the chain's). When they stop coming:
 
 1. Open the latest run, its job `next / next` (or `next / again`, where it ran), and its step: its last line that
