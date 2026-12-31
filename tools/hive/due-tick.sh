@@ -529,7 +529,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 }
 # END address
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable askable_doctor sha256_of ask_github exec_bounded asks_done standing_written tick_with_answers bounded busy_gone take_busy let_go_busy pins_advised main hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable askable_doctor sha256_of ask_github exec_bounded asks_done standing_written tick_with_answers bounded busy_gone take_busy let_go_busy pins_advised main hive hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac
