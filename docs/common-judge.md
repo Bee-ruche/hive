@@ -732,7 +732,7 @@ judge's own check that takes its goal from the tasks, a workers' check that read
 runs each time, and so does the step that builds its image. A step the project added keeps running until the architect
 writes the condition on it. A project whose README or other document no judge reads names it: `--also README.md`, once
 for each file, never one of `bee/`, `.github/` or `hive/`. A project takes the step with a pin that knows the command
-(the doctor's NOTE says when its own is older), never before: the check of an older pin fails on it. The case met, on
+(the doctor says WRONG when its own is older), never before: the check of an older pin fails on it. The case met, on
 31 December 2026: on four projects each new task waited three to five minutes for the whole judge, and the bees with it.
 
 **A project that runs without a judge check, or with a copy older than the reference, adopts it.** The doctor's NOTE

@@ -11842,7 +11842,7 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, instant,
     """The planned tasks the judging job asks about in a run, at most TIP_ASKS: among planned_questions, those whose
     latest answer does not hold at the tip under this judge (proof_holds), or holds and was given longer ago than
     TIP_AGAIN_HOURS says for it; never one whose « failing » proves already, nor one whose file is a stub, which shows it
-    without asking (proof_stubs). The ones never asked first, then the one
+    without asking (proof_stubs), but where a « passing » that still holds says otherwise. The ones never asked first, then the one
     asked longest ago, in the backlog's order between equals. Beyond the bound, the rest wait for the next run. The
     judging job and the write job both work it out, from the same plan, ledger and state: the write job takes answers
     for these tasks alone (tip_answers_held)."""
@@ -11855,8 +11855,8 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, instant,
             continue  # proven: the cutter publishes it
         if holds and instant < parse_iso(entry["at"]) + dt.timedelta(hours=TIP_AGAIN_HOURS[entry["answer"]]):
             continue  # (an answer that still holds: asked again once its time has come)
-        if stub(task) and not holds:
-            continue  # (shown to fail already: the cutter reads it too, but not over an answer that still holds, asked again once its time has come)
+        if stub(task) and not (holds and entry["answer"] == "passing"):
+            continue  # (shown to fail already: the cutter reads it too, but not over a « passing » that still holds, asked again once its time has come)
         waiting.append((entry["at"] if entry else "", position, task))
     return [task for _, _, task in sorted(waiting, key=lambda item: item[:2])[:TIP_ASKS]]
 
@@ -15624,7 +15624,11 @@ def doctor_judge_check(out, seen):
         asks = any("hive.py judge-unread" in line for line in code)
         early = asks and bool(judge_check_rules(seen.registry, against, [("", "touched")])["newer"])
         whole = judged_whole(code) if asks and not early else None
-        if early:
+        if early and re.search(r"judge-unread\b[^|\n]*\|\|", one_command_a_line(code)):
+            out.say("NOTE", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
+                                           f"pins ({against}) does not have, and goes on without its answer: every pull request is judged whole "
+                                           "until the pin moves")
+        elif early:
             out.say("WRONG", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
                                             f"pins ({against}) does not have: that step fails, and the check with it, on every pull request. Take "
                                             "it with a newer pin")
@@ -15662,23 +15666,42 @@ JUDGE_RUN = re.compile(r"tools/judge/(?:judge|reference|tests/tests)\.py\b")  # 
 OWN_HEAD = re.compile(r"\bpull_request\.head\.|\bhead_ref\b|refs/pull/.*/head\b")  # a checkout's ref: the pull request's own head, not GitHub's merge
 
 
+def one_command_a_line(code):
+    """A workflow's lines as one text, a command that goes on after a « \\ » on one line of it."""
+    return re.sub(r"\\\n\s*", " ", "\n".join(code))
+
+
+# A checkout's own keys, on lines of their own or in one { … }: each with its value, an expression's spaces within it.
+CHECKOUT_KEYS = re.compile(r"(?:^|[{,\s])(path|ref|fetch-depth|repository): *((?:\$\{\{.*?\}\}|[^\s,}])+)", re.M)
+
+
 def judged_whole(code):
     """Why a judge check that asks whether a judge reads the change (hive.py judge-unread) judges every pull request all the
     same, or None: the checkout of the folder it gives to --repo takes the pull request's own head, or no parent to
-    compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out."""
-    asked = next((said.group(1) for said in (re.search(r"judge-unread\b.*?--repo[ =]([^\s\"']+)", line) for line in code) if said), ".")
+    compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out. Where no
+    checkout is of the folder it reads there (one a step enters, a name made by an expression), each of the project's
+    checkouts is looked at, so that a doubt is said rather than an OK; another repository's, named in plain letters, never is."""
+    asked = re.search(r"judge-unread\b.*?--repo[ =]+[\"']?(?:(?:\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\}|\$\{\{ *github\.workspace *\}\})/)?([\w./-]+)",
+                      one_command_a_line(code))
+    checkouts = []
     for index, line in enumerate(code):
         if not re.match(r"^\s*(?:- +)?uses: *[\"']?actions/checkout@", line):
             continue
-        keys, depth = {}, line.index("uses:")
-        for text in code[index + 1:]:
-            if text.strip() and len(text) - len(text.lstrip(" ")) < depth:
-                break
-            key, colon, rest = text.strip().partition(":")
-            if colon:
-                keys.setdefault(key.strip(), rest.strip().strip("\"'"))
-        if "repository" in keys or os.path.normpath(keys.get("path") or ".") != os.path.normpath(asked):
-            continue
+        # The step's own lines: from the one its « - » opens to the one before the next line set less far in than its keys.
+        depth = line.index("uses:")
+        inside = lambda text: not text.strip() or len(text) - len(text.lstrip(" ")) >= depth  # noqa: E731
+        first, last = index, index + 1
+        while first and not re.match(r"^\s*- ", code[first]) and (inside(code[first - 1]) or re.match(r"^\s*- ", code[first - 1])):
+            first -= 1
+        while last < len(code) and inside(code[last]):
+            last += 1
+        keys = {}
+        for key, value in CHECKOUT_KEYS.findall("\n".join(code[first:last])):
+            keys.setdefault(key, value.strip("\"'"))
+        if "repository" not in keys or "${{" in keys["repository"]:
+            checkouts.append(keys)
+    folder = os.path.normpath(asked.group(1)) if asked else None
+    for keys in [k for k in checkouts if os.path.normpath(k.get("path") or ".") == folder] or checkouts:
         if OWN_HEAD.search(keys.get("ref", "")):
             return ("checks out the pull request's own head, so every pull request is judged whole: hive.py judge-unread answers for "
                     "GitHub's merge alone, which a checkout with no ref takes")

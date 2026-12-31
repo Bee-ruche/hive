@@ -22910,6 +22910,9 @@ class TestTheTipAsACandidate(Base):
         held["leaf-0002"]["at"] = hive.iso(hive.parse_iso(NOW) - hive.dt.timedelta(hours=hive.TIP_AGAIN_HOURS["passing"] + 1))
         (self.v.state / hive.TIP_FILE).write_text(json.dumps(held))
         self.assertEqual((shown(), sorted(asked())), ("passing", ["leaf-0002", "leaf-0004"]), "a wrong one keeps the line back a day, stub or not")
+        held["leaf-0002"].update(answer="unknown", at=hive.iso(hive.parse_iso(NOW) - hive.dt.timedelta(days=30)))
+        (self.v.state / hive.TIP_FILE).write_text(json.dumps(held))
+        self.assertEqual((shown(), asked()), ("stub", ["leaf-0004"]), "any other answer leaves the stub to show it: nothing to ask again")
         # A statement the manifest lists and Statements.lean lacks, or holds as the start of another's name alone: no proof
         # of it could be accepted, and the judge says « unknown ». A manifest that does not read as the judge reads it shows nothing.
         (self.v.state / hive.TIP_FILE).unlink()
@@ -22928,6 +22931,8 @@ class TestTheTipAsACandidate(Base):
                 self.assertEqual(asked()[0], "leaf-0002")
         self.v.upstream_commit("bee/proof/Statements.lean", statements.replace("theorem add_comm ", "theorem add_comm.{u} "))
         self.assertEqual(shown(), "stub", "its universes named")
+        self.v.upstream_commit("bee/proof/Statements.lean", statements.replace("theorem add_comm ", "/-- Addition commutes: `a + b` is\n`b + a`. -/\ntheorem add_comm "))
+        self.assertEqual(shown(), "stub", "its own document, as most statements have")
         self.v.upstream_commit("bee/proof/Statements.lean", statements)
         self.assertEqual(shown(), "stub")
         for manifest in ("{", "[]", '{"statements": "add_comm"}', '{"statements": 3}', "\ufeff" + (toy / "bee/proof/project.json").read_text()):
@@ -28075,6 +28080,9 @@ class TestTheDoctor(Base):
                                  "failure, no judge for a change no judge reads")],
                          "no commit of the caller's to compare with: the caller's own line says so")
         self.published_file(self.CALLER, self.caller())
+        checkout = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          path: project\n(?:          [^\n]*\n)*", reference).group(0)
+        own_head = lambda asked: reference.replace("judge-unread --repo project", f"judge-unread {asked}").replace(  # noqa: E731
+            "          path: project\n", "          path: project\n          ref: ${{ github.event.pull_request.head.sha }}\n")
         step = lambda name: re.sub(r"      - name: " + re.escape(name) + r".*?(?=      - name: |\Z)", "", reference, flags=re.S)  # noqa: E731
         added = lambda text: reference + text  # noqa: E731
         loose = reference.replace("          set -euo pipefail\n          mkdir tip plain\n", "          mkdir tip plain\n")
@@ -28105,8 +28113,22 @@ class TestTheDoctor(Base):
                                 "checks out the pull request's own head, so every pull request is judged whole"),
                                (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.head_ref }}\n"),
                                 "checks out the pull request's own head, so every pull request is judged whole"),
-                               (reference.replace("          path: project\n", "          path: other\n          ref: ${{ github.head_ref }}\n      - uses: actions/checkout@"
-                                                  + "1" * 40 + "\n        with:\n          path: project\n"), None),
+                               (reference.replace("          path: project\n", "          path: other\n          ref: ${{ github.event.pull_request.head.sha }}\n"
+                                                  "      - uses: actions/checkout@" + "1" * 40 + "\n        with:\n          path: project\n"), None),
+                               # The same said in other words of the same workflow: read all the same.
+                               *((own_head(asked), "checks out the pull request's own head, so every pull request is judged whole") for asked in (
+                                   '--repo "project"', "--repo=project", '--repo "$GITHUB_WORKSPACE/project"', "--repo ${{ github.workspace }}/project",
+                                   "\\\n            --repo project", "--repo .", '--repo "$HERE"')),
+                               (reference.replace(checkout, "      - with:\n          path: project\n          fetch-depth: 0\n"
+                                                            "          ref: ${{ github.event.pull_request.head.sha }}\n        uses: actions/checkout@" + "1" * 40 + "\n"),
+                                "checks out the pull request's own head, so every pull request is judged whole"),
+                               (reference.replace(checkout, "      - uses: actions/checkout@" + "1" * 40 + "\n        with: {path: project, fetch-depth: 0, "
+                                                            "ref: '${{ github.event.pull_request.head.sha }}'}\n"),
+                                "checks out the pull request's own head, so every pull request is judged whole"),
+                               (reference.replace(checkout, "      - uses: actions/checkout@" + "1" * 40 + "\n        with: {path: project, fetch-depth: 0}\n"), None),
+                               (reference.replace("          path: project\n", "          path: project\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n"
+                                                  "          ref: ${{ github.event.pull_request.head.sha }}\n"),
+                                "checks out the pull request's own head, so every pull request is judged whole"),
                                (reference.replace("          fetch-depth: 0\n", ""), "with no parent to compare with (fetch-depth: 1, where nothing is said)"),
                                (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 1\n"), "with no parent to compare with"),
                                (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 2  # (the merge and its parents)\n"), None),
@@ -54980,6 +55002,9 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         sys.exit(5)
     path, jq = rest[0], rest[2]
     repo = "repos/" + state["repo"]
+    if path == "user" and state.get("refused_user"):
+        sys.stderr.write(state["refused_user"])
+        sys.exit(1)
     if path == "user":
         answer({"login": state["login"]}, jq)
     if path == repo:
@@ -55147,10 +55172,12 @@ sys.exit(4)
         for said_, code_, word in (("gh: Bad Gateway (HTTP 502)\n", 11, "WAIT backlog pr=8 asked=runs"), ("gh: Forbidden (HTTP 403)\n", 2, "CANNOT backlog pr=8 asked=runs"),
                                    ("gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", 11, "WAIT backlog pr=8 asked=runs"),
                                    ("gh: Too Many Requests (HTTP 429)\n", 11, "WAIT backlog pr=8 asked=runs")):
-            self.setUp()
-            self.github({**self.github(), "runs": said_})
-            code, said = self.run_it(self.P, "backlog", "8", self.B)
-            self.assertEqual((code, said.split(":")[0], self.merges()), (code_, word, []), said)
+            for asked in ("runs", "refused_user"):  # (the run's window, and any question of the first ones: asked())
+                with self.subTest(said=said_, asked=asked):
+                    self.setUp()
+                    self.github({**self.github(), asked: said_})
+                    code, said = self.run_it(self.P, "backlog", "8", self.B)
+                    self.assertEqual((code, said.split(":")[0], self.merges()), (code_, word.replace("runs", asked.split("_")[-1]), []), said)
 
     def test_every_kind_refuses_what_it_does_not_say(self):
         for case, number, kind, fields, why in (
