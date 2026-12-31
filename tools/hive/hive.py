@@ -13972,6 +13972,8 @@ PROGRESS_SAY = {
                   "acts. The steps: docs/architect.md, \"Your path, in five steps\".",
         "summary": "Step {step}/5, {title}: {pct} % of the way, each step a fifth ({done} of {total} points the doctor checks)",
         "summary_ready": "; {ready} more ready on your machine, not yet published",
+        "at_work": "The hive works on it already: accepted contributions so far, {accepted}. The percentage is the setting up alone.",
+        "summary_at_work": "; the hive works on it already, accepted contributions so far: {accepted} (the percentage is the setting up alone)",
     },
     "fr": {
         "kicker": "La Ruche · l'avancement de votre projet", "title": "{repository} dans la ruche", "title_none": "Votre projet dans la ruche",
@@ -14033,6 +14035,8 @@ PROGRESS_SAY = {
                   "cette page n'agit. Les étapes : docs/architect.md, « Your path, in five steps ».",
         "summary": "Étape {step}/5, {title} : {pct} % du chemin, chaque étape un cinquième ({done} sur {total} points vérifiés par le docteur)",
         "summary_ready": " ; {ready} de plus prêts sur votre machine, pas encore publiés",
+        "at_work": "La ruche y travaille déjà : contributions acceptées à ce jour, {accepted}. Le pourcentage ne dit que la mise en place.",
+        "summary_at_work": " ; la ruche y travaille déjà, contributions acceptées à ce jour : {accepted} (le pourcentage ne dit que la mise en place)",
     },
 }
 
@@ -14274,16 +14278,24 @@ def progress_way(steps, ready=None):
     return 100 * (at * len(marks[at]) + sum(marks[at])) // (len(marks) * len(marks[at]))
 
 
+def progress_accepted(seen):
+    """How many contributions the project's ledger says accepted: more than none, the hive works on the project already,
+    whatever step the doctor stops at (a check it cannot read stops it at the judge's step: two projects that had
+    published for weeks read « 33 % of the way », 31 December 2026)."""
+    return sum(event.get("type") == "verdict" and event.get("result") == "accepted" for event in (seen.ledger.events if seen.ledger is not None else ()))
+
+
 def progress_summary(out, seen, lang="en", found=None, local=None):
     """One line for the person's AI to repeat (doctor --page prints it): the step, its title and the percentage of the
-    way, from the same counts as the page (`found`: progress_steps' answer, read once for both), and what is ready on
-    the machine, not yet published (`local`: progress_local's)."""
+    way, from the same counts as the page (`found`: progress_steps' answer, read once for both), what is ready on
+    the machine, not yet published (`local`: progress_local's), and what the hive has accepted already."""
     steps, current, _ = found or progress_steps(out, seen)
     step, done, total = progress_where(steps, current)
-    ready = len(progress_ready(steps, local, progress_unpushed(out, seen)))
+    ready, accepted = len(progress_ready(steps, local, progress_unpushed(out, seen))), progress_accepted(seen)
     return (PROGRESS_SAY[lang]["summary"].format(step=step, title=PROGRESS_STEP_SAID[steps[current][0]][lang][0],
                                                  pct=progress_way(steps), done=done, total=total)
-            + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else ""))
+            + (PROGRESS_SAY[lang]["summary_ready"].format(ready=ready) if ready else "")
+            + (PROGRESS_SAY[lang]["summary_at_work"].format(accepted=accepted) if accepted else ""))
 
 
 PROGRESS_LOCAL_BRANCHES = 200  # (a clone of more branches than this is not read for what is ready: unknown)
@@ -14423,6 +14435,8 @@ def progress_page(out, seen, instant=None, lang="en", found=None, local=None):
              f"<p>{e(say['counted'].format(done=done, total=total))}</p>"]
     if ready:
         parts.append(f'<p class="soft"><span class="key"></span>{e(say["ready"].format(ready=len(ready)))}</p>')
+    if progress_accepted(seen):
+        parts.append(f'<p class="soft">{e(say["at_work"].format(accepted=progress_accepted(seen)))}</p>')
     parts += ["</section>", f'<section class="now"><h2>{e(say["now"])}</h2>']
     if nxt is None:
         parts.append(f"<p>{e(say['all_done'])}</p>")
@@ -16093,7 +16107,8 @@ def doctor_repository(out, seen):
       creation, update and deletion restricted, by a ruleset that takes every branch and leaves out the hive's own alone;
       on the hive's branch and hive-state, no force-push and no deletion, and nothing that refuses the run's pushes; on
       the published branch, WRONG where neither a pull request is asked nor updates restricted, a NOTE where a rule asks
-      a bypass of every merge; on the owner's own branches (hive-own/...), a NOTE where they are restricted; on every
+      a bypass of every merge; on the owner's own branches (hive-own/...), a NOTE where they are restricted (a person's
+      repository alone); on every
       tag, their creation, update and deletion restricted (its rulesets on tags). With --gh, the bypass lists
       (WRONG where a guard is held only by rulesets that someone else than the repository's admins may bypass, or anyone
       on the hive's branch and hive-state; each list a NOTE, as GitHub shows it an admin alone) and the accounts that may
@@ -16286,7 +16301,8 @@ def doctor_branch_rules(out, seen, repository, published, fix, default=None):
                                                                " (no check required yet: settings.sh adds the judge check once it has run)"))
     if "update" in on_published or "pull_request" in on_published:
         guards.append((f"the pull request or the restricted updates of {published}", holders("published", "pull_request", "update"), True))
-    if set(applied["own"]) & set(OTHER_BRANCH_RULES):
+    # (An organization's repository: no account is its owner, and its bees fork it like anyone; nothing is pushed there.)
+    if set(applied["own"]) & set(OTHER_BRANCH_RULES) and not members_reach(seen)["organization"]:
         notes.append(f"the owner's own branches ({OWN_PREFIX}...) are restricted: the owner's own bee pushes there; leave refs/heads/{OWN_PREFIX}**/* out "
                      "of that ruleset, as settings.sh does (refs/heads/" + OWN_PREFIX + "** takes one level alone) (a push that passes only by a bypass list is one the architect's guide stops at)")
     if set(applied["revert"]) & {"creation", "deletion"}:

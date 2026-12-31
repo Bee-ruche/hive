@@ -34043,10 +34043,6 @@ class TestTheDoctorAndTheMembers(Base):
                 self.assertIn(fix, self.text(lines, "rulesets"), "the person's one command mends it")
         for change, words in ((lambda: self.rules("stable", "creation", "update", "deletion", number=1),
                                "stable: updates are restricted, so every merge, a publication included, needs a bypass (--admin)"),
-                              (lambda: self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1),
-                               "the owner's own branches (hive-own/...) are restricted"),
-                              (lambda: self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1),
-                               "leave refs/heads/hive-own/**/* out of that ruleset, as settings.sh does (refs/heads/hive-own/** takes one level alone)"),
                               (lambda: self.rules(hive.REVERT_BRANCH_PROBE, "creation", "update", "deletion", number=1),
                                "the branches revert/<commit>, which the controller's revert.sh makes and deletes once merged, are restricted")):
             with self.subTest(words=words):
@@ -34055,6 +34051,17 @@ class TestTheDoctorAndTheMembers(Base):
                 code, lines = self.run_doctor("--network")
                 self.assertEqual((code, self.said(lines, "rulesets")[0][0]), (0, "OK"), "the published branch's rule is the architect's choice: a NOTE")
                 self.assertIn(words, " | ".join(text for word, text in self.said(lines, "rulesets") if word == "NOTE"))
+        # (an organization's repository: no account is its owner, so no bee pushes hive-own/... there, and nothing is to be left out)
+        for kind, noted in (("User", True), ("Organization", False)):
+            with self.subTest(owner=kind), mock.patch.dict(self.repository["owner"], {"type": kind}):
+                self.as_settings_sets_them()
+                self.rules(hive.OWN_BRANCH_PROBE, "creation", "update", "deletion", number=1)
+                code, lines = self.run_doctor("--network")
+                self.assertEqual((code, self.said(lines, "rulesets")[0][0]), (0, "OK"), lines)
+                notes = " | ".join(text for word, text in self.said(lines, "rulesets") if word == "NOTE")
+                for words in ("the owner's own branches (hive-own/...) are restricted",
+                              "leave refs/heads/hive-own/**/* out of that ruleset, as settings.sh does (refs/heads/hive-own/** takes one level alone)"):
+                    self.assertEqual(words in notes, noted, lines)
         # (a project set before revert/* and hive-pr/** were left out: fewer exclusions, every one the hive's own, is the ruleset still)
         self.as_settings_sets_them()
         self.github["repos/Bee-ruche/toy/rulesets/1"]["conditions"]["ref_name"]["exclude"] = ["refs/heads/stable", "refs/heads/main", "refs/heads/hive-state"]
@@ -34657,6 +34664,17 @@ class TestTheDoctorAndTheMembers(Base):
                     with mock.patch.object(hive, "blob_at", return_value=feed):
                         states = {label: state for _, subs in hive.progress_steps(out, seen)[0] for label, state, _ in subs}
                     self.assertNotEqual(states[read_by[check]], "done", "the sub-step that check reads")
+        # The hive at work already, its step held back by a check the doctor cannot read: the summary and the page say so
+        # beside the percentage (two projects that published for weeks read « 33 % of the way », 31 December 2026).
+        out.lines = [("CANNOT" if name == "judge-check" else "OK", name, "fine") for name in self.PROGRESS_CHECKS]
+        with mock.patch.object(hive, "blob_at", return_value=feed):
+            for lang, said in (("en", "; the hive works on it already, accepted contributions so far: 2 ("),
+                               ("fr", " ; la ruche y travaille déjà, contributions acceptées à ce jour : 2 (")):
+                for events, there in ((Ledger.events * 2 + [{"type": "verdict", "result": "refused", "member_id": 101}, {"type": "deal"}], True), ([], False)):
+                    with self.subTest(lang=lang, events=len(events)), mock.patch.object(Ledger, "events", events):
+                        self.assertEqual(said in hive.progress_summary(out, seen, lang), there)
+                        self.assertEqual({"en": "accepted contributions so far, 2.", "fr": "contributions acceptées à ce jour, 2."}[lang]
+                                         in hive.progress_page(out, seen, instant=hive.parse_iso(NOW), lang=lang), there)
         # The judge's check written but waiting for the pin (its forty zeros, the doctor's WRONG that names them): the check
         # is there, and the pin is the sub-step that waits; any other WRONG on it is not done.
         out.lines = [("OK", name, "fine") for name in self.PROGRESS_CHECKS if name not in ("judge-check", "caller", "hive-commit")]
