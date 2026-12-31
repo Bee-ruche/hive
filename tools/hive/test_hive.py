@@ -49965,7 +49965,7 @@ if len(found) != 1:
 name, runs = found[0], tasks[found[0]]
 if len(runs) != 1 or runs[0].count("--digest ") != 1:
     sys.exit(print("tasks=odd\r"))
-if re.search(r'(?i)(^|[\s\\/"])wsl(\.exe)?(\s|"|$)', runs[0]):
+if re.search(r'(?i)(^|[\s\\/"])wsl(\.exe)?(\s|"|$)|HIVE_IN_WSL=', runs[0]):
     sys.exit(print("tasks=wsl\r"))
 if os.environ["HIVE_DO"] == "write" and not os.environ.get("FAKE_POWERSHELL_KEEPS"):
     runs[0] = re.sub("--digest [0-9a-f]{64}", "--digest " + os.environ["HIVE_DIGEST"], runs[0])
@@ -50046,7 +50046,7 @@ function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
         now = run.format(self.P, self.digest())
         inside = f"--headless wsl.exe -d Ubuntu -- bash -lc 'HIVE_IN_WSL=yes bash ~/.hive/controller/hive/tools/hive/controller-run.sh {self.P} --digest {old}'"
         for more, said, table in (({}, "(tasks=2:", {"a": now, "b": now.replace(self.P, self.P.lower())}), ({}, "is not as the guide makes it", {"a": [now, "/c other.cmd"]}),
-                                  ({}, "is not as the guide makes it", {"a": now + " --digest " + old}), ({}, "runs a controller inside WSL", {"a": inside}),
+                                  ({}, "is not as the guide makes it", {"a": now + " --digest " + old}), ({}, "runs a controller inside WSL", {"a": inside}), ({}, "runs a controller inside WSL", {"a": inside.replace("wsl.exe -d Ubuntu --", "ubuntu.exe run")}),
                                   ({"FAKE_POWERSHELL_FAILS": "1"}, "(tasks=unread:", tasks)):
             write(table)
             conf = self.file("conf")
@@ -50078,7 +50078,7 @@ function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
         write({"Backup": "/c backup.cmd"})
         code, out, err = self.tool("install", self.P, "pace_minutes=30")
         self.assertEqual(code, 1, (out, err))
-        self.assertIn("3. no scheduled task of Bee-ruche/toy was found", out)
+        self.assertIn("3. no scheduled task of Bee-ruche/toy was found, or none written the guide's way", out)
         self.assertIn("the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until a scheduled task of yours (none of Bee-ruche/toy was found) holds this digest", out)
         self.assertIn(f"controller-run.sh {self.P} --digest {self.digest()}\n", out)
         self.assertEqual(read(), {"Backup": "/c backup.cmd"})

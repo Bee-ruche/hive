@@ -91,8 +91,8 @@ is `set`'s: the person's yes at their terminal, and the digest the entry carries
 **On Windows** (Git Bash), the same command serves a controller whose config is there: on its one yes it writes the config,
 puts the new digest in the project's scheduled task (found by its action, `controller-run.sh <owner/name> --digest …`; its
 program, folder, trigger and pace left as they are, and the task read back), then runs the self-test. With no such task it
-says `NOT DONE` and prints the command the task must run; with several, one whose action is not the guide's or runs in WSL
-(the config is then there), or where PowerShell does not answer, it writes nothing. A task that is disabled, or a new
+says `NOT DONE` and prints the command the task must run; with several, one that holds two actions or two digests, or
+runs in WSL (the config is then there), or where PowerShell does not answer, it writes nothing. A task that is disabled, or a new
 `pace_minutes`, which only the task's trigger applies, it says as `NOT DONE` and leaves to the person. It does not ask
 whether the AI is signed in: `controller.sh show` says when a tick found it was not.
 

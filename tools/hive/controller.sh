@@ -391,7 +391,7 @@ windows_task() {
     if ($all.Count -ne 1) { "tasks=" + $all.Count; exit }
     $t = $all[0]; $a = $t.Actions[0]
     if (@($t.Actions).Count -ne 1 -or ([regex]::Matches($a.Arguments, "--digest ")).Count -ne 1) { "tasks=odd"; exit }
-    if (($a.Execute + " " + $a.Arguments) -match "(?i)(^|[\s\\/\x22])wsl(\.exe)?(\s|\x22|$)") { "tasks=wsl"; exit }
+    if (($a.Execute + " " + $a.Arguments) -match "(?i)(^|[\s\\/\x22])wsl(\.exe)?(\s|\x22|$)|HIVE_IN_WSL=") { "tasks=wsl"; exit }
     if ($env:HIVE_DO -eq "write") {
       $new = [regex]::Replace($a.Arguments, "--digest [0-9a-f]{64}", "--digest " + $env:HIVE_DIGEST)
       $action = New-ScheduledTaskAction -Execute $a.Execute -Argument $new
@@ -582,7 +582,7 @@ case "$command" in
         echo "     $TASK_RUNS"
         [ "$TASK_STATE" != Disabled ] || echo "   (the task is disabled now, and stays so: nothing ticks until you enable it)"
         [ "$task_paced" = 1 ] || echo "   (its pace is its own trigger's, which stays as it is: the summary says so again)"
-      else echo "3. no scheduled task of $project was found: none is made; the command to put in one is printed at the end"; fi
+      else echo "3. no scheduled task of $project was found, or none written the guide's way: none is made; the command to put in one is printed at the end"; fi
     else
     echo "3. your crontab: the entry of $project, every $CRON_PACE minutes, with the digest of the files above, made once they are written:"
     [ -z "$earlier" ] || printf '%s\n' "$earlier" | head -n 20 | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
@@ -675,7 +675,7 @@ case "$command" in
       echo "the entry:     NOT DONE: your crontab does not hold it as written (crontab -l): $base.crontab.previous holds it as it was"
     fi
     [ -z "$cron_said" ] || { if [ "$cron_up" = 0 ]; then echo "cron:          $cron_said"; else echo "cron:          NOT DONE: $cron_said"; fi; }
-    if [ -n "$on_windows" ]; then echo "your AI:       not asked: the Task Scheduler runs it as you, signed in to Windows (controller.sh show says when it was not signed in)"
+    if [ -n "$on_windows" ]; then echo "your AI:       not asked whether it is signed in: controller.sh show says when a tick found it was not"
     elif [ "$signed_in" = 1 ]; then echo "your AI:       DONE, signed in as cron runs it"
     else echo "your AI:       NOT DONE: not signed in as cron runs it (with cron's environment alone, no token variable): sign it in once, in a terminal of yours, as this account (for Claude: claude auth login), then run this command again"; fi
     [ -z "$CRON_WSL" ] || echo "WSL:           cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again)"
