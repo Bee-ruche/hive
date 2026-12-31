@@ -2084,7 +2084,8 @@ sed 's|^GATE_SEEN="" GATE_SECONDS=120 |GATE_SEEN="" GATE_SECONDS=0 |' "$LAUNCHER
 LAUNCHER="$T/local-gates.sh" STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 check "go: the gate's checks past their time, it is removed, raised and checked anew for the next command" eval \
   '[ "$(diff "$LAUNCHER" "$T/local-gates.sh" | grep -c "^>")" -eq 1 ] && [ "$CODE" -eq 0 ] && [ "$(gates_up)" -eq 4 ] \
-   && [ "$(grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=dns")" -eq 4 ] && [ "$(grep -c "^rm -f hive-egress-" "$STUB_DIR/calls")" -eq 4 ] && no_leftovers'
+   && [ "$(grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=dns")" -eq 4 ] && [ "$(grep -c "^rm -f hive-egress-" "$STUB_DIR/calls")" -eq 4 ] && no_leftovers \
+   && [ "$(grep -o "^rm -f hive-egress-\|^ps -aq --no-trunc --filter name=^/hive-egress-\|^run .*hive.role=egress" "$STUB_DIR/calls" | cut -c1-3 | tr "\n" " ")" = "run rm  ps  run rm  ps  run rm  ps  run rm  " ]'
 rm -f "$T/local-gates.sh"
 for words in "--look sideways" "--wait --look short"; do
   # shellcheck disable=SC2086
@@ -2671,7 +2672,8 @@ for kind in whole short; do
   STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice --look $kind
   check "refused after RELEASED: the $kind look of go --wait, at next, the record kept" eval \
     '[ "$CODE" -eq 1 ] && ran refresh && printf "%s\n" "$ERR" | grep -q "the task of this session ended with its release (RELEASED)" \
-     && ! grep -qsx next "$STUB_DIR/argv.tool" && grep -qx "ENDED release toy-0001" "$HOME/.hive/started/Bee-ruche/toy"'
+     && ! grep -qsx next "$STUB_DIR/argv.tool" && grep -qx "ENDED release toy-0001" "$HOME/.hive/started/Bee-ruche/toy" \
+     && [ "$(steps_run)" = "$([ "$kind" = short ] && echo "refresh " || echo "names refresh tool ")" ]'
 done
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 check "go without --wait, a new task line: the record of the ended task taken away, next run" eval \
@@ -3096,6 +3098,12 @@ launch clone --project Bee-ruche/toy --login alice
 check "refused: the clone's place a link, nothing cloned through it" eval \
   'refused 2 "the clone'"'"'s place ($CLONE) is a link" && ! ran clone && [ -z "$(ls -A "$T/clone-elsewhere")" ]'
 rm -f "$CLONE"
+# go where there is no clone: made between the check and refresh, then set up and asked of, in the same run.
+STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
+check "go: no clone yet: checked, made, refreshed, set up, next, through one gate" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names clone refresh tool tool " ] && [ "$(gates_up)" -eq 1 ] && [ -f "$CLONE/.git/index" ] && [ ! -e "$HOME/.hive/work/alice/+toy.cloning" ] \
+   && printf "%s\n" "$OUT" | grep -qx "LOCAL clone $CLONE" && grep -qx next "$STUB_DIR/argv.tool" && no_leftovers'
+rm -rf "$CLONE"
 # The launcher stopped while it clones (TERM, as an assistant's tool ends a command): the clone's container removed by
 # its name as it leaves, then the folder it cloned into; nothing at the clone's place.
 rm -rf "$CLONE" "$STUB_DIR/in-clone"; : > "$STUB_DIR/calls"
@@ -3217,7 +3225,7 @@ check "a stopped command's mark standing: check, refresh and status say that the
   '[ -z "$unsettled" ] && [ "$(cat "$PUT_BACK_MARK")" = tip ] && printf "%s\n" "$OUT" | grep -qx "DEALT toy-0001 since 2026-11-28T09:00:00Z until 2026-11-28T12:00:00Z"'
 STUB_NAMES_REFUSE=1 launch go --project Bee-ruche/toy --login alice
 check "and go, stopped at its check: it says that its hive commands would have settled it, and leaves the mark" eval \
-  '[ "$CODE" -eq 2 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL clone-unsettled: .* and local.sh go settles it only once its hive commands run, after refresh: read nothing of the clone until " && [ "$(cat "$PUT_BACK_MARK")" = tip ]'
+  '[ "$CODE" -eq 2 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL clone-unsettled: .* and local.sh go settles it only at its setup or its next, after refresh: read nothing of the clone unless this go ends well, or until " && [ "$(cat "$PUT_BACK_MARK")" = tip ]'
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy --login alice
 check "and go to its end: settled, the mark gone" eval '[ "$CODE" -eq 0 ] && [ ! -e "$PUT_BACK_MARK" ]'
 rm -f "$PUT_BACK_MARK"

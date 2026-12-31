@@ -1440,7 +1440,8 @@ if [ "$SYSTEM" = linux ]; then
 fi
 if [ "$COMMAND" != refresh ] && [ "$COMMAND" != needs ] && [ "$COMMAND" != status ]; then
   HERE=$(pwd -P)
-  if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$CLONE"; fi
+  # (No clone yet: its place below ~/.hive as that resolves, for go makes it and runs on.)
+  if [ -d "$CLONE" ]; then CLONE_REAL=$(cd -P "$CLONE" && pwd -P); else CLONE_REAL="$HIVE_REAL${CLONE#"$HIVE"}"; fi
   if same_or_below "$HERE" "$CLONE_REAL" || same_or_below "$CLONE_REAL" "$HERE"; then
     die "this session's folder ($HERE) is the clone, lies inside it or above it: start the assistant in a folder of its own (~/hive-desk), and run local.sh from there"
   fi
@@ -2158,7 +2159,7 @@ watch_clock_and_owner() {  # $1: the folder the tool works in, resolved
 
 # ---------------------------------------------------------------------------------------------------------------
 # The gate: hive-inner has no route out; this run's gate, on it and on the default bridge, tunnels to github.com:443
-# alone (egress.py). Started for each command, waited for, and removed at its end. Nothing is sent through it, and no
+# alone (egress.py). Started for each run of the launcher, waited for, and removed at its end. Nothing is sent through it, and no
 # container of the tool's sits on that network, before every check of egress_up has said its word.
 
 SWEPT=""
@@ -2236,7 +2237,9 @@ egress_up() {  # [<folder>]: the gate up and every check of it passed, or a stop
   if [ -n "$GATE_SEEN" ]; then
     if [ "$SECONDS" -ge "$GATE_SEEN" ] && [ $((SECONDS - GATE_SEEN)) -lt "$GATE_SECONDS" ]; then return 0; fi
     GATE_SEEN=""
+    # (Its name serves again: waited for, as the gate's own --rm and this removal may meet.)
     "$DOCKER" rm -f "$EGRESS" >/dev/null 2>&1
+    container_gone "name=^/$EGRESS\$" || die "the hive's gate ($EGRESS) could not be removed. Run the command again; if it fails again, tell the user"
   fi
   GATE_UP=1
   beside gate gate_run 2>/dev/null
@@ -3361,10 +3364,10 @@ docker_said() {  # <docker's words…>: what Docker answers, within 30 seconds, 
   said=$(GIT_MEMORY_KB="" within 30 /dev/null "$DOCKER" "$@" 2>/dev/null) || return 1
   printf '%s' "${said//$'\r'/}"
 }
-container_gone() {  # <id>: waited for until Docker lists no container of that id (CONTAINER_SECONDS at most); 1 if it is still there
+container_gone() {  # <id=…, or name=^/…$>: waited for until Docker lists no container of it (CONTAINER_SECONDS at most); 1 if it is still there
   local start="$SECONDS" listed
   while :; do
-    listed=$(docker_said ps -aq --no-trunc --filter "id=$1") && [ -z "$listed" ] && return 0
+    listed=$(docker_said ps -aq --no-trunc --filter "$1") && [ -z "$listed" ] && return 0
     [ $((SECONDS - start)) -lt "$CONTAINER_SECONDS" ] || return 1
     sleep 1
   done
@@ -3462,7 +3465,7 @@ remove_checked() {  # <id> <name pattern>: the container of that id removed and 
     && { [ "$install" = "$INSTALL_TOKEN" ] || { [ -z "$install" ] && [ "$pattern" != "$SANDBOX_NAMES" ]; }; } \
     || die "a container named as this launcher's sandbox (${name#/}) is not this project's: it was left as it is, and the clone is not read. Tell the user"
   docker_said rm -f "$id" >/dev/null
-  container_gone "$id" \
+  container_gone "id=$id" \
     || die "the sandbox's container (${name#/}) could not be removed: nothing more is run on the clone. Run the command again; if it fails again, tell the user"
 }
 SANDBOX_NAMES='^/hive-sandbox-[0-9]+-[0-9]+$'
@@ -3995,9 +3998,9 @@ links_left() {  # after the sandbox's command: every link of the clone the tip's
 case "$COMMAND" in
   hive|sandbox) ;;
   *) if [ -e "$PUT_BACK_MARK" ] || [ -L "$PUT_BACK_MARK" ]; then
-       settles="local.sh $COMMAND settles nothing of it"
-       [ "$COMMAND" != go ] || settles="local.sh go settles it only once its hive commands run, after refresh"
-       say "LOCAL clone-unsettled: a command of the launcher on this project was stopped before it had settled the clone (its mark: ~/.hive/put-back/$OWNER/$NAME), and $settles: read nothing of the clone until a hive or sandbox command of the launcher has run (it removes the sandbox's container, sets aside what is named as an agent's instructions, and stops on a link that leads out of the clone)"
+       settles="local.sh $COMMAND settles nothing of it: read nothing of the clone until a hive or sandbox command of the launcher has run"
+       [ "$COMMAND" != go ] || settles="local.sh go settles it only at its setup or its next, after refresh: read nothing of the clone unless this go ends well, or until a hive or sandbox command of the launcher has run"
+       say "LOCAL clone-unsettled: a command of the launcher on this project was stopped before it had settled the clone (its mark: ~/.hive/put-back/$OWNER/$NAME), and $settles (it removes the sandbox's container, sets aside what is named as an agent's instructions, and stops on a link that leads out of the clone)"
      fi ;;
 esac
 
