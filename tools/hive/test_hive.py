@@ -13001,11 +13001,13 @@ pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (Gi
   [[ "$said" =~ ^(-|$time)\ ([0-9]+)\ (-|[0-9a-f]{40})$ ]] || return 2
   newest="${BASH_REMATCH[1]}" own="${BASH_REMATCH[2]}" at="${BASH_REMATCH[3]}"
   [[ ! "$newest" > "$started" ]] || return 0
+  if [[ "$own" != 0 ]]; then
+    own="$(timeout 20 gh api "repos/$REPOSITORY/activity?per_page=100" --jq '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"' 2> /dev/null)" || return 2
+    [[ "$own" =~ ^(-|$time)$ ]] || return 2
+    [[ ! "$own" > "$started" ]] || return 0
+  fi
   [[ "$at" == - || ! "$SHA" =~ ^[0-9a-f]{40}$ || "$at" == "$SHA" ]] || return 3
-  [[ "$own" != 0 ]] || return 1
-  own="$(timeout 20 gh api "repos/$REPOSITORY/activity?per_page=100" --jq '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"' 2> /dev/null)" || return 2
-  [[ "$own" =~ ^(-|$time)$ ]] || return 2
-  [[ "$own" > "$started" ]]
+  return 1
 }
 room() {  # 0: half at least of the questions GitHub answers this repository's runs in an hour are left (this one is free)
   local left
@@ -13036,7 +13038,7 @@ if (( pause > 0 )); then
         0) if room; then say "somebody pushed after this run began: the next run does not wait"; break; fi
            say "somebody pushed after this run began, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
            looks=-1 ;;
-        3) (( settled > 0 )) || settled=$(( now + 300 ))  # merged since: five minutes for what is merged behind it (a publication, then the published branch into the hive's)
+        3) (( settled > 0 )) || settled=$(( now + 300 ))  # merged since: five minutes for what is merged right behind it (a publication, then the published branch into the hive's)
            if (( settled > now )); then :
            elif room; then say "$branch is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, and the next run does not wait"; break
            else
@@ -13601,11 +13603,19 @@ else:
         self.assertIn("next run: master is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, "
                       "and the next run does not wait", said)
         self.assertNotIn("::warning::", said)
-        code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None), self.look(None, own=1, at=other)], own_pushes=["refused"])
+        code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None), self.look(None, at=other)])
         self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [480], [self.LOOK] * 13 + [self.ROOM_ASKED]), said)
         self.assertIn("and the next run does not wait", said)
         code, said, asked, slept = self.step(pushes=[self.look(None, at=other)])  # (merged in the first two minutes: the window is just open)
         self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [420], [self.LOOK] * 11 + [self.ROOM_ASKED]), said)
+        # The look made as the job starts tells nothing where GitHub refuses it or a fork pushed: the merge counts as a later one.
+        for early in ("refused", self.look(3)):
+            code, said, asked, slept = self.step(pushes=[self.look(None, at=other)], early=early)
+            self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [420]), said)
+        # So is the owner's own bee's push, in those five minutes.
+        code, said, asked, slept = self.step(pushes=[self.look(None, own=1, at=other)],
+                                             own_pushes=[[], [{"ref": "refs/heads/hive-own/hive/ready", "timestamp": self.at(8)}]])
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [150], [self.LOOK, self.PUSHES_ASKED] * 2 + [self.ROOM_ASKED]), said)
         # A push in those five minutes is taken at once; the run's own time, where it comes first, ends the wait as ever.
         code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None, at=other), self.look(5, at=other)])
         self.assertEqual((code, asked[-1], slept), (0, self.DISPATCH, [180]), said)

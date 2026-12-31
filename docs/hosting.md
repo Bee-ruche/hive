@@ -1366,9 +1366,11 @@ The third:
      what it judged ("What a run reads, and when"), and the next one judges it again: that waited for `next_minutes`
      before (on 31 December 2026 a candidate already found correct waited sixteen minutes for its next run). The job
      looks once as it starts: a branch that had moved by then, while the run worked, starts the next run as soon as two
-     minutes have passed. What is merged later, while the job waits, starts it five minutes after it was seen: a publication
-     is followed by the published branch's merge into the hive's (`publish.sh`), which needs a moment without a run
-     too. The run asked for is at the branch's commit of that moment, so that a merge starts one run (two at most, where a run already waited at the older commit);
+     minutes have passed. What is merged later, while the job waits, starts it five minutes after it was seen at the latest: time
+     for what is merged right behind it (a publication, then the published branch into the hive's, `publish.sh` called
+     again by hand). A controller, which does one step a tick, makes that second merge after the run this one starts,
+     and so does a publication merged in the moment before this job began. The run asked for is at the branch's commit
+     of that moment, so that a merge starts one run (two at most, where a run already waited at the older commit);
    - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
      reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
      alone: the hive pushes to `hive-state` at every run, which is no news;
