@@ -1825,9 +1825,9 @@ The details of each way:
   commit of the hive the project pins, each in a container with no network (three proofs in half a minute; the image is
   built once per pin, about 5 GB and many minutes). Publish on `PASSED` (0) alone. `REFUSED` (1): publish nothing, and
   tell the person, as the judge accepted that file. `CANNOT` (2): it says nothing of the work; mend what it names and run
-  it again. 3: the proofs hold and something else changed (its `OTHER` lines, `bee/` first): read that before anything
-  is published. That a statement says what its source says, no check tells: it was read before it became a task
-  (`docs/proof-judge.md`, section 6).
+  it again. 3: the proofs it checked hold, and the commit brings something else, which it checked in nothing (an `OTHER`
+  line each, `bee/` first): read each before anything is published. That a statement says what its source says, no check
+  tells: it was read before it became a task (`docs/proof-judge.md`, section 6).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
@@ -1893,7 +1893,8 @@ The details of each way:
   names a statement the branch lacks. They are the judge's own files: each statement is read against its source (the person's
   `merge.sh` line; an agent session merges it as its brief lets it merge its own pull requests, and names the new
   statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project, and
-  run `private-proofs.sh` (above) there on the commit that holds your proofs (3 is expected: the statements changed too).
+  run `private-proofs.sh` (above) there on the commit that holds your proofs: a `HOLDS` line for each new statement, and
+  3, since the statements changed too.
   The proofs stay out of the repository. A statement nobody has proved may be false, and wastes every bee that tries it.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.
 - **What the feed and the tally raise**: a project that starves (nothing left to do), stuck tasks, deals given back

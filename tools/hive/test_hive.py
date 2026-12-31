@@ -23736,7 +23736,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
             for folder in (origin, project, scratch / "bin"):
                 folder.mkdir()
             git(origin, "init", "-q", "-b", "main")
-            check = 'case "$(cat "Proofs/$1.lean")" in proof) [ -f bee/proof/project.json ] ;; sorry) echo "REFUSED sorry"; exit 1 ;; *) exit 6 ;; esac\n'
+            check = ('case "$(cat "Proofs/$1.lean")" in proof) [ -f bee/proof/project.json ] ;; '
+                     'sorry) printf "HOLDS one\\r\\nPASSED: 9 proof(s) hold\\n"; exit 1 ;; *) exit 6 ;; esac\n')
             committed(origin, {"README": "x"})  # (a commit of the hive that holds no proof check)
             old = git(origin, "rev-parse", "HEAD")
             pin = committed(origin, {"tools/hive/proof_check.sh": check, "tools/judge/proof/Dockerfile": "FROM the-judge\n",
@@ -23757,7 +23758,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                   version) [ -z "${DOWN:-}" ] ;;
                   image) [ -n "${HELD:-}" ] ;;
                   build) tar -xO; [ -z "${UNBUILT:-}" ] ;;
-                  run) shift
+                  run) shift; [ -z "${CUT:-}" ] || exec < <(head -c 700)
                     while [ $# -gt 0 ]; do case "$1" in -e) export "${2?}"; shift 2 ;; sh) break ;; *) shift ;; esac; done
                     exec "$@" ;;
                 esac
@@ -23779,9 +23780,12 @@ class TestTheArchitectsGuide(unittest.TestCase):
                 self.assertIn(word, runs[0])
             self.assertEqual(checked(good, HELD="1")[0], 0)
             # Nothing it could not read, build or run passes, whatever the image already held says.
-            for more, words in (({"DOWN": "1"}, "Docker does not answer"), ({"UNBUILT": "1"}, "the judge's image could not be built")):
+            for more, words in (({"DOWN": "1"}, "Docker does not answer"), ({"UNBUILT": "1"}, "the judge's image could not be built"),
+                                ({"CUT": "1"}, "a proof above could not be checked")):
                 self.assertEqual((checked(good, **more)[0], checked(good, **more)[1][-1]), (2, f"CANNOT: {words}"))
+            self.assertIn("NOT-CHECKED one (exit 2)", checked(good, CUT="1")[1], "a tree that did not come whole is not checked")
             for published, sha, words in (("mian", good, "no branch mian"), ("main", "f" * 40, "is not in the clone"), ("main", good[:12], "usage"),
+                                          ("--output=x", good, "usage"),
                                           ("main", git(clone, "rev-parse", "origin/main"), "brings no proof over main")):
                 code, said, runs = checked(sha, published, HELD="1")
                 self.assertEqual((code, runs), (2, []), said)
@@ -23793,7 +23797,15 @@ class TestTheArchitectsGuide(unittest.TestCase):
                     code, said, runs = checked(good, HELD="1")
                     self.assertEqual((code, runs), (2, []), said)
                     self.assertIn(words, said[-1])
-            committed(project, caller(pin))
+            # The project out of reach, or the statements changed on the published branch since: an old copy vouches for nothing.
+            project.rename(scratch / "away")
+            self.assertEqual(checked(good, HELD="1")[:2], (2, ["CANNOT: the project could not be fetched"]))
+            (scratch / "away").rename(project)
+            committed(project, {**caller(pin), "bee/proof/Statements.lean": "s mended"})
+            code, said, runs = checked(good, HELD="1")
+            self.assertEqual((code, runs), (2, []))
+            self.assertIn("bee/proof changed on main since", said[-1])
+            committed(project, {"bee/proof/Statements.lean": "s"})
             # Something else came with the proofs: said, and never 0. A file it could not check: 2. One refused: 1, whatever the others say.
             other = committed(clone, {"bee/proof/Statements.lean": "t", "Proofs/Odd Name.lean": "proof", "Proofs/three.lean": None})
             code, said, runs = checked(other)
@@ -23805,6 +23817,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
             code, said, _ = checked(committed(clone, {"Proofs/one.lean": "sorry\n", "Proofs/three.lean": "slow"}))
             self.assertEqual((code, said[-1]), (1, "REFUSED: a proof above does not hold: publish nothing"))
             self.assertIn("REFUSED one", said)
+            self.assertEqual([line for line in said if "HOLDS one" in line or "PASSED" in line], ["  | HOLDS one", "  | PASSED: 9 proof(s) hold"],
+                             "what a proof's check prints is fenced: never a line of the script's")
 
     def test_a_session_on_a_project_already_begun_reads_where_it_stands_before_it_asks(self):
         """Simulated trials of 17 December 2026: at each restart the architect's AI started from nothing, and the person told
