@@ -617,7 +617,9 @@ architect read so:
   GitHub noreply address, in that clone alone.
 - **Several sessions on one machine**, each on its own project: `~/.hive/architect` is the one clone they share, brought
   to the hive's main by a session that begins and to the advised commit by each tick. Read from it, keep nothing in it, and
-  take it afresh when a step names a version.
+  take it afresh when a step names a version. `~/.hive/protocol` is the bees' own copy where bees work on this machine,
+  and a bee mid-task runs from it: leave it as it is, skip the block of the cutter's guide that takes it afresh, and run
+  the cutter's commands, `cutter.sh` included, from `~/.hive/architect`.
 - **What only the person's hand does** (the fork, the bee's session) the session prepares and hands over (section 7).
 - **Where this guide does not answer**, take the most conservative path it allows, write the gap down with its
   section, and go on. Never a path that needs a yes you lack; a refusal stays final (rule 5). Ask the person only

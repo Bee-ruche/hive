@@ -2,7 +2,7 @@
 # The person's tool for the controller's config on this machine (docs/controller.md, "The machine's config"):
 #
 #   controller.sh install <owner/name> [--private-check <file>] [--self-test <accepted commit> <published tip>] [<key>=<value>]...
-#                                                   the config recorded, the cron entry written, the check proven: one yes
+#                                                   the config recorded, the schedule entry written, the check proven: one yes
 #   controller.sh digest <owner/name>               the digest of the config and the private check as they are now
 #   controller.sh set <owner/name> <key>=<value>    one key of the config changed (an empty value takes an optional key out)
 #   controller.sh show <owner/name>                 the config, the orders the last tick read, its last ticks, what is due
@@ -14,8 +14,9 @@
 # one yes, typed at their terminal; writes the config (the tick's own rules reading it), then at once the entry with the
 # digest of the files just written (never typed by anyone: the entry and the config cannot disagree), then runs the check's
 # self-test (not again for bytes it already proved), and says in one summary what is done and what is not (status 1 then).
-# It writes cron's entry alone (Linux, WSL, macOS, the os-scheduler mode); elsewhere it refuses before the yes and says
-# what to do instead.
+# It writes cron's entry (Linux, WSL, macOS, the os-scheduler mode); in Git Bash on Windows, where a config is there
+# already, it puts the digest in the project's own scheduled task (windows_task, below); elsewhere it refuses before the
+# yes and says what to do instead.
 # set shows the change, asks the person's own yes, typed at their terminal (/dev/tty: an AI's shell, a schedule has none, and a
 # yes an AI relays is not one), has the tick's own rules check the new config (controller-tick.sh --print-digest), and writes it
 # only if they hold; it then prints the new digest and the schedule's command line that carries it, and under cron the whole entry
@@ -377,10 +378,12 @@ crontab_read() {
 # windows_task DO [DIGEST]: the task of Windows' Task Scheduler that runs this project's entry (Git Bash has no cron), found by
 # its one action, which holds « controller-run.sh <project> --digest <64 hexadecimal digits> ». DO read: which it is; DO write:
 # that digest replaced by DIGEST in the action, nothing else of the task changed (its program, its folder, its trigger, its
-# pace), then read back. Prints « task=<its name> digest=<the digest it now holds> » and ends with 0; else prints why in a
-# word or two and ends with 1 (tasks=0 none, tasks=<n> several, tasks=odd its action not the guide's, tasks=unread).
+# pace), then read back. Ends with 0, TASK_NAME, TASK_DIGEST (the one it now holds), TASK_STATE and TASK_RUNS (its program and
+# arguments, for the person to read) set; else with 1, TASK_WHY saying why: tasks=0 none, tasks=<n> several, tasks=odd its
+# action not the guide's, tasks=wsl it runs a controller inside WSL (another home, another config), tasks=unread.
 windows_task() {
   local said
+  TASK_NAME="" TASK_DIGEST="" TASK_STATE="" TASK_RUNS="" TASK_WHY=""
   said="$(bounded_group 60 env HIVE_DO="$1" HIVE_PROJECT="$project" HIVE_DIGEST="${2:-}" powershell.exe -NoProfile -NonInteractive -Command '
     $ErrorActionPreference = "Stop"
     $re = "(?i)controller-run\.sh " + [regex]::Escape($env:HIVE_PROJECT) + " --digest [0-9a-f]{64}(?![0-9a-f])"
@@ -388,17 +391,23 @@ windows_task() {
     if ($all.Count -ne 1) { "tasks=" + $all.Count; exit }
     $t = $all[0]; $a = $t.Actions[0]
     if (@($t.Actions).Count -ne 1 -or ([regex]::Matches($a.Arguments, "--digest ")).Count -ne 1) { "tasks=odd"; exit }
+    if (($a.Execute + " " + $a.Arguments) -match "(?i)(^|[\s\\/\x22])wsl(\.exe)?(\s|\x22|$)") { "tasks=wsl"; exit }
     if ($env:HIVE_DO -eq "write") {
       $new = [regex]::Replace($a.Arguments, "--digest [0-9a-f]{64}", "--digest " + $env:HIVE_DIGEST)
       $action = New-ScheduledTaskAction -Execute $a.Execute -Argument $new
       if ($a.WorkingDirectory) { $action.WorkingDirectory = $a.WorkingDirectory }
       Set-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -Action $action | Out-Null
-      $a = (Get-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName).Actions[0]
+      $t = Get-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName; $a = $t.Actions[0]
     }
-    "task=" + $t.TaskName + " digest=" + [regex]::Match($a.Arguments, "--digest ([0-9a-f]{64})").Groups[1].Value' < /dev/null 2> /dev/null \
-    | tr -d '\r' | grep -a -E '^task(s=[0-9a-z]{1,6}|=.{1,200} digest=[0-9a-f]{64})$' | tail -n 1 | LC_ALL=C tr -c '\n\40-\176' '?')"
-  printf '%s\n' "${said:-tasks=unread}"
-  [[ "$said" == task=* ]]
+    $name = $t.TaskName -replace "[^\x20-\x7e]", "?"; $runs = ($a.Execute + " " + $a.Arguments) -replace "[^\x20-\x7e]", "?"
+    "task=" + $name + " digest=" + [regex]::Match($a.Arguments, "--digest ([0-9a-f]{64})").Groups[1].Value + " state=" + $t.State + " runs=" + $runs.Substring(0, [Math]::Min(900, $runs.Length))' \
+    < /dev/null 2> /dev/null | LC_ALL=C tr -d '\r' | LC_ALL=C tr -c '\n\40-\176' '?' | grep -a '^tasks\{0,1\}=' | tail -n 1)"
+  if [[ "$said" =~ ^task=(.{1,200})\ digest=([0-9a-f]{64})\ state=([A-Za-z0-9]{1,20})\ runs=(.*)$ ]]; then
+    TASK_NAME="${BASH_REMATCH[1]}" TASK_DIGEST="${BASH_REMATCH[2]}" TASK_STATE="${BASH_REMATCH[3]}" TASK_RUNS="${BASH_REMATCH[4]}"
+    return 0
+  fi
+  if [[ "$said" =~ ^tasks=[0-9a-z]{1,6}$ ]]; then TASK_WHY="$said"; else TASK_WHY="tasks=unread"; fi
+  return 1
 }
 
 case "$command" in
@@ -477,7 +486,7 @@ case "$command" in
     # command with one yes: everything shown first, nothing written before the yes; then the config, the entry with the
     # digest of the files just written (never typed: the entry and the config cannot disagree), the self-test, a summary.
     [ ! -L "$conf" ] && { [ -f "$conf" ] || [ ! -e "$conf" ]; } || stop "$conf is not a plain file of this machine"
-    checkfile="" st_commit="" st_published="" changes=() on_windows="" task_now="" task_name="" line=""
+    checkfile="" st_commit="" st_published="" changes=() on_windows="" task_name="" task_was="" task_paced=1 pace_new="" said="" line=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --private-check) [ $# -ge 2 ] && [ -n "$2" ] || stop "--private-check takes the check's path"; checkfile="$2"; shift 2 ;;
@@ -534,16 +543,21 @@ case "$command" in
       system)
         # (Git Bash on Windows: the schedule is a task of the Task Scheduler, made once by the person as the guide says; install
         # puts the new digest in it, and proves the check, as it does under cron. A first config is still written under cron alone)
-        case "$(uname -s 2> /dev/null)" in MINGW*|MSYS*|CYGWIN*) [ ! -f "$conf" ] || on_windows=1 ;; esac
-        [ -n "$on_windows" ] || stop "install writes cron's entry (Linux, WSL, macOS), which this system ($(uname -s 2> /dev/null)) does not have, and no config is there yet: here the schedule is a task of Windows' Task Scheduler that runs the command controller.sh set or digest prints (docs/controller.md, \"The schedule\")" ;;
+        case "$(uname -s 2> /dev/null)" in MINGW*|MSYS*|CYGWIN*) if [ -f "$conf" ]; then on_windows=1; else said=", and no config is there yet"; fi ;; *) said="" ;; esac
+        [ -n "$on_windows" ] || stop "install writes cron's entry (Linux, WSL, macOS), which this system ($(uname -s 2> /dev/null)) does not have$said: on Windows the schedule is a task of Windows' Task Scheduler that runs the command controller.sh set or digest prints (docs/controller.md, \"The schedule\")" ;;
       pace) stop "cron cannot keep a pace of $CRON_PACE minutes evenly: give a pace that divides 60, or a whole number of hours that divides 24, in this same command (pace_minutes=<it>)" ;;
     esac
     if [ -n "$on_windows" ]; then
-      task_now="$(windows_task read)" || case "$task_now" in
-        tasks=0|tasks=odd) ;;  # (none the guide's way: the words for it are printed at the end)
-        *) stop "the scheduled task of $project could not be told ($task_now: several of them, or PowerShell did not answer): nothing was written" ;;
+      windows_task read || case "$TASK_WHY" in
+        tasks=0) ;;  # (none: what to put in one is printed at the end)
+        tasks=wsl) stop "the scheduled task of $project runs a controller inside WSL, whose config is there and not here: nothing was written; change it there (controller.sh set, in the distribution the task names)" ;;
+        tasks=odd) stop "the scheduled task of $project is not as the guide makes it (several actions, or more than one digest): nothing was written; mend it in the Task Scheduler first (docs/controller.md, \"The schedule\")" ;;
+        *) stop "the scheduled task of $project could not be told ($TASK_WHY: several of them, or PowerShell did not answer): nothing was written" ;;
       esac
-      task_name="${task_now#task=}" task_name="${task_name% digest=*}"
+      task_name="$TASK_NAME" task_was="$TASK_DIGEST" task_paced=1
+      # (its pace is its trigger's, which stays the person's: said where the config's changes)
+      pace_new="$(grep -a -m 1 '^pace_minutes=' "$new" | cut -d= -f2-)"
+      [ -z "$task_name" ] || [ "$pace_new" = "$(grep -a -m 1 '^pace_minutes=' "$conf" | tr -d '\r' | cut -d= -f2-)" ] || task_paced=0
     else
     [ -z "$CRON_ODD" ] || stop "a folder holds a space or a sign a cron line reads otherwise ($CRON_ODD): install cannot write the entry; write it by hand (crontab -e), as controller.sh digest $project prints it"
     command -v crontab > /dev/null 2>&1 || stop "no crontab command on this machine: install cron first (on Ubuntu and in WSL: sudo apt install cron), then run this command again"
@@ -563,10 +577,12 @@ case "$command" in
     if [ -n "$check" ]; then echo "2. its private check:"; show_check "$shown" "$check"
     else echo "2. no private check is named: nothing is published alone (a kind of judge the skeleton does not serve)"; fi
     if [ -n "$on_windows" ]; then
-      case "$task_now" in
-        task=*) echo "3. your scheduled task $task_name: the digest of the files above, made once they are written, in place of the one it holds; nothing else of the task is changed" ;;
-        *) echo "3. no scheduled task of $project was found (or its action is not the guide's): none is made; the command to put in one is printed at the end" ;;
-      esac
+      if [ -n "$task_name" ]; then
+        echo "3. your scheduled task $task_name: the digest of the files above, made once they are written, in place of the one it holds; nothing else of the task is changed. It runs:"
+        echo "     $TASK_RUNS"
+        [ "$TASK_STATE" != Disabled ] || echo "   (the task is disabled now, and stays so: nothing ticks until you enable it)"
+        [ "$task_paced" = 1 ] || echo "   (its pace is its own trigger's, which stays as it is: the summary says so again)"
+      else echo "3. no scheduled task of $project was found: none is made; the command to put in one is printed at the end"; fi
     else
     echo "3. your crontab: the entry of $project, every $CRON_PACE minutes, with the digest of the files above, made once they are written:"
     [ -z "$earlier" ] || printf '%s\n' "$earlier" | head -n 20 | sed 's/^/   - /' | tr -c '\n\40-\176' '?'
@@ -589,7 +605,8 @@ case "$command" in
     # (its minutes now, from the project's runs as the gh of the config just written reads them; the rest as shown)
     if [ -n "$on_windows" ]; then
       entry_done=0 cron_said="" cron_up=0 signed_in=1
-      case "$task_now" in task=*) task_now="$(windows_task write "$FOUND")"; [ "${task_now##* digest=}" != "$FOUND" ] || entry_done=1 ;; esac
+      if [ -n "$task_name" ] && windows_task write "$FOUND" && [ "$TASK_DIGEST" = "$FOUND" ]; then entry_done=1; fi
+      [ "$TASK_STATE" != Disabled ] && [ "$task_paced" = 1 ] || cron_up=1
     else
     cron_entry "$conf" "$FOUND"
     [ -n "$CRON_LINE" ] && [ -z "$CRON_NONE$CRON_ODD" ] || stop "the config is written (its digest $FOUND), but its cron entry could not be made again: the entry is not written"
@@ -644,9 +661,12 @@ case "$command" in
     if [ -n "$on_windows" ]; then
       if [ "$entry_done" = 1 ]; then echo "the entry:     DONE, the digest in your scheduled task $task_name"
       else
-        echo "the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until your scheduled task ($task_now) holds this digest, in this command (docs/controller.md, \"The schedule\"):"
+        if [ -n "$task_name" ]; then said="your scheduled task $task_name (Windows did not take the change: ${TASK_WHY:-it still holds another digest})"; else said="a scheduled task of yours (none of $project was found)"; fi
+        echo "the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until $said holds this digest, in this command (docs/controller.md, \"The schedule\"):"
         echo "               bash $here/controller-run.sh $project --digest $FOUND"
       fi
+      [ "$TASK_STATE" != Disabled ] || echo "the task:      NOT DONE: it is disabled, so nothing ticks: enable it in the Task Scheduler"
+      [ "$task_paced" = 1 ] || echo "the pace:      NOT DONE: the config says $pace_new minutes; the task keeps its own trigger: change it in the Task Scheduler (its trigger, « repeat task every »)"
     elif [ "$entry_done" = 1 ]; then
       echo "the entry:     DONE, in your crontab, in place of $(printf '%s' "$earlier" | grep -c .) earlier line(s) of $project (your crontab before the first install: $base.crontab.previous):"
       echo "               $line"
@@ -660,7 +680,7 @@ case "$command" in
     else echo "your AI:       NOT DONE: not signed in as cron runs it (with cron's environment alone, no token variable): sign it in once, in a terminal of yours, as this account (for Claude: claude auth login), then run this command again"; fi
     [ -z "$CRON_WSL" ] || echo "WSL:           cron ticks only while the distribution is awake (a terminal of it left open, or vmIdleTimeout=-1 in the Windows user's .wslconfig, read when WSL starts again)"
     [ -z "$check" ] || echo "the self-test: $proved"
-    if [ -n "$on_windows" ]; then echo "(to go back: mv $conf.previous $conf, then the earlier digest in your scheduled task)"
+    if [ -n "$on_windows" ]; then echo "(to go back: mv $conf.previous $conf, then in your scheduled task the digest it held: ${task_was:-none was found})"
     else echo "(to go back: crontab $base.crontab.previous, then mv $conf.previous $conf)"; fi
     [ "$entry_done" = 1 ] && [ "$cron_up" = 0 ] && [ "$proven_done" = 1 ] && [ "$signed_in" = 1 ] || exit 1
     exit 0 ;;

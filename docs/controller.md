@@ -91,8 +91,10 @@ is `set`'s: the person's yes at their terminal, and the digest the entry carries
 **On Windows** (Git Bash), the same command serves a controller whose config is there: on its one yes it writes the config,
 puts the new digest in the project's scheduled task (found by its action, `controller-run.sh <owner/name> --digest …`; its
 program, folder, trigger and pace left as they are, and the task read back), then runs the self-test. With no such task it
-says `NOT DONE` and prints the command the task must run; with several, or where PowerShell does not answer, it writes
-nothing. It asks neither cron nor the AI's sign-in: the task runs as the person, signed in.
+says `NOT DONE` and prints the command the task must run; with several, one whose action is not the guide's or runs in WSL
+(the config is then there), or where PowerShell does not answer, it writes nothing. A task that is disabled, or a new
+`pace_minutes`, which only the task's trigger applies, it says as `NOT DONE` and leaves to the person. It does not ask
+whether the AI is signed in: `controller.sh show` says when a tick found it was not.
 
 The person changes the config at any time, with the tool beside the tick, in their own terminal:
 
@@ -617,6 +619,7 @@ machine that writes both the check and its record.
   small files read from `/work` and `/base`, folders of the machine's: on Docker Desktop each file costs a trip to it (one
   build of that unit: 11 seconds from `/work`, 4 from a copy in `/tmp`). What both trees hold alike (`SAME_PATHS`) can go
   in as one archive.
+
   Each container call returns 0, 1, or 2 for anything else. Seeds come from `seed`. A unit for which no container ran,
   or one whose call failed while `check_unit` still says it holds, is `CANNOT`.
 

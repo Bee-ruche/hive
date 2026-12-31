@@ -43374,7 +43374,7 @@ print("{}")
         self.assertEqual(code, 10, (out, err))
         said = next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
         self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=out-of-time: the private check did not end in this tick's 10 seconds"), said)
-        self.assertIn(f"controller.sh set {self.P} tick_timeout=<seconds, 3600 at most>", said)
+        self.assertIn(f"controller.sh install {self.P} tick_timeout=<seconds, 3600 at most>", said)
 
     def real_due(self, *lines):
         """due's own lines and exit code (hive.DueOut, given the told keys of the tick's arguments): [level, item, fields, hint, key]."""
@@ -49951,46 +49951,74 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         self.assertEqual(kept.read_text(), mine, "kept whole")
         self.assertEqual(kept.stat().st_mode & 0o077, 0, "the person's alone")
 
-    POWERSHELL = """#!/usr/bin/env python3
+    POWERSHELL = r"""#!/usr/bin/env python3
 # Windows' Task Scheduler as windows_task asks it: the tasks of $FAKE/tasks.json, by the action that runs the project's entry
 import json, os, re, sys
 path = os.path.join(os.environ["FAKE"], "tasks.json")
-tasks = json.load(open(path))
+tasks = {name: runs if isinstance(runs, list) else [runs] for name, runs in json.load(open(path)).items()}
 if os.environ.get("FAKE_POWERSHELL_FAILS"):
     sys.exit("Access is denied.")
-entry = re.compile(r"controller-run\\\\.sh " + re.escape(os.environ["HIVE_PROJECT"]) + " --digest [0-9a-f]{64}(?![0-9a-f])", re.I)
-found = [name for name in tasks if entry.search(tasks[name])]
+entry = re.compile(r"controller-run\.sh " + re.escape(os.environ["HIVE_PROJECT"]) + " --digest [0-9a-f]{64}(?![0-9a-f])", re.I)
+found = [name for name in tasks if any(entry.search(runs) for runs in tasks[name])]
 if len(found) != 1:
-    print(f"tasks={len(found)}\\\\r")
-    sys.exit()
-if os.environ["HIVE_DO"] == "write":
-    tasks[found[0]] = re.sub("--digest [0-9a-f]{64}", "--digest " + os.environ["HIVE_DIGEST"], tasks[found[0]])
-    json.dump(tasks, open(path, "w"))
-print(f"task={found[0]} digest={re.search('--digest ([0-9a-f]{64})', tasks[found[0]]).group(1)}\\\\r")
+    sys.exit(print(f"tasks={len(found)}\r"))
+name, runs = found[0], tasks[found[0]]
+if len(runs) != 1 or runs[0].count("--digest ") != 1:
+    sys.exit(print("tasks=odd\r"))
+if re.search(r'(?i)(^|[\s\\/"])wsl(\.exe)?(\s|"|$)', runs[0]):
+    sys.exit(print("tasks=wsl\r"))
+if os.environ["HIVE_DO"] == "write" and not os.environ.get("FAKE_POWERSHELL_KEEPS"):
+    runs[0] = re.sub("--digest [0-9a-f]{64}", "--digest " + os.environ["HIVE_DIGEST"], runs[0])
+    json.dump({**json.load(open(path)), name: runs[0]}, open(path, "w"))
+print(f"task={name} digest={re.search('--digest ([0-9a-f]{64})', runs[0]).group(1)} state={os.environ.get('FAKE_TASK_STATE', 'Ready')} runs=conhost.exe {runs[0]}\r")
 """
 
-    def test_install_on_windows_puts_the_digest_in_the_scheduled_task_and_proves_the_check(self):
-        """(31 December 2026: the tick, due and show all said « run controller.sh install … --self-test », and install refused
-        Git Bash: two controllers of a Windows machine published nothing for days.) Where a config is there already, the one
-        yes writes it, puts the new digest in the project's scheduled task, nothing else of it changed, and runs the self-test;
-        where no task is found, or several, it says what to do. A first config is still written under cron alone."""
+    # The commands of the Task Scheduler that windows_task calls, over the same file, for its own text run by a real PowerShell:
+    # a Set-ScheduledTask given an action whose program, folder or place changed fails.
+    TASK_COMMANDS = """$script:file = Join-Path $env:FAKE "tasks.json"
+if ($env:FAKE_POWERSHELL_FAILS) { throw "Access is denied." }
+function Get-ScheduledTask($TaskPath, $TaskName) {
+  $read = Get-Content -Raw $script:file | ConvertFrom-Json
+  foreach ($one in $read.PSObject.Properties) {
+    if ($TaskName -and ($one.Name -ne $TaskName -or $TaskPath -ne "\\hive\\")) { continue }
+    [pscustomobject]@{ TaskPath = "\\hive\\"; TaskName = $one.Name; State = $(if ($env:FAKE_TASK_STATE) { $env:FAKE_TASK_STATE } else { "Ready" })
+      Actions = @($one.Value | ForEach-Object { [pscustomobject]@{ Execute = "C:\\WINDOWS\\System32\\conhost.exe"; Arguments = $_; WorkingDirectory = "C:\\Users\\Someone" } }) }
+  }
+}
+function New-ScheduledTaskAction($Execute, $Argument) { [pscustomobject]@{ Execute = $Execute; Arguments = $Argument; WorkingDirectory = "" } }
+function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
+  if ($env:FAKE_POWERSHELL_KEEPS) { return }
+  if ($TaskPath -ne "\\hive\\" -or $Action.Execute -ne "C:\\WINDOWS\\System32\\conhost.exe" -or $Action.WorkingDirectory -ne "C:\\Users\\Someone") { throw "the action lost something" }
+  $read = Get-Content -Raw $script:file | ConvertFrom-Json
+  $read.$TaskName = $Action.Arguments
+  $read | ConvertTo-Json | Set-Content $script:file
+}
+"""
+
+    def on_windows(self, powershell):
+        """What this machine answers as Windows does, `powershell` its powershell.exe; and the check, the tasks' reader and writer."""
         for name, text in (("uname", f'#!/bin/sh\n[ "$*" != -s ] || {{ echo MINGW64_NT-10.0-26100; exit 0; }}\nexec {shlex.quote(shutil.which("uname"))} "$@"\n'),
-                           ("powershell.exe", self.POWERSHELL.replace("\\\\", "\\")), ("crontab", "#!/bin/sh\necho called >> \"$FAKE/crontab-called\"; exit 1\n")):
+                           ("powershell.exe", powershell), ("crontab", "#!/bin/sh\necho called >> \"$FAKE/crontab-called\"; exit 1\n")):
             (self.bin / name).write_text(text)
             os.chmod(self.bin / name, 0o755)
         check = self.tmp / "toy.check"
         check.write_text(self.SELF_TEST)
         os.chmod(check, 0o755)
-        old, other = self.digest(), "1" * 64
-        run = '--headless "C:\\Users\\Someone\\Git\\bin\\bash.exe" .hive/controller/hive/tools/hive/controller-run.sh {} --digest {} --path /c/docker'
+        return check, lambda: json.loads((self.tmp / "tasks.json").read_text()), lambda tasks: (self.tmp / "tasks.json").write_text(json.dumps(tasks))
+
+    TASK_RUNS = '--headless "C:\\Users\\Someone\\Git\\bin\\bash.exe" .hive/controller/hive/tools/hive/controller-run.sh {} --digest {} --path /c/docker'
+
+    def install_on_windows(self, powershell):
+        check, read, write = self.on_windows(powershell)
+        old, other, run = self.digest(), "1" * 64, self.TASK_RUNS
         tasks = {"HiveController-toy": run.format(self.P, old), "HiveController-toy2": run.format(self.P + "2", other), "Backup": "/c backup.cmd"}
-        (self.tmp / "tasks.json").write_text(json.dumps(tasks))
-        read = lambda: json.loads((self.tmp / "tasks.json").read_text())  # noqa: E731
+        write(tasks)
         argv = ("install", self.P, "--private-check", str(check), "--self-test", "c" * 40, "d" * 40)
         conf = self.file("conf")
         code, out, err = self.tool(*argv, answer="no\n")
         self.assertEqual((code, self.file("conf"), read()), (2, conf, tasks), (out, err))
         self.assertIn("3. your scheduled task HiveController-toy: the digest of the files above", out)
+        self.assertRegex(out, rf"(?m)^     \S*conhost\.exe --headless .* {self.P} --digest {old} --path /c/docker$", "what it runs, read before the yes")
         code, out, err = self.tool(*argv)
         self.assertEqual(code, 0, (out, err))
         new = self.digest()
@@ -49998,24 +50026,63 @@ print(f"task={found[0]} digest={re.search('--digest ([0-9a-f]{64})', tasks[found
         self.assertEqual(read(), {**tasks, "HiveController-toy": run.format(self.P, new)}, "the digest alone, in that task alone")
         self.assertIn("the entry:     DONE, the digest in your scheduled task HiveController-toy\n", out)
         self.assertIn("the self-test: DONE: held", out)
+        self.assertIn(f"then in your scheduled task the digest it held: {old})", out)
         self.assertEqual((self.tmp / "self-tests").read_text(), f"--self-test {'c' * 40} {'d' * 40}\n")
         self.assertIn(f"private_check={check}\n", self.file("conf"))
         self.assertFalse((self.tmp / "crontab-called").exists(), "no crontab on Windows")
-        # (no task of the project's: the config written, the self-test run, the command for the task said, status 1)
-        (self.tmp / "tasks.json").write_text(json.dumps({"Backup": "/c backup.cmd"}))
+        # (a write Windows does not take: read back, and said)
+        code, out, err = self.tool("install", self.P, "tick_timeout=1200", more={"FAKE_POWERSHELL_KEEPS": "1"})
+        self.assertEqual((code, read()["HiveController-toy"]), (1, run.format(self.P, new)), (out, err))
+        self.assertIn("the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until your scheduled task HiveController-toy "
+                      "(Windows did not take the change: it still holds another digest) holds this digest", out)
+        # (a task that is off, or a new pace, which its trigger alone applies: the digest put, the rest said, status 1)
+        for change, more, said in (("tick_timeout=1500", {"FAKE_TASK_STATE": "Disabled"}, "the task:      NOT DONE: it is disabled"),
+                                   ("pace_minutes=30", {}, "the pace:      NOT DONE: the config says 30 minutes")):
+            code, out, err = self.tool("install", self.P, change, more=more)
+            self.assertEqual((code, read()["HiveController-toy"]), (1, run.format(self.P, self.digest())), (out, err))
+            self.assertIn(said, out)
+            self.assertIn("the entry:     DONE", out)
+        # (several tasks of it, one that is not the guide's, one inside WSL, PowerShell failing: nothing written)
+        now = run.format(self.P, self.digest())
+        inside = f"--headless wsl.exe -d Ubuntu -- bash -lc 'HIVE_IN_WSL=yes bash ~/.hive/controller/hive/tools/hive/controller-run.sh {self.P} --digest {old}'"
+        for more, said, table in (({}, "(tasks=2:", {"a": now, "b": now.replace(self.P, self.P.lower())}), ({}, "is not as the guide makes it", {"a": [now, "/c other.cmd"]}),
+                                  ({}, "is not as the guide makes it", {"a": now + " --digest " + old}), ({}, "runs a controller inside WSL", {"a": inside}),
+                                  ({"FAKE_POWERSHELL_FAILS": "1"}, "(tasks=unread:", tasks)):
+            write(table)
+            conf = self.file("conf")
+            code, out, err = self.tool("install", self.P, "pace_minutes=60", more=more)
+            self.assertEqual((code, self.file("conf"), read()), (2, conf, table), (said, out, err))
+            self.assertIn(said, err)
+            self.assertIn("nothing was written", err)
+
+    def test_install_on_windows_puts_the_digest_in_the_scheduled_task_and_proves_the_check(self):
+        """(31 December 2026: the tick, due and show all said « run controller.sh install … --self-test », and install refused
+        Git Bash: two controllers of a Windows machine published nothing for days.) Where a config is there already, the one
+        yes writes it, puts the new digest in the project's scheduled task, nothing else of it changed, and runs the self-test;
+        what it cannot do, it says; where the task cannot be told, it writes nothing."""
+        self.install_on_windows(self.POWERSHELL)
+
+    def test_the_text_given_to_powershell_does_so_too(self):
+        """The same, windows_task's own text run by a real PowerShell (GitHub's machines have one) over commands that stand in
+        for the Task Scheduler's: the stand-in above never reads that text."""
+        real = shutil.which("pwsh")
+        if not real:
+            self.skipTest("no PowerShell on this machine")
+        (self.tmp / "commands.ps1").write_text(self.TASK_COMMANDS)
+        self.install_on_windows("#!/usr/bin/env bash\nexport POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off\nfor last in \"$@\"; do :; done\n"
+                                f"exec {shlex.quote(real)} -NoProfile -NonInteractive -Command \"$(cat \"$FAKE/commands.ps1\")\n$last\"\n")
+
+    def test_install_on_windows_with_no_task_or_no_config_says_what_to_do(self):
+        _, read, write = self.on_windows(self.POWERSHELL)
+        # (no task of the project's: the config written, the command for the task said, status 1)
+        write({"Backup": "/c backup.cmd"})
         code, out, err = self.tool("install", self.P, "pace_minutes=30")
         self.assertEqual(code, 1, (out, err))
         self.assertIn("3. no scheduled task of Bee-ruche/toy was found", out)
-        self.assertIn(f"the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until your scheduled task (tasks=0) holds this digest", out)
+        self.assertIn("the entry:     NOT DONE: the scheduled tick refuses (CANNOT conf) until a scheduled task of yours (none of Bee-ruche/toy was found) holds this digest", out)
         self.assertIn(f"controller-run.sh {self.P} --digest {self.digest()}\n", out)
-        # (two tasks of it, or PowerShell failing: nothing written)
-        for more, said, table in (({}, "(tasks=2:", {"a": run.format(self.P, old), "b": run.format(self.P.lower(), old)}), ({"FAKE_POWERSHELL_FAILS": "1"}, "(tasks=unread:", tasks)):
-            (self.tmp / "tasks.json").write_text(json.dumps(table))
-            conf = self.file("conf")
-            code, out, err = self.tool("install", self.P, "pace_minutes=60", more=more)
-            self.assertEqual((code, self.file("conf"), read()), (2, conf, table), (out, err))
-            self.assertIn(said, err)
-        # (no config yet: as before, none is written)
+        self.assertEqual(read(), {"Backup": "/c backup.cmd"})
+        # (no config yet: a first one is written under cron alone)
         (self.dir / "bee-ruche__toy.conf").unlink()
         code, out, err = self.tool("install", self.P, "account=someone")
         self.assertEqual(code, 2, (out, err))
