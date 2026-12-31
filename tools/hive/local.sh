@@ -3638,8 +3638,9 @@ OUTPUT_BYTES=65536
 fenced_output() {  # <file the count of lines not shown is written to>: the standard input, fenced, on the standard output
   # Each line shown as the command prints it, not once some thousands of bytes wait in a program between: a search runs for
   # hours, and an assistant whose tool ends the launcher meanwhile (seen on 31 December 2026, 40 minutes of results lost)
-  # keeps what it was shown. By stdbuf, GNU's (Linux and Git Bash have it; without it, on macOS, the lines come in blocks);
-  # and mawk, Debian's awk, waits for a full buffer of its own unless told not to.
+  # keeps what it was shown (of the first half of OUTPUT_BYTES: the last lines are known at the end alone). By stdbuf, GNU's
+  # (Linux and Git Bash have it; without it, on macOS, the lines come in blocks); and mawk, Debian's awk, waits for a full
+  # buffer of its own unless told not to.
   local live=() awk=(awk)
   ! command -v stdbuf >/dev/null 2>&1 || live=(stdbuf -oL)
   case "$(awk -W version < /dev/null 2>/dev/null | head -n 1)" in mawk*) awk=(awk -W interactive) ;; esac
