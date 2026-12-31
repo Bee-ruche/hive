@@ -13367,6 +13367,8 @@ if kind == "dispatch":
 if kind == "look" and not os.path.exists(os.path.join(fake, "clock")):  # the one made as the job starts, before any wait: EARLY's answer, not counted
     os.remove(count)
     answer = os.environ["EARLY"]
+    if json.loads(answer) == "refused":
+        sys.exit("HTTP 403: Resource not accessible by integration")
 elif kind in ("look", "own", "room"):  # the n-th answer PUSHES gives to a look (its last one again after it), ROOM's to the free question
     given = json.loads(os.environ["ROOM" if kind == "room" else "PUSHES" if kind == "look" else "OWN_PUSHES"])
     answer = given if kind == "room" else given[min(n, len(given)) - 1]

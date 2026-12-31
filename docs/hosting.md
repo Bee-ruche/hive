@@ -1383,7 +1383,7 @@ The third:
      its documentation; 5,000 in the job that asked it, below),
      and a run asks some thirty; the wait asks 120 an hour for the runs started by hand, always, and as many for the pushes
      to `hive-own/` where there are such branches. With less than half of them left (`rate_limit`, a question that is free), or when
-     GitHub does not say, a push waits for
+     GitHub does not say, a push or a merge waits for
      `next_minutes`, as before, and the log says so;
    - a look GitHub does not answer changes nothing: the wait goes on, and one warning at its end says how many were not
      answered about the pushes. A run whose start could not be read looks at nothing;
