@@ -12993,14 +12993,15 @@ else
 fi
 (( pause <= MINUTES * 60 )) || pause=$(( MINUTES * 60 ))
 (( pause >= 120 )) || pause=120  # after a long run too: the two minutes without a run
-asked='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } }'
+asked='query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: {field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } ref(qualifiedName: $ref) { target { oid } } } }'
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
-pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say
-  local said newest own
-  said="$(timeout 20 gh api graphql -f "query=$asked" -f "owner=${REPOSITORY%/*}" -f "name=${REPOSITORY#*/}" --jq '.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount)"' 2> /dev/null)" || return 2
-  [[ "$said" =~ ^(-|$time)\ ([0-9]+)$ ]] || return 2
-  newest="${BASH_REMATCH[1]}" own="${BASH_REMATCH[2]}"
+pushed() {  # 0: a fork, or the owner's own bee, pushed since this run began (GitHub's instants, compared with GitHub's); 1: none did; 2: GitHub did not say; 3: this run's branch is at another commit than this run's
+  local said newest own at
+  said="$(timeout 20 gh api graphql -f "query=$asked" -f "owner=${REPOSITORY%/*}" -f "name=${REPOSITORY#*/}" -f "ref=$ref" --jq '.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount) \(.ref.target.oid // "-")"' 2> /dev/null)" || return 2
+  [[ "$said" =~ ^(-|$time)\ ([0-9]+)\ (-|[0-9a-f]{40})$ ]] || return 2
+  newest="${BASH_REMATCH[1]}" own="${BASH_REMATCH[2]}" at="${BASH_REMATCH[3]}"
   [[ ! "$newest" > "$started" ]] || return 0
+  [[ "$at" == - || ! "$SHA" =~ ^[0-9a-f]{40}$ || "$at" == "$SHA" ]] || return 3
   [[ "$own" != 0 ]] || return 1
   own="$(timeout 20 gh api "repos/$REPOSITORY/activity?per_page=100" --jq '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"' 2> /dev/null)" || return 2
   [[ "$own" =~ ^(-|$time)$ ]] || return 2
@@ -13028,6 +13029,9 @@ if (( pause > 0 )); then
       case $? in
         0) if room; then say "somebody pushed after this run began: the next run does not wait"; break; fi
            say "somebody pushed after this run began, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
+           looks=-1 ;;
+        3) if room; then say "$branch is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, and the next run does not wait"; break; fi
+           say "$branch is at another commit than this run's, and less than half of the questions GitHub answers in an hour is left, or it did not say: the next run waits its time"
            looks=-1 ;;
         2) unread=$(( unread + 1 )) ;;
       esac
@@ -13110,6 +13114,7 @@ fi
 true
 """[1:]}
     REPOSITORY, RUN_ID, REF = "Bee-ruche/toyBee", "123", "Bee-ruche/toyBee/.github/workflows/hive.yml@refs/heads/master"
+    SHA = "5" * 40  # the commit this run ran at (github.sha), which its branch is still at unless a test says otherwise
     CALLER_JOB = {"needs": "hive", "if": "${{ !cancelled() && github.ref == 'refs/heads/main' }}", "permissions": {"actions": "write"},
                   "uses": "Bee-ruche/hive/.github/workflows/next.yml@" + "0" * 40, "with": {"next_minutes": 20}}
     JOBS = "api repos/Bee-ruche/toyBee/actions/runs/123/jobs?per_page=100 --jq [.jobs[].started_at | select(. != null)] | min // empty"
@@ -13145,7 +13150,7 @@ true
         same = {"runs-on": "ubuntu-24.04", "timeout-minutes": 210, "continue-on-error": True, "permissions": {"actions": "write"},
                 "steps": [self.CHECK, self.WAKE, {"name": "Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already "
                                "waits or runs (GitHub's API alone; nothing fails the run)", "id": "ask",
-                       "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}",
+                       "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}", "SHA": "${{ github.sha }}",
                                "WORKFLOW_REF": "${{ github.workflow_ref }}", "GH_TOKEN": "${{ github.token }}"},
                        "run": self.STEP}]}
         self.assertEqual(self.stream["jobs"], {
@@ -13387,7 +13392,7 @@ elif jq == ".total_count":
     print(data["total_count"])
 elif jq == os.environ["LOOK_JQ"]:
     held = data["data"]["repository"]
-    print(((held["forks"]["nodes"] or [{}])[0] or {}).get("pushedAt") or "-", held["refs"]["totalCount"])
+    print(((held["forks"]["nodes"] or [{}])[0] or {}).get("pushedAt") or "-", held["refs"]["totalCount"], ((held["ref"] or {}).get("target") or {}).get("oid") or "-")
 elif jq == os.environ["PUSH_JQ"]:
     print(max((line["timestamp"] for line in data if line["ref"].startswith("refs/heads/hive-own/")), default="-"))
 elif jq == os.environ["ROOM_JQ"]:
@@ -13396,23 +13401,24 @@ else:
     sys.exit("a filter this stand-in does not know: " + jq)
 '''
 
-    LOOK_JQ = r'.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount)"'
+    LOOK_JQ = r'.data.repository | "\(.forks.nodes[0].pushedAt // "-") \(.refs.totalCount) \(.ref.target.oid // "-")"'
     PUSH_JQ = '[.[] | select(.ref | startswith("refs/heads/hive-own/")) | .timestamp] | max // "-"'
     ROOM_JQ = r'.resources.core | "\(.remaining) \(.limit)"'
     BEHIND_JQ = ('[.workflow_runs[] | select(.id != 123 and .head_branch == "master" and .status != "completed" and .status != "in_progress" and '
                  '([.created_at, .run_started_at] | max) > "')
-    LOOK = ('api graphql -f query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: '
-            '{field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } } } '
-            "-f owner=Bee-ruche -f name=toyBee --jq " + LOOK_JQ)
+    LOOK = ('api graphql -f query=query($owner: String!, $name: String!, $ref: String!) { repository(owner: $owner, name: $name) { forks(first: 1, orderBy: '
+            '{field: PUSHED_AT, direction: DESC}) { nodes { pushedAt } } refs(refPrefix: "refs/heads/hive-own/", first: 1) { totalCount } '
+            'ref(qualifiedName: $ref) { target { oid } } } } '
+            "-f owner=Bee-ruche -f name=toyBee -f ref=refs/heads/master --jq " + LOOK_JQ)
     PUSHES_ASKED = "api repos/Bee-ruche/toyBee/activity?per_page=100 --jq " + PUSH_JQ
     ROOM_ASKED = "api rate_limit --jq " + ROOM_JQ
 
     @classmethod
-    def look(cls, pushed_ago=None, own=0):
-        """What GitHub answers a look: the fork pushed to last, `pushed_ago` seconds ago (None: no fork), and how many
-        branches of the owner's own bee there are."""
+    def look(cls, pushed_ago=None, own=0, at=SHA):
+        """What GitHub answers a look: the fork pushed to last, `pushed_ago` seconds ago (None: no fork), how many
+        branches of the owner's own bee there are, and the commit this run's branch is at (None: no such branch)."""
         return {"data": {"repository": {"forks": {"nodes": [] if pushed_ago is None else [{"pushedAt": cls.at(pushed_ago)}]},
-                                        "refs": {"totalCount": own}}}}
+                                        "refs": {"totalCount": own}, "ref": at and {"target": {"oid": at}}}}}
 
     @staticmethod
     def at(seconds_ago):
@@ -13445,7 +13451,7 @@ else:
     OWN = [(123, "in_progress", "master", 300), (99, "completed", "master", 1500)]
 
     def step(self, minutes="20", started_ago=300, runs=None, fails=None, ref=None, run_id=None, jq=False, hours_ago=True, language="C.UTF-8",
-             jobless=(), minutes_ago=True, jobs=None, others=None, pushes=None, own_pushes=None, room=(1000, 1000)):
+             jobless=(), minutes_ago=True, jobs=None, others=None, pushes=None, own_pushes=None, room=(1000, 1000), sha=SHA):
         """The step, run with bash -e as the runner runs it, gh and sleep replaced by stand-ins: gh answers this run's
         jobs (the first began `started_ago` seconds ago), the workflow's runs (`runs`: by default this one, in
         progress, and an older one, over) and another run's jobs (none for a run in `jobless`, jobs[run] for a run in
@@ -13454,7 +13460,7 @@ else:
         run's jobs, dispatch); date cannot tell the time six hours ago unless hours_ago, nor 30 minutes ago unless
         minutes_ago; the step's language is `language` (LANG and LC_ALL). While it waits it looks for a push: `pushes` are
         GitHub's answers, one a look (look; "refused": none), `own_pushes` those about the pushes to the project's own
-        repository, `room` how many of an hour's questions are left, of how many. The clock goes on by what sleep is
+        repository, `room` how many of an hour's questions are left, of how many; `sha` is the commit this run ran at. The clock goes on by what sleep is
         asked for. (exit code, what it printed, the questions gh
         was asked but for the looks', the seconds slept, those of one wait together); the looks' questions about pushes are left in
         self.looked, how many asked whether a run waits behind this one in self.behind, and what it wrote in the job's summary in self.summary."""
@@ -13463,7 +13469,7 @@ else:
         (folder / "bin").mkdir()
         (folder / "bin/gh.py").write_text(self.GH)
         # (a look that finds nothing is answered here, in the shell, with no Python started: a wait has forty of them)
-        (folder / "bin/gh").write_text("#!/bin/sh\nif [ \"$2\" = graphql ] && [ -z \"$PUSHES\" ]; then echo \"$*\" >> \"$FAKE/gh.log\"; echo '- 0'; exit 0; fi\n"
+        (folder / "bin/gh").write_text("#!/bin/sh\nif [ \"$2\" = graphql ] && [ -z \"$PUSHES\" ]; then echo \"$*\" >> \"$FAKE/gh.log\"; echo \"- 0 $SHA\"; exit 0; fi\n"
                                        "case \"$2|$RUNS_JSON\" in *'&per_page=20|'*'\"status\": \"pending\"'*|*'&per_page=20|'*'\"status\": \"queued\"'*) ;; "
                                        "*'&per_page=20|'*) echo \"$*\" >> \"$FAKE/gh.log\"; echo 0; exit 0 ;; esac\n"
                                        "exec \"$FAKE/bin/gh.py\" \"$@\"\n")
@@ -13479,7 +13485,7 @@ else:
         with mock.patch.object(time, "time", return_value=stopped):  # (the step's clock and GitHub's answers, from one reading)
             jobs_said, runs_said = self.jobs_json(started_ago), self.runs_json(self.OWN if runs is None else runs, others)
         environment = {"PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "FAKE": str(folder), "MINUTES": minutes, "REPOSITORY": self.REPOSITORY,
-                       "RUN_ID": self.RUN_ID if run_id is None else run_id, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
+                       "RUN_ID": self.RUN_ID if run_id is None else run_id, "SHA": sha, "WORKFLOW_REF": self.REF if ref is None else ref, "GH_TOKEN": "t",
                        "JOBS_JSON": jobs_said, "RUNS_JSON": runs_said,
                        "OWN_JQ": self.OWN_JQ, "LOOK_JQ": self.LOOK_JQ, "PUSH_JQ": self.PUSH_JQ, "ROOM_JQ": self.ROOM_JQ, "BEHIND_JQ": self.BEHIND_JQ,
                        "PUSHES": "" if pushes is None else json.dumps(pushes), "OWN_PUSHES": json.dumps(own_pushes or [[]]),
@@ -13491,6 +13497,7 @@ else:
         ran = subprocess.run(["bash", "-e", "-c", self.STEP], env=environment, capture_output=True, text=True, timeout=60)
         asked, slept, self.looked, self.behind, waits = [], [], [], 0, False
         for line in (folder / "gh.log").read_text().splitlines() if (folder / "gh.log").exists() else []:
+            line = line.replace(f" -f ref={environment['WORKFLOW_REF'].partition('@')[2]} --jq ", " -f ref=refs/heads/master --jq ")  # (a look names the run's own branch)
             if line.startswith("sleep "):
                 slept[len(slept) - waits:] = [(slept[-1] if waits else 0) + int(line.split()[1])]
                 waits = True
@@ -13563,6 +13570,31 @@ else:
                 self.assertEqual((code, slept, len(self.looked), self.behind), (0, [900], 26, 26), said)
                 self.assertNotIn("waits behind this one", said)
 
+    def test_a_merge_into_the_runs_branch_starts_the_next_run_too(self):
+        """What is merged into the project's branch while its run works puts that run's answers off (Moved: nothing is
+        written, and the next run plans again): on 31 December 2026 a candidate its judge had found correct waited
+        twenty minutes more for that. A look says the commit the branch is at: another one than this run's starts the
+        next run, two minutes after this one's work, with the same room kept; the next one runs at the new commit, so
+        that one merge starts one run. A branch GitHub does not name, or a run whose own commit is not said, starts none."""
+        other = "6" * 40
+        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)])
+        self.assertEqual((code, asked, slept, self.looked), (0, [self.JOBS, *self.RUNS, self.DISPATCH], [120], [self.LOOK, self.ROOM_ASKED]), said)
+        self.assertIn("next run: master is at another commit than this run's: what was merged into it meanwhile may have put this run's answers off, "
+                      "and the next run does not wait", said)
+        self.assertNotIn("::warning::", said)
+        code, said, asked, slept = self.step(pushes=[self.look(None), self.look(None), self.look(None, own=1, at=other)], own_pushes=["refused"])
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [180], [self.LOOK] * 3 + [self.ROOM_ASKED]), said)
+        code, said, asked, slept = self.step(pushes=[self.look(3, at=other)])
+        self.assertIn("somebody pushed after this run began: the next run does not wait", said)
+        for answer, sha in ((self.look(400, at=None), self.SHA), (self.look(400, at=other), ""), (self.look(400), self.SHA)):
+            with self.subTest(answer=answer, sha=sha):
+                code, said, asked, slept = self.step(pushes=[answer], sha=sha)
+                self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [900], [self.LOOK] * 26), said)
+                self.assertNotIn("::warning::", said)
+        code, said, asked, slept = self.step(pushes=[self.look(400, at=other)], room=(499, 1000))
+        self.assertEqual((code, asked[-1], slept, self.looked), (0, self.DISPATCH, [900], [self.LOOK, self.ROOM_ASKED]), said)
+        self.assertIn("master is at another commit than this run's, and less than half of the questions", said)
+
     def test_two_minutes_pass_without_a_run_whoever_pushes(self):
         """Any account may push to its own fork as often as it likes, and what is merged into a project waits for a
         moment without a run (publish.sh, window): the next run starts 120 seconds after this one's work at the
@@ -13591,8 +13623,8 @@ else:
     def test_a_look_that_is_not_answered_changes_nothing(self):
         """GitHub that refuses a look, or answers with something else than it was asked, leaves the run's pace as it was,
         and one warning says how often; an answer that comes later is taken."""
-        odd = {"data": {"repository": {"forks": {"nodes": [{"pushedAt": "tomorrow"}]}, "refs": {"totalCount": 0}}}}
-        for pushes, own_pushes in ((["refused"], None), ([odd], None), ([self.look(None, own=1)], ["refused"]),
+        odd = {"data": {"repository": {"forks": {"nodes": [{"pushedAt": "tomorrow"}]}, "refs": {"totalCount": 0}, "ref": None}}}
+        for pushes, own_pushes in ((["refused"], None), ([odd], None), ([self.look(400, at="main")], None), ([self.look(None, own=1)], ["refused"]),
                                    ([self.look(None, own=1)], [[{"ref": "refs/heads/hive-own/x", "timestamp": "9"}]])):
             with self.subTest(pushes=pushes, own_pushes=own_pushes):
                 code, said, asked, slept = self.step(pushes=pushes, own_pushes=own_pushes)

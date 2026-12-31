@@ -1139,7 +1139,8 @@ it is.
   code 0. A run is red for a real failure alone: a plan that names a commit the tip does not hold (not the hive's),
   a judge that fails on the project's own tip (red even where the branch moved as well), a push refused, an error of
   the hive's own. The step that stopped wrote nothing (a `record` that ran before the move has written its deals and
-  the feed); the next run, about `next_minutes` later or at the schedule, plans on the branch as it is. So a green
+  the feed); the next run plans on the branch as it is: two or three minutes later where the project's runs ask for the
+  next one ("The next run, asked for by the run", below), else at the schedule. So a green
   run may have judged and integrated nothing: its notice says so. A project that merges to its published branch
   more often than a run lasts gets no run through; merge between runs.
 - **The branch the hive integrates into may move too**, by a merge of the project's lead while the run judges (from the
@@ -1360,6 +1361,12 @@ The third:
      `forks` ordered by `PUSHED_AT`, one of them; it is not counted with the runs' other questions). A push after this
      run began ends the wait. The run may have read it already: that costs one run too many, never one too few. A fork
      just made carries its parent's own last push, which costs one run at most;
+   - the same question says which commit the run's branch is at. **Another commit than this run's (`github.sha`) ends
+     the wait too**: something was merged there meanwhile. A run whose branch moves before it writes keeps nothing of
+     what it judged ("What a run reads, and when"), and the next one judges it again: that waited for `next_minutes`
+     before (on 31 December 2026 a candidate already found correct waited sixteen minutes for its next run). What is
+     merged while this job waits ends the wait as well, and new tasks are dealt the sooner. The run asked for is at the
+     branch's commit of that moment, so that one merge starts one run;
    - where the project's repository holds branches `hive-own/`, its owner's own bee's ("The owner as its own bee"), it
      reads the repository's latest pushes too (`repos/<owner>/<name>/activity`), and looks at those to `hive-own/`
      alone: the hive pushes to `hive-state` at every run, which is no news;
