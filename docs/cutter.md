@@ -850,7 +850,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   answer is carried until the pin moves. That fails safe, and it is why a proof may be refused after the hive changes
   how it reads a project's file.
 - **`--failing`** stays the architect's manual way: the architect runs the project's check at the tip, in the judge's
-  container, and gives their word. The gate prints it as before. A run of the judge that showed the tip passes the
+  container, and gives their word (their assistant's, where it made that run as the architect's own session; never a
+  cutter's session's). The gate prints it as before. A run of the judge that showed the tip passes the
   task wins over it.
 - **A line the tip passes already** waits (`shown_passing`): the task is done, or empty. It is asked again a day later.
   The architect who finds the judge wrong changes the line (its context, say: another line is another question, asked

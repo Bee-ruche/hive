@@ -28903,7 +28903,7 @@ class TestTheDoctor(Base):
 
         def stale(why):
             return [("CANNOT", "frames: the report of the latest acceptance (toy-0001 at 2026-11-12T10:00:00Z) predates the current judge, so the "
-                               f"doctor says neither at 0 nor not at 0 (hive measure gives the current judge's figures): {why}")]
+                               f"doctor says neither at 0 nor not at 0 (the next acceptance's report gives the current judge's figures; or hive measure, on Linux): {why}")]
         self.state_branch(deal + accepted(0))
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the judge that accepted it judges still: the NOTE as before")
         self.state_branch(deal + accepted(0), feed={"judges": {"current": "a" * 12, "live": {}, "retired": [], "why": {}}})
@@ -39421,6 +39421,43 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(lines, "DUE")[0][2]["commit"], sh("git", "rev-parse", "refs/heads/stable", cwd=self.w.upstream).stdout.strip())
         self.synced()
         self.assertEqual(self.due("--since", "2")[0], 0, "published and brought back: nothing due")
+
+    def test_an_acceptance_the_branch_took_back_is_no_longer_due(self):
+        """lieroBee, 31 December 2026: its architect reverted an acceptance its private check refused, and due still
+        named it, at every tick, until the next publication."""
+        self.quiet_project()
+        first, second = self.accepted_commit(), self.accepted_commit(content="int f0(void) { return 2; }\n")
+        third = self.accepted_commit(content="int f0(void) { return 3; }\n")
+        self.state_branch("".join(self.verdict(f"toy-000{n}", commit) for n, commit in enumerate((first, second, third), start=1)), {"generated_at": NOW})
+
+        def take_back(commit):
+            tip = sh("git", "rev-parse", "refs/heads/main", cwd=self.w.upstream).stdout.strip()
+            revert = sh("git", "commit-tree", f"{commit}^1^{{tree}}", "-p", tip, "-m", "Revert", cwd=self.w.upstream).stdout.strip()
+            sh("git", "update-ref", "refs/heads/main", revert, cwd=self.w.upstream)
+
+        accept = lambda commit, task, line, pending: [("DUE", "accept", {"key": f"accept:{commit[:12]}", "task": task, "commit": commit, "line": str(line),  # noqa: E731
+                                                                         "pending": str(pending)})]
+        self.assertEqual(self.items(self.due()[1], "DUE"), accept(third, "toy-0003", 3, 3))
+        take_back(third)
+        code, lines = self.due()
+        self.assertEqual(self.items(lines, "DUE"), accept(second, "toy-0002", 2, 2), "the one before it is the newest left to check and publish")
+        self.assertIn(("NOTE", "reverted", {"tasks": "1", "commit": third}), self.items(lines))
+        with mock.patch.object(hive, "git_raw", side_effect=hive.HiveError("git log: timeout")):
+            self.assertEqual(hive.due_taken_back(self.w.upstream, self.w.tip(), [third]), set(), "a git out of its time: it stays due")
+        # The revert taken back in its turn: the acceptance stands again; and that taken back too: it does not.
+        for turn, taken in enumerate((False, True)):
+            take_back(self.w.tip())
+            self.assertEqual(self.items(self.due()[1], "DUE"), accept(second, "toy-0002", 2, 2) if taken else accept(third, "toy-0003", 3, 3), f"turn {turn}")
+        # A publication opened for it before: said to be closed, never to be merged, and what it holds besides stays due.
+        sh("git", "branch", f"publish/{third}", third, cwd=self.w.upstream)
+        lines = self.due()[1]
+        self.assertEqual(self.items(lines, "DUE"), [("DUE", "publish", {"key": f"publish:{third[:12]}:reverted", "commit": third, "state": "reverted"})]
+                         + accept(second, "toy-0002", 2, 2))
+        sh("git", "branch", "-D", f"publish/{third}", cwd=self.w.upstream)
+        take_back(first)  # (the first, with all that came after it)
+        code, lines = self.due()
+        self.assertEqual((code, self.items(lines, "DUE")), (0, []), lines)
+        self.assertIn(("NOTE", "reverted", {"tasks": "3", "commit": third}), self.items(lines))
 
     def test_under_the_orders_publish_no_the_items_of_a_publication_name_the_pull_request_that_sets_publish_yes(self):
         """Trial 1: nothing reminded anyone that the way to publish under a controller held by publish no is the person's

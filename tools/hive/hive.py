@@ -6372,11 +6372,16 @@ def reverted_of(repo, tip, ledger):
     accepted = {e["commit"]: e["changes"] for e in ledger.events
                 if isinstance(e, dict) and e.get("type") == "verdict" and e.get("result") == "accepted" and e.get("ruling") is None
                 and is_sha(e.get("commit")) and isinstance(e.get("changes"), str)}
-    if not accepted:
-        return set()
-    listed = git_raw(repo, "log", "--topo-order", "--format=%H %T %P", f"--max-count={REVERTS_READ}", need_sha(tip), timeout=600)
-    if listed.returncode != 0:
-        return set()
+    return {accepted[commit] for commit in taken_back(repo, tip, accepted)}
+
+
+def taken_back(repo, tip, commits):
+    """{commit: the newest later commit of `tip`'s history whose tree is its first parent's} for those of `commits` the
+    branch took back (reverted_changes' shape); a history git cannot list gives none, a git out of its time stops
+    (HiveError)."""
+    listed = git_raw(repo, "log", "--topo-order", "--format=%H %T %P", f"--max-count={REVERTS_READ}", need_sha(tip), timeout=600) if commits else None
+    if listed is None or listed.returncode != 0:
+        return {}
     order, trees, parents = {}, {}, {}
     for index, line in enumerate(listed.stdout.decode("ascii", "replace").splitlines()):
         fields = line.split()
@@ -6385,8 +6390,8 @@ def reverted_of(repo, tip, ledger):
     later = {}  # tree -> the commits that hold it, newest first (git log --topo-order lists a commit before its parents)
     for sha, index in sorted(order.items(), key=lambda item: item[1]):
         later.setdefault(trees[sha], []).append(sha)
-    found = set()
-    for commit, changes in accepted.items():
+    found = {}
+    for commit in commits:
         if commit not in order or not parents[commit] or parents[commit][0] not in trees:
             continue
         before = trees[parents[commit][0]]
@@ -6394,9 +6399,25 @@ def reverted_of(repo, tip, ledger):
             if order[other] >= order[commit]:
                 break
             if git_raw(repo, "merge-base", "--is-ancestor", commit, other).returncode == 0:
-                found.add(changes)
+                found[commit] = other
                 break
     return found
+
+
+def due_taken_back(repo, tip, commits):
+    """Those of `commits`, acceptances the published branch does not hold, that the hive's branch took back since
+    (taken_back), with those it had integrated between one of them and its revert, which went with it: nothing of them is
+    left to publish. A revert the branch took back in its turn takes nothing away. A git out of its time gives none: each
+    stays due."""
+    try:
+        reverts = taken_back(repo, tip, commits)
+        undone = taken_back(repo, tip, set(reverts.values()))
+        reverts = {commit: revert for commit, revert in reverts.items() if revert not in undone}
+        return {commit for commit in commits if commit in reverts or any(
+            git_raw(repo, "merge-base", "--is-ancestor", first, commit).returncode == 0
+            and git_raw(repo, "merge-base", "--is-ancestor", commit, revert).returncode == 0 for first, revert in reverts.items())}
+    except HiveError:
+        return set()
 
 
 def known_work(repo, tip, ledger):
@@ -17373,7 +17394,7 @@ def doctor_tip_goals(out, seen):
         said = sorted(set(clear) | (zero & set(metrics)))
         out.say("CANNOT", "goals-tip", f"{', '.join(said[:8])}{f' and {len(said) - 8} more' if len(said) > 8 else ''}: the report of the latest "
                                        f"acceptance ({tip['task']} at {tip['at']}) predates the current judge, so the doctor says neither at 0 nor "
-                                       "not at 0 (hive measure gives the current judge's figures): " + "; ".join(stale))
+                                       "not at 0 (the next acceptance's report gives the current judge's figures; or hive measure, on Linux): " + "; ".join(stale))
         return
     if clear:
         out.say("OK", "goals-tip", f"{', '.join(clear[:8])}{f' and {len(clear) - 8} more' if len(clear) > 8 else ''}: not at 0 at the tip, by the "
@@ -19754,8 +19775,12 @@ def due(out, args, project, repo):
     account = getattr(args, "account", None)
 
     # Each publication already opened: its pull request's state, or the branch alone.
-    shown = set()
+    shown, back = set(), due_taken_back(repo, hive_tip, [commit for _, _, commit in waiting])
     for sha in sorted(opened, key=lambda s: -max((line for line, _, commit in waiting if commit in opened[s]), default=0))[:DUE_SAME_MOST]:
+        if sha in back:  # (what it would merge is no longer the hive's branch's: those it holds that still are stay due)
+            out.say("DUE", "publish", [("commit", sha), ("state", "reverted")], "the hive's branch took this acceptance back since its publication "
+                    "was opened: nothing merges it; close its pull request if one is open, and delete its branch publish/<commit>", key=f"publish:{sha[:12]}:reverted")
+            continue
         shown |= opened[sha]
         if not online:  # (offline: the publication stays due until it is published, as nothing here reads its pull request)
             out.say("DUE", "publish", [("commit", sha), ("state", "open")], DUE_PUBLISH_NO if held_back else "a publication is open, its pull "
@@ -19792,7 +19817,10 @@ def due(out, args, project, repo):
     if len(opened) > DUE_SAME_MOST:
         out.say("NOTE", "publish", [("more", len(opened) - DUE_SAME_MOST)], "more publications opened after these: each comes once one of those before it is "
                 "merged, or its branch deleted")
-    pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown]
+    if back:
+        out.say("NOTE", "reverted", [("tasks", len(back)), ("commit", next(commit for _, _, commit in reversed(waiting) if commit in back))],
+                "accepted, then taken back on the hive's branch: nothing of it to publish; its subject is a new task's, if none has it yet")
+    pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown and commit not in back]
     if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
         line, task, commit = pending[-1]
         out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], DUE_PUBLISH_NO if held_back else

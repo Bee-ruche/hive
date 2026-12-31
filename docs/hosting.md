@@ -426,7 +426,8 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   publication; due whatever `--since` says, so a lost note loses none),
   `publish` (a publication opened: `state=ready` when its pull request is green, mergeable and the window open;
   `no-pr`; or why a person looks: `person` for a change of `.github/`, `hive/project.json` or `hive/controller.json`, `check-failed` (a check it
-  does not require that failed or still runs: after an hour), `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`, `foreign` for another pull request
+  does not require that failed or still runs: after an hour), `no-check` after an hour, `conflict`, `blocked`, `behind`, `draft`, `checks-many`,
+  `reverted` (the hive's branch took the commit back since: nothing merges it), `foreign` for another pull request
   of its branch than the routine's own, named by its number), `sync` (the published branch
   holds commits the hive's branch lacks; with `pr=` and `state=` once its pull request is open, as `publish`; a `WAIT sync
   state=person` where the pull request open is the architect's guide's own, from `hive-pr/sync`, which the person merges;
