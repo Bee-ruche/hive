@@ -22905,6 +22905,11 @@ class TestTheTipAsACandidate(Base):
         (self.v.state / hive.TIP_FILE).write_text(json.dumps({"leaf-0002": {
             "tip": self.v.tip(), "line": hive.line_digest(lines[0]), "answer": "passing", "at": NOW, "runs": 1, "run": "f" * 32, "tools": tools, "settings": settings}}))
         self.assertEqual(shown(), "passing")
+        self.assertEqual(asked(), ["leaf-0004"], "not asked again within its day")
+        held = json.loads((self.v.state / hive.TIP_FILE).read_text())
+        held["leaf-0002"]["at"] = hive.iso(hive.parse_iso(NOW) - hive.dt.timedelta(hours=hive.TIP_AGAIN_HOURS["passing"] + 1))
+        (self.v.state / hive.TIP_FILE).write_text(json.dumps(held))
+        self.assertEqual((shown(), sorted(asked())), ("passing", ["leaf-0002", "leaf-0004"]), "a wrong one keeps the line back a day, stub or not")
         # A statement the manifest lists and Statements.lean lacks, or holds as the start of another's name alone: no proof
         # of it could be accepted, and the judge says « unknown ». A manifest that does not read as the judge reads it shows nothing.
         (self.v.state / hive.TIP_FILE).unlink()
@@ -22914,7 +22919,9 @@ class TestTheTipAsACandidate(Base):
                       statements.replace("theorem add_comm ", "-- theorem add_comm "), "",
                       statements.replace("theorem add_comm (a b : Nat) : a + b = b + a := sorry", "/- as before:\ntheorem add_comm (a b : Nat) : a + b = b + a := sorry -/"),
                       statements.replace("theorem add_comm (a b : Nat) : a + b = b + a := sorry", "") + "\ntheorem add_comm (a b : Nat) : a + b = b + a := sorry\n",
-                      statements.replace("theorem add_comm ", "namespace More\ntheorem add_comm ")):
+                      statements.replace("theorem add_comm ", "namespace More\ntheorem add_comm "),
+                      statements.replace("namespace Statements\n", "namespace More\nnamespace Statements\n"),
+                      statements.replace("theorem add_comm ", "/- one /- two -/ three\ntheorem add_comm ").replace("end Statements", "-/\nend Statements")):
             with self.subTest(statements=(other or "")[-300:]):
                 self.v.upstream_commit("bee/proof/Statements.lean", other)
                 self.assertIsNone(shown())
@@ -28082,6 +28089,13 @@ class TestTheDoctor(Base):
                                (reference.replace("        if: steps.touched.outputs.judge != 'no'\n", ""), "or none waits for its answer: a pull request"),
                                (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.event.pull_request.head.sha }}\n"),
                                 "checks out the pull request's own head, so every pull request is judged whole"),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.head_ref }}\n"),
+                                "checks out the pull request's own head, so every pull request is judged whole"),
+                               (reference.replace("          path: project\n", "          path: other\n          ref: ${{ github.head_ref }}\n      - uses: actions/checkout@"
+                                                  + "1" * 40 + "\n        with:\n          path: project\n"), None),
+                               (reference.replace("          fetch-depth: 0\n", ""), "with no parent to compare with (fetch-depth: 1, where nothing is said)"),
+                               (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 1\n"), "with no parent to compare with"),
+                               (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 2  # (the merge and its parents)\n"), None),
                                (step("A known failure is refused"), "no step names a known failure, which the judge must refuse")):
             with self.subTest(content=content[-200:]):
                 self.published_file(self.JUDGE_CHECK, content)
@@ -28131,8 +28145,9 @@ class TestTheDoctor(Base):
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin).replace("          set -euo pipefail\n          mkdir tip plain\n",
                                                                                           "          mkdir tip plain\n"))
         code, lines = self.doctor()
-        early = ("NOTE", f"{self.JUDGE_CHECK} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
-                         f"pins ({self.old_pin}) does not have: that step fails, and the check with it. Take it with a newer pin")
+        early = ("WRONG", f"{self.JUDGE_CHECK} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
+                          f"pins ({self.old_pin}) does not have: that step fails, and the check with it, on every pull request. Take it with a "
+                          "newer pin")
         self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: rules of a newer hive than the one the project pins "
                          f"({self.old_pin}), which does not read them: {strict}. Nothing is wrong for that pin: take them when it moves (the "
                          "reference's known failure is a change of the judge)"), early], lines)

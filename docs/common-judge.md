@@ -726,7 +726,8 @@ What the project's own check must keep for it: the project's checkout names no `
 GitHub's merge of the pull request (`GITHUB_SHA`), with its base's commit beside it (`fetch-depth: 2`, or 0). A check
 that takes the pull request's own head (`github.event.pull_request.head.sha`) is always judged whole: where that head is a
 merge made by hand, what lies between it and its first parent leaves out the pull request's own earlier work. Never write
-the condition on a step that reads one of those files itself (a
+the condition on a step that reads one of those files itself, which the command sees only where a program under `bee/` writes
+the file's name (never through the hive's own tool, from a list of the folder, or in a script elsewhere) (a
 judge's own check that takes its goal from the tasks, a workers' check that reads the charter's figures): that step
 runs each time, and so does the step that builds its image. A step the project added keeps running until the architect
 writes the condition on it. A project whose README or other document no judge reads names it: `--also README.md`, once

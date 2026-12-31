@@ -532,7 +532,7 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
   line, under this judge) from those that wait for the proof at the tip, and those the tip passes already (`passing`:
   kept back for good). The cut itself also takes an older answer that
   holds across changes to other tasks' files, the hive files and the workflows ("The proof at the tip"). For a proof
-  project, whose stubs the cut reads and the forecast does not, it tells the cleared lines alone.
+  project, whose stubs the cut reads and the forecast does not, it tells the cleared lines, and those the tip passes already, alone.
   Each says how long it lasts at that pace (in hours under a day), and until when: the middle figure, and a probable
   range from the count's own spread, one standard deviation of a count of acceptances, (√k − 1)² to (√k + 1)² of
   them, about two chances in three. With few acceptances the range is wide, and it says so.
@@ -771,8 +771,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   plan's tip itself as a candidate** for planned tasks: the tip's own tree, written out as a candidate's is, judged
   as a candidate's is. For the reference judge that is the tip's own files of the unit, built and run as a
   candidate's would be, on cases drawn then ([reference-judge.md](reference-judge.md)). For the proof judge it is the tip's own file
-  of the task, `Proofs/<statement>.lean`, judged as a candidate's is: a stub the judge refuses until a proof replaces
-  it ([proof-judge.md](proof-judge.md)). No question is started that
+  of the task, `Proofs/<statement>.lean`, judged as a candidate's is, where it is no longer a stub (a stub is read, not asked
+  about, below: [proof-judge.md](proof-judge.md)). No question is started that
   could end after the judging's time.
 - **What is asked.** Of the lines of the backlog at the plan's commit, those the deterministic cutter would publish
   but for the proof: not published yet, a goal « correct », held by the gate's rules for a new task's own line, what
@@ -897,7 +897,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   project that goes back to an older pin keeps the file as it is, and its answers stop where they were. To take the
   new version, a project changes the commit its caller names (`.github/workflows/hive.yml`) to one of
   `Bee-ruche/hive`'s main that holds it, reviewed as any change of that line is ([hosting.md](hosting.md), "Which
-  version of the hive a project runs"): no setting, no input, no job, no file and no right more.
+  version of the hive a project runs"): no setting, no input, no job, no file and no right more. A proof project moves its pin
+  before an account it trusts with `cut` relies on stubs: an older run's gate holds that proposal to the judge's answers alone.
 
 ## Kinds of project
 

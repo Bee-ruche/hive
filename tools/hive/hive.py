@@ -11779,7 +11779,8 @@ def proof_stubs(repo, tip, config):
             names = json.loads((blob_at(repo, tip, "bee/proof/project.json", most=STUB_MANIFEST_BYTES) or b"{}").decode("utf-8")).get("statements")
             text = re.sub(r"/-.*?-/", "", (blob_at(repo, tip, "bee/proof/Statements.lean", most=STUB_STATEMENTS_BYTES) or b"").decode("utf-8"), flags=re.S)
             inside = re.findall(r"^namespace Statements\n(.*?)^end Statements$", text, re.M | re.S)
-            if len(inside) == 1 and not re.search(r"^namespace ", inside[0], re.M):  # (any other layout is the judge's to read)
+            # (any other layout is the judge's to read: a second namespace, before the block or in it, and a comment inside a comment)
+            if len(inside) == 1 and len(re.findall(r"^namespace ", text, re.M)) == 1 and "/-" not in text and "-/" not in text:
                 theorems = set(re.findall(r"^theorem ([a-z][a-z0-9_]*)(?!\.(?!\{)|[\w'!?])", inside[0], re.M))
         except (HiveError, ValueError, AttributeError, RecursionError):
             pass
@@ -11854,8 +11855,8 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, instant,
             continue  # proven: the cutter publishes it
         if holds and instant < parse_iso(entry["at"]) + dt.timedelta(hours=TIP_AGAIN_HOURS[entry["answer"]]):
             continue  # (an answer that still holds: asked again once its time has come)
-        if stub(task):
-            continue  # (shown to fail already: the cutter reads it too)
+        if stub(task) and not holds:
+            continue  # (shown to fail already: the cutter reads it too, but not over an answer that still holds, asked again once its time has come)
         waiting.append((entry["at"] if entry else "", position, task))
     return [task for _, _, task in sorted(waiting, key=lambda item: item[:2])[:TIP_ASKS]]
 
@@ -15621,13 +15622,13 @@ def doctor_judge_check(out, seen):
         code = [without_comment(line) for line in lines]
         asks = any("hive.py judge-unread" in line for line in code)
         early = asks and bool(judge_check_rules(seen.registry, against, [("", "touched")])["newer"])
-        whole = asks and not early and any(OWN_HEAD.search(line) for line in code)
+        whole = judged_whole(code) if asks and not early else None
         if early:
-            out.say("NOTE", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
-                                           f"pins ({against}) does not have: that step fails, and the check with it. Take it with a newer pin")
+            out.say("WRONG", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
+                                            f"pins ({against}) does not have: that step fails, and the check with it, on every pull request. Take "
+                                            "it with a newer pin")
         if whole:
-            out.say("NOTE", "judge-check", f"{path} checks out the pull request's own head, so every pull request is judged whole: "
-                                           "hive.py judge-unread answers for GitHub's merge alone, which a checkout with no ref takes")
+            out.say("NOTE", "judge-check", f"{path} {whole}")
         if not lacks and not found["newer"] and pinned and not early and not whole:
             out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at {ref}" + (", the commit the caller runs" if pins else "")
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
@@ -15657,7 +15658,33 @@ JUDGE_CHECK_RULES = {
     "touched": "def judge_unread(",  # a change no judge reads waits for no judge: the command came with the rule
 }
 JUDGE_RUN = re.compile(r"tools/judge/(?:judge|reference|tests/tests)\.py\b")  # a step that builds or runs one of the hive's judges
-OWN_HEAD = re.compile(r"^\s*ref:.*\bpull_request\.head\.")  # a checkout of the pull request's own head, not of GitHub's merge
+OWN_HEAD = re.compile(r"\bpull_request\.head\.|\bhead_ref\b|refs/pull/.*/head\b")  # a checkout's ref: the pull request's own head, not GitHub's merge
+
+
+def judged_whole(code):
+    """Why a judge check that asks whether a judge reads the change (hive.py judge-unread) judges every pull request all the
+    same, or None: the checkout of the folder it gives to --repo takes the pull request's own head, or no parent to
+    compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out."""
+    asked = next((said.group(1) for said in (re.search(r"judge-unread\b.*?--repo[ =]([^\s\"']+)", line) for line in code) if said), ".")
+    for index, line in enumerate(code):
+        if not re.match(r"^\s*(?:- +)?uses: *[\"']?actions/checkout@", line):
+            continue
+        keys, depth = {}, line.index("uses:")
+        for text in code[index + 1:]:
+            if text.strip() and len(text) - len(text.lstrip(" ")) < depth:
+                break
+            key, colon, rest = text.strip().partition(":")
+            if colon:
+                keys.setdefault(key.strip(), rest.strip().strip("\"'"))
+        if "repository" in keys or os.path.normpath(keys.get("path") or ".") != os.path.normpath(asked):
+            continue
+        if OWN_HEAD.search(keys.get("ref", "")):
+            return ("checks out the pull request's own head, so every pull request is judged whole: hive.py judge-unread answers for "
+                    "GitHub's merge alone, which a checkout with no ref takes")
+        if keys.get("fetch-depth", "1") == "1":
+            return ("checks the project out with no parent to compare with (fetch-depth: 1, where nothing is said), so every pull request is "
+                    "judged whole: write fetch-depth: 2 on that checkout")
+    return None
 
 
 def judge_check_rules(registry, commit, lacks):

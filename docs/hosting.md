@@ -187,7 +187,9 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   caller's file (the step that compares the commits); no line that names a known failure, or the reference's
   `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty; a check that runs the
   common, the reference or the tests judge and asks nowhere whether a judge reads the change (`hive.py judge-unread`), or
-  whose steps do not wait for the answer. OK when none of it.
+  whose steps do not wait for the answer; one that asks, but whose checkout of the project takes the pull request's own
+  head, or no parent (`fetch-depth`), and so judges every pull request whole. OK when none of it. WRONG when it asks and
+  the pinned hive does not have that command: the check then fails on every pull request.
   Those rules are the doctor's own hive's, and a project is held to those of the hive it pins: each rule is looked
   for in the pinned commit's `tools/hive/hive.py`, in the hive's clone the doctor runs from. What the pinned hive's
   doctor reads too stays in that NOTE; a rule it does not read is a NOTE of its own, from a newer hive than the
@@ -230,7 +232,7 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
     step, and not looked at here);
   - for a proof judge: its statements (`bee/proof/Statements.lean`), a plain file within the bound the judge reads;
     the folder `Proofs`; no folder where a statement's proof file goes; and a NOTE for each statement whose proof file
-    the tip does not hold (a stub the judge refuses lets the run ask the judge whether the tip fails its task);
+    the tip does not hold (a stub there shows at once that the tip fails its task, and the cut may publish it);
     and its witnesses (`bee/proof/Witnesses.lean`), where the tip holds them, a plain file within that bound (a NOTE
     where it holds none): what they prove is the statements' gate's, which compiles them, and `measure` runs it (below);
   - the paths a candidate writes (a unit's files, a relay's program, a proof file) not protected, or every candidate would be
