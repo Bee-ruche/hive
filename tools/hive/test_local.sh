@@ -744,7 +744,7 @@ reset_world() {
   rm -rf "$SLOT"
   for ref in $(git -C "$FORK" for-each-ref --format='%(refname)' refs/heads/hive); do git -C "$FORK" update-ref -d "$ref"; done
   cp "$T/gitconfig" "$HOME/.gitconfig"
-  rm -f "$HOME/.hive/started/Bee-ruche/toy"
+  rm -f "$HOME/.hive/started/Bee-ruche/toy" "$HOME/.hive/asked/Bee-ruche/toy"
 }
 
 check() {  # <name> <condition…>: one line, passed or FAILED with what was seen
@@ -2400,6 +2400,28 @@ GOOD=$(hand_over ready hive/ready "$ASK")
 case_ready "ready: the ask pushed, ASKED then the held THEN line" "$GOOD" eval \
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "ASKED %s\nTHEN: stop here." "$ASK")" ] && [ "$(fork_ref hive/ready)" = "$ASK" ] && slot_empty'
 check "ready: the instant of the push, right after ASKED" eval 'grep -A 1 "^ASKED " "$T/out" | tail -n 1 | grep -q "$SAID_TIME"'
+# The texts that go out with a task (text_of_this_task): one last written before the ask is an earlier task's, refused
+# before any container; one written since is taken; with no mark of an ask, any is.
+ASKED_MARK="$HOME/.hive/asked/Bee-ruche/toy"
+check "ready: the ask's mark left, for the task's texts" eval '[ -f "$ASKED_MARK" ] && [ ! -s "$ASKED_MARK" ]'
+for of in message note sources; do
+  printf 'what the last task did' > "$T/desk/hive-$of.txt"
+  touch -t 202001010000 "$T/desk/hive-$of.txt"
+  launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d "--$of-file" "hive-$of.txt"
+  check "refused: submit --$of-file, written before this task's ask, before any container" eval \
+    'refused 2 "--$of-file: hive-$of.txt was last written before this task was asked for" && nothing_ran'
+  printf 'what this task did' > "$T/desk/hive-$of.txt"
+  STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d "--$of-file" "hive-$of.txt"
+  check "submit --$of-file: written since the ask, given to the tool" eval 'ran tool && grep -qx "what this task did" "$STUB_DIR/argv.tool"'
+done
+touch -t 202001010000 "$T/desk/hive-note.txt"
+launch hive release --project Bee-ruche/toy --login alice --task toy-0001 --deal d --because out_of_reach --note-file hive-note.txt
+check "refused: release --note-file, written before this task's ask, before any container" eval \
+  'refused 2 "--note-file: hive-note.txt was last written before this task was asked for" && nothing_ran'
+rm -f "$ASKED_MARK"
+STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --note-file hive-note.txt
+check "submit --note-file: no mark of an ask, an old file taken as before" eval 'ran tool && grep -qx "what this task did" "$STUB_DIR/argv.tool"'
+rm -f "$T/desk/hive-message.txt" "$T/desk/hive-note.txt" "$T/desk/hive-sources.txt"
 check "ready: hand-over-check run on a copy, read-only, in a container that never sees the clone" eval \
   'grep -q "^type=bind,source=$HOME/.hive/push/.copy.[A-Za-z0-9]*,target=/hive/handover,readonly\$" "$STUB_DIR/mounts.check" && ! grep -q "/work\|$CLONE" "$STUB_DIR/mounts.check" \
    && grep -qx "python3 -I /hive/protocol/tools/hive/hive.py hand-over-check --project Bee-ruche/toy --login alice --hand-over /hive/handover" "$STUB_DIR/args.check"'
@@ -2543,7 +2565,8 @@ check "release with signals: each passed through as given, RELEASED (the bytes a
 reset_world
 DUTY=$(commit_tree "$EMPTY_TREE" "$(duty_message)")
 STUB_HANDOVER="$(hand_over duty hive/duty "$DUTY")" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/duty")" launch hive duty --project Bee-ruche/toy --login alice
-check "duty: ASKED" eval '[ "$CODE" -eq 0 ] && [ "$OUT" = "ASKED $DUTY" ] && [ "$(fork_ref hive/duty)" = "$DUTY" ]'
+check "duty: ASKED, and no mark for a task's texts (a duty is asked while a task is held)" eval \
+  '[ "$CODE" -eq 0 ] && [ "$OUT" = "ASKED $DUTY" ] && [ "$(fork_ref hive/duty)" = "$DUTY" ] && [ ! -e "$HOME/.hive/asked/Bee-ruche/toy" ]'
 reset_world
 STUB_HANDOVER="$(hand_over duty-release hive/duty "$DUTY")" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/duty")" launch hive duty --project Bee-ruche/toy --login alice --release cannot_run
 check "refused: a duty's ask handed over as its release" eval 'refused 2 "the hand-over'"'"'s commit is not what local.sh hive duty makes" && untouched'

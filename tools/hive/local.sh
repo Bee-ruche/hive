@@ -831,6 +831,15 @@ if [ "$COMMAND" = sandbox ] && [ -n "$COMMAND_FILE" ]; then
     *) die "--command-file: its line begins « bee/sandbox/sans-docker.sh », as the CHECK line gives it" ;;
   esac
 fi
+# A text file of the session's that goes out with this task was written for it: the files keep their names from one task to
+# the next, and one left from an earlier task would go out, public, as it is. Older than the last ask this machine pushed
+# for a task of the project (ASKED_MARK, at the push), it is an earlier one's. No mark (an ask pushed otherwise): nothing
+# to say.
+ASKED_MARK="$HIVE/asked/$OWNER/$NAME"
+text_of_this_task() {  # <option> <file>
+  [ ! -f "$ASKED_MARK" ] || [ ! "$2" -ot "$ASKED_MARK" ] \
+    || die "$1: $(basename "$2") was last written before this task was asked for, so for an earlier one: write it anew, or leave the option out where it is optional"
+}
 # submit's message from a file (--message-file): for an assistant whose shell is PowerShell, which writes its message
 # with a single-quoted here-string, never into a command line, as it writes the sandbox's command. One line of
 # printable ASCII, 200 characters at most, as the tool takes a message, beginning with a letter or a digit: no
@@ -838,6 +847,7 @@ fi
 if [ -n "$MESSAGE_FILE" ]; then
   [ -z "$MESSAGE_GIVEN" ] || die "local.sh hive submit takes either --message or --message-file, not both"
   [ -f "$MESSAGE_FILE" ] && [ ! -L "$MESSAGE_FILE" ] || die "--message-file: a file of the session's (not a link), which holds the message"
+  text_of_this_task --message-file "$MESSAGE_FILE"
   [ "$(wc -c < "$MESSAGE_FILE" | tr -d ' ')" -le 1024 ] || die "--message-file: more than 1024 bytes, which no message holds"
   message=$(LC_ALL=C tr -d '\r' < "$MESSAGE_FILE")
   message="${message#$'\xef\xbb\xbf'}"
@@ -852,6 +862,7 @@ fi
 if [ -n "$NOTE_FILE" ]; then
   [ -z "$NOTE_GIVEN" ] || die "local.sh hive $SUB takes either --note or --note-file, not both"
   [ -f "$NOTE_FILE" ] && [ ! -L "$NOTE_FILE" ] || die "--note-file: a file of the session's (not a link), which holds the note"
+  text_of_this_task --note-file "$NOTE_FILE"
   [ "$(wc -c < "$NOTE_FILE" | tr -d ' ')" -le 1024 ] || die "--note-file: more than 1024 bytes, which no note holds"
   note=$(LC_ALL=C tr -d '\r' < "$NOTE_FILE")
   note="${note#$'\xef\xbb\xbf'}"
@@ -867,6 +878,7 @@ fi
 if [ -n "$SOURCES_FILE" ]; then
   [ -z "$SOURCES_GIVEN" ] || die "local.sh hive $SUB takes either --source or --sources-file, not both"
   [ -f "$SOURCES_FILE" ] && [ ! -L "$SOURCES_FILE" ] || die "--sources-file: a file of the session's (not a link), which holds the sources"
+  text_of_this_task --sources-file "$SOURCES_FILE"
   [ "$(wc -c < "$SOURCES_FILE" | tr -d ' ')" -le 1024 ] || die "--sources-file: more than 1024 bytes, which no 4 source lines hold"
   sources=$(LC_ALL=C tr -d '\r' < "$SOURCES_FILE")
   sources="${sources#$'\xef\xbb\xbf'}"
@@ -2589,7 +2601,9 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     die "the push to your fork did not land: nothing was pushed. Run the command again; if it fails again, stop and tell the user to check that this machine's git may push to the fork, and that the fork is up to date (« Sync fork » on its page: GitHub refuses a push that brings it newer workflow files, from a sign-in without the right to change them)${SET_ASIDE:+ (this launcher set aside$SET_ASIDE, which git's sign-in may need: the push signs in with git's own credential helper alone)}"
   fi
   case "$WANT_ACTION" in
-    ready|duty) say "ASKED $H_COMMIT" ;;
+    ready|duty) say "ASKED $H_COMMIT"
+      # (The task's texts are written after this: text_of_this_task. A mark that cannot be made asks nothing of them.)
+      [ "$WANT_ACTION" = duty ] || { mkdir -p "$(dirname "$ASKED_MARK")" && : > "$ASKED_MARK"; } 2>/dev/null || true ;;
     submit) say "PUSHED $H_COMMIT to $LOGIN/$FORK $WANT_BRANCH" ;;  # (where: the fork, or the project's own repository for its owner, and the branch)
     release|duty-release) say "RELEASED $H_COMMIT" ;;
     withdraw) say "WITHDRAWN" ;;

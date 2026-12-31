@@ -143,7 +143,7 @@ the session's folder and the clone, with no network and no Docker. Run every `lo
 owner's approval, as above (`read`, `files` and `find` would run inside it too). Never a flag or setting of yours that
 widens the sandbox or skips an approval.
 
-Text goes through files too, written anew for each task (an old one here would go out as it is) with your file tool or, from PowerShell, with a single-quoted here-string (it
+Text goes through files too, written anew for each task (one older than your ask is refused) with your file tool or, from PowerShell, with a single-quoted here-string (it
 ends only at a line that begins with `'@`):
 
 ```text
