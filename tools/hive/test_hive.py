@@ -24294,7 +24294,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         for words in ("between two runs", "**first, disable the workflow**", "gh run list", "a pause does not do it"):
             self.assertNotIn(words, rule)
         adopted = judge[judge.index("## The project's judge check"):judge.index("## Versions")]
-        for words in ("**A project that runs without it, or with a copy older than the reference, adopts it.**",
+        for words in ("**A project that runs without a judge check, or with a copy older than the reference, adopts it.**",
                       "The doctor's NOTE `judge-check` says what the project's own lacks",
                       "The known failure adds files under `bee/judge/`", "merge them as a change of the judge"):
             self.assertIn(words, adopted)
