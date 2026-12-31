@@ -43,6 +43,7 @@
 #   outbox/<owner>/<name>/         the one hand-over slot: never shown to the sandbox, emptied after every pushing command
 #   started/<owner>/<name>         what the last « start » printed: the sandbox runs only after it (ENDED once its task
 #                                  ended: ended_refused)
+#   asked/<owner>/<name>           empty, its time that of the last ask for a task pushed from here (text_of_this_task)
 #   aside/<owner>/<name>           what of the tip's, named as an agent's instructions, is set aside out of the clone (put_back)
 #   aside-files/<owner>/<name>/    those files, each at a short numbered place below a folder of the aside's own (protected_aside)
 #   staged/<owner>/<name>/         for a sandbox command, what a link of those leads to in the tip, shown at its path (staged_copy)
@@ -838,7 +839,7 @@ fi
 ASKED_MARK="$HIVE/asked/$OWNER/$NAME"
 text_of_this_task() {  # <option> <file>
   [ ! -f "$ASKED_MARK" ] || [ ! "$2" -ot "$ASKED_MARK" ] \
-    || die "$1: $(basename "$2") was last written before this task was asked for, so for an earlier one: write it anew, or leave the option out where it is optional"
+    || die "$1: $(basename "$2") was last written before your last ask for a task: write it anew for the task you hold, or leave the option out where it is optional"
 }
 # submit's message from a file (--message-file): for an assistant whose shell is PowerShell, which writes its message
 # with a single-quoted here-string, never into a command line, as it writes the sandbox's command. One line of

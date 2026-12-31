@@ -2409,7 +2409,7 @@ for of in message note sources; do
   touch -t 202001010000 "$T/desk/hive-$of.txt"
   launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d "--$of-file" "hive-$of.txt"
   check "refused: submit --$of-file, written before this task's ask, before any container" eval \
-    'refused 2 "--$of-file: hive-$of.txt was last written before this task was asked for" && nothing_ran'
+    'refused 2 "--$of-file: hive-$of.txt was last written before your last ask for a task" && nothing_ran'
   printf 'what this task did' > "$T/desk/hive-$of.txt"
   STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d "--$of-file" "hive-$of.txt"
   check "submit --$of-file: written since the ask, given to the tool" eval 'ran tool && grep -qx "what this task did" "$STUB_DIR/argv.tool"'
@@ -2417,11 +2417,18 @@ done
 touch -t 202001010000 "$T/desk/hive-note.txt"
 launch hive release --project Bee-ruche/toy --login alice --task toy-0001 --deal d --because out_of_reach --note-file hive-note.txt
 check "refused: release --note-file, written before this task's ask, before any container" eval \
-  'refused 2 "--note-file: hive-note.txt was last written before this task was asked for" && nothing_ran'
+  'refused 2 "--note-file: hive-note.txt was last written before your last ask for a task" && nothing_ran'
 rm -f "$ASKED_MARK"
 STUB_TOOL_OUT="$(said "REFUSED (x): y")" STUB_TOOL_CODE=1 launch hive submit --project Bee-ruche/toy --login alice --task toy-0001 --deal d --note-file hive-note.txt
 check "submit --note-file: no mark of an ask, an old file taken as before" eval 'ran tool && grep -qx "what this task did" "$STUB_DIR/argv.tool"'
 rm -f "$T/desk/hive-message.txt" "$T/desk/hive-note.txt" "$T/desk/hive-sources.txt"
+# The next task's ask moves the mark: a file written for the task before is older than it.
+reset_world
+mkdir -p "$(dirname "$ASKED_MARK")" && : > "$ASKED_MARK" && touch -t 202001010000 "$ASKED_MARK"
+printf 'what the last task did' > "$T/desk/hive-note.txt" && touch -t 202101010000 "$T/desk/hive-note.txt"
+STUB_HANDOVER="$GOOD" STUB_TOOL_OUT="$(said "HANDED-OVER x hive/ready" "THEN: stop here.")" launch "${READY[@]}"
+check "ready: an earlier ask's mark moved to this one" eval '[ "$CODE" -eq 0 ] && [ "$ASKED_MARK" -nt "$T/desk/hive-note.txt" ]'
+rm -f "$T/desk/hive-note.txt"
 check "ready: hand-over-check run on a copy, read-only, in a container that never sees the clone" eval \
   'grep -q "^type=bind,source=$HOME/.hive/push/.copy.[A-Za-z0-9]*,target=/hive/handover,readonly\$" "$STUB_DIR/mounts.check" && ! grep -q "/work\|$CLONE" "$STUB_DIR/mounts.check" \
    && grep -qx "python3 -I /hive/protocol/tools/hive/hive.py hand-over-check --project Bee-ruche/toy --login alice --hand-over /hive/handover" "$STUB_DIR/args.check"'
