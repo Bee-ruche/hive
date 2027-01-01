@@ -158,14 +158,14 @@ It merges nothing; its one line: `READY`: merge now; `WAIT`: run it again, twice
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit>`, with `--own` where the work is your owner's own bee's. | |
 | `publish` | `no-pr`: the same line opens it. `ready`: the same with `--merge`. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6); at 0, mend what `because=` names, or tell. No `cut=`: write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` true, if the pin knows it. | `architect "Write the next lines of the backlog from"` |
-| `cut-pull` | `ready`: `cutter.sh merge --project <PROJECT> --merge`. Another state: section 7. | |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, mend what `because=` names, or tell. No `cut=`: write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `cut-pull` | `cutter.sh merge --project <PROJECT> --merge`, whose answer says the rest. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
-| `released` | Tell: your owner decides whether to cut it again or close it. A record to beat may stay open. | |
+| `released` | Tell: your owner cuts it again or closes it. A record to beat may stay open. | |
 | `grace`, `judge-behind` | Tell, with what they may do. | `architect "The judge does not keep up: for"` |
 | `trouble`, `run-failed` | Read the tally and the run's log (`gh run view <id> --repo <PROJECT> --log-failed`), mend what is the project's own file, else tell. | |
 | `stale` | `workflow=disabled_...`: `gh workflow enable hive.yml --repo <PROJECT>`; else, once, `gh workflow run hive.yml --repo <PROJECT>`; then tell. | |
-| `pin` | Tell once: a new pin is your owner's, a change of the judge. Prepare it only if they ask. | `S "**A newer hive**"` |
+| `pin` | Tell once: a new pin is your owner's. Prepare it only if they ask. | `S "**A newer hive**"` |
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
 | `HELD` | Told already: one line in the report if it still waits. | |

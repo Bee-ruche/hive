@@ -40427,8 +40427,9 @@ class TestWhatIsDue(Base):
         published = project(8, plan[:19])
         self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "lines": "19"})])
         # Each task left is dealt: nothing for a newcomer, and what the cut adds is what the cutter's aim still holds.
-        deals = [deal_line(f"toy-{n:04d}", until="2026-11-12T23:00:00Z") for n in range(1, 5)]
-        with mock.patch.object(hive.Ledger, "deals", lambda ledger: {json.loads(line)["task"]: {**json.loads(line), "state": "live"} for line in deals}):
+        deals = {f"toy-{n:04d}": {"task": f"toy-{n:04d}", "member": "alice", "member_id": 101, "repo_id": 9001, "at": "2026-11-12T11:00:00Z",
+                                  "until": "2026-11-12T23:00:00Z", "run": None, "state": "live"} for n in range(1, 5)}
+        with mock.patch.object(hive.Ledger, "deals", lambda ledger: deals):
             self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:dry:{published[:12]}", "lines": "19", "ready": "0"})])
         # A ledger's line no run writes takes this item alone down; a paused project has no work to do.
         with mock.patch.object(hive, "rules_cut", side_effect=KeyError("task")):
@@ -40466,6 +40467,38 @@ class TestWhatIsDue(Base):
         published = self.w.publish()
         self.synced()
         self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}"})])
+
+    def test_the_cut_due_reads_is_held_to_the_answers_the_tip_and_the_pace_of_the_moment(self):
+        """What due hands the one reading of the cut: the state's own answers about the tip, and the tip, not the published
+        commit; and what it takes from it: the aim of the moment, and the plan's own lines alone."""
+        self.quiet_project()
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 6, "open_more": 2}})
+        (self.w.published / hive.BACKLOG_FILE).write_text(task_lines([
+            {"id": f"toy-{n:04d}", "title": f"Gain more, {n}", "files": ["lib.c"], "goal": {**PROVED_GAIN, "min": round(0.02 + n / 1000, 3)}} for n in range(10, 30)]))
+        published = self.w.publish()
+        self.synced()
+        tip = self.accepted_commit()
+        self.assertNotEqual(tip, published)
+        state, answers = Path(self.tmp.name) / "a-state", '{"toy-0010": {"answer": "failing"}}'
+        sh("git", "clone", "--quiet", "--branch", hive.STATE_BRANCH, str(self.w.upstream), str(state), cwd=self.tmp.name)
+        (state / hive.TIP_FILE).write_text(answers)
+        sh("git", "add", hive.TIP_FILE, cwd=state)
+        sh("git", "commit", "--quiet", "-m", "Answers", cwd=state)
+        sh("git", "push", "--quiet", "origin", hive.STATE_BRANCH, cwd=state)
+        real, handed = hive.rules_cut, []
+
+        def cut(aim, *more):
+            def reading(repo, folder, config, tasks, backlog, ledger, instant, at):
+                handed.append((at, (Path(folder) / hive.TIP_FILE).read_text()))
+                _, said, held = real(repo, folder, config, tasks, backlog, ledger, instant, at)
+                return None, {**said, "aim": aim, "added": [*said["added"], *more]}, held
+            with mock.patch.object(hive, "rules_cut", side_effect=reading):
+                return [(e[0], e[2]["aim"], int(e[2]["cut"])) for e in self.items(self.due()[1]) if e[1] == "backlog"]
+        (level, aim, lines), = cut(8)
+        self.assertEqual((level, aim, handed), ("DUE", "8", [(tip, answers)]))
+        self.assertGreater(lines, 0)
+        self.assertEqual(cut(8, {"id": "toy-0090", "from": "smaller"}), [("DUE", "8", lines)], "a task cut smaller is no line of the plan")
+        self.assertEqual(cut(7), [], "a pace that aims at fewer open tasks has enough of them")
 
     def test_a_cuts_pull_request_is_followed_until_it_is_merged_and_no_other_cut_is_due_beside_it(self):
         """A cut opened and never merged left a project with nothing to deal, and nobody woken: due follows it as it follows a
@@ -40514,7 +40547,8 @@ class TestWhatIsDue(Base):
                                  [("DUE", "cut-pull", "foreign")])
         # Merged, it says nothing more; the published branch moved under one still open, it is still the one to follow.
         self.answers[self.PULLS] = ("ok", [])
-        self.publish_on_stable(made)
+        sh("git", "update-ref", "refs/heads/stable", made, cwd=self.w.upstream)
+        self.w.last_published = (None, None)
         self.synced()
         self.asked.clear()
         lines()
@@ -40522,7 +40556,9 @@ class TestWhatIsDue(Base):
         older = cut(f"{made}^", "Tasks: 3 new, 0 closed")
         self.answers[self.PULLS] = ("ok", [pull(older, 33)])
         self.answers[f"repos/{self.PROJECT}/pulls/33"] = ("ok", {**detail, "head": {"sha": older}, "mergeable_state": "dirty", "mergeable": False})
-        self.assertEqual([(e[0], e[1], e[2]["pr"]) for e in self.items(self.due()[1]) if e[1] in ("backlog", "cut-pull")], [("WAIT", "cut-pull", "33")])
+        self.answers[f"repos/{self.PROJECT}/actions/runs?head_sha={older}&event=pull_request&branch=cutter/{older}&actor={self.LOGIN}&per_page=100&page=1"] = (
+            "ok", {"workflow_runs": [{**run, **self.own_run(older, 33), "head_branch": f"cutter/{older}", "conclusion": "success"}]})
+        self.assertEqual(lines(), [("DUE", "cut-pull", {"key": "cut-pull:33:conflict", "pr": "33", "commit": older, "state": "conflict"})])
 
     def test_answers_about_the_tip_are_carried_across_in_a_time_that_grows_with_their_number(self):
         """due reads them at each tick: a thousand units answered at an older tip, three hundred files moved since."""
@@ -47721,6 +47757,9 @@ sys.exit(code)
             "accept-held.out": ({}, [], "accept:3f2a9c1d0b7e told", "is not published: the private check has no word on it"),
             "accept-released.out": ({"publish": opened}, [[*publish, "--sha", self.C]], "accept:3f2a9c1d0b7e opened", None),
             "backlog.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:4:1 cut", None),
+            "backlog-cut.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:cut:dry:98303a98af5b cut", None),
+            "backlog-blocked.out": ({}, [], "backlog:blocked:files told", "mend those lines, or tell the person"),
+            "cut-pull.out": ({}, [], "cut-pull:41:ready told", "from any other, the person does"),
             "stuck.out": ({"role_cutter": self.cutter()}, [[*cut, "toy-0004", *orders]], "stuck:toy-0004 cut", None),
             "released.out": ({}, [], "released:toy-0005 told", "cut it again or close it"),
             "cut.out": ({"cutter": ("MERGED cut pr=41 commit=x: the cut is published", 0)}, [["cutter", "merge", *project, "--merge"]], "cut:41:open merged", None),
@@ -47916,6 +47955,11 @@ sys.exit(code)
         command = f"bash ~/.hive/controller/hive/tools/hive/controller.sh install {self.P} --self-test {self.C} {'b' * 40}"
         self.assertTrue(told.splitlines()[-1].endswith(command), told)
         self.assertLessEqual(max(map(len, told.splitlines())), 480, "whole in what controller-run.sh keeps of a line")
+
+    def test_a_cuts_pull_request_this_home_opened_is_said_by_the_ticks_own_item_alone(self):
+        cut = next(line for line in self.fixture("cut.out").splitlines() if line.startswith("DUE "))
+        code, calls, journal, told = self.step(self.fixture("cut-pull.out") + cut + "\n", cutter=("WAIT cut pr=41 state=checks: x", 11))
+        self.assertEqual((code, calls, journal, told), (0, [["cutter", "merge", "--project", self.P, "--merge"]], "cut:41:open none; cut-pull:41:ready told", ""))
 
     def test_one_cut_at_a_time(self):
         two = self.fixture("backlog.out") + "DUE stuck key=stuck:toy-0004 task=toy-0004: stuck\n"

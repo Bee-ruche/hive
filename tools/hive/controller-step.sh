@@ -29,7 +29,7 @@ ROLE_START=600     # no role is begun once the session has run so long, in secon
                    # controller-run.sh stops the session at 2700, a role's AI may take 1800, and what role.sh makes ready
                    # before it (the clone, the notes, cutter.sh read) has bounds of its own; a role stopped so is begun again
 # The table's items, in its order of precedence
-KINDS="cut tick accept publish sync backlog stuck released pin doctor measure plan-complete stale trouble run-failed lost bot-push force-push grace judge-behind"
+KINDS="cut cut-pull tick accept publish sync backlog stuck released pin doctor measure plan-complete stale trouble run-failed lost bot-push force-push grace judge-behind"
 SHA='^[0-9a-f]{40}$'
 TASK='^[a-z0-9][a-z0-9-]{0,40}-[0-9]{4,6}$'  # (role.sh's own)
 

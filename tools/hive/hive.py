@@ -11861,10 +11861,10 @@ def tip_questions(repo, config, published, backlog, done, tip, answers, instant,
     judging job and the write job both work it out, from the same plan, ledger and state: the write job takes answers
     for these tasks alone (tip_answers_held)."""
     planned, diffs, waiting = planned_questions(config, published, backlog, done, tip_paths(repo, tip)), {}, []
-    stub = proof_stubs(repo, tip, config)
+    stub, owned = proof_stubs(repo, tip, config), owned_files(published, backlog)
     for position, (task_id, task) in enumerate(planned.items()):
         entry = answers.get(task_id)
-        holds = entry is not None and proof_holds(repo, entry, task, tip, owned_files(published, backlog), config, diffs, judge)
+        holds = entry is not None and proof_holds(repo, entry, task, tip, owned, config, diffs, judge)
         if holds and entry["answer"] == "failing" and entry["runs"] >= TIP_AGREE:
             continue  # proven: the cutter publishes it
         if holds and instant < parse_iso(entry["at"]) + dt.timedelta(hours=TIP_AGAIN_HOURS[entry["answer"]]):
@@ -11902,10 +11902,10 @@ def write_tip_answers(repo, state_folder, tip, backlog, published, due, held, in
     again on the same plan, before or after a later run's, takes nothing (at its plan's instant, the question it answered
     is not due). The latest TIP_KEPT are kept. Whole or not at all."""
     kept, diffs = {task_id: entry for task_id, entry in read_tip_answers(state_folder).items() if task_id in backlog and task_id not in published}, {}
+    owned = owned_files(published, backlog)
     for task_id, answer in held.items():
         before = kept.get(task_id)
-        again = before is not None and before["answer"] == answer and proof_holds(repo, before, due[task_id], tip, owned_files(published, backlog), config,
-                                                                                   diffs, judge)
+        again = before is not None and before["answer"] == answer and proof_holds(repo, before, due[task_id], tip, owned, config, diffs, judge)
         kept[task_id] = {"tip": tip, "line": line_digest(due[task_id]), "answer": answer, "at": iso(instant),
                          "runs": min(before["runs"] + 1, TIP_RUNS_MOST) if again else 1, "run": run, "tools": judge[0], "settings": judge[1]}
     latest = sorted(kept, key=lambda task_id: (kept[task_id]["at"], task_id), reverse=True)[:TIP_KEPT]
@@ -19717,7 +19717,7 @@ def due_cut(out, seen, result, tip, at, coming, standing=()):
     request (--offline): the newest is named, as it may be the one to merge."""
     config, left, gone = seen.config, result["left"], {*result["stuck"], *result["released_by_all"]}
     ready, most = left - len(gone), config["cutter"]["open"] + config["cutter"]["open_more"]
-    if not coming or config["paused"] or not seen.state or (ready > 0 and trusted_accounts(config, "cut")):
+    if not coming or config.get("paused") or not seen.state or (ready > 0 and trusted_accounts(config, "cut")):
         return False
     free = ready - sum(1 for task_id, deal in seen.ledger.deals().items() if deal["state"] == "live" and task_id in seen.tasks and task_id not in gone)
     if 2 * free > most:
@@ -20217,8 +20217,8 @@ def due(out, args, project, repo):
                 out.say(level, "cut-pull", [("pr", pull["number"]), ("commit", sha), ("state", what)],
                         "the cut's pull request is green and mergeable, the window open: cutter.sh merge --merge merges it, from the home that opened it "
                         "(it holds the cut to the gate once more, and closes one the published branch has passed); from any other, the person does"
-                        if what == "ready" else "the person looks: cutter.sh merge says the same" if level == "DUE" else "come back at the next tick",
-                        key=f"cut-pull:{pull['number']}:{what}" if level == "DUE" else None)
+                        if what == "ready" else "cutter.sh merge says what it is, and closes one the published branch has passed; any other, the person looks"
+                        if level == "DUE" else "come back at the next tick", key=f"cut-pull:{pull['number']}:{what}" if level == "DUE" else None)
 
     # cutter.plan_complete on a pin that does not know it: the project's run refuses the whole file (the doctor's plan-complete).
     held = pinned_holds(seen, PLAN_MARKER) if seen.raw is not None and given(seen.raw, "cutter.plan_complete") else "pinned"

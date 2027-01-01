@@ -774,7 +774,8 @@ ticking every 20 minutes ask 27 × N questions an hour when quiet, and about 39 
 nine, one for the run in progress, three for the publication), so one project every 20 minutes (27 to 39) is within
 it, two are past the edge (54 to 78), and two every 30 minutes (36 to 52)
 are not; count three to seven
-more a tick for each further publication open. When a tick says
+more a tick for each further publication open, as many for a cut's pull request, and one for a cut's branch left standing
+(three at most are asked about). When a tick says
 `CANNOT github answer=bound`, tick less often, or give the tick `--gh`: GitHub is then asked with this machine's own
 `gh`, signed in as your account (its limit, 5,000 questions an hour), on this machine and never in the container. The
 container clones once and stays for the tick; `due` runs in it with `--answers` (the answers as files: no token, no
