@@ -41652,7 +41652,8 @@ sys.exit(done.returncode)
         merges = {f"PUT repos/{self.P}/pulls/{n}/merge": {"merged": True, "sha": "d" * 40} for n in (12, 40)}
         for case, number, listing, lines in (("no pull request yet", 40, {"__seq__": [[], [self.pull(40)]]}, 2), ("one open", 12, [self.pull()], 1)):
             with self.subTest(merge=case):
-                state = self.world(**{**self.open_pull(number), **judged, **merges, listed_: listing})
+                state = self.world(**{**self.open_pull(number, checks={"total_count": 1, "workflow_runs": [
+                    {**self.own_run(number), "status": "completed", "conclusion": "success"}]}), **judged, **merges, listed_: listing})
                 code, said, asked = self.publish(state, "--project", self.P, "--sha", self.S, "--merge", "--wait", "10", lines=lines)
                 self.assertEqual((code, [line.split(" commit=")[0] for line in said.splitlines()]),
                                  (0, [f"OPENED publish pr={number}", f"MERGED publish pr={number}"][-lines:]), said)
@@ -43338,6 +43339,31 @@ class TestTheScriptsRegularExpressions(unittest.TestCase):
             with self.subTest(script=script.name):
                 defined = set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\(\) *\{", text, re.M))
                 self.assertLessEqual(defined, set(kept.group(1).split()), "every function it defines is one it keeps")
+
+    def test_git_bash_calls_docker_exe_itself(self):
+        """Docker Desktop's folder holds docker, a script for sh, beside docker.exe: Git Bash finds the script first, which
+        starts five programs (basename, uname, sh...) before it, at each call. Where programs are slow to start (an antivirus
+        that looks at each), one call took 25 seconds in place of 8: the scripts that call docker name docker.exe to their bash."""
+        kept = re.compile(r'^ *(case "\$\{OSTYPE:-\}" in msys\* .*)$', re.M)
+        lines = {}
+        for script in sorted((REGISTRY / "tools/hive").glob("*.sh")):
+            for line in kept.findall(script.read_text()):
+                lines.setdefault(line, []).append(script.stem)
+        self.assertEqual(list(lines.values()), [["controller-tick", "cutter", "due-tick", "local", "private-check", "private-proofs", "role"]], "one line, the same in each")
+        bash = shutil.which("bash")
+        if int(subprocess.run([bash, "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True, text=True).stdout) < 4:
+            self.skipTest("macOS's bash 3.2, which never runs that line's second half, holds no BASH_CMDS")
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("docker", "docker.exe"):
+                Path(folder, name).write_text(f'#!{bash}\necho "{name} $*"\n')
+                os.chmod(Path(folder, name), 0o755)
+            call = next(iter(lines)) + '\ndocker a b; found="$(command -v docker)"; echo "${found##*/}"'
+            for system, expected in (("cygwin", "docker.exe"), ("msys", "docker.exe"), ("linux-gnu", "docker"), ("darwin23", "docker")):
+                ran = subprocess.run([bash, "-uc", call], env={"PATH": folder, "OSTYPE": system}, capture_output=True, text=True)
+                self.assertEqual((ran.stdout.split("\n"), ran.stderr), ([f"{expected} a b", expected, ""], ""), system)
+            os.remove(Path(folder, "docker.exe"))
+            ran = subprocess.run([bash, "-uc", call], env={"PATH": folder, "OSTYPE": "msys"}, capture_output=True, text=True)
+            self.assertEqual((ran.stdout.split("\n"), ran.stderr), (["docker a b", "docker", ""], ""), "no docker.exe there: as before")
 
 
 class TestTheTickAsksWithGh(unittest.TestCase):

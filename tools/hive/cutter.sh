@@ -62,6 +62,8 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
 set -u
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never  # (no prompt, in a terminal or a window: a routine has no one to answer)
+# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
+case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 
 # On Windows, Git Bash alone: WSL's bash (which PowerShell's « bash » may start) has another HOME, git and gh, and Cygwin
 # another Docker client; neither is the architect's machine as the cutter's guide sets it up.

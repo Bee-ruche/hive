@@ -28,6 +28,8 @@
 for imported in $(builtin compgen -A function); do builtin unset -f "$imported"; done
 set -u
 export LC_ALL=C
+# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
+case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 ROLE_SECONDS=1800  # the most one role's session may take
 PROBE_SECONDS=120  # the most the probe's may
 NOTES_SECONDS=600  # the most the volunteers' notes' container may take (then killed, by its name)

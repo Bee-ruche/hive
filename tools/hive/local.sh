@@ -90,6 +90,8 @@ BUILD_SECONDS=3600         # how long Docker may take to build an image, at most
 CONTAINER_SECONDS=60       # how long a sandbox's container removed is waited for, at most, until Docker lists it no more
 
 DOCKER="docker"
+# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
+case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 GIT="git"
 CPUS=2
 MEMORY=2g
