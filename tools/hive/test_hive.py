@@ -40194,6 +40194,7 @@ class TestWhatIsDue(Base):
                 ("a review or a rule blocks it", {**detail, "mergeable_state": "blocked"}, green, "DUE", "blocked"),
                 # (GitHub's word is read before the runs: one of them that ended a moment ago may have changed it)
                 ("a rule blocks it, its check passed a moment ago", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T11:50:01Z"), "WAIT", "mergeable"),
+                ("a rule blocks it, its check passed, by a clock ahead of this one", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T12:00:30Z"), "WAIT", "mergeable"),
                 ("a rule blocks it, its check passed ten minutes ago", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T11:50:00Z"), "DUE", "blocked"),
                 ("unstable after an hour, its check passed a moment ago", {**detail, "mergeable_state": "unstable", "created_at": "2026-11-12T10:30:00Z"},
                  over("2026-11-12T11:50:01Z"), "WAIT", "mergeable"),
@@ -42167,6 +42168,11 @@ sys.exit(done.returncode)
                 code, said, asked = self.publish(world, "--project", self.P, "--merge")
                 self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (*expected[:2], []), said)
                 self.assertIn(expected[2] + ":", said)
+        # (a status that failed between the lists, beside a check that passed a moment ago: said, never waited for)
+        late = {f"GET repos/{self.P}/commits/{self.PT}/status?per_page=100": {"__seq__": [{"statuses": []}, {"statuses": []}, {"statuses": [{"state": "failure"}]}]}}
+        code, said, asked = self.publish(self.world(**{**unstable, **checks(completed=[now_green]), **late}), "--project", self.P, "--merge")
+        self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (10, "PERSON sync", []), said)
+        self.assertIn("state=check-failed:", said)
         code, said, asked = self.publish(self.world(**unstable), "--project", self.P, "--merge")
         self.assertEqual((code, said.split(" ")[0], self.writes(asked)), (2, "CANNOT", []), "its checks not read: nothing merged")
         self.assertEqual(self.publish(self.world(**syncing), "--project", self.P, "--merge")[1].split(":")[0], f"MERGED sync pr=5 commit={self.PT}",
@@ -55982,7 +55988,8 @@ if args[:3] == ["api", "--hostname", "github.com"]:
                 runs, pull["ended_between"] = ([], [pull["ended_between"]]) if isinstance(pull["ended_between"], dict) else (pull["ended_between"], None)
             answer({"check_runs": runs}, jq)
         if path == f"{repo}/commits/{pull['head']['sha']}/status?per_page=100":
-            answer({"statuses": pull.get("statuses", [])}, jq)
+            pull["status_reads"] = pull.get("status_reads", 0) + 1  # (« late_statuses »: what the third asking alone finds)
+            answer({"statuses": pull["late_statuses"] if pull.get("late_statuses") and pull["status_reads"] > 2 else pull.get("statuses", [])}, jq)
         if path == f"{repo}/pulls/{number}/files?per_page=100":
             answer(pull["files"], jq)
         if path == f"{repo}/pulls/{number}/commits?per_page=100":
@@ -56174,6 +56181,7 @@ sys.exit(4)
         ago = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds))  # noqa: E731
         for case, runs, statuses, expected in (("a check passed a minute ago", [{"conclusion": "success", "completed_at": ago(60)}], [], 11),
                                                ("a status passed a minute ago", [], [{"state": "success", "updated_at": ago(60)}], 11),
+                                               ("it passed, by a clock ahead of this one", [{"conclusion": "success", "completed_at": ago(-60)}], [], 11),
                                                ("it passed eleven minutes ago", [{"conclusion": "success", "completed_at": ago(660)}], [], 2),
                                                ("a status passed eleven minutes ago", [], [{"state": "success", "updated_at": ago(660)}], 2),
                                                ("one failed beside it", [{"conclusion": "success", "completed_at": ago(60)}, {"conclusion": "failure", "completed_at": ago(60)}], [], 2)):
@@ -56183,6 +56191,9 @@ sys.exit(4)
                 self.assertEqual(code, expected, said)
                 if expected == 11:
                     self.assertTrue(said.startswith(f"WAIT sync pr=7 commit={self.A} state=mergeable: "), said)
+        self.change("7", check_runs={"completed": [{"conclusion": "success", "completed_at": ago(5)}]}, statuses=[], late_statuses=[{"state": "error"}], status_reads=0)
+        self.assertEqual(self.run_it(self.P, "sync", "7", self.A)[0], 2, "a status that failed between the lists: refused, whatever passed beside it")
+        self.change("7", late_statuses=[])
         for conclusion, expected in (("success", 11), ("failure", 2)):  # (a check that ended between the lists: in none, then found by the last question)
             with self.subTest(ended_between=conclusion):
                 self.change("7", check_runs={}, statuses=[], ended_between={"conclusion": conclusion, "completed_at": ago(5)})

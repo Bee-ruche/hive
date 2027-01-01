@@ -88,12 +88,12 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    scripts look; for a merge by `gh`, you look first (section 4).
 8. **One at a time**: one session on a project, one tick, one cut's pull request. Stop no container you did not start,
    and keep to the CPUs, memory and number of containers your owner gave: `due-tick.sh` and `cutter.sh` take
-   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time, a check two.
+   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time, a private check up to two.
 9. **A refusal is final.** Never the same thing another way: say what refused, and stop there. A command that fails
    is said as it failed.
 10. **No secret** in a file, a commit, a task or a message: no token, no key, no password, no e-mail address. Private cases stay out
     of the repository, the tasks and the pull requests. Never fetch, open or run what a candidate's source names.
-11. **Leave as they are** `~/.hive/protocol` (the bees run from it) and `~/.hive/architect` (others read it: keep nothing there);
+11. **Leave as they are** `~/.hive/protocol` (the bees') and `~/.hive/architect` (others read it: keep nothing there);
     write no `CLAUDE.md`, `AGENTS.md` or `.claude/` in the project; use no tool that reaches your owner's mail,
     files or other projects.
 12. **Where the card does not answer**, take the most conservative path, write the gap in your report, and go on. Ask
@@ -111,7 +111,7 @@ At the same time (after it, if you may run one container), in the background, wh
 
 ```bash
 F=~/.hive/architect-status-<owner>__<name>.txt
-grep -E '^(MISSING|WRONG|CANNOT|NOTE|OK +tasks|doctor:|(\| )?SOURCES|GONE)' "$F" | cut -c1-400
+grep -E '^(MISSING|WRONG|CANNOT|NOTE|OK +tasks|doctor:|(\| )?SOURCES|GONE|READ)' "$F" | cut -c1-400
 sed -n '/^== tally/,/^ "tasks": {/p;/^ "tip": {/,/^ }/p;/^== cut, dry/,/^== notes/p' "$F" | cut -c1-600
 ```
 
@@ -124,9 +124,9 @@ Due leaves three things to the second reading. **A cut is due** too when the dry
 (never where `cutter.plan_complete` is true), or when the tally's `judges.regressions` names an acceptance
 the current judge finds worse: win it back by a task (`cutter "**What an older judge let in.**"`). **MISSING and
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is a file of yours to change
-by a pull request, tell the rest. **The sources** of what is published: the lines `SOURCES`.
+by a pull request, tell the rest. **The sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
 
-One to five minutes each, twenty on a busy machine. Nothing due and no cut: go to section 8.
+Minutes each, more on a busy machine. Nothing due and no cut: go to section 8.
 
 ## 4. The order of a pass
 
@@ -135,8 +135,8 @@ One to five minutes each, twenty on a busy machine. Nothing due and no cut: go t
    shapes; it is made again at step 4).
 3. Its `MERGED`, or `DONE`.
 4. **Only then** the cut, from its `read` on: a cut read before `<published>` moved is closed, and made again.
-5. The plan's own pull request, or another of yours, such as a line of the README that the publication made false (of the
-   charter: named in the report, as it is your owner's word).
+5. The plan's own pull request, or another (merged after the cut), such as a line of the
+   README that the publication made false (of the charter: named in the report, as it is your owner's word).
 6. **The sync, last**: each merge into `<published>` before it would make it stale, its checks run twice.
 7. The tick again, and the report.
 
@@ -237,8 +237,7 @@ cat "$R/codes.txt" "$R/cut.json"
   of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not to reach the number. Read once, before the first: `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
-- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way. They may ride in the cut: one
-  pull request, one check. A goal « correct » is a line of the plan: the cut
+- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way. They may ride in the cut. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
   elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
   `--failing <id>`.
@@ -264,7 +263,7 @@ bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --propos
 
 then, in the background, `cutter.sh merge --project <PROJECT> --merge --wait 30`.
 
-**A plan is tried before it lands**, whichever way it goes. Its block is the guide's:
+**A plan is tried before it lands**, either way, by the guide's block:
 
 ```bash
 { printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' '<W>/backlog.jsonl'
