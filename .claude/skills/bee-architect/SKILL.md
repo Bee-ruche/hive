@@ -1956,7 +1956,7 @@ The details of each way:
   architect that a fresh session can do it, the overseer, and give them the line to paste (`docs/architect.md`, "Your
   regular work"). It proposes, and changes nothing; you do what they keep.
 - **A newer hive**: the three lines that name the hive's commit changed together (`hive.yml`'s two `uses:` lines and
-  the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`; a fourth, `page.yml`'s, where the caller has the
+  the `ref:` of `judge-check.yml`'s checkout of `Bee-ruche/hive`, where it is a commit written out; a fourth, `page.yml`'s, where the caller has the
   page's job; in a project with the watchdog, the `COMMIT:` line of `.github/workflows/watchdog.yml` as well,
   that file first compared with the example at the new pin (`git -C ~/.hive/architect show
   <pin>:examples/project/.github/workflows/watchdog.yml`): where the example changed beyond its `COMMIT:` line, the file

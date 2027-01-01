@@ -10,9 +10,9 @@
 #   (each also takes --cpus <n> --memory <size> --timeout <seconds>, the container's bounds: 2, 2g and 900 unless given)
 #
 # read:    the tally, the outline, the deterministic cut (its proposal and its report) and the doctor, written to
-#          ~/.hive/cutter/<owner>__<name>/read/ (tally.json, outline.jsonl, proposal.jsonl, cut.json, doctor.txt, and
-#          codes.txt: each command's exit code). What the guide's run gives on Linux, the same commands. With them, the
-#          published branch's hive/charter.md, hive/backlog.jsonl and hive/project.json, each where it holds one (absent
+#          ~/.hive/cutter/<owner>__<name>/read/ (tally.json, measured.txt: the tally's tasks that were dealt, a line each,
+#          outline.jsonl, proposal.jsonl, cut.json, doctor.txt, and codes.txt: each command's exit code). What the guide's run
+#          gives on Linux, the same commands. With them, the published branch's hive/charter.md, hive/backlog.jsonl and hive/project.json, each where it holds one (absent
 #          there, absent here), and probes.txt: yes when the one commit of the hive its workflows' « uses: » lines name
 #          holds probes (descends from 776c20b8e1fb5f3765cfea74a0350d93680d299b), no otherwise (none, several, or not known).
 # check:   the cutter's gate (hive.py cut-check) on the proposed tasks file (and backlog), its lines printed as it prints them.
@@ -423,10 +423,10 @@ mkdir "$work/in" || line CANNOT "" "no room for the container's input" 2
 if [ "$COMMAND" = read ]; then
   READ="$START"'
 mkdir /tmp/out
-hive tally --project "$PROJECT" --repo . --state /tmp/state > /tmp/out/tally.json 2> /dev/null; echo "tally $?" >> /tmp/out/codes.txt
+hive tally --project "$PROJECT" --repo . --state /tmp/state --measured /tmp/out/measured.txt > /tmp/out/tally.json 2> /dev/null; echo "tally $?" >> /tmp/out/codes.txt
 hive outline --project "$PROJECT" --repo . > /tmp/out/outline.jsonl 2> /dev/null; echo "outline $?" >> /tmp/out/codes.txt
 hive cut --project "$PROJECT" --repo . --state /tmp/state --out /tmp/out/proposal.jsonl > /tmp/out/cut.json 2> /dev/null; echo "cut $?" >> /tmp/out/codes.txt
-[ -f /tmp/out/proposal.jsonl ] || : > /tmp/out/proposal.jsonl
+for file in proposal.jsonl measured.txt; do [ -f "/tmp/out/$file" ] || : > "/tmp/out/$file"; done
 hive doctor --project "$PROJECT" --repo . > /tmp/out/doctor.txt 2> /dev/null; echo "doctor $?" >> /tmp/out/codes.txt
 for file in charter.md backlog.jsonl project.json; do
   git cat-file -e "HEAD:hive/$file" 2> /dev/null || continue
@@ -439,13 +439,13 @@ case "$pins" in ""|*[!0-9a-f]*) ;; *) git -C /tmp/hive merge-base --is-ancestor 
 echo "$probes" > /tmp/out/probes.txt
 set --
 for file in charter.md backlog.jsonl project.json; do [ ! -f "/tmp/out/$file" ] || set -- "$@" "$file"; done
-tar -c -f - -C /tmp/out "$@" tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt | head -c '"$STREAM_BYTES"
+tar -c -f - -C /tmp/out "$@" tally.json measured.txt outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt | head -c '"$STREAM_BYTES"
   tool "$READ" "$work/read.tar" "$notes/read.err"
   [ "$code" = 0 ] || line CANNOT "" "the container ended with $code" 2
   [ "$(wc -c < "$work/read.tar" | tr -d ' ')" -lt "$STREAM_BYTES" ] || line CANNOT "" "the container's answer is larger than the cutter reads" 2
   rm -rf "$notes/read" && mkdir "$work/read" || line CANNOT "" "$notes/read could not be made again" 2
   listed="$(tar -t -f "$work/read.tar" 2>/dev/null)" || line CANNOT "" "the container's answer does not read as a tar" 2
-  for file in charter.md backlog.jsonl project.json tally.json outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt; do
+  for file in charter.md backlog.jsonl project.json tally.json measured.txt outline.jsonl cut.json proposal.jsonl doctor.txt codes.txt probes.txt; do
     # (the published branch's charter, backlog and project file, each where it holds one: absent here, absent there)
     case "$file" in charter.md|backlog.jsonl|project.json) printf '%s\n' "$listed" | grep -q -x -F "$file" || continue ;; esac
     # Each file by its name alone, its bytes to a file this script names (tar -O): nothing the answer holds makes a link,

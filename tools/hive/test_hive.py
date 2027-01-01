@@ -12976,6 +12976,7 @@ class TestTheNextRunWorkflow(unittest.TestCase):
     also run here, with bash, as the runner runs them, with stand-ins for gh and sleep."""
 
     ROOT = TestTheRunWorkflow.ROOT
+    LIMIT = "${{ inputs.next_minutes <= 20 && 50 || inputs.next_minutes <= 60 && 90 || 210 }}"
     END = ('end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  '
            '# a deliberate end, said to the job "again"\n')
     STEP = END + r"""
@@ -13174,7 +13175,7 @@ true
         self.assertEqual(self.stream["name"], "Hive next run")
         self.assertEqual(self.stream["on"], {"workflow_call": {"inputs": {"next_minutes": {"type": "number", "default": 0}}}})
         self.assertEqual(self.stream["permissions"], {})
-        same = {"runs-on": "ubuntu-24.04", "timeout-minutes": 210, "continue-on-error": True, "permissions": {"actions": "write"},
+        same = {"runs-on": "ubuntu-24.04", "timeout-minutes": self.LIMIT, "continue-on-error": True, "permissions": {"actions": "write"},
                 "steps": [self.CHECK, self.WAKE, {"name": "Ask for the project's next run, next_minutes after this run began or as soon as somebody pushes, unless a run already "
                                "waits or runs (GitHub's API alone; nothing fails the run)", "id": "ask",
                        "env": {"MINUTES": "${{ inputs.next_minutes }}", "REPOSITORY": "${{ github.repository }}", "RUN_ID": "${{ github.run_id }}", "SHA": "${{ github.sha }}",
@@ -13189,11 +13190,17 @@ true
         self.assertIn("(( checked <= 3 )) ||", self.STEP, "at most three runs are asked about their jobs")
         asked = questions - 1 + 3  # this run's jobs, the runs, the request, and the jobs of three runs at most
         self.assertEqual(self.WAKE["run"].count("timeout 20 gh api "), self.WAKE["run"].count("gh api "))
-        worst = 2 * 20 + 180 * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
-        self.assertGreaterEqual(self.stream["jobs"]["next"]["timeout-minutes"] * 60, worst + 10 * 60, "the worst case, and ten minutes more")
-        self.assertLessEqual(self.stream["jobs"]["next"]["timeout-minutes"], 360, "GitHub's own limit for a job")
+        # The job's own time follows the wait: a machine GitHub lost and did not notice holds the project's runs until it ends
+        # (1 January 2027: a project at 20 minutes, its bee asking, and nothing for it while a job of 210 minutes stood still).
+        limits = [(int(wait), int(time)) for wait, time in re.findall(r"inputs\.next_minutes <= ([0-9]+) && ([0-9]+) \|\| ", self.LIMIT)]
+        limits.append((180, int(re.search(r" \|\| ([0-9]+) \}\}$", self.LIMIT).group(1))))
+        self.assertEqual(limits, [(20, 50), (60, 90), (180, 210)])
+        for wait, time in limits:
+            worst = 2 * 20 + wait * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
+            self.assertGreaterEqual(time * 60, worst + 10 * 60, "the worst case, and ten minutes more")
+            self.assertLessEqual(time, 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
-        self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 4, "each job's condition, and its step")
+        self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 8, "each job's condition and time, and its step")
         for word in ("pull_request", "push:", "workflow_dispatch:", "schedule:", "secrets", "vars.", "environment", "container", "services",
                      "concurrency", "uses:"):
             self.assertNotIn(word, self.uncommented, word)
@@ -13913,7 +13920,7 @@ else:
                       "**Is the chain alive?**", "`gh workflow run hive.yml`", "`gh run cancel <id>`", "made in the last six hours",
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
                       "three runs at most", "GitHub cancels a waiting run when a newer one comes", "GitHub may refuse to cancel a ghost with no job",
-                      "the job's own time is 210 minutes",
+                      "the job's own time is its longest wait and half an hour",
                       "disable and enable a workflow", "Actions caches", "ASCII letters, digits, `.`, `_`, `/` and `-`",
                       "a second job, `again`", "`needs.next.outputs.ended`", "`!cancelled()`", "written twice", "`next / again`"):
             self.assertIn(words, section)
@@ -21038,6 +21045,27 @@ class TestTheTallyCommand(Base):
         self.assertNotIn("alice", printed, "no login")
         self.assertEqual(result["tip"], {"task": "toy-0001", "at": NOW, "ruling": False, "report": {"gain": 0.0, "sure_gain": 0, "outputs_compared": 12}},
                          "the judge's figures for the latest accepted candidate")
+        job = self.job("measured")
+        again, _ = self.step(job, "tally", "--project", "Bee-ruche/toy", "--repo", "project", "--state", "state", "--measured", "measured.txt")
+        self.assertEqual(again, printed, "the same tally, whole")
+        self.assertRegex((job / "measured.txt").read_text(), r"\Atoy-0001 done work [SML]: accepted 1\n\Z", "a task never dealt has no line")
+
+    def test_a_line_says_what_the_judge_measured_of_each_task_dealt(self):
+        """measured_lines (`tally --measured`, cutter.sh read's measured.txt): what an architect's session needs of a tally of
+        three thousand lines before it plans: of each task dealt, its latest id last, the figure its goal asks beside the one
+        measured, and how its deals ended; a task never dealt is not there."""
+        row = {"status": "open", "kind": "work", "size": "S", "best": None, "deals": 1, "accepted": 0, "refused": {}, "signals": {}, "released_for": {}, "expired": 0, "errors": {}}
+        best = {"figure": "gain_bytes", "value": -0.000122, "min": 0.001}
+        rows = {"toy-10000": row, "toy-0009": {**row, "deals": 0}, "toy-0010": {**row, "size": "L", "best": {**best, "value": None}, "refused": {"goal_not_met": 2, "judge_refused": 1}, "expired": 1},
+                "toy-0002": {**row, "kind": "probe", "status": "done", "best": best, "answers_asked": 2, "answered_by": 1, "signals": {"outlook": {"values": {"dead_end": 1}}}},
+                "toy-0003": {**row, "kind": "probe", "status": "done", "accepted": 1, "best": {"figure": "seconds", "value": 0, "max": 3}, "answers_asked": 1, "answered_by": 0},
+                "toy-0004": {**row, "kind": None, "released_for": {"out_of_reach": 1}, "errors": {"judge": 2}}}
+        self.assertEqual(list(hive.measured_lines(rows)), [
+            "toy-0002 done probe S: gain_bytes -0.000122 (asked: at least 0.001); answers 1 of 2; outlook: dead_end 1",
+            "toy-0003 done probe S: seconds 0 (asked: at most 3); accepted 1",
+            "toy-0004 open (none) S: given back: out_of_reach 1; the judge failed: judge 2",
+            "toy-0010 open work L: refused: goal_not_met 2, judge_refused 1; ran out 1",
+            "toy-10000 open work S: 1 deal(s), no answer yet"])
 
 
 class TestTheCuttersState(Base):
@@ -24502,7 +24530,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         sends to is found once, by the very command it gives, and is short too; each option it writes is one the script
         knows; its shell blocks parse; and it answers every item due may say of a project with no controller."""
         card = self.read("docs/pass.md")
-        self.assertLessEqual(len(card.encode("utf-8")), 24000)
+        self.assertLessEqual(len(card.encode("utf-8")), 24400)
         self.assertNotIn("\r", card)
         line = ("> Make one architect's pass on <owner/project> for me: take https://github.com/Bee-ruche/hive afresh into\n"
                 "> ~/.hive/architect and follow its docs/pass.md. You may merge its publications, its cuts and your own pull requests.\n")
@@ -28337,6 +28365,10 @@ class TestTheDoctor(Base):
                                     ("a step that runs elsewhere", given(gives, gives + "        working-directory: other\n"), "CANNOT"),
                                     ("an id that is not the step's", given("        id: pin\n", "        env:\n          id: pin\n"), "CANNOT"),
                                     ("more than the output", before(reads).replace("outputs.commit }}", "outputs.commit || 'main' }}"), "CANNOT"),
+                                    # The job's defaults, which every run follows, and those of the whole file.
+                                    ("defaults with a folder", before(reads).replace("        shell: bash\n", "        shell: bash\n        working-directory: other\n", 1), "CANNOT"),
+                                    ("defaults with another shell", before(reads).replace("        shell: bash\n", "        shell: bash other/{0}\n", 1), "CANNOT"),
+                                    ("defaults of the file, on one line", before(reads).replace("jobs:\n", "defaults: {run: {working-directory: other}}\njobs:\n", 1), "CANNOT"),
                                     ("the step of another job", taken.replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    steps:\n" + reads, 1), "CANNOT")):
             with self.subTest(name=name):
                 self.published_file(self.JUDGE_CHECK, content)
@@ -43426,13 +43458,13 @@ sys.exit(int(mode("code", "0")))
 
     def test_read_writes_what_the_guide_reads_each_file_by_its_name_alone(self):
         read = self.tmp / "read"
-        for name, text in (("tally.json", "{}\n"), ("outline.jsonl", ""), ("cut.json", '{"left": 3}\n'), ("proposal.jsonl", "{}\n"),
+        for name, text in (("tally.json", "{}\n"), ("measured.txt", ""), ("outline.jsonl", ""), ("cut.json", '{"left": 3}\n'), ("proposal.jsonl", "{}\n"),
                            ("doctor.txt", "WRONG x\n"), ("codes.txt", "tally 0\noutline 0\ncut 0\ndoctor 1\n"), ("probes.txt", "no\n")):
             (read / name).write_text(text)
         code, said = self.cut("read", "--project", self.P)
         self.assertEqual((code, said.split(":")[0]), (0, "READ cut tally=0 outline=0 cut=0 doctor=1"))
         folder = self.home / ".hive/cutter/bee-ruche__toy/read"
-        self.assertEqual(sorted(os.listdir(folder)), ["codes.txt", "cut.json", "doctor.txt", "outline.jsonl", "probes.txt", "proposal.jsonl", "tally.json"],
+        self.assertEqual(sorted(os.listdir(folder)), ["codes.txt", "cut.json", "doctor.txt", "measured.txt", "outline.jsonl", "probes.txt", "proposal.jsonl", "tally.json"],
                          "no charter, backlog nor project file on the published branch: none here")
         self.assertEqual((folder / "cut.json").read_text(), '{"left": 3}\n')
         # (the published branch's charter, backlog and project file, each where it holds one, from its commit; and whether
@@ -43445,7 +43477,7 @@ sys.exit(int(mode("code", "0")))
         (read / "probes.txt").write_text("yes\n")
         code, said = self.cut("read", "--project", self.P)
         self.assertEqual(code, 0, said)
-        self.assertEqual(sorted(os.listdir(folder)), ["backlog.jsonl", "charter.md", "codes.txt", "cut.json", "doctor.txt", "outline.jsonl", "probes.txt",
+        self.assertEqual(sorted(os.listdir(folder)), ["backlog.jsonl", "charter.md", "codes.txt", "cut.json", "doctor.txt", "measured.txt", "outline.jsonl", "probes.txt",
                                                       "proposal.jsonl", "tally.json"], "an empty backlog is a backlog")
         self.assertEqual(((folder / "charter.md").read_text(), (folder / "probes.txt").read_text()), ("The charter.\n", "yes\n"))
         for wrong in ("maybe\n", "yes\nno\n"):
@@ -43579,7 +43611,7 @@ sys.exit(int(mode("code", "0")))
         (self.home / ".hive/controller").mkdir()
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\naccount=architect\n")
         published = '{"id": "toy-0001"}\n'
-        for name, text in (("tally.json", "{}\n"), ("outline.jsonl", ""), ("cut.json", "{}\n"), ("proposal.jsonl", published), ("backlog.jsonl", ""),
+        for name, text in (("tally.json", "{}\n"), ("measured.txt", ""), ("outline.jsonl", ""), ("cut.json", "{}\n"), ("proposal.jsonl", published), ("backlog.jsonl", ""),
                            ("doctor.txt", ""), ("codes.txt", "tally 0\noutline 0\ncut 0\ndoctor 0\n"), ("probes.txt", "no\n")):
             (self.tmp / "read" / name).write_text(text)
         (self.tmp / "said").write_text(json.dumps({"type": "result", "is_error": False, "result": answer}, ensure_ascii=False), encoding="utf-8")

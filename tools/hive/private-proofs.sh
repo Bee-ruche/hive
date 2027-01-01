@@ -8,7 +8,8 @@
 # The check is the hive's own of one proof file (tools/hive/proof_check.sh) in the proof judge's image (tools/judge/proof).
 # Where the merge brings the statements, their witnesses or the manifest (bee/proof/), they go through the judge kind's own
 # gate too, all of them (tools/judge/proof/gate/Gate.lean; docs/proof-judge.md, point 6): a GATE line says how it ended.
-# It tells their form, never that a statement says what its source says; the manifest's other fields are the doctor's to hold.
+# It tells their form, never that a statement says what its source says; the manifest's other fields are the doctor's to hold,
+# which reads them once published.
 # All are of the commit of the hive the published branch's hive.yml runs, which must be one of the hive's main. Each file is
 # checked in a container of its own (the merged tree on its standard input, no network, no token, nothing of this
 # machine shown). The image is built once per pin, with the network: about 5 GB, many minutes the first time.

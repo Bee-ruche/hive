@@ -124,7 +124,7 @@ Due leaves three things to the second reading. **A cut is due** too when the dry
 (never where `cutter.plan_complete` is true), or when the tally's `judges.regressions` names an acceptance
 the current judge finds worse: win it back by a task (`cutter "**What an older judge let in.**"`). **MISSING and
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is yours to change
-by a pull request, tell the rest. **Sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
+by a pull request, tell the rest, and a CANNOT where it names something to do. **Sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
 
 Minutes each, more if busy. Nothing due and no cut: section 8.
 
@@ -221,12 +221,12 @@ that code nor from a private case, only ids, the outline's names, the tally's fi
 
 ```bash
 bash ~/.hive/architect/tools/hive/cutter.sh read --project <PROJECT>
-R=~/.hive/cutter/<owner>__<name>/read     # in lower case; the READ line gives it
-cat "$R/codes.txt" "$R/cut.json"
+R=~/.hive/cutter/<owner>__<name>/read     # (lower case)
+cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
 ```
 
 `$R` holds `proposal.jsonl` (the tasks file the rules would publish), `backlog.jsonl`, `charter.md`, `project.json`, `outline.jsonl`,
-`tally.json`: search the long ones, never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, and tell.
+`measured.txt` (each task dealt: what the judge measured, how it ended), `tally.json`: search the long ones, never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, and tell.
 
 - **The rules' own cut is enough** when `added` or `closed` is not empty and `short` is then 0: publish `$R/proposal.jsonl` as it is.
 - **A task of your own**, for `short`, `for_the_cutter`, a regression or a revert: a line after the last one, in a copy
@@ -237,7 +237,7 @@ cat "$R/codes.txt" "$R/cut.json"
   of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not for the number. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
-- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way. They may ride in the cut. A goal « correct » is a line of the plan: the cut
+- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way, until tasks left and lines reach twice `cutter.open` (due's `floor=`). They may ride in the cut. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
   elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
   `--failing <id>`.
@@ -253,7 +253,7 @@ toy-0007 (closed): three members failed on it; toy-0043 is its smaller cut
 toy-0044 (backlog): the next step, once toy-0043 is done
 ```
 
-(`; backlog: ...` only with lines of the plan; the counts are those `PASSED` prints.) Then:
+(`; backlog: ...` only with lines of the plan; the counts are those `PASSED` prints, a 0 too.) Then:
 
 ```bash
 # (each with --backlog <W>/backlog.jsonl too, where you changed the plan)
@@ -263,7 +263,7 @@ bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --propos
 
 then, in the background, `cutter.sh merge --project <PROJECT> --merge --wait 30`.
 
-**A plan is tried before it lands**, by the guide's block, once the statements it names are synced (until then it answers `files`):
+**A plan is tried before it lands**, by the guide's block, once the statements it names are synced (until then it answers `files`; `enough_open` only waits for room):
 
 ```bash
 { printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' '<W>/backlog.jsonl'

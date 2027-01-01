@@ -9899,7 +9899,7 @@ def cutters_state(folder, config):
 def cmd_tally(args):
     """Prints the tally of the project's tasks (tally), as JSON: for its cutter (docs/cutter.md). The settings and the
     tasks are read where a run reads them, on the project's published branch at its tip; the ledger is the state's.
-    It writes nothing."""
+    It writes nothing, but the file --measured names: the same, a line for each task dealt (measured_lines)."""
     repository = repository_of(args)
     branch, commit = published_tip(args.repo, "origin")
     config, tasks = settings_on(args.repo, commit, branch, repository)
@@ -9916,6 +9916,27 @@ def cmd_tally(args):
             tip = None
         judges = judges_tallied(ledger, config, regressions_taken_back(args.repo, tip, judges["judges"]["regressions"]))
     print(json.dumps({"project": config["project"], "published": commit, **result, **judges}, sort_keys=True, indent=1, ensure_ascii=True))
+    if args.measured:
+        Path(args.measured).write_text("".join(f"{line}\n" for line in measured_lines(result["tasks"])), encoding="ascii")
+
+
+def measured_lines(rows):
+    """The tally's tasks (tally) for whoever plans the next ones, one line for each that was dealt, the latest id last: what the
+    judge measured of it, and how its deals ended. (1 January 2027: the tally of a project of eighty tasks is three
+    thousand lines, and each architect's session wrote a script of its own to read it.) The tally's own numbers, codes and ids."""
+    for task_id in sorted(rows, key=lambda name: (len(name), name)):
+        row, best = rows[task_id], rows[task_id]["best"] or {}
+        if not row["deals"]:
+            continue
+        counts = lambda codes: ", ".join(f"{code} {count}" for code, count in sorted(codes.items()))  # noqa: E731
+        outlook = (row["signals"].get("outlook") or {}).get("values") or {}
+        said = "; ".join(filter(None, (
+            f"{best['figure']} {best['value']} (asked: {'at least' if 'min' in best else 'at most'} {best.get('min', best.get('max'))})" if best.get("value") is not None else "",
+            f"accepted {row['accepted']}" if row["accepted"] else "", f"answers {row['answered_by']} of {row['answers_asked']}" if row["kind"] == "probe" and not row["accepted"] else "",
+            f"refused: {counts(row['refused'])}" if row["refused"] else "", f"outlook: {counts(outlook)}" if outlook else "",
+            f"given back: {counts(row['released_for'])}" if row["released_for"] else "", f"ran out {row['expired']}" if row["expired"] else "",
+            f"the judge failed: {counts(row['errors'])}" if row["errors"] else "")))
+        yield f"{task_id} {row['status']} {row['kind'] or NO_WORD} {row['size']}: " + (said or f"{row['deals']} deal(s), no answer yet")
 
 
 def regressions_taken_back(repo, tip, regressions):
@@ -15769,9 +15790,10 @@ def read_from_caller(lines, index, ref, calls):
     the one the caller runs; None otherwise. One shape alone is read: the ref is ${{ steps.<id>.outputs.<name> }}, whole;
     that step comes before the checkout in the same job, right after the project's own checkout (own_checkout), with a
     name, its id and a run, and no other key (no if:); and its run is, line for line, caller_read's. Any other line, or
-    a file of another folder, may give another commit, so nothing else is accepted."""
+    a file of another folder, may give another commit, so nothing else is accepted, nor a file whose defaults say where or
+    with what a run runs (runs_elsewhere)."""
     asked = STEP_OUTPUT.fullmatch(ref)
-    if not asked:
+    if not asked or runs_elsewhere(lines):
         return None
     while index >= 0 and not re.match(r" *- ", lines[index]):
         index -= 1
@@ -15798,6 +15820,24 @@ def read_from_caller(lines, index, ref, calls):
         plain = len(keys) == len(step) - len(said) and all(re.match(r"(?:name|id|run):", text) for text in keys)
         return asked.group(1) if plain and folder is not None and any(caller_read(said, folder + call[0], asked.group(2)) for call in calls) else None
     return None
+
+
+def runs_elsewhere(lines):
+    """Whether a « defaults: » of this workflow, its own or a job's, gives its runs more than « shell: bash »: a folder, or
+    another shell, in which a step's lines may read another file than they say."""
+    inside = None  # (the depth of the « defaults: » whose lines these are)
+    for line in map(without_comment, lines):
+        if not line.strip():
+            continue
+        depth = len(line) - len(line.lstrip(" "))
+        if inside is not None and depth > inside:
+            if line.strip() not in ("run:", "shell: bash"):
+                return True
+            continue
+        inside = depth if re.match(r" *[\"']?defaults[\"']? *:", line) else None
+        if inside is not None and line.strip() != "defaults:":
+            return True
+    return False
 
 
 def own_checkout(step):
@@ -26335,6 +26375,7 @@ def main(argv=None):
     p.set_defaults(run=cmd_feed)
     p = sub.add_parser("tally", help="print what the ledger says of each task, in numbers (for the project's cutter: docs/cutter.md)")
     hive_side(p)
+    p.add_argument("--measured", help="also write there a line for each task dealt: what the judge measured, how its deals ended")
     p.set_defaults(run=cmd_tally)
     p = sub.add_parser("cut-check", help="hold a proposed task file to the cutter's gate, against the published one (docs/cutter.md)")
     hive_side(p)

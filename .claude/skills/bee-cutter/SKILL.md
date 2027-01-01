@@ -483,7 +483,8 @@ architect's tick runs it: the container takes the hive, the project and its stat
 holds no credential; nothing of this machine is shown to it but the files you propose, on its standard input.
 
 1. **Read**, in place of `hive tally`, `hive outline`, `hive cut` and `hive doctor`:
-   `cutter.sh read --project <PROJECT>`. It writes `tally.json`, `outline.jsonl`, `proposal.jsonl` (the deterministic
+   `cutter.sh read --project <PROJECT>`. It writes `tally.json`, `measured.txt` (the tally's tasks that were dealt, a line
+   each: what the judge measured, how its deals ended), `outline.jsonl`, `proposal.jsonl` (the deterministic
    cut's), `cut.json` and `doctor.txt` to `~/.hive/cutter/<owner>__<name>/read/` (the project's name in lower case: the
    `READ` line gives the folder), and says each command's exit code
    (`READ cut tally=0 outline=0 cut=0 doctor=1`: the doctor's 1 is the architect's to mend and its 2 is to report, as
