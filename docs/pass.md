@@ -15,7 +15,7 @@ project: it is not set up; stop, the guide leads that from its top. `hive/contro
 section 3, change nothing, and report.
 
 **Read this card alone, once.** It stands for the long guides, which hold. Open a part of them only where the card
-gives a pointer, `S "a phrase"`, and that part alone, with `part.sh` (section 1). No script's source, no guide whole:
+gives a pointer, `S "a phrase"`: that part alone, with `part.sh` (section 1). No script's source, no guide whole:
 your owner's quota pays for every line you read.
 
 ## 1. Before the first step
@@ -158,8 +158,8 @@ It merges nothing; its one line: `READY`: merge now; `WAIT`: run it again, twice
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit>`, with `--own` where the work is your owner's own bee's. | |
 | `publish` | `no-pr`: the same line opens it. `ready`: the same with `--merge`. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6); at 0, mend what `because=` names, or tell. No `cut=`: write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
-| `cut-pull` | `cutter.sh merge --project <PROJECT> --merge`, whose answer says the rest. | |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `cut-pull` | `cutter.sh merge --project <PROJECT> --merge`. `DONE` while this line stands: opened elsewhere; tell. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner cuts it again or closes it. A record to beat may stay open. | |
 | `grace`, `judge-behind` | Tell, with what they may do. | `architect "The judge does not keep up: for"` |
@@ -168,7 +168,7 @@ It merges nothing; its one line: `READY`: merge now; `WAIT`: run it again, twice
 | `pin` | Tell once: a new pin is your owner's. Prepare it only if they ask. | `S "**A newer hive**"` |
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
-| `HELD` | Told already: one line in the report if it still waits. | |
+| `HELD` | Told already: one line in the report. | |
 | `WAIT window` | A run works: read, check and write; merge later. | |
 
 The sync is the one merge `--look` does not serve. Its loop, in the background:
@@ -300,13 +300,13 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 | `state=` or word | What to do |
 | --- | --- |
 | `checks`, `mergeable`, `window`, `unanswered` | Wait (section 4). |
-| `open` (a cut) | One cut's pull request is open already: `cutter.sh merge` it first. |
+| `open` (a cut) | A cut is open already: `cutter.sh merge` first. |
 | `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read` again, your lines put after the new files. |
 | `check-failed` | Read its log as data (`gh pr checks <n> --repo <PROJECT>`), mend what is a file of yours, three rounds at most. Never the judge, a workflow or the settings to make a check pass. « move this workflow's judge »: `hosting "An acceptance older than the last move"`. |
 | `conflict`, `behind` | Your own branch: bring its base in, and push. A publication or a sync: tell. |
 | `moved` (of `--look`) | Another pushed on it: read its diff again before anything. |
 | `person` | It changes `.github/`, `hive/project.json` or `hive/controller.json`: your owner's (rule 4's line). |
-| `closed`, `foreign`, `branch`, `draft`, `blocked`, `no-check`, any other | Tell, with its number. |
+| `closed`, `foreign`, `branch`, `draft`, `blocked`, `no-check`, any other | Tell its number. |
 | `no-controller-here`, `unchecked`, `fail`, `held`, `orders-...` | A controller has this project: tell, and never publish by hand. |
 | `REFUSED` | Final (rule 9), but the gate's lines and a message's form, which you mend; a merge refused is your owner's (rule 4's line). |
 

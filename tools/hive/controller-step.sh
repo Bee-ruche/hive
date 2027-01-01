@@ -152,6 +152,19 @@ cut_item() {  # the cut's pull request
   stepped opened merged
 }
 
+cut_pull_item() {  # the cut's pull request as GitHub shows it
+  local pr own
+  field pr '^[1-9][0-9]{0,9}$'; pr="$FIELD"
+  own="$(printf '%s\n' "$OUT" | grep -a -E "^(DUE|HELD|WAIT) cut key=cut:${pr:-none}:" | head -n 1)"
+  # (the one this home opened is the tick's own item « cut »: due, it was stepped just now, and this one waits with no word.
+  # Told of, or waited for, it is stepped again once it is ready, as a check run again makes it; in another state, its item said it)
+  case "$own" in
+    DUE\ *) ;;
+    "") told "${HEAD#DUE } needs your look." ;;
+    *) if field state '^ready$' && [ "$(order cut)" = yes ]; then cut_item; else word told; fi ;;
+  esac
+}
+
 accept_item() {
   local commit pending reason
   field commit "$SHA" || { told "$WHAT: its line does not read."; return; }
@@ -325,8 +338,7 @@ item() {  # item LINE: one DUE line, KIND and KEY its own, taken through its row
     measure) if [ "$(order measure)" = no ]; then word told
       else tell "The project's tip has moved far enough to measure it again: hive.py measure, on a Linux machine with Docker (${HEAD#DUE measure key=* })."; word told; fi ;;
     report) report_item ;;
-    # (the same pull request as the tick's own item « cut », where this home opened it: said once, by that one)
-    cut-pull) if [ "$CUT_STANDS" = 1 ]; then word told; else told "${HEAD#DUE } needs your look."; fi ;;
+    cut-pull) cut_pull_item ;;
     judge-behind) told_whole "${HEAD#DUE } needs your look." ;;  # (its words are what the person may do, in order: none cut)
     # (doctor, plan-complete, stale, trouble, run-failed, lost, bot-push, force-push, grace, and any item this version does not know)
     *) told "${HEAD#DUE } needs your look." ;;
@@ -362,8 +374,8 @@ main() {
   # (the private check's word is this tick's only where the last tick held the files to this very digest)
   [ -L "$BASE.heartbeat" ] || [[ " $(head -n 1 "$BASE.heartbeat" 2>/dev/null) " != *" digest=$digest "* ]] || SAME_DIGEST=1
 
-  # (a cut's pull request that stands, told or waited for or due: no other is asked of the cutter)
-  ! printf '%s\n' "$OUT" | grep -a -q -E '^(DUE|HELD|WAIT) cut key=' || CUT_STANDS=1
+  # (a cut's pull request that stands, this home's or another's, told or waited for or due: no other is asked of the cutter)
+  ! printf '%s\n' "$OUT" | grep -a -q -E '^(DUE|HELD|WAIT) cut(-pull)? ' || CUT_STANDS=1
   for kind in $KINDS other report; do
     while IFS= read -r line; do
       [ "$COUNT" -lt "$WORDS_MOST" ] || [ "$kind" = report ] || break

@@ -442,9 +442,9 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned. With `cut=`, another
   rule, said first: the tasks a member can still take, `ready=`, are half of what the cutter keeps open, `aim=`, or fewer, and
   `cut=` lines of the plan would be published by the rules' own cut, read as `hive.py cut` reads them, the judge's answers
-  about the tip included; `word=` counts those that wait for the architect's word; `because=`, with nothing left to take and
-  nothing to publish, what each line waits for. Never on a paused project, before its first run, or, while a task can be taken,
-  where an account is trusted with `cut`; offline, `commit=` names the newest cut whose branch stands), `cut-pull` (a cut's pull
+  about the tip included; `word=` counts those that wait for the architect's word, as many as `aim=` lacks; `because=`, with
+  nothing left to take and nothing to publish, what each line waits for. Never on a paused project, before its first run, or,
+  while a task can be taken, where an account is trusted with `cut`; offline, `commit=` names the newest cut whose branch stands), `cut-pull` (a cut's pull
   request, `cutter.sh`'s, with its `state=` as `publish`; no cut is due while one is open), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
   acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `grace` (the tightening of the grace holds: the tally's `grace_tightened`, with `since` and `until`,

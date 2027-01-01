@@ -19690,11 +19690,11 @@ DUE_CUTS = 3  # the cuts whose pull request due asks GitHub about, the newest fi
 
 
 def cuts_standing(repo, branches, published):
-    """The cuts whose branch stands (cutter.sh: cutter/<the cut's commit>) and that the published branch, at `published`, does
-    not hold: their commits, the newest first, DUE_CUTS of them at most. Each may wait for its merge, or be one whose pull
-    request a person closed, or was never opened: GitHub alone says which."""
-    cuts = [sha for name, sha in branches.items() if is_sha(sha) and name == f"cutter/{sha}"]
-    newest = git(repo, "log", "--no-walk=sorted", "--format=%H", *cuts, check=False).stdout.split() if cuts else []
+    """The cuts whose branch stands (cutter.sh: cutter/<the cut's commit>, whatever was pushed to it since) and that the
+    published branch, at `published`, does not hold: their commits, the newest first, DUE_CUTS of them at most. Each may
+    wait for its merge, or be one whose pull request a person closed, or was never opened: GitHub alone says which."""
+    cuts = [name.partition("/")[2] for name in branches if name.startswith("cutter/") and is_sha(name.partition("/")[2])]
+    newest = git(repo, "log", "--ignore-missing", "--no-walk=sorted", "--format=%H", *cuts, check=False).stdout.split() if cuts else []
     standing = []
     for sha in newest:
         if len(standing) < DUE_CUTS and git(repo, "merge-base", "--is-ancestor", sha, need_sha(published), check=False).returncode != 0:
@@ -19702,7 +19702,7 @@ def cuts_standing(repo, branches, published):
     return standing
 
 
-def due_cut(out, seen, result, tip, at, coming, standing=()):
+def due_cut(out, seen, result, tip, at, planned, coming, standing=()):
     """The tasks a project lacks while its plan holds some (31 December 2026, proofBee: nothing left to deal, eighteen lines
     planned, and « due » said nothing of it, as the plan was long enough). True where it says a cut due that the routine was
     not told yet.
@@ -19710,14 +19710,16 @@ def due_cut(out, seen, result, tip, at, coming, standing=()):
     now, once the tasks a member can still take (those left, but the stuck, the given back by all and those dealt) are half
     of what the cutter aims at, or fewer: one cut then fills the project, where one at each task done would be a pull request
     each time. `word`: the lines « correct » the cut never publishes alone, on a judge that is never asked about the tip
-    (TIP_KINDS): the architect's word (--failing). Where nothing is left, and no line can be published: DUE too, with
-    `because`, as no run mends it, but a NOTE while a line waits for the judge's answer about the tip alone, or for room.
+    (TIP_KINDS): the architect's word (--failing), as many as the aim lacks. Where nothing is left to take and no line can be
+    published: DUE too, with `because`, the cut's word on each line of `planned`, whatever it is: a run may bring what one
+    waits for (the judge's answer about the tip), and the project stands idle all the same until someone looks. Each is said
+    once for the published commit, for the word, or for what the lines wait for: no task dealt or given back says it again.
     Nothing on a paused project, nor before its first run, nor, while a task can still be taken, where an account trusted
     with cut is dealt that duty by the run. `standing`: the cuts whose branch stands, where nothing here read their pull
     request (--offline): the newest is named, as it may be the one to merge."""
     config, left, gone = seen.config, result["left"], {*result["stuck"], *result["released_by_all"]}
     ready, most = left - len(gone), config["cutter"]["open"] + config["cutter"]["open_more"]
-    if not coming or config.get("paused") or not seen.state or (ready > 0 and trusted_accounts(config, "cut")):
+    if not planned or config.get("paused") or not seen.state or (ready > 0 and trusted_accounts(config, "cut")):
         return False
     free = ready - sum(1 for task_id, deal in seen.ledger.deals().items() if deal["state"] == "live" and task_id in seen.tasks and task_id not in gone)
     if 2 * free > most:
@@ -19736,13 +19738,12 @@ def due_cut(out, seen, result, tip, at, coming, standing=()):
         return False
     if 2 * free > said["aim"]:
         return False
-    asked, why = config["judge"]["kind"] in TIP_KINDS, [entry["because"] for entry in said["waiting"]]
+    why = [entry["because"] for entry in said["waiting"] if entry["id"] in planned]
     lines = sum(1 for entry in said["added"] if entry["from"] == "backlog")
-    word = 0 if asked else min(said["short"], why.count("not_shown_failing"))
+    word = 0 if config["judge"]["kind"] in TIP_KINDS else min(said["short"], why.count("not_shown_failing"))
     fields = [("left", left), ("ready", max(free, 0)), ("aim", said["aim"]), ("lines", coming), ("cut", lines)]
     if lines or word:
-        state = "low" if free > 0 else "dry"
-        key = f"backlog:cut:{state}:{seen.commit[:12]}" if lines else f"backlog:word:{state}"  # (a word is asked once, whatever is published meanwhile)
+        key = f"backlog:cut:{seen.commit[:12]}" if lines else "backlog:word"  # (a word is asked once, whatever is published meanwhile)
         level = out.say("DUE", "backlog", [*fields, *([("word", word)] if word else []), *([("commit", standing[0])] if standing else [])],
                 "few tasks are left to take, and the plan holds lines " + (
                     "a cut can publish now: make the cut (docs/cutter.md, \"The loop\"; cutter.sh read, check, publish, merge)" if lines else
@@ -19751,14 +19752,10 @@ def due_cut(out, seen, result, tip, at, coming, standing=()):
                     "asked about the tip" if word else "") + ("; first merge the cut that stands, if its pull request is open" if standing else ""), key=key)
         return level == "DUE" and lines > 0
     if ready <= 0:
-        because = [("because", "+".join(f"{name}:{why.count(name)}" for name in sorted(set(why))) or "none")]
-        if {"enough_open", "changes", *(["not_shown_failing"] if asked else [])} & set(why):
-            out.say("NOTE", "backlog", [*fields, *because], "nothing is left to take, and no line of the plan can be published now: what each waits for "
-                    "is the cut's own word (docs/cutter.md, \"The loop\")")
-        else:
-            out.say("DUE", "backlog", [*fields, *because], "nothing is left to take, no line of the plan can be published, and no run changes that: what "
-                    "each line waits for is the cut's own word (docs/cutter.md, \"The loop\"); mend those lines, or tell the person",
-                    key=f"backlog:blocked:{'+'.join(sorted(set(why))) or 'none'}")
+        out.say("DUE", "backlog", [*fields, ("because", "+".join(f"{name}:{why.count(name)}" for name in sorted(set(why))) or "none")],
+                "nothing is left to take, and no line of the plan can be published: what each line waits for is the cut's own word "
+                "(docs/cutter.md, \"The loop\"). Mend those lines, or tell the person; not_shown_failing alone, on a judge asked about the tip, "
+                "waits for its answer, which a run brings", key=f"backlog:blocked:{'+'.join(sorted(set(why))) or 'none'}")
     return False
 
 
@@ -20088,6 +20085,11 @@ def due(out, args, project, repo):
             return None
         return [pull for pull in listed if isinstance(pull, dict)]
 
+    def pull_key(item, number, level, what):
+        """The key of a pull request's line: its own state's, or, while a run closes the window, the one it has once the window
+        opens: told already, it is then held still, and not said anew after each run of the hive."""
+        return f"{item}:{number}:{'ready' if what == 'window' else what}" if level == "DUE" or what == "window" else None
+
     # The account the routine publishes as (--account, the one its gh answers as): the pull requests it opened are the
     # routine's own, and the runs it started a publication's checks; another account's pull request of the routine's
     # branches is the person's to look at (state=foreign). Without it, each pull request's own author stands for it
@@ -20133,7 +20135,7 @@ def due(out, args, project, repo):
         if held_back and level == "DUE" and what != "person":
             hint = DUE_PUBLISH_NO
         out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
-                key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
+                key=pull_key("publish", pull["number"], level, what))
     if len(opened) > DUE_SAME_MOST:
         out.say("NOTE", "publish", [("more", len(opened) - DUE_SAME_MOST)], "more publications opened after these: each comes once one of those before it is "
                 "merged, or its branch deleted")
@@ -20192,7 +20194,7 @@ def due(out, args, project, repo):
                         ("publish.sh --merge merges it" + (DUE_NO_ACCOUNT if account is None else "") if what == "ready" else
                          "the person merges it" if what == "person" else "the person looks" if level == "DUE" else "come back at the next tick")
                         + (DUE_SYNC_NO if held_back and level == "DUE" and what != "person" else ""),
-                        key=f"sync:{pull[0]}:{what}" if level == "DUE" else None)
+                        key=pull_key("sync", pull[0], level, what))
 
     # The cutter's own pull request (cutter.sh), read as a publication's: while it is open no other cut is due, and a green
     # one is said at each tick until it is merged. One closed by a person, or whose branch has none: the next is made afresh.
@@ -20208,7 +20210,7 @@ def due(out, args, project, repo):
         cut_open = cut_open or pull is not None or other is not None
         if other is not None:
             out.say("DUE", "cut-pull", [("pr", other["number"]), ("commit", sha), ("state", "foreign")], "a pull request from a cut's branch that "
-                    "another account opened, or into another branch, is open: the person looks at it, and closes it for the cut to go on",
+                    "another account opened, or into another branch, or whose branch was pushed to since, is open: the person merges or closes it",
                     key=f"cut-pull:{other['number']}:foreign")
         elif pull is not None:
             state = due_pull_state(out, project, pull["number"], sha, False, window, asked, args.gh, at, ref=f"cutter/{sha}", actor=author(pull))
@@ -20218,7 +20220,7 @@ def due(out, args, project, repo):
                         "the cut's pull request is green and mergeable, the window open: cutter.sh merge --merge merges it, from the home that opened it "
                         "(it holds the cut to the gate once more, and closes one the published branch has passed); from any other, the person does"
                         if what == "ready" else "cutter.sh merge says what it is, and closes one the published branch has passed; any other, the person looks"
-                        if level == "DUE" else "come back at the next tick", key=f"cut-pull:{pull['number']}:{what}" if level == "DUE" else None)
+                        if level == "DUE" else "come back at the next tick", key=pull_key("cut-pull", pull["number"], level, what))
 
     # cutter.plan_complete on a pin that does not know it: the project's run refuses the whole file (the doctor's plan-complete).
     held = pinned_holds(seen, PLAN_MARKER) if seen.raw is not None and given(seen.raw, "cutter.plan_complete") else "pinned"
@@ -20234,14 +20236,14 @@ def due(out, args, project, repo):
     if unread:
         out.say("CANNOT", "backlog", hint="the backlog does not read: run the doctor")
     else:
-        coming = backlog_coming(seen, result)[5]
+        planned, *_, coming = backlog_coming(seen, result)
         left, floor = result["left"], 2 * seen.config["cutter"]["open"]
         # (a cut first, while one is due and not told: the next lines are asked for once it landed, never both of a cutter at once)
-        cut_due = not cut_open and due_cut(out, seen, result, hive_tip, at, len(coming), standing=standing if not online else ())
+        cut_due = not cut_open and due_cut(out, seen, result, hive_tip, at, planned, len(coming), standing=standing if not online else ())
         if left + len(coming) < floor and seen.config["cutter"]["plan_complete"]:  # (the architect's word: no more lines are planned)
             out.say("NOTE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "below twice cutter.open, and cutter.plan_complete "
                     "says the backlog holds every line still planned: nothing to write" + (" (every task done: the plan is complete)"
-                                                                                          if left + len(coming) == 0 else ""))
+                                                                                          if left + len(planned) == 0 else ""))
         elif left + len(coming) < floor and not cut_due:
             out.say("DUE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "tasks left and backlog lines a cut can "
                     "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request; or, with nothing "
