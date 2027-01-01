@@ -40176,6 +40176,9 @@ class TestWhatIsDue(Base):
         green = {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": "success"}]}
         self.answers[self.PULLS] = ("ok", [pull])
         detail_path, checks_path = f"repos/{self.PROJECT}/pulls/12", f"repos/{self.PROJECT}/actions/runs?head_sha={commit}&event=pull_request&branch=publish/{commit}&actor={self.LOGIN}&per_page=100&page=1"
+
+        def over(updated, conclusion="success"):
+            return {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "completed", "conclusion": conclusion, "updated_at": updated}]}
         for case, given, checks, level, state in (
                 ("green, mergeable, window open", detail, green, "DUE", "ready"),
                 ("a check runs", detail, {"total_count": 1, "workflow_runs": [{**self.own_run(commit), "status": "in_progress", "conclusion": None}]}, "WAIT", "checks"),
@@ -40189,6 +40192,13 @@ class TestWhatIsDue(Base):
                 ("mergeability not computed", {**detail, "mergeable": None, "mergeable_state": "unknown"}, green, "WAIT", "mergeable"),
                 ("a conflict", {**detail, "mergeable": False, "mergeable_state": "dirty"}, green, "DUE", "conflict"),
                 ("a review or a rule blocks it", {**detail, "mergeable_state": "blocked"}, green, "DUE", "blocked"),
+                # (GitHub's word is read before the runs: one of them that ended a moment ago may have changed it)
+                ("a rule blocks it, its check passed a moment ago", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T11:50:01Z"), "WAIT", "mergeable"),
+                ("a rule blocks it, its check passed ten minutes ago", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T11:50:00Z"), "DUE", "blocked"),
+                ("unstable after an hour, its check passed a moment ago", {**detail, "mergeable_state": "unstable", "created_at": "2026-11-12T10:30:00Z"},
+                 over("2026-11-12T11:50:01Z"), "WAIT", "mergeable"),
+                ("a conflict, its check passed a moment ago", {**detail, "mergeable": False, "mergeable_state": "dirty"}, over("2026-11-12T11:50:01Z"), "DUE", "conflict"),
+                ("its check failed a moment ago", {**detail, "mergeable_state": "blocked"}, over("2026-11-12T11:50:01Z", "failure"), "DUE", "check-failed"),
                 ("a draft", {**detail, "draft": True}, green, "DUE", "draft"),
                 ("a pull request reopened: the latest run of each workflow", detail, {"total_count": 2, "workflow_runs": [
                     {**self.own_run(commit), "status": "completed", "conclusion": "failure", "workflow_id": 4, "run_number": 7},
@@ -41810,7 +41820,27 @@ sys.exit(done.returncode)
         # (sixteen hours on, to the second, it still counts, as for due; a second more, it is a ghost: TestWhatIsDue holds the same instants)
         edge = {made: {**judging, f"GET repos/{self.P}/actions/workflows/hive.yml/runs?branch=stable&per_page=20": {"workflow_runs": [
             {"id": 8, "status": "in_progress", "created_at": made, "run_started_at": None}]}} for made in ("2026-11-11T20:00:00Z", "2026-11-11T19:59:59Z")}
+        # (GitHub's « blocked » may be the word from before the check its rule wants passed: one that ended a moment ago is waited for)
+        def held(*runs, statuses=(), queued=(), going=()):
+            return {**self.open_pull(merge="blocked"),
+                    **{f"GET repos/{self.P}/commits/{self.S}/check-runs?status={state}&per_page=100": {"check_runs": list(listed_)}
+                       for state, listed_ in (("completed", runs), ("queued", queued), ("in_progress", going))},
+                    f"GET repos/{self.P}/commits/{self.S}/status?per_page=100": {"statuses": list(statuses)}}
+        passed = {"conclusion": "success", "completed_at": "2026-11-12T11:50:01Z"}
         for case, more, expected in (("a run judges", judging, (11, "WAIT", "window")), ("a run has written, only asks for the next", written, (0, "MERGED", None)),
+                                     ("blocked, a check passed a moment ago", held(passed), (11, "WAIT", "mergeable")),
+                                     ("blocked, a status passed a moment ago", held(statuses=[{"state": "success", "updated_at": "2026-11-12T11:50:01Z"}]),
+                                      (11, "WAIT", "mergeable")),
+                                     ("blocked, the last check passed ten minutes ago", held({**passed, "completed_at": "2026-11-12T11:50:00Z"}), (10, "PERSON", "blocked")),
+                                     ("blocked, a check passed, by a clock ahead of this one", held({**passed, "completed_at": "2026-11-12T12:00:30Z"}), (11, "WAIT", "mergeable")),
+                                     ("blocked, the last status passed ten minutes ago", held(statuses=[{"state": "success", "updated_at": "2026-11-12T11:50:00Z"}]),
+                                      (10, "PERSON", "blocked")),
+                                     ("blocked, a check runs", held(going=[{"started_at": "2026-11-12T11:40:00Z"}]), (11, "WAIT", "checks")),
+                                     ("blocked, a check waits", held(queued=[{"started_at": "2026-11-12T11:40:00Z"}]), (11, "WAIT", "checks")),
+                                     ("blocked, a check runs since six hours", held(going=[{"started_at": "2026-11-12T06:00:00Z"}]), (10, "PERSON", "blocked")),
+                                     ("blocked, one passed and one failed a moment ago", held(passed, {**passed, "conclusion": "failure"}), (10, "PERSON", "blocked")),
+                                     ("blocked, one passed a moment ago, a status failed", held(passed, statuses=[{"state": "error"}]), (10, "PERSON", "blocked")),
+                                     ("blocked, its checks not read", self.open_pull(merge="blocked"), (2, "CANNOT", None)),
                                      ("a ghost, a day on", ghost, (0, "MERGED", None)), ("a long run, eight hours on, judges still", long, (11, "WAIT", "window")),
                                      ("sixteen hours on, to the second, judges still", edge["2026-11-11T20:00:00Z"], (11, "WAIT", "window")),
                                      ("a second past sixteen hours, a ghost", edge["2026-11-11T19:59:59Z"], (0, "MERGED", None)),
@@ -41843,7 +41873,7 @@ sys.exit(done.returncode)
                                          {**self.own_run(actor=self.LOGIN.upper()), "status": "completed", "conclusion": "success"}]}), (0, "MERGED", None)),
                                      ("not computed", self.open_pull(mergeable=None, merge="unknown"), (11, "WAIT", "mergeable")),
                                      ("a conflict", self.open_pull(mergeable=False, merge="dirty"), (10, "PERSON", "conflict")),
-                                     ("blocked", self.open_pull(merge="blocked"), (10, "PERSON", "blocked")),
+                                     ("blocked", held(), (10, "PERSON", "blocked")),
                                      ("a draft", self.open_pull(draft=True), (10, "PERSON", "draft")),
                                      ("a change of .github/", self.open_pull(files=("lib.c", ".github/workflows/hive.yml")), (10, "PERSON", "person")),
                                      ("a change of the settings", self.open_pull(files=("hive/project.json",)), (10, "PERSON", "person")),
@@ -42099,7 +42129,16 @@ sys.exit(done.returncode)
         unstable = {**syncing, **self.open_pull(number=5, head=self.PT, base="main", merge="unstable")}
         red, green, goes = {"conclusion": "failure"}, {"conclusion": "success"}, {"conclusion": None, "started_at": "2026-11-12T06:00:01Z"}
         pends = {"state": "pending", "created_at": "2026-11-12T06:00:01Z"}
-        for case, runs, expected in (("one runs", {"completed": [green], "in_progress": [goes]}, (11, "WAIT sync", "state=checks")),
+        # (nothing failed, nothing runs, and one ended less than ten minutes ago: GitHub's word is the one from before, or that one ended
+        # while the lists were asked for, one after the other. 1 January 2027: a check that had just passed was said failed)
+        now_green = {"conclusion": "success", "completed_at": "2026-11-12T11:50:01Z"}
+        for case, runs, expected in (("one passed a moment ago", {"completed": [now_green]}, (11, "WAIT sync", "state=mergeable")),
+                                     ("one passed ten minutes ago", {"completed": [{**now_green, "completed_at": "2026-11-12T11:50:00Z"}]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one passed a moment ago, one failed", {"completed": [now_green, red]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one passed a moment ago, one runs", {"completed": [now_green], "in_progress": [goes]}, (11, "WAIT sync", "state=checks")),
+                                     ("a status passed a moment ago", {"statuses": [{"state": "success", "updated_at": "2026-11-12T11:50:01Z"}]}, (11, "WAIT sync", "state=mergeable")),
+                                     ("a status passed ten minutes ago", {"statuses": [{"state": "success", "updated_at": "2026-11-12T11:50:00Z"}]}, (10, "PERSON sync", "state=check-failed")),
+                                     ("one runs", {"completed": [green], "in_progress": [goes]}, (11, "WAIT sync", "state=checks")),
                                      ("one waits", {"queued": [goes]}, (11, "WAIT sync", "state=checks")),
                                      ("one failed", {"completed": [green, red]}, (10, "PERSON sync", "state=check-failed")),
                                      ("one failed, one runs", {"completed": [red], "in_progress": [goes]}, (10, "PERSON sync", "state=check-failed")),
@@ -42113,6 +42152,19 @@ sys.exit(done.returncode)
                                      ("none seen", {}, (10, "PERSON sync", "state=check-failed"))):
             with self.subTest(case):
                 code, said, asked = self.publish(self.world(**unstable, **checks(**runs)), "--project", self.P, "--merge")
+                self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (*expected[:2], []), said)
+                self.assertIn(expected[2] + ":", said)
+        # (held by a rule: said at once, whatever passed a moment ago. The hive's own runs are on its commit too: one ends every few minutes)
+        ruled = {**unstable, f"GET repos/{self.P}/pulls/5": {**unstable[f"GET repos/{self.P}/pulls/5"], "mergeable_state": "blocked"}}
+        code, said, asked = self.publish(self.world(**{**ruled, **checks(completed=[now_green])}), "--project", self.P, "--merge")
+        self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (10, "PERSON sync", []), said)
+        self.assertIn("state=blocked:", said)
+        listed = f"GET repos/{self.P}/commits/{self.PT}/check-runs?status=completed&per_page=100"
+        for case, ended, expected in (("it passed", now_green, (11, "WAIT sync", "state=mergeable")),
+                                      ("it failed", {**now_green, "conclusion": "failure"}, (10, "PERSON sync", "state=check-failed"))):
+            with self.subTest(between_the_lists=case):
+                world = self.world(**{**unstable, **checks(), listed: {"__seq__": [{"check_runs": []}, {"check_runs": [ended]}]}})
+                code, said, asked = self.publish(world, "--project", self.P, "--merge")
                 self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (*expected[:2], []), said)
                 self.assertIn(expected[2] + ":", said)
         code, said, asked = self.publish(self.world(**unstable), "--project", self.P, "--merge")
@@ -43296,6 +43348,28 @@ sys.exit(int(mode("code", "0")))
             {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
              "run_number": 1, "actor": {"login": "architect"}, "status": "in_progress", "conclusion": None}]}}
         self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **going), [])
+        # (GitHub's word may be the one from before its check passed: one that ended a moment ago is waited for, a failed one never)
+        for merge_state in ("unstable", "blocked"):
+            green, goes = {"conclusion": "success", "completed_at": "2026-11-12T11:50:01Z"}, {"started_at": "2026-11-12T11:40:00Z"}
+            for case, runs, statuses, expected in (("passed a moment ago", [green], [], (11, "WAIT", "mergeable")),
+                                                   ("passed, by a clock ahead of this one", [{**green, "completed_at": "2026-11-12T12:00:30Z"}], [], (11, "WAIT", "mergeable")),
+                                                   ("a status passed ten minutes ago", [], [{"state": "success", "updated_at": "2026-11-12T11:50:00Z"}], (10, "PERSON", "blocked")),
+                                                   ("a status failed beside it", [green], [{"state": "failure"}], (10, "PERSON", "blocked")),
+                                                   ("one waits", {"queued": [goes]}, [], (11, "WAIT", "checks")),
+                                                   ("one runs beside it", {"completed": [green], "in_progress": [goes]}, [], (11, "WAIT", "checks")),
+                                                   ("a status is pending", [], [{"state": "pending", "created_at": "2026-11-12T11:40:00Z"}], (11, "WAIT", "checks")),
+                                                   ("one runs since six hours", {"in_progress": [{"started_at": "2026-11-12T06:00:00Z"}]}, [], (10, "PERSON", "blocked")),
+                                                   ("one runs, one failed", {"completed": [{"conclusion": "failure"}], "in_progress": [goes]}, [], (10, "PERSON", "blocked")),
+                                                   ("a status passed a moment ago", [], [{"state": "success", "updated_at": "2026-11-12T11:50:01Z"}], (11, "WAIT", "mergeable")),
+                                                   ("passed ten minutes ago", [{"conclusion": "success", "completed_at": "2026-11-12T11:50:00Z"}], [], (10, "PERSON", "blocked")),
+                                                   ("one failed beside it", [{"conclusion": "success", "completed_at": "2026-11-12T11:50:01Z"}, {"conclusion": "failure"}], [], (10, "PERSON", "blocked"))):
+                with self.subTest(merge_state=merge_state, case=case):
+                    held = {**self.merged_world(cut)[f"GET repos/{P}/pulls/40"], "mergeable_state": merge_state}
+                    self.assertEqual(step(expected[0], f"{expected[1]} cut pr=40 commit={cut} state={expected[2]}", **{
+                        f"GET repos/{P}/pulls/40": held,
+                        **{f"GET repos/{P}/commits/{cut}/check-runs?status={state}&per_page=100":
+                           {"check_runs": (runs if isinstance(runs, dict) else {"completed": runs}).get(state, [])} for state in ("completed", "queued", "in_progress")},
+                        f"GET repos/{P}/commits/{cut}/status?per_page=100": {"statuses": statuses}}), [])
         # (--wait: called again while it waits, its minutes at most; never under the controller's session or its role)
         code, said = self.cut("merge", "--project", P, "--merge", "--wait", "1", world=self.merged_world(cut, **going), lines=None)
         self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=checks"), said)
@@ -55902,7 +55976,11 @@ if args[:3] == ["api", "--hostname", "github.com"]:
                 pull.update(pull["edits_at_read"][1])
             answer({k: v for k, v in pull.items() if k not in ("files", "commits_list", "reads", "moves_at_read", "edits_at_read")}, jq)
         if path.startswith(f"{repo}/commits/{pull['head']['sha']}/check-runs?status=") and path.endswith("&per_page=100"):
-            answer({"check_runs": pull.get("check_runs", {"completed": [{"conclusion": "failure"}]}).get(path.split("status=")[1].split("&")[0], [])}, jq)
+            listed = path.split("status=")[1].split("&")[0]
+            runs = pull.get("check_runs", {"completed": [{"conclusion": "failure"}]}).get(listed, [])
+            if listed == "completed" and pull.get("ended_between") is not None:  # (ended once the lists were asked for: the second asking alone finds it)
+                runs, pull["ended_between"] = ([], [pull["ended_between"]]) if isinstance(pull["ended_between"], dict) else (pull["ended_between"], None)
+            answer({"check_runs": runs}, jq)
         if path == f"{repo}/commits/{pull['head']['sha']}/status?per_page=100":
             answer({"statuses": pull.get("statuses", [])}, jq)
         if path == f"{repo}/pulls/{number}/files?per_page=100":
@@ -56092,6 +56170,24 @@ sys.exit(4)
         self.assertTrue(said.startswith(f"WAIT sync pr=7 commit={self.A} state=checks: "), said)
         self.change("7", check_runs={"queued": [goes], "completed": [{"conclusion": "success"}]}, statuses=[{"state": "failure"}, pends])
         self.assertEqual(self.run_it(self.P, "sync", "7", self.A)[0], 2, "a status failed: refused, whatever runs or is pending beside it")
+        # (none failed, none runs, and one ended less than ten minutes ago: GitHub's word may be the one from before)
+        ago = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds))  # noqa: E731
+        for case, runs, statuses, expected in (("a check passed a minute ago", [{"conclusion": "success", "completed_at": ago(60)}], [], 11),
+                                               ("a status passed a minute ago", [], [{"state": "success", "updated_at": ago(60)}], 11),
+                                               ("it passed eleven minutes ago", [{"conclusion": "success", "completed_at": ago(660)}], [], 2),
+                                               ("a status passed eleven minutes ago", [], [{"state": "success", "updated_at": ago(660)}], 2),
+                                               ("one failed beside it", [{"conclusion": "success", "completed_at": ago(60)}, {"conclusion": "failure", "completed_at": ago(60)}], [], 2)):
+            with self.subTest(case):
+                self.change("7", check_runs={"completed": runs}, statuses=statuses)
+                code, said = self.run_it(self.P, "sync", "7", self.A)
+                self.assertEqual(code, expected, said)
+                if expected == 11:
+                    self.assertTrue(said.startswith(f"WAIT sync pr=7 commit={self.A} state=mergeable: "), said)
+        for conclusion, expected in (("success", 11), ("failure", 2)):  # (a check that ended between the lists: in none, then found by the last question)
+            with self.subTest(ended_between=conclusion):
+                self.change("7", check_runs={}, statuses=[], ended_between={"conclusion": conclusion, "completed_at": ago(5)})
+                code, said = self.run_it(self.P, "sync", "7", self.A)
+                self.assertEqual(code, expected, said)
         self.assertEqual(self.merges(), [])
 
     def test_a_mend_leaves_the_judge_and_every_agents_instructions_to_the_person_wherever_in_the_path_and_whatever_the_case(self):

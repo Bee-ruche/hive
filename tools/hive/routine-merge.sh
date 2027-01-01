@@ -322,6 +322,11 @@ GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started
 # how many are pending since less than six hours.
 STATUS_RED_JQ='[.statuses[] | select(.state == "failure" or .state == "error")] | length | tostring'
 STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length | tostring"
+# How many of each failed, and how many ended less than ten minutes ago: where none failed and one ended a moment ago, GitHub's
+# word on the whole may still be the one from before, and a check that ended while the lists above were asked for, one after the
+# other, is in none of them (1 January 2027: a check that had just passed was said failed).
+ENDED_JQ="[([.check_runs[] | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.completed_at != null) | select(($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+STATUS_ENDED_JQ="[([.statuses[] | select(.state == \"failure\" or .state == \"error\")] | length), ([.statuses[] | select(.state == \"success\" and .updated_at != null) | select(($now - (.updated_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
 
 # window: goes on when no run of the hive's (hive.yml on the published branch) plans, records, judges or writes, read as
 # tools/hive/publish.sh reads it (a run not over after sixteen hours is a ghost; one waiting for its turn has read nothing;
@@ -369,8 +374,13 @@ mergeable() {
       asked dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
       asked pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
       [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
-      if [ "$red $dark" = "0 0" ] && [ "$waits $runs $pends" != "0 0 0" ]; then
-        line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+      if [ "$red $dark" = "0 0" ]; then
+        [ "$waits $runs $pends" = "0 0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+        asked ended checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$ENDED_JQ"  # (asked last, after the lists)
+        asked closed checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_ENDED_JQ"
+        [[ "$ended $closed" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
+        ! [[ "$ended $closed" =~ ^0\ [0-9]+\ 0\ [0-9]+$ ]] || [ "$ended $closed" = "0 0 0 0" ] \
+          || line WAIT "pr=$number commit=$head state=mergeable" "a check ended a moment ago, and GitHub's word may be the one from before: run it again in a few minutes" 11
       fi
       refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
     *) refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;

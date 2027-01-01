@@ -792,6 +792,27 @@ fi
 [ "$going" = 0 ] || line WAIT "pr=$pull commit=$head state=checks" "its checks run: call again at the next tick" 11
 [ "$failed" = 0 ] || line PERSON "pr=$pull commit=$head state=check-failed" "a check failed: a person reads its log" 10
 [ "$succeeded" -gt 0 ] || line PERSON "pr=$pull commit=$head state=no-success" "no check succeeded (each was skipped or neutral): a person looks" 10
+# The checks and statuses of the commit, read as tools/hive/publish.sh reads them: how many go since less than six hours; how many failed,
+# and how many ended less than ten minutes ago (where none failed and one ended a moment ago, GitHub's word on the whole may still be the
+# one from before).
+GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started_at | fromdateiso8601)) < 21600)] | length | tostring"
+STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length | tostring"
+ENDED_JQ="[([.check_runs[] | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.completed_at != null) | select(($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+STATUS_ENDED_JQ="[([.statuses[] | select(.state == \"failure\" or .state == \"error\")] | length), ([.statuses[] | select(.state == \"success\" and .updated_at != null) | select(($now - (.updated_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+case "$mergeable:$merge_state" in
+  *:unstable|*:blocked)
+    ask waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
+    ask runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
+    ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
+    ask ended checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$ENDED_JQ"
+    ask closed checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_ENDED_JQ"
+    [[ "$waits $runs $pends $ended $closed" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){6}$ ]] || line CANNOT "asked=checks pr=$pull" "an answer of a shape this script does not read" 2
+    if [[ "$ended $closed" =~ ^0\ [0-9]+\ 0\ [0-9]+$ ]]; then  # (none failed)
+      [ "$waits $runs $pends" = "0 0 0" ] || line WAIT "pr=$pull commit=$head state=checks" "its checks run: call again at the next tick" 11
+      [ "$ended $closed" = "0 0 0 0" ] \
+        || line WAIT "pr=$pull commit=$head state=mergeable" "a check ended a moment ago, and GitHub's word may be the one from before: call again at the next tick" 11
+    fi ;;
+esac
 case "$mergeable:$merge_state" in
   true:clean|true:has_hooks) ;;
   null:*|*:unknown) line WAIT "pr=$pull commit=$head state=mergeable" "GitHub has not computed whether it merges: call again at the next tick" 11 ;;

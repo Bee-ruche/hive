@@ -250,6 +250,18 @@ GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started
 # how many are pending since less than six hours.
 STATUS_RED_JQ='[.statuses[] | select(.state == "failure" or .state == "error")] | length | tostring'
 STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length | tostring"
+# How many of each failed, and how many ended less than ten minutes ago: where none failed and one ended a moment ago, GitHub's
+# word on the whole may still be the one from before, and a check that ended while the lists above were asked for, one after the
+# other, is in none of them (1 January 2027: a check that had just passed was said failed).
+ENDED_JQ="[([.check_runs[] | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.completed_at != null) | select(($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+STATUS_ENDED_JQ="[([.statuses[] | select(.state == \"failure\" or .state == \"error\")] | length), ([.statuses[] | select(.state == \"success\" and .updated_at != null) | select(($now - (.updated_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+just_ended() {  # just_ended PR HEAD: whether a check or a status of this commit ended a moment ago and none failed (asked last, after the lists)
+  local ended closed
+  ask ended checks "repos/$project/commits/$2/check-runs?status=completed&per_page=100" "$ENDED_JQ"
+  ask closed checks "repos/$project/commits/$2/status?per_page=100" "$STATUS_ENDED_JQ"
+  [[ "$ended $closed" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){3}$ ]] || line CANNOT github "asked=checks pr=$1" "an answer of a shape this script does not read" 2
+  [[ "$ended $closed" =~ ^0\ [0-9]+\ 0\ [0-9]+$ ]] && [ "$ended $closed" != "0 0 0 0" ]
+}
 state_of() {  # state_of PR HEAD CHECKED: sets state: ready, or what it waits for (checks, mergeable, window, moved), or why a person looks
   local pr="$1" head="$2" checked="$3" detail open draft mergeable merge at changed old base_ref files count protected got listed mine full page wf_id run_no run_status run_end latest going failed red waits runs dark pends
   ask detail pull "repos/$project/pulls/$pr" \
@@ -316,8 +328,16 @@ LIST
     null:*|*:unknown) state=mergeable; return ;;
     *:dirty) state=conflict; return ;;
     *:behind) state=behind; return ;;
-    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks and statuses say which.
-      # A failed one is said at once, whatever runs beside it; one that runs is waited for six hours, a job's own bound, no more)
+    *:unstable|*:blocked)
+      # (unstable: GitHub's word where a check it does not require failed, and as much while one runs: the commit's checks and statuses say which.
+      # A failed one is said at once, whatever runs beside it; one that runs is waited for six hours, a job's own bound, no more.
+      # blocked: a rule holds it, and for a publication that may be one that wants such a check: read alike. The published branch
+      # brought to the hive's is said blocked at once: the hive's own runs are on its commit too, and one ends every few minutes)
+      state=check-failed
+      if [ "$merge" = blocked ]; then
+        state=blocked
+        if [ "$checked" = 0 ]; then return; fi
+      fi
       ask red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
       ask waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
       ask runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
@@ -325,8 +345,10 @@ LIST
       ask dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
       ask pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
       [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT github "asked=checks pr=$pr" "an answer of a shape this script does not read" 2
-      state=check-failed
-      if [ "$red $dark" = "0 0" ] && [ "$waits $runs $pends" != "0 0 0" ]; then state=checks; fi
+      if [ "$red $dark" = "0 0" ]; then
+        if [ "$waits $runs $pends" != "0 0 0" ]; then state=checks
+        elif just_ended "$pr" "$head"; then state=mergeable; fi  # (nothing failed, nothing runs, one ended a moment ago: asked again)
+      fi
       return ;;
     *) state=blocked; return ;;
   esac

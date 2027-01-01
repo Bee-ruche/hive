@@ -18986,6 +18986,7 @@ DUE_RUNS = 20  # the latest runs of the caller's workflow due asks GitHub for, o
 # it in its concurrency group. (next.yml counts a ghost after six hours: a run it starts then waits its turn.)
 DUE_GHOST_HOURS = 16
 DUE_NO_CHECK_MINUTES = 60  # a pull request on which no check ran for this long waits on a person
+DUE_JUST_ENDED_SECONDS = 600  # a check that ended so lately: GitHub's word on the pull request may be the one from before it
 DUE_STALE_MOST = 360  # with no job that asks for the next run, a feed older than this, while no run goes, is stale
 # A judge that does not keep up (the feed's « no_room »: due's item judge-behind) is due once this many runs in a row left
 # candidates for lack of room, over this long at least from the first of them to the latest, both by the runs' own instants.
@@ -19425,6 +19426,11 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
         return "WAIT", "mergeable"
     if merge in ("clean", "has_hooks") and detail.get("mergeable") is True:
         return ("DUE", "ready") if window else ("WAIT", "window")
+    if merge in ("unstable", "blocked") and any(
+            ended is not None and (at - ended).total_seconds() < DUE_JUST_ENDED_SECONDS for ended in (instant(run.get("updated_at")) for run in runs)):
+        # (its runs are all green, read after GitHub's word, which one of them may have changed a moment ago: asked again at the next
+        # tick, as tools/hive/publish.sh waits)
+        return "WAIT", "mergeable"
     if merge == "unstable":  # (GitHub's word where a check it does not require failed, and as much while one runs: which, due
         # does not ask; within the hour it is waited for, then publish.sh reads the commit's checks and says)
         made = instant(detail.get("created_at"))
