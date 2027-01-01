@@ -8974,7 +8974,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"SET-ASIDE [1-9][0-9]* change\(s\) of an earlier run: git stash list shows them",
     r"REMOVED [1-9][0-9]* leftover file\(s\) or folder\(s\) of an earlier run",
     rf"STARTED hive/submit/toy-[0-9]{{4}} at {COMMIT}",
-    rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command yourself; "
+    rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host( \(without the local bee's launcher, a proof's "
+    rf"check is not the CHECK line's: bash ~/\.hive/protocol/tools/hive/proof-checker\.sh check Bee-ruche/toy <statement>\))?; run no git command yourself; "
     rf"then run: hive\.py submit --project Bee-ruche/toy --task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one "
     rf"line: what you changed>\" --model <identifier>",
     r"THEN: the hive deals at its next run\. A session asked for one task waits for it here, as ~/\.hive/protocol/docs/cloud\.md says \(« Wait »\); a worker that "
@@ -15219,10 +15220,16 @@ class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
         (tools/hive/proof_check.sh at /hive/proof-check.sh); a check the project names stays its own."""
         self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}})
         self.w.tasks_file.write_text(json.dumps({"id": "toy-0001", "title": "Prove add_comm", "files": ["Proofs/add_comm.lean"]}) + "\n")
-        self.w.deal(self.alice, "toy-0001")
+        dealt = self.w.deal(self.alice, "toy-0001")
         self.w.run()
         lines = self.spoken(self.next()[1])
         self.assertIn("| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", lines)
+        # (« start » says where a session that runs this tool itself finds that check: it has no launcher to give it.)
+        code, text = self.begin("toy-0001", dealt)
+        self.assertEqual(code, 0, self.err)
+        self.assertIn("| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", self.spoken(text))
+        self.assertIn(" (without the local bee's launcher, a proof's check is not the CHECK line's: bash ~/.hive/protocol/tools/hive/proof-checker.sh check "
+                      "Bee-ruche/toy <statement>); run no git command yourself; then run: hive.py submit ", self.spoken(text)[-1])
         self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}, "check": "make proofs"})
         self.assertIn("| bee/sandbox/sans-docker.sh make proofs", self.spoken(self.next()[1]))
 
