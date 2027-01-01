@@ -614,7 +614,7 @@ It first says how many judgements it will make, and how long each may take:
     the tip's own bound, and its phases' figures say by how much.
 - **A common project:** the tip judged against itself, as the run asks it after a failure to judge.
 - **A proof project:**
-  - first, the statements' gate ([proof-judge.md](proof-judge.md), section 6: `proof.py --statements-gate`) on the
+  - first, the statements' gate ([proof-judge.md](proof-judge.md), point 6: `proof.py --statements-gate`) on the
     tip's tree, in the kind's image without network: each statement a theorem whose type rests on the standard
     axioms alone and whose body is left open; with hypotheses, a witness of the type derived from the statement. A
     statement it refuses is `WRONG statement-<name>` and fails the command; statements whose hypotheses no witness

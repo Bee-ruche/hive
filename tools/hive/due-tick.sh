@@ -18,7 +18,7 @@
 # session took; hive.py and the image are the advised commit's; this script is the one of the commit the clone is at, which that
 # session ran too). --cpus and --memory bound the container
 # (2 and 2g unless given, more than 0 CPUs, 1500m of memory at least as its /tmp in memory may take 1g, no swap beyond
-# it), --timeout its time (900 seconds unless given, then it is
+# it), --timeout its time (900 seconds unless given, 2400 with --standing, then it is
 # killed); HIVE_TICK_CPUS, HIVE_TICK_MEMORY and HIVE_TICK_TIMEOUT give them too: the owner's machine is theirs to share out.
 # --gh: GitHub's API asked with this machine's own gh (its account's limit, 5,000 questions an hour, not the 60 an hour of
 # an address with no account), on this machine, never in the container: the container clones once and stays for the tick,
@@ -372,7 +372,7 @@ pins_advised() {  # pins_advised: the value of the key « advised » of the JSON
 
 main() {
   # No variable of git's (as tools/hive/local.sh), and only this machine's own Docker daemon.
-  local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-900}"
+  local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-}"
   local megabytes notes args code next hive main_tip advised kept made=0 commit image lock token name pid elapsed gh=0 q_ hive_repository standing=0 page_lang=en behind_=""
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
@@ -402,6 +402,8 @@ main() {
   [[ "$memory" =~ ^[0-9]{1,6}[kmg]$ ]] || { echo "--memory: a size, such as 2g or 1500m: stop" >&2; return 2; }
   case "$memory" in *k) megabytes=$(( 10#${memory%k} / 1024 )) ;; *m) megabytes=$(( 10#${memory%m} )) ;; *g) megabytes=$(( 10#${memory%g} * 1024 )) ;; esac
   [ "$megabytes" -ge 1500 ] || { echo "--memory: 1500m at least (the container's /tmp in memory, which holds both clones, may take 1g): stop" >&2; return 2; }
+  # (the standing reads the whole project: on a loaded machine it has passed 900 seconds with nothing wrong)
+  [ -n "$seconds" ] || { seconds=900; [ "$standing" = 0 ] || seconds=2400; }
   [[ "$seconds" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "--timeout: a whole number of seconds, 1 to 99999: stop" >&2; return 2; }
   notes="$HOME/.hive/due/${project/\//__}"  # (owner__name: no owner holds « _ », so no two projects share a name)
   [ "$standing" = 0 ] || notes="$notes.standing"  # (its own files, never the routine's: a tick may go beside it)

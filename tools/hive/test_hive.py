@@ -24472,7 +24472,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         # Every item of due's, but those the controller's routine alone asks for (--routine), has its answer.
         said = set(re.findall(r"out\.say\(\"DUE\", \"([a-z-]+)\"", self.read("tools/hive/hive.py"))) - {"doctor", "report", "measure"}
         self.assertGreaterEqual(len(said), 14, said)
-        table = card[card.index("| Line | What to do | More |"):card.index("The sync is the one merge")]
+        table = card[card.index("| Line | What to do | More |"):card.index("## 5. The private check")]
         for item in said:
             self.assertRegex(table, rf"(?m)^\|[^|]*`{item}`", item)
             self.assertRegex(self.read("docs/architect.md"), rf"(?m)^\|[^|]*`{item}`", item)
@@ -28704,7 +28704,7 @@ class TestTheDoctor(Base):
         self.assertIn("Proofs/add_comm.lean is protected", self.text(self.doctor()[1], "judge"))
 
     def test_a_proof_projects_witnesses_are_a_plain_file_and_the_gate_is_measures(self):
-        """docs/proof-judge.md, section 6: the witnesses (bee/proof/Witnesses.lean), where the tip holds them, a plain file
+        """docs/proof-judge.md, point 6: the witnesses (bee/proof/Witnesses.lean), where the tip holds them, a plain file
         within the bound the gate reads; what they prove is the statements' gate's, which compiles them, and hive measure
         runs it: the doctor runs no file of the project. Their absence is a note, which fails nothing."""
         self.proof_project()
@@ -30641,18 +30641,18 @@ class TestTheMeasure(Base):
                                              {"statement": "sum_upto", "word": "OK", "what": "no hypothesis: no witness needed"}]})
 
     def test_a_proof_projects_statements_go_through_the_gate_first(self):
-        """docs/proof-judge.md, section 6: measure runs the kind's statements' gate (proof.py --statements-gate) on the tip's
+        """docs/proof-judge.md, point 6: measure runs the kind's statements' gate (proof.py --statements-gate) on the tip's
         tree before any judgement: a statement it refuses is WRONG, and fails the command; one whose hypotheses no witness
         shows satisfiable is a NOTE; statements that do not compile, or a gate that cannot run, are WRONG."""
         self.proof_project()
         for gate, words, code in (
-                (self.PROOF_GATE_OK, ["OK statements: 3 statement(s) pass the statements' gate (docs/proof-judge.md, section 6): each a theorem "
+                (self.PROOF_GATE_OK, ["OK statements: 3 statement(s) pass the statements' gate (docs/proof-judge.md, point 6): each a theorem "
                                       "left open, its type on the standard axioms alone; 1 with hypotheses shown satisfiable by a witness"], 0),
                 ((1, {"code": 1, "gate": [{"statement": "add_comm", "word": "WRONG", "what": "its body is not left open (sorry)"},
                                           {"statement": "double", "word": "NOTE", "what": "no witness"},
                                           {"statement": "sum_upto", "word": "NOTE", "what": "no witness"}]}),
                  ["WRONG statement-add_comm: its body is not left open (sorry)",
-                  "NOTE witnesses: 2 statement(s) with hypotheses no witness shows satisfiable (docs/proof-judge.md, section 6: the "
+                  "NOTE witnesses: 2 statement(s) with hypotheses no witness shows satisfiable (docs/proof-judge.md, point 6: the "
                   "architect's reading stands for them): double, sum_upto"], 1),
                 ((1, {"code": 1, "reason": "the statements' gate: WRONG: the project's statements (bee/proof/Statements.lean) do not compile: x"}),
                  ["WRONG statements: the statements' gate: WRONG: the project's statements (bee/proof/Statements.lean) do not compile: x"], 1),
@@ -41129,8 +41129,8 @@ sys.exit(done.returncode)
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&actor={self.LOGIN}&per_page=100&page=1": checks if checks is not None else {
                     "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
-    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None, more=None):
-        """(exit code, what it printed, the questions gh was asked) of one call; `controller`: files of a controller that
+    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None, more=None, lines=1):
+        """(exit code, what it printed, the questions gh was asked) of one call, `lines` the lines it prints; `controller`: files of a controller that
         runs the project on this machine ({name under ~/.hive/controller/: text}); `more`: more of its environment."""
         folder = Path(tempfile.mkdtemp(prefix="publish-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
@@ -41165,8 +41165,8 @@ sys.exit(done.returncode)
             self.assertNotIn("SECRET", ran.stderr + ran.stdout, "traced, it says no token: it reads none")
         else:
             self.assertEqual(ran.stderr, "", "nothing on its standard error")
-        self.assertEqual(len(ran.stdout.splitlines()), 1, ran.stdout)
-        self.assertTrue(all(" " <= c <= "~" for c in ran.stdout.strip()), ran.stdout)
+        self.assertEqual(len(ran.stdout.splitlines()), lines, ran.stdout)
+        self.assertTrue(all(" " <= c <= "~" for line in ran.stdout.splitlines() for c in line), ran.stdout)
         return ran.returncode, ran.stdout.strip(), asked
 
     @staticmethod
@@ -41646,9 +41646,26 @@ sys.exit(done.returncode)
         code, said, asked = self.publish(self.world(**{**self.open_pull(), **passed, **judging}), "--project", self.P, "--look", "12", "--sha", self.S, "--wait", "1")
         self.assertEqual((code, said.split(" pr=")[0], sum(f"repos/{self.P}/pulls/12" in words for words in asked)), (11, "WAIT look", 3),
                          "a minute: at the start, 45 seconds on, and past its end")
+        # (--merge --wait: one call opens the publication, waits for the run that judges, and merges it, each once; a second one after it)
+        listed_ = f"GET repos/{self.P}/pulls?state=open&head=Bee-ruche:publish/{self.S}&per_page=100"
+        judged = {**judging, runs: {"__seq__": [judging[runs]] * 2 + [{"workflow_runs": []}]}}
+        merges = {f"PUT repos/{self.P}/pulls/{n}/merge": {"merged": True, "sha": "d" * 40} for n in (12, 40)}
+        for case, number, listing, lines in (("no pull request yet", 40, {"__seq__": [[], [self.pull(40)]]}, 2), ("one open", 12, [self.pull()], 1)):
+            with self.subTest(merge=case):
+                state = self.world(**{**self.open_pull(number), **judged, **merges, listed_: listing})
+                code, said, asked = self.publish(state, "--project", self.P, "--sha", self.S, "--merge", "--wait", "10", lines=lines)
+                self.assertEqual((code, [line.split(" commit=")[0] for line in said.splitlines()]),
+                                 (0, [f"OPENED publish pr={number}", f"MERGED publish pr={number}"][-lines:]), said)
+                self.assertEqual([path for method, path, _ in self.writes(asked) if method == "PUT"], [f"repos/{self.P}/pulls/{number}/merge"])
+                self.assertEqual(sum(method == "POST" and path.endswith("/pulls") for method, path, _ in self.writes(asked)), lines - 1)
+        code, said, asked = self.publish(self.world(**{**self.open_pull(), **judging, listed_: [self.pull()]}), "--project", self.P, "--sha", self.S, "--merge", "--wait", "1")
+        self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (11, "WAIT publish", []), "a run that never ends: its minutes, and no merge")
+        for argv in (("--sha", self.S, "--merge", "--wait", "5"), ("--merge", "--wait", "5")):
+            code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv, more={"HIVE_CONTROLLER_PROJECT": self.P})
+            self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), "the controller's session never waits")
         for argv in (("--look", "12"), ("--look", "x", "--sha", self.S), ("--look", "12", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--own"),
                      ("--look", "", "--sha", self.S), ("--look", "", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--wait", ""), ("--look", "", "--sha", ""), ("--sha", ""),
-                     ("--sha", self.S, "--wait", "5"), ("--look", "12", "--sha", self.S, "--wait", "0"), ("--look", "12", "--sha", self.S, "--wait", "121")):
+                     ("--sha", self.S, "--wait", "5"), ("--sha", self.S, "--merge", "--wait", "121"), ("--look", "12", "--sha", self.S, "--wait", "0"), ("--look", "12", "--sha", self.S, "--wait", "121")):
             with self.subTest(argv=argv):
                 code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv)
                 self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []))
@@ -42960,6 +42977,15 @@ sys.exit(int(mode("code", "0")))
             {"head_repository": {"full_name": P}, "head_branch": f"cutter/{cut}", "pull_requests": [{"number": 40}], "workflow_id": 4,
              "run_number": 1, "actor": {"login": "architect"}, "status": "in_progress", "conclusion": None}]}}
         self.assertEqual(step(11, f"WAIT cut pr=40 commit={cut} state=checks", **going), [])
+        # (--wait: called again while it waits, its minutes at most; never under the controller's session or its role)
+        code, said = self.cut("merge", "--project", P, "--merge", "--wait", "1", world=self.merged_world(cut, **going), lines=None)
+        self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=checks"), said)
+        for argv, more in ((("--wait", "5"), {}), (("--merge", "--wait", "0"), {}), (("--merge", "--wait", "121"), {}), (("--merge", "--wait", ""), {}),
+                           (("--merge", "--wait", "5"), {"HIVE_CONTROLLER_PROJECT": P}), (("--merge", "--wait", "5"), {"HIVE_ROLE_PROJECT": P})):
+            with self.subTest(argv=argv, more=more):
+                code, said = self.cut("merge", "--project", P, *argv, world=self.merged_world(cut), lines=None, more=more)
+                self.assertEqual((code, said.split(":")[0]), (2, "REFUSED cut"), said)
+                self.assertIn("--wait", said)
         stranger = {f"GET repos/{P}/actions/runs?head_sha={cut}&event=pull_request&branch=cutter/{cut}&actor=architect&per_page=100&page=1": {"workflow_runs": [
             {"head_repository": {"full_name": "mallory/toy"}, "head_branch": f"cutter/{cut}", "pull_requests": [], "workflow_id": 4,
              "run_number": 9, "actor": {"login": "architect"}, "status": "completed", "conclusion": "success"}]}}

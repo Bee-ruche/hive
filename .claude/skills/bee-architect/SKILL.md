@@ -851,7 +851,7 @@ that kind and no setting for it; the project waits for the founder's decision, o
 Never write a judge of your own outside the five, nor stretch a kind past what its doc says it closes (a plug-in's
 own `verify`, above, is what the common kind's doc gives the plug-in). A statement of a
 `proof` project is read against its source by the architect: no machine tells that a statement says what its source
-says (`docs/proof-judge.md`, section 6).
+says (`docs/proof-judge.md`, point 6).
 
 ## 3. An open goal
 
@@ -1864,7 +1864,7 @@ The details of each way:
   nothing of the work; mend what it names and run it again. 3: the proofs it checked
   hold, and the merge brings something else, which it checked in nothing (an `OTHER` line each, `bee/` first): read each
   before anything is published. That a statement says what its source says, no check tells: it was read before it became
-  a task (`docs/proof-judge.md`, section 6).
+  a task (`docs/proof-judge.md`, point 6).
 - **Publishing by hand.** Once the person has read the accepted work as above, `bash
   ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --sha <the accepted commit>` makes `publish/<sha>` at
   that commit and opens its pull request (section 6's rulesets leave `publish/*` free), while `<published>` holds no
@@ -1925,7 +1925,7 @@ The details of each way:
   `hive cut --plan`, then the doctor again after (`docs/cutter.md`, "When the backlog runs dry").
   **For a proof project** a line asks the proof of a statement, so its next lines need new statements first: each in
   `bee/proof/Statements.lean`, listed in `bee/proof/project.json`, with its stub `Proofs/<statement>.lean`, and its
-  witness where it has hypotheses (`docs/proof-judge.md`, section 6, its gate too). They go into `<published>` by a pull
+  witness where it has hypotheses (`docs/proof-judge.md`, point 6, its gate too). They go into `<published>` by a pull
   request of their own, then into `<branch>` by the sync, and the backlog's lines that name them come after: no task
   names a statement the branch lacks. The cut then publishes them with no `--failing` and no wait: a stub shows that the
   tip fails its task (`docs/cutter.md`, "The proof at the tip"). They are the judge's own files: each statement is read against its source (the person's

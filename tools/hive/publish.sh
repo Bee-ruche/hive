@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The architect's one step of a publication (docs/architect.md, "Working alone"): each call does the next step that is
-# due, then ends, and the next call (the routine's next tick) does the one after. It never waits (but for --look --wait).
+# due, then ends, and the next call (the routine's next tick) does the one after. It never waits (but with --wait).
 #
-#   publish.sh --project <owner/name> --sha <commit> [--merge] [--own] [--workflow <file>]
-#   publish.sh --project <owner/name> [--merge] [--workflow <file>]    (the published branch brought to the hive's alone)
+#   publish.sh --project <owner/name> --sha <commit> [--merge [--wait <minutes>]] [--own] [--workflow <file>]
+#   publish.sh --project <owner/name> [--merge [--wait <minutes>]] [--workflow <file>]    (the published branch brought to the hive's alone)
 #   publish.sh --project <owner/name> --look <n> --sha <its head> [--wait <minutes>] [--workflow <file>]    (reads alone)
 #
 # With --sha, the commit of the hive's branch the architect's private check passed (never one this script picks):
@@ -21,9 +21,12 @@
 # own bee).
 # --look: another pull request of the project, one the architect or their session merges by a command of their own (the charter's, say):
 # whether it can be merged now at that head, its checks green, mergeable, and no run writing. It reads and says READY, WAIT or
-# PERSON: it opens, merges and deletes nothing, --merge refused with it. With --wait alone does this script wait: it looks
-# again every 45 seconds while the answer is WAIT, that many minutes at most (1 to 120). Never for the published branch brought
+# PERSON: it opens, merges and deletes nothing, --merge refused with it. Never for the published branch brought
 # to the hive's: its head is a commit the hive's own runs hold their jobs on, and its next step is this script's, without --sha.
+# --wait, with --look or --merge: with it alone does this script wait: it is called again every 45 seconds while the answer
+# is WAIT, that many minutes at most (1 to 120), and the last answer is its own. With --merge it goes on after OPENED too (its
+# line printed first, the last answer's after it): one call then opens the pull request, waits for its checks and for the moment no run writes, and merges
+# it; it ends there, and the next step is another call. Never under the controller's session: its ticks are what comes again.
 # A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
 # the commit merged, so it brings nothing the published branch does not hold (the person's own changes there included).
@@ -97,17 +100,24 @@ if [ -n "$look" ]; then
   [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || refused "--look is the architect's: the controller's session merges by publish.sh --merge and cutter.sh alone"
 fi
 if [ -n "$wait_" ]; then
-  [ -n "$look" ] || refused "--wait goes with --look alone"
+  [ -n "$look" ] || [ "$merge" = 1 ] || refused "--wait goes with --look or --merge"
+  [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
   [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
-  # (each look is this script run again without --wait: one line and one exit code each, the last one said)
-  slept=0 SECONDS=0
+  # (each call is this script run again without --wait: one line and one exit code each, the last one said)
+  again=(--project "$project" --workflow "$workflow")
+  [ -z "$sha" ] || again+=(--sha "$sha")
+  [ -z "$look" ] || again+=(--look "$look")
+  [ "$merge" = 0 ] || again+=(--merge)
+  [ "$own" = 0 ] || again+=(--own)
+  slept=0 SECONDS=0 opened=""
   while :; do
-    said="$("$BASH" "${BASH_SOURCE[0]}" --project "$project" --look "$look" --sha "$sha" --workflow "$workflow")"; code=$?
-    [ -n "$said" ] || line CANNOT look "pr=$look commit=$sha" "a look ended with no word (exit code $code): run it again" 2
+    said="$("$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
+    [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): run it again" 2
+    case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
   done
-  printf '%s\n' "$said"
+  [ "$said" = "$opened" ] || printf '%s\n' "$said"
   exit "$code"
 fi
 owner="${project%%/*}"

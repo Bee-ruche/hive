@@ -6,7 +6,7 @@
 #   cutter.sh read    --project <owner/name>
 #   cutter.sh check   --project <owner/name> --proposal <file> [--backlog <file>] [--failing <id>]…
 #   cutter.sh publish --project <owner/name> --proposal <file> [--backlog <file>] [--failing <id>]… --message <file>
-#   cutter.sh merge   --project <owner/name> [--merge] [--workflow <file>]
+#   cutter.sh merge   --project <owner/name> [--merge [--wait <minutes>]] [--workflow <file>]
 #   (each also takes --cpus <n> --memory <size> --timeout <seconds>, the container's bounds: 2, 2g and 900 unless given)
 #
 # read:    the tally, the outline, the deterministic cut (its proposal and its report) and the doctor, written to
@@ -33,6 +33,8 @@
 #          and its branch deleted. A cut whose published commit is no longer the tip, or that the gate now refuses, is
 #          closed (cut again). The cut's pull request is the one the account gh answers as opened (another account's from
 #          its branch: PERSON state=foreign), and its checks the runs that account started.
+#          --wait, with --merge: called again every 45 seconds while the answer is WAIT, that many minutes at most (1 to
+#          120), the last answer its own. Never under the controller's session or its role: its ticks are what comes again.
 #
 # One line on the standard output (but check's and a gate's REFUSED lines, printed before it), and the exit code:
 #   0  READ, PASSED, OPENED, MERGED, DONE;
@@ -101,15 +103,15 @@ HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s'
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, check, publish, merge)" ;; esac
-project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing=""
+project="" proposal="" backlog="" message="" merge=0 workflow="hive.yml" failing="" wait_=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --project|--proposal|--backlog|--message|--workflow|--cpus|--memory|--timeout|--failing)
+    --project|--proposal|--backlog|--message|--workflow|--cpus|--memory|--timeout|--failing|--wait)
       [ $# -ge 2 ] || refused "an option given no value"
       case "$1" in
         --project) project="$2" ;; --proposal) proposal="$2" ;; --backlog) backlog="$2" ;; --message) message="$2" ;;
-        --workflow) workflow="$2" ;; --cpus) cpus="$2" ;; --memory) memory="$2" ;; --timeout) seconds="$2" ;;
+        --workflow) workflow="$2" ;; --wait) wait_="${2:-none}" ;; --cpus) cpus="$2" ;; --memory) memory="$2" ;; --timeout) seconds="$2" ;;
         --failing)  # (a task's id, of the hive's shape, 64 characters at most: it reaches a question and a pull request's body)
           [[ "$2" =~ ^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}$ && ${#2} -le 64 ]] || refused "--failing: a task's id, such as toy-0012"
           case " $failing " in *" $2 "*) ;; *) failing="$failing${failing:+ }$2" ;; esac ;;
@@ -134,6 +136,21 @@ case "$COMMAND" in
 esac
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
 case "$COMMAND" in check|publish) ;; *) [ -z "$failing" ] || refused "--failing is check's and publish's alone" ;; esac
+if [ -n "$wait_" ]; then
+  [ "$merge" = 1 ] || refused "--wait goes with merge --merge"
+  [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
+  [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
+  # (each call is this script run again without --wait, with its own lock: one line and one exit code each, the last one said)
+  slept=0 SECONDS=0
+  while :; do
+    said="$("$BASH" "${BASH_SOURCE[0]}" merge --project "$project" --merge --workflow "$workflow" --cpus "$cpus" --memory "$memory" --timeout "$seconds")"; code=$?
+    [ -n "$said" ] || line CANNOT "" "a call ended with no word (exit code $code): run it again" 2
+    [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
+    sleep 45; slept=$((slept + 45))
+  done
+  printf '%s\n' "$said"
+  exit "$code"
+fi
 # The architect's word is the architect's: never the controller's session's, nor its role's, whatever they were told.
 [ -z "$failing" ] || [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] \
   || refused "--failing is the architect's own word: run by the controller's session or its role, cutter.sh takes none"

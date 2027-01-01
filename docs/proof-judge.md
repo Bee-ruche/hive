@@ -184,7 +184,7 @@ A reduction would pass only gates of its own:
 - no part names the target;
 - no part is closed, nor refuted, by a fixed cheap battery (`decide`, `simp`, `omega`, `trivial`);
 - each part is smaller than the target by a measure on its elaborated term;
-- each part gets the reading and the witness of section 6.
+- each part gets the reading and the witness of point 6.
 
 The hive's cutter would then weigh it as a cut. Our proposal for a first project: no reductions.
 
@@ -193,7 +193,7 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
 - **A statement proved false or vacuous stays dealt** if nothing can record it, and each new agent re-proves the same
   dead end.
 - **A vacuous proof passes the kernel.** A statement whose premise is inconsistent can be « proved » from the
-  inconsistency. A judge cannot rely on agents declining to submit it (section 6).
+  inconsistency. A judge cannot rely on agents declining to submit it (point 6).
 - **Levels can miss difficulty.** A level drawn from a statement's place, not from outcomes, can misjudge how hard
   it is (P09).
 - **A record counted by text length rewards padding.**
@@ -287,7 +287,7 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     suite goes through the runner, and the
     cases marked `alone` go through it with plain Lean as the first step.
 - **The statements' gate** (`proof.py --statements-gate`, its Lean program `gate/Gate.lean`, tested by
-  `tools/judge/test_proof.py`), section 6's first two points, in the kind's image without network: the project's
+  `tools/judge/test_proof.py`), point 6's first two points, in the kind's image without network: the project's
   statements compiled, its witnesses (`bee/proof/Witnesses.lean`, the module `Witnesses`, theorems
   `Witnesses.<statement>`) compiled where it holds them, then one line for each statement of the manifest:
   - WRONG where the statement is no theorem of the module, its type is no proposition, its type rests on an axiom

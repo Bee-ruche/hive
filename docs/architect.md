@@ -751,7 +751,7 @@ the clone left as it was), runs `due` in
 the hive's tool image on fresh clones of the hive, at that commit, and your project, keeps the `NEXT` line in
 `~/.hive/due/<owner>__<name>.args`, writes due's lines to `~/.hive/due/<owner>__<name>.out` (what else the container said
 goes to `.err`, which the routine does not read), and ends with due's exit code (3: a clone failed; 4: the container ran
-out of its time, 900 seconds unless `--timeout` gives another, and was killed, as each step inside it is bounded too;
+out of its time, 900 seconds (2400 with `--standing`) unless `--timeout` gives another, and was killed, as each step inside it is bounded too;
 any other failure, 2). A tick stopped (Ctrl-C, a scheduler's TERM) takes its container with it. The container has the network (it clones, and asks GitHub's public API with no account) and holds no credential;
 it runs as no one in particular (65534), with no swap beyond its memory, and takes 2 CPUs and 2 GB unless you give it
 others: `--cpus 1 --memory 1500m` after the project (or `HIVE_TICK_CPUS`,
