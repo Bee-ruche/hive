@@ -460,7 +460,7 @@ tar -c -f - -C /tmp/out "$@" tally.json outline.jsonl cut.json proposal.jsonl do
   mv "$work/read" "$notes/read" || line CANNOT "" "$notes/read could not be written" 2
   fields=""
   while read -r step ended; do fields="$fields${fields:+ }$step=$ended"; done < "$notes/read/codes.txt"
-  line READ "$fields" "written to $notes/read/ (each command's exit code before it: the doctor's 1 is the architect's to mend)" 0
+  line READ "$fields" "written to $notes/read/ (each command's exit code before it; the doctor's 1: a MISSING or WRONG line of doctor.txt, the architect's to mend, MISSING tasks by this cut)" 0
 fi
 
 if [ "$COMMAND" = check ]; then

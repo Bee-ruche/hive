@@ -1931,10 +1931,18 @@ The details of each way:
   names a statement the branch lacks. The cut then publishes them with no `--failing` and no wait: a stub shows that the
   tip fails its task (`docs/cutter.md`, "The proof at the tip"). They are the judge's own files: each statement is read against its source (the person's
   `merge.sh` line; an agent session merges it as its brief lets it merge its own pull requests, and names the new
-  statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project, and
-  run `private-proofs.sh` (above) there on the commit that holds your proofs: a `HOLDS` line for each new statement, and
-  3, since the statements changed too.
-  The proofs stay out of the repository. A statement nobody has proved may be false, and wastes every bee that tries it.
+  statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project: the
+  statements on the branch you will push, your proofs in one more commit, on a branch you never push, and there
+  `bash ~/.hive/architect/tools/hive/private-proofs.sh <that clone> <published> <the commit with your proofs>`: a `HOLDS`
+  line for each new statement, and 3, since the statements changed too. It looks at no witness: run the commands of the
+  project's own check of its statements too (the steps of its `judge-check.yml`, in the same image, with no network)
+  before you push. That check may ask more than the hive's gate: where it refuses a witness that rests on any axiom,
+  `#print axioms Witnesses.<statement>` says so first (`simp`, `omega` and a `rw` by an « if and only if » bring
+  `propext`; `decide`, `cases` and a `rw` by an equality do not).
+  The proofs stay out of the repository, in a folder of your own where no bee works
+  (`~/.hive/architect-proofs-<name>`): another pass may need them. A statement nobody has proved may be false, and
+  wastes every bee that tries it. What else the project says of its statements (its notes, a count in its README)
+  changes in the same pull request.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.
 - **What the feed and the tally raise**: a project that starves (nothing left to do), stuck tasks, deals given back
   because a machine cannot run the sandbox, errors of the judge, of the hive or of a push, a feed whose
