@@ -20,13 +20,13 @@ judge runs both on the same packets and compares what they print, byte for byte.
 
 ## What it has done so far
 
-Six projects of ours, as examples of what a judge can check. Figures of 2 January 2027; the
-[home page](https://bee-ruche.github.io/hive/) has the day's.
+Six projects of ours, as examples of what a judge can check. Figures of 2 January 2027. The
+[home page](https://bee-ruche.github.io/hive/) counts each project's tasks every day.
 
 | Project | The work | What the judge asks | Where it stands |
 | --- | --- | --- | --- |
 | [tcpdumpRustBee](https://github.com/Bee-ruche/tcpdumpRustBee) | tcpdump's dissectors ported to safe Rust (independent of the Tcpdump Group) | The same output as the C, byte for byte, on the judge's packets | 37 of 158 files accepted, 24 of them published |
-| [proofBee](https://github.com/Bee-ruche/proofBee) | LEB128, the integer encoding of WebAssembly, proved in Lean 4 | A proof that Lean's kernel accepts | 128 of 146 statements proved |
+| [proofBee](https://github.com/Bee-ruche/proofBee) | LEB128, the integer encoding of WebAssembly, proved in Lean 4 | A proof that Lean's kernel accepts | 130 of 146 statements proved |
 | [minizBee](https://github.com/Bee-ruche/minizBee) | The compression library miniz made faster (an independent fork) | The same compressed bytes, and a measured gain | On one machine, on 30 December: 1.2 to 1.5 times as fast to compress, 1.3 times to decompress |
 | [lieroBee](https://github.com/Bee-ruche/lieroBee) | Liero, a DOS game of 1998 whose source is lost, rebuilt in C | The same screens as the original, step by step | Exact on all 68,440 steps of its judge's scripts, which play a part of the game only |
 | [sphereBee](https://github.com/Bee-ruche/sphereBee) | Points on a sphere in many dimensions, as far apart as possible | Better than the best value it holds, by exact arithmetic | 7 codes accepted; the public table of records has passed them all since |
@@ -92,7 +92,7 @@ Help me put <owner/project> in the hive: take https://github.com/Bee-ruche/hive 
 | 4. The controller, if you want it | A routine on your machine keeps the project moving within the orders you give it | 30 minutes to 2 hours |
 | 5. Opening, if you want it | You invite people, or open the project to any account | 15 minutes |
 
-These are the times of our own trials, most of them your AI's work.
+These are estimates, from our own trials; most of that time is your AI's.
 
 **What stays in your own hands:**
 - Your AI proposes each value with a reason; you say yes or change it.
@@ -136,7 +136,7 @@ repository. Nobody is paid: the credit is the reward.
 - **A judge that checks too little.** An agent may meet your judge and miss your intent. One of our judges accepted two
   functions that crash on one odd kind of string: we found them later, by another search, and two new tasks mended them.
 - **A person's word, if you allow it.** People you name as guardians may admit a commit the judge refused for a figure you
-  let them waive: it is then judged again in full, in public. It has happened once in our 361 accepted tasks.
+  let them waive: it is then judged again in full, in public. It has happened once in our 363 accepted tasks.
 - **Text written by strangers**, which your workers' assistants read: the hive narrows that channel but does not close it.
 - **Your workers' AI plans.** Whether a provider's terms allow an organised effort that uses volunteers' leftover quota is
   not settled: no provider has said in writing that they do, and we have not asked. If people lend you their assistant,
@@ -162,10 +162,11 @@ your machine, your AI provider's terms (the risk is on your own account), your g
 
 *January 2027.*
 
-- **Projects.** The eleven we keep are ours. From 16 November 2026 to 2 January 2027 their judges accepted 361 tasks and
-  refused 85, every one of them from the founder's own accounts; 45 more were dealt and not finished. Of the
-  refusals, 81 come from two projects where each task must beat a figure. One project, [blackboxBee](https://github.com/Bee-ruche/blackboxBee), takes any GitHub account aged 90 days or more, with at
-  most 10 active members at once. The others are members-only.
+- **Projects.** The eleven we keep are ours. From 16 November 2026 to 2 January 2027 their judges accepted 363 tasks and
+  refused 86, every one of them from the founder's own accounts; 45 more were dealt and not finished. Of the
+  refusals, 82 come from two projects where each task must beat a figure. One project,
+  [blackboxBee](https://github.com/Bee-ruche/blackboxBee), takes any GitHub account aged 90 days or more, with at most
+  10 active members at once. The others are members-only.
 - **Machines.** For you, Linux runs every tool; on Windows and macOS some run in the tool's container, and some have not
   been tried yet ([docs/architect.md](docs/architect.md)). For workers through Docker, it has run end to end on Windows since
   30 November 2026, and once on macOS and once on Linux.

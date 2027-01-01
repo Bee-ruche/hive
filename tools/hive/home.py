@@ -152,6 +152,10 @@ FAQ = (("Do I need your permission to use it?",
         ("One whose progress a machine can check, and that can be cut into many small pieces: the same outputs but faster, the same "
          "answers as another program, a proof the checker accepts, tests that pass, a number that must go down. Not design, nor "
          "prose, nor a change of an hour.",)),
+       ("What does it cost me, if I lead a project?",
+        ("Your AI plan's quota: for the setup, for your own workers, then each time the controller wakes your AI. Keep paid "
+         "overage off. The controller, which you may leave out, runs Claude Code unattended on a machine that stays on: check your "
+         "plan's terms.",)),
        ("What does it cost a volunteer?", (COST, RISK)),
        ("What becomes public when my work is accepted?",
         ("Your GitHub login and the commit are made public in the project's ledger. What your assistant pushes is given under "
@@ -164,7 +168,8 @@ FAQ = (("Do I need your permission to use it?",
        ("Who decides what gets into a project?",
         ("The project's judge, a program. One exception, if the project allows it: people it names may admit work refused for a figure "
          "they are allowed to waive, and it is then judged again, in public. Whoever leads the project writes the judge and the tasks, "
-         "and decides what is published.",)))
+         "and decides what is published: with the controller, their AI publishes alone by default, after a private check, unless "
+         "they set that to no.",)))
 HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
               "each build: a public repository under an open-source license, an owner account 90 days old (the hive's "
               "own aside), settings the hive loads, a feed that says a run wrote it in the last 24 hours, the warning "

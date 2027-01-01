@@ -651,7 +651,7 @@ class TestThePage(Case):
         self.assertEqual(doors, [("I have a project", "Put it in the hive", html.escape(home.DOORS[0][2]), "#start", "Start your own project"),
                                  ("I have AI quota to spare", "Work for somebody&#x27;s project", html.escape(home.DOORS[1][2]) + f" Open today to any GitHub account aged 90 days: {any_account} of the 1.", "#projects", "See the 1 project")])
         self.assertIn("the risks are said before the projects", home.DOORS[1][2])
-        # Whose it is: what nobody else holds, and the two ties that are there by default, with how to cut them.
+        # Whose it is: what nobody else holds, and the three ties that are there by default, with how to cut them.
         yours = text.split('<section class="band" id="yours">', 1)[1].split("</section>", 1)[0]
         self.assertEqual(re.findall(r"<li><h3>([^<]+)</h3><p>([^<]+)</p></li>", yours), [(html.escape(a), html.escape(b)) for a, b in home.YOURS])
         self.assertIn(html.escape(home.TIES), yours)
