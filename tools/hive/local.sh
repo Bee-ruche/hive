@@ -349,7 +349,10 @@ within_stop() {  # as the launcher leaves: each command within still runs, its w
     [ -f "$mark" ] && read -r pid dog guard < "$mark" 2>/dev/null || continue
     for p in "$dog" "$guard" "$pid"; do [[ $p =~ ^[1-9][0-9]{0,9}$ ]] && kill "$p" 2>/dev/null; done
   done
-  rm -rf "$WITHIN_RUN"; WITHIN_RUN=""
+  # (A within whose command was just stopped may still empty its note as its folder is removed, which writes the note anew
+  # there, and the folder stays: removed again. What is left after that goes with a later launcher's start: old_removed.)
+  for p in 1 2 3 4 5; do rm -rf "$WITHIN_RUN" 2>/dev/null && break; [ "$p" = 5 ] || sleep 0.1; done
+  WITHIN_RUN=""
 }
 # Side by side: checks that wait for nothing of one another's, each a job of its own (on Windows a docker command costs most
 # of a second to start, whatever it asks, and a fork a tenth of one: few of them, then, and side by side). Each runs in a

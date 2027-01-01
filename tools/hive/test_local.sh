@@ -3763,6 +3763,22 @@ check "stopped (TERM) while Docker's containers are listed, beside the checks: n
   '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
 LAUNCHER="$full_launcher"
 anew
+# (A note written anew as its folder is removed, by a within whose command the stop had just ended: once in fifty stops of
+# the case above, the folder stayed and rm said so. Here at each removal but the last, by an rm of the case's own.)
+notes_written_anew() {  # <removals that find a note written anew>: the folder is gone, nothing is said
+  local folder="$T/within-run"
+  mkdir -p "$folder"; echo "0 0 0" > "$folder/1"; : > "$T/removals"
+  OUT=$(
+    eval "$(sed -n '/^within_stop() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
+    rm() { echo x >> "$T/removals"; command rm "$@"; [ "$(wc -l < "$T/removals")" -gt "$often" ] || { mkdir -p "$folder"; : > "$folder/1"; echo "rm: cannot remove '$folder': Directory not empty" >&2; return 1; }; }
+    often="$1" WITHIN_RUN="$folder"; within_stop 2>&1; echo "run=$WITHIN_RUN"
+  )
+  [ "$OUT" = "run=" ] && [ "$(wc -l < "$T/removals")" -eq "$2" ]
+}
+check "a stopped command's note written anew as the launcher leaves: its folder removed again, nothing said" eval \
+  'notes_written_anew 0 1 && [ ! -e "$T/within-run" ] && notes_written_anew 2 3 && [ ! -e "$T/within-run" ]'
+check "and where it is there each time: five removals, and the launcher leaves" eval 'notes_written_anew 9 5 && [ -e "$T/within-run" ]'
+rm -rf "$T/within-run" "$T/removals"
 # (The text in lower case, by bash alone, as tr has it: every byte but NUL, and names of any script.)
 lowered_as_tr() {
   local text got
