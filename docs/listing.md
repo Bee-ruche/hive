@@ -91,13 +91,6 @@ The person who decides removals today: the founder.
 
 ## The hive's home page
 
-**The order of the cards is a program's too.** The projects of the hive's own organisation come first, under a heading
-that says they are ours: they are its examples. What the page says of them beside their cards (a figure, its day, the
-work, what the judge asks) is ours, in `hive/showcase.json`, which speaks of our own projects and of nobody else's: an
-entry on another's project is left out. Then come everyone else's, in an order worked out by rule: the projects that take
-any GitHub account first, then those with the latest accepted work, then by name. Nobody is moved up, by a person's
-choice or for money.
-
 The hive lists the projects that run it on a home page of its own (`tools/hive/home.py`, deployed by
 `.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
 be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
@@ -128,6 +121,13 @@ AI, architect.md's own. The checks:
 - its public page answers HTTP 200, at `https://<owner>.github.io/<name>/` (its content is not checked);
 - its settings' `needs` ask a volunteer to hold no particular file: no need of the kind `file` or `document`;
 - it is not named in `hive/delisted.json`.
+
+**The order of the cards is a program's too.** The projects of the hive's own organisation come first, under a heading
+that says they are ours: they are its examples. What the page says of them (a figure, its day, the work, what the judge
+asks) is ours, in `hive/showcase.json`, which speaks of our own projects and of nobody else's: an entry on another's
+project is left out. Then come everyone else's, in an order worked out by rule from what each project's own public state
+says: first the projects that take any GitHub account aged 90 days, then those with the latest accepted work, then by
+name. Nobody is moved up, by a person's choice or for money.
 
 `python3 tools/hive/listing.py check <owner/name>` (or `check --all`) prints the same checks, one line each, with no
 account. The workflow gives `home.py` its own reading token for GitHub's API alone (a project's page and branches are

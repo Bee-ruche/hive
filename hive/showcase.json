@@ -1,6 +1,7 @@
 {
- "about": "What the hive's home page says of the hive's own projects, in our words (tools/hive/home.py, read_showcase): « proof », one sentence on them all, and for each a figure and its label, the work, what its judge asks, and the day that was so. The page shows an entry only for a project of the hive's own organisation that passes the listing; the README's table says the same figures (test_home.py). Nobody else's project is praised here: theirs are shown by rule alone (docs/listing.md).",
- "proof": "On our own projects, from 16 November 2026 to 2 January 2027: 361 tasks accepted, 85 refused, every refusal public. On the busiest day, 142 were accepted in 24 hours, more than half of them small proofs.",
+ "about": "What the hive's home page says of the hive's own projects, in our words (tools/hive/home.py, read_showcase): « example », one task told; « proof », what they came to; and for each a figure and its label, the work, what its judge asks, and the day that was so. The page shows an entry only for a project of the hive's own organisation that passes the listing; the README's table says the same figures (test_home.py). In a copy of the hive, none of this is shown (docs/fork.md). Nobody else's project is praised here: theirs are shown by rule alone (docs/listing.md).",
+ "example": "For example: tcpdump has 158 files of C that read network packets. One task is one file, rewritten in safe Rust. The judge runs both on the same packets and compares what they print, byte for byte. 37 files are done.",
+ "proof": "On our eleven projects, listed here or not, from 16 November 2026 to 2 January 2027: 361 tasks accepted, 85 refused. On the busiest day, 142 were accepted in 24 hours, more than half of them small proofs.",
  "projects": [
   {
    "repository": "Bee-ruche/tcpdumpRustBee",

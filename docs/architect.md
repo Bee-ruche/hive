@@ -15,8 +15,8 @@ to open. To run your project on a copy of the hive of your own, with no tie to t
 
 ## Your path, in five steps
 
-**Sitting 1, steps 1 to 3**, up to your own bee's work accepted by the judge: 2 h 30 to 3 h for most people who tried
-it, up to 5 h where the launch had to be mended, nearly all of it waiting while you do something else; nothing is
+**Sitting 1, steps 1 to 3**, up to your own bee's work accepted by the judge: 2 h 30 to 3 h in most of our own trials,
+up to 5 h where the launch had to be mended, nearly all of it waiting while you do something else; nothing is
 published or open at its end. **Sitting 2, steps 4 and 5**, the controller and the opening: whenever you want, even
 straight away; 30 minutes to an hour of your own, then the project moves on without you. To come back, tell your AI
 « on reprend la ruche » (in a new conversation, after the line of "With your own AI", below).

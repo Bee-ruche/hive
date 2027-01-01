@@ -53,8 +53,7 @@ import listing  # noqa: E402
 import page  # noqa: E402  (plain: a line of text made fit to show)
 
 NOT_OPEN_YET = True  # the banner (each project decides whom it takes), until the founder says otherwise
-BANNER = ("Each project decides whom it takes: some take any GitHub account aged 90 days or more, others only the people "
-          "they invite.")
+BANNER = ("Each project decides whom it takes: any GitHub account old enough, or only the people it invites. Each card says it.")
 HIVE = hive.HIVE_ADDRESS  # this hive's own address (tools/hive/address): the page's links and lines name it
 DOCS = hive.HIVE_DOCS
 LINKS = (("How to take part", "docs/join.md"),
@@ -81,11 +80,11 @@ COST = ("What it costs a volunteer: their AI assistant's quota. The hive holds n
         "for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.) What else they risk "
         "is listed in one place in the hive's guide for volunteers, docs/join.md: \"What you risk, in one place\".")
 # Three facts under the doors: (heading, what it means), each drawn with a small mark of its own.
-FACTS = (("Bad work stops at the judge", "Each result runs in a container without network. What fails is refused, in public: you read "
-                                         "nothing to say no."),
-         ("Ten friends, ten tasks at once", "Each person works one task at a time, on their own AI plan; tasks that touch different files "
-                                            "go on side by side. You choose who joins, or work alone."),
-         ("Yours from start to end", "Your repository, your rules, free code. No account with us, no permission to ask."))
+FACTS = (("What fails the judge never gets in", "Each result runs in a container without network. A failed attempt is refused in public, "
+                                               "and you never have to review it."),
+         ("Made for many hands", "Each person holds one task at a time, on their own AI plan, so ten friends could work on ten tasks at once, "
+                                 "when those touch different files. We have only run it with our own accounts so far."),
+         ("Yours, end to end", "It runs in your GitHub repository, by your rules. No account with us, no permission to ask."))
 FACT_MARKS = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="line" cx="12" cy="12" r="10"/>'
               '<path class="line" d="M7 12.5l3 3 7-7"/></svg>',
               '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="line" cx="8" cy="8" r="3.5"/>'
@@ -99,11 +98,12 @@ YOURS = (("It runs in your repository", "The code, the tasks, the judge, the rul
          ("You ask nobody", "No account with us, no form, no review. You need not tell us, and no tool of the hive reports to us."),
          ("You set the rules", "Who may take part, what counts as progress, what gets published, when it stops: your settings, and yours to "
                                "change."),
-         ("You may take it all", "The hive's own code is under the MIT License: use it, change it, pass it on, for money or not."))
-TIES = ("What ties a project to us by default: its run calls our code at a commit you choose, and the line people paste to work for you "
-        "takes our guide and tool as they are that day. To cut both, run it on your own copy of the hive: the recipe is in")
-TIES_MORE = ("No project has moved to a copy yet. What everybody shares is GitHub: the hive works with public repositories there, and "
-             "nowhere else today.")
+         ("The code is yours too", "It is under the MIT License: use it, change it, pass it on, commercially or not."))
+TIES = ("Three ties to us are there by default, and your own copy of the hive cuts them all. Your project's run calls our code, at a "
+        "commit you choose: it changes only when you change it, but it stops if our repository goes away. The controller, if you "
+        "install it, updates itself to the version we advise. And the lines pasted to set up your project, or to work for it, take our "
+        "guide and tool as they are that day. The recipe for a copy, and how far it has been tried, are in")
+TIES_MORE = "What nobody can cut today is GitHub: the hive works with public repositories there, and nowhere else."
 # How it works, in four steps: (who, what they do), WHAT's own content cut into the order a newcomer meets it.
 HOW = (("You", "write the judge, with your own AI's help, and cut the work into small tasks."),
        ("The hive deals", "one task at a time to one AI assistant: yours, a friend's, or a stranger's if you open the project."),
@@ -115,8 +115,9 @@ OURS = "Ours, as examples"
 OURS_SAID = ("The hive's own projects come first: they are how we test it, and examples of what a judge can check. Where a card shows "
              "a large figure, it is ours, dated.")
 OTHERS = "From everyone else"
-ORDER = ("In an order a program works out: first the projects that take any account, then the latest accepted work, then the name. "
-         "Nobody is moved up, by us or for money.")
+ORDER = ("In an order a program works out: first the projects that take any GitHub account aged 90 days, then the latest accepted work, "
+         "then the name, as each project's own public state says. Nobody is moved up, by us or for money.")
+OPEN_DAYS = 90  # (a project that asks for older accounts than that is not « open » in that order, nor in the second door's count)
 NO_OTHERS = ("None yet. Yours takes its place here once it passes the checks, if you ask for it. A project that never asks runs "
              "exactly the same.")
 TAKE = "Take a task: the line for your AI"  # the summary of each card's fold: the warning, then the lines
@@ -129,7 +130,7 @@ TAKES_INVITED = "the accounts it invites"
 SHOWCASE_FILE = "hive/showcase.json"
 SHOWCASE_BYTES = 64 << 10
 SHOWCASE_CHARS = {"figure": 24, "label": 90, "what": 240, "held": 160}
-PROOF_CHARS = 300
+SHOWCASE_SAID = {"example": 300, "proof": 300}  # (said once, at the top of the page)
 DAY = re.compile(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]")
 HELD = "The judge asks:"
 SEEN = "As of {day}."
@@ -161,8 +162,9 @@ FAQ = (("Do I need your permission to use it?",
          "runs the project's code in that image with no network. Without it, use a machine or an account you give to the hive "
          "alone. The whole warning stands before the lines of each card above.",)),
        ("Who decides what gets into a project?",
-        ("The project's judge, a program: no person decides. Each project's architect writes the judge and the tasks; the hive "
-         "applies the rules. The listing of this page is made by a program too.",)))
+        ("The project's judge, a program. One exception, if the project allows it: people it names may admit work refused for a figure "
+         "they are allowed to waive, and it is then judged again, in public. Whoever leads the project writes the judge and the tasks, "
+         "and decides what is published.",)))
 HOW_LISTED = ("A project appears here when it passes every check of the listing, made by a program from public data at "
               "each build: a public repository under an open-source license, an owner account 90 days old (the hive's "
               "own aside), settings the hive loads, a feed that says a run wrote it in the last 24 hours, the warning "
@@ -225,6 +227,7 @@ nav{display:flex;flex-wrap:wrap;gap:.2rem 1.1rem;font-size:.92rem}
 .hero h1 span{display:block}
 .hero h1{margin:.4rem 0 .8rem;font-size:clamp(1.8rem,4.6vw,2.7rem);line-height:1.15}
 .lead{margin:0 0 1.2rem;font-size:1.1rem}
+.example{max-width:46rem;margin:0 0 1.2rem;padding-left:.9rem;border-left:3px solid var(--accent)}
 .doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:1rem;margin:1.2rem 0}
 .doors .door{display:flex;flex-direction:column;margin:0;border-top:4px solid var(--accent)}
 .door .go{margin-top:auto}
@@ -362,15 +365,17 @@ def ours(repository):
 
 
 def read_showcase(registry):
-    """What the hive says of its own projects (SHOWCASE_FILE): {"proof": one sentence or "", "projects": {repository, in
-    lower case: its entry}}, in the file's order. No file: nothing to say. It speaks of the hive's own projects alone: an
-    entry on another's is left out, so that nobody's project is praised here by a person's choice (and so is what a copy
-    of the hive kept of the hive it was copied from: docs/fork.md). A file of any other shape is an error."""
+    """What the hive says of its own projects (SHOWCASE_FILE): {"example": one task, told, or "", "proof": what they came to, or "",
+    "projects": {repository, in lower case: its entry}}, in the file's order. No file: nothing to say. It speaks of the
+    hive's own projects alone: an entry on another's is left out, so that nobody's project is praised here by a person's
+    choice; and with no entry on one of its own, nothing at all is said (what a copy of the hive kept of the hive it was
+    copied from: docs/fork.md). A file of any other shape is an error."""
+    nothing = {**dict.fromkeys(SHOWCASE_SAID, ""), "projects": {}}
     try:
         with open(Path(registry) / SHOWCASE_FILE, "rb") as f:
             body = f.read(SHOWCASE_BYTES + 1)
     except FileNotFoundError:
-        return {"proof": "", "projects": {}}
+        return nothing
     try:
         data = json.loads(body.decode("utf-8")) if len(body) <= SHOWCASE_BYTES else None
     except (ValueError, RecursionError):
@@ -384,29 +389,34 @@ def read_showcase(registry):
                 and isinstance(entry["day"], str) and bool(DAY.fullmatch(entry["day"]))
                 and all(fit(entry[name], most) for name, most in SHOWCASE_CHARS.items()))
 
-    if not (isinstance(data, dict) and fit(data.get("proof", ""), PROOF_CHARS) and isinstance(data.get("projects"), list)
-            and all(whole(entry) for entry in data["projects"])):
-        raise hive.HiveError(f"{SHOWCASE_FILE}: « proof », a sentence, and « projects », each with its repository, its day (YYYY-MM-DD) "
+    if not (isinstance(data, dict) and all(fit(data.get(name, ""), most) for name, most in SHOWCASE_SAID.items())
+            and isinstance(data.get("projects"), list) and all(whole(entry) for entry in data["projects"])):
+        raise hive.HiveError(f"{SHOWCASE_FILE}: {', '.join(SHOWCASE_SAID)}, and « projects », each with its repository, its day (YYYY-MM-DD) "
                              f"and the texts {', '.join(SHOWCASE_CHARS)}, plain and short: nothing is written")
-    return {"proof": data.get("proof", ""),
-            "projects": {entry["repository"].lower(): entry for entry in data["projects"] if ours(entry["repository"])}}
+    own = {entry["repository"].lower(): entry for entry in data["projects"] if ours(entry["repository"])}
+    return {**{name: data.get(name, "") for name in SHOWCASE_SAID}, "projects": own} if own else nothing
 
 
 def ranked(cards, showcase):
     """(the hive's own cards, the others'), each in the order the page shows them: the hive's own as its showcase names
-    them, then as hive/projects.json does; the others' by rule alone (ORDER says it): those that take any account first,
-    then the latest acceptance first, then the name."""
+    them, then as hive/projects.json does; the others' by rule alone (ORDER says it): those open to any account first
+    (is_open), then the latest acceptance first, then the name."""
     places = {name: place for place, name in enumerate(showcase["projects"])}
     mine = sorted((card for card in cards if ours(card["repository"])), key=lambda card: places.get(card["repository"].lower(), len(places)))
     others = sorted((card for card in cards if not ours(card["repository"])), key=lambda card: str(card["repository"]).lower())
     others.sort(key=lambda card: card["last"] if isinstance(card.get("last"), str) and hive.stamp(card["last"]) else "", reverse=True)
-    others.sort(key=lambda card: takes_of(card) is None)
+    others.sort(key=lambda card: not is_open(card))
     return mine, others
 
 
 def takes_of(card):
     """The least age in days of the accounts a project takes, as its settings say it, when it takes any account; else None."""
     return card["takes"] if type(card.get("takes")) is int and card["takes"] >= 0 else None
+
+
+def is_open(card):
+    """Whether a project takes any GitHub account OPEN_DAYS old, as its settings say it."""
+    return takes_of(card) is not None and takes_of(card) <= OPEN_DAYS
 
 
 def card_html(card, index, shown=None):
@@ -452,13 +462,13 @@ def card_html(card, index, shown=None):
 
 
 def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0, showcase=None):
-    """index.html, as text: the title and what the hive is, what a volunteer lends and whose risk it is; two doors, one
-    for whoever has AI quota to give (to the projects) and one for whoever has a project (to "Start your own project");
-    three facts, and the banner; how it works; the projects, with a tally of the cards' own figures, how a project gets
-    listed folded above the cards, and the cards of those listed, in the order hive/projects.json names them; then
-    "Start your own project", then questions before one starts. `checked`, how many projects asked to be listed;
-    `unchecked`, how many of them could not be checked this time. No percentage anywhere."""
-    showcase = showcase or {"proof": "", "projects": {}}
+    """index.html, as text: the title, what the hive is and one task told; two doors, first for whoever has a project (to
+    "Start your own project"), then for whoever has AI quota to give (to the projects); three facts; whose it is; how it
+    works; the projects, after what a volunteer lends, whose risk it is and the banner, with a tally of the cards' own
+    figures and how a project gets listed folded above the cards, in the order ranked() gives; then "Start your own
+    project", then questions before one starts. `checked`, how many projects asked to be listed; `unchecked`, how many of
+    them could not be checked this time; `showcase`, read_showcase's. No percentage anywhere."""
+    showcase = showcase or {**dict.fromkeys(SHOWCASE_SAID, ""), "projects": {}}
     parts = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              f'<meta http-equiv="Content-Security-Policy" content="{e(CSP)}">',
@@ -470,10 +480,10 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0, showcase
              '<nav aria-label="This page"><a href="#yours">It is yours</a><a href="#how">How it works</a><a href="#projects">Projects</a>'
              '<a href="#start">Start a project</a><a href="#faq">Questions</a></nav></header>', "<main>",
              '<div class="hero">', f'<p class="kicker">{e(KICKER)}</p>', "<h1>" + " ".join(f"<span>{e(sentence)}</span>" for sentence in re.split(r"(?<=\.) ", TITLE)) + "</h1>", f'<p class="lead">{e(LEAD)}</p>',
-             '<div class="doors">']
+             *([f'<p class="example">{e(showcase["example"])}</p>'] if showcase["example"] else []), '<div class="doors">']
     for who, heading, said, place, go in DOORS:
         if place == "#projects" and cards:  # (what a person nobody invited may take today, said before they look)
-            said += f" Open today to accounts nobody invited: {sum(takes_of(card) is not None for card in cards)} of the {len(cards)}."
+            said += f" Open today to any GitHub account aged {OPEN_DAYS} days: {sum(map(is_open, cards))} of the {len(cards)}."
         go = f"See the {len(cards)} project{'' if len(cards) == 1 else 's'}" if place == "#projects" and cards else go
         parts.append(f'<section class="door"><p class="who">{e(who)}</p><h2>{e(heading)}</h2><p>{e(said)}</p>'
                      f'<p class="go"><a href="{e(place)}">{e(go)}</a></p></section>')

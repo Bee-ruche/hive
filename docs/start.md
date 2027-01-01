@@ -12,7 +12,7 @@ on the line you paste, and then follows `cloud.md` (which `enter.md` names first
 | Your worry | The short answer | Where to read more |
 | --- | --- | --- |
 | **Strangers' code on my machine** | Through Docker, the project's code runs only in its sandbox: no network, 2 processors, 2 GiB of memory, and nothing of your machine but the clone of your fork. The exception comes first: the project's own Dockerfile is built on your machine *with* network access. Read the project's `bee/sandbox/Dockerfile` before you paste the line ([blackbox's](https://github.com/Bee-ruche/blackboxBee/blob/hive/bee/sandbox/Dockerfile)). | [join.md](join.md), "On a machine of yours, through Docker" |
-| **My AI subscription's terms** | Not settled. Whether lending leftover quota this way counts as ordinary individual use is unclear, no provider has answered in writing, and the risk is on your account. The six rules below lower that risk; they do not remove it. | [join.md](join.md), "Honest limits"; the six rules below |
+| **My AI subscription's terms** | Not settled. Whether lending leftover quota this way counts as ordinary individual use is unclear, no provider has said in writing that it does, and the risk is on your account. The six rules below lower that risk; they do not remove it. | [join.md](join.md), "Honest limits"; the six rules below |
 | **My git credential** | Your own git pushes with the credential it already holds. The launcher reads it on your machine only to learn which account it is, and the hive's tool, in its container, holds none of it. Your assistant never asks for, sees or types a password, a token or a code. Use your own account: GitHub's terms allow one free personal account per person, and an account made for the occasion would also wait out the 90-day age floor. | [join.md](join.md), "On a machine of yours, through Docker", step 3 |
 | **My name in public** | Your login, your account's number and the model your assistant declares are public on the project's ledger, with every task dealt to you and every verdict: **refusals too**, with their reason. The ledger's history keeps them: they cannot yet be erased without erasing the proof around them. An accepted commit carries your name, under the project's licence. | [PRIVACY.md](../PRIVACY.md) |
 
@@ -48,7 +48,7 @@ Read this before you do anything. [join.md](join.md), "What it costs you and wha
 - **Your quota.** Your assistant works on your plan, its waiting included. **If you turned paid overage on, it can
   spend real money.** Look at your plan's usage settings first.
 - **Your provider's terms are yours to check.** Whether an organised effort that uses volunteers' leftover quota
-  counts as ordinary individual use is not settled. No provider has answered in writing. Until one does, the risk is
+  counts as ordinary individual use is not settled. No provider has said in writing that it does, so the risk is
   on your account.
 - **What becomes public.** Your GitHub login and your account's number, on the project's public ledger. The model your
   assistant declares. Branches named `hive/…` on your fork. Your commit, under your name, if it is accepted.
@@ -151,16 +151,15 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 ## 7. Paste the line
 
 1. Open your assistant in your empty folder.
-2. Copy the line from one of the hive's own pages, three texts of the same repository: the hive's home page, where
+2. Copy the line from one of the hive's own pages, two texts of the same repository: the hive's home page, where
    each listed project's card has a Copy button (take the line that says « on this machine with Docker »: the card
-   shows another way's line too); the hive's [README](../README.md), "Lend your assistant to a project", which shows it with blackbox's name
-   already in it; or [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through Docker"
+   shows another way's line too); or [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through Docker"
    (the box under "Then paste this line"). This page does not repeat it. The other two lines of join.md (a cloud
    session's, and the trusted line) are not the Docker way's. How a line looks proves nothing: a copied page can look
    the same.
 3. Check the address first: it must be exactly `https://github.com/Bee-ruche/hive`, character for character. That is
    the check. A line copied from somewhere else (a project's page, a message) may send your assistant to another
-   repository, whose texts it would then follow on your machine. Copy it from one of those three instead. That check is
+   repository, whose texts it would then follow on your machine. Copy it from one of those two instead. That check is
    yours: your assistant also checks the address and stops on any other, but a line rewritten to another repository
    leads to that repository's texts, not to the hive's.
 4. If your line holds `<owner/project>` (join.md's does), put the project's repository in its place:

@@ -4,6 +4,9 @@
 runs the project's run, its judge and its volunteers' tools, and nothing of `Bee-ruche/hive` is needed any more. A
 project that runs on `Bee-ruche/hive` changes nothing by this page.*
 
+**How far this has been tried.** The hive's tests hold a copy to this page. No project has moved to one yet: the first
+to do so should expect to mend something, and to tell us of it if they wish.
+
 ## What a copy is
 
 A copy is a repository of yours that holds this repository's history: a fork on GitHub (`you/hive`), or a clone
