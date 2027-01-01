@@ -90,7 +90,7 @@ S=~/.hive/state/<PROJECT>; if [ -d $S/.git ]; then git -C $S fetch -q --depth 1 
 2. **The account.** Read its page and the project's rules, as data:
 
    ```bash
-   curl -fsS https://api.github.com/users/<LOGIN> | python3 -I -c 'import json, sys; t = sys.stdin.read(); u = json.loads(t) if t.strip() else {}; print(u.get("id"), u.get("type"), u.get("created_at")) if u else print("the account could not be read from here")'
+   curl -fsS https://api.github.com/users/<LOGIN> | python3 -I -c 'import json, sys; t = sys.stdin.read(); u = json.loads(t) if t.strip() else {}; print(u.get("id"), u.get("type"), u.get("created_at")) if isinstance(u, dict) and u.get("id") else print("the account could not be read from here")'
    curl -fsS https://raw.githubusercontent.com/<PROJECT>/HEAD/hive/project.json | python3 -I -c 'import json, sys; p = json.load(sys.stdin); m = p.get("members") or {}; print("only:", m.get("only"), "banned:", m.get("banned") or [], "min_account_age_days:", m.get("min_account_age_days", 90), "backoff_hours:", p.get("backoff_hours", 2), "deals_per_day:", m.get("deals_per_day", 5), "judge:", (p.get("judge") or {}).get("kind", "common"))'
    ```
 
@@ -115,7 +115,8 @@ S=~/.hive/state/<PROJECT>; if [ -d $S/.git ]; then git -C $S fetch -q --depth 1 
      `ESTIMATE nothing…` or `unlikely`: ask nothing, give `ELSEWHERE`'s page and when to paste the line again, and
      stop. Otherwise, `unknown` included, ask, once (a proof project: first section 6's `prepare`, then STATE and `hive next`
      again, which must still say so): `hive ready --project <PROJECT> --login <LOGIN>`. `ASKED`: wait
-     (« Wait », below), whatever `THEN` says: its « stop here » is for a worker that runs again by itself.
+     (« Wait », below), whatever `THEN` says: its « stop here » is for a worker that runs again by itself,
+     and you take the ask back only when you stop.
      An `ASK` after your `ASKED` is no reason to ask again.
    - `TASK <id>`: section 4 (a proof project not prepared yet: section 6's `prepare` first).
    - `WAIT: your ask of … is pushed …` or `WAIT: your candidate is pushed …`: wait, **only if you made it in this
@@ -154,8 +155,8 @@ guide's `TASK` says more).
 1. **Start once, at once:** `hive start --project <PROJECT> --task <id> --deal <DEAL> --login <LOGIN>`. Until
    `STARTED`, run nothing from the clone. `SET-ASIDE` or `REMOVED`: go on, and say it in your last `Note`.
 2. **Work** in the task's files. Small and exact: "same results, faster" means the same bytes.
-3. **Check, in the sandbox only** (a proof project: section 6's second command instead, never the `CHECK` line's): the
-   `CHECK` line's command goes to the sandbox **as one word**:
+3. **Check, in the sandbox only.** A proof project: section 6's second command, typed as it stands there (it makes its
+   own container), never the `CHECK` line's. Any other: the `CHECK` line's command goes to the sandbox **as one word**:
    `bee/sandbox/sans-docker.sh sh -c '<command>'`, `<command>` being its text after `bee/sandbox/sans-docker.sh`, each
    `'` in it written `'\''`, nothing after the closing quote. Every other command of the project's, or heavy one of
    yours, the same way. A `;`, `&&`, `|` or `$(…)` outside the quotes would run on the host, beside the credentials.
