@@ -13929,7 +13929,7 @@ else:
                       "**Is the chain alive?**", "`gh workflow run hive.yml`", "`gh run cancel <id>`", "made in the last six hours",
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
                       "three runs at most", "GitHub cancels a waiting run when a newer one comes", "GitHub may refuse to cancel a ghost with no job",
-                      "the job's own time is its longest wait and ten minutes",
+                      "the job's own time is ten minutes more than its step's longest wait",
                       "disable and enable a workflow", "Actions caches", "ASCII letters, digits, `.`, `_`, `/` and `-`",
                       "a second job, `again`", "`needs.next.outputs.ended`", "`!cancelled()`", "written twice", "`next / again`"):
             self.assertIn(words, section)

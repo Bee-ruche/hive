@@ -1459,8 +1459,8 @@ What it can and cannot do:
   questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
-  is at most `next_minutes`, which is why those stop at 180 (the job's own time is ten minutes more than its step's
-  longest wait: 30 minutes up to 20, 70 up to 60, else 190, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
+  is at most `next_minutes`, which is why those stop at 180
+  (the job's own time is ten minutes more than its step's longest wait: 30 minutes up to 20, 70 up to 60, else 190, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
   that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new, while nobody pushes), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
   hand: the job sees it within a minute, two minutes after the run's work at the soonest, and ends. Where it does not,
