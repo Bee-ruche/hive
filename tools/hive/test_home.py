@@ -601,7 +601,7 @@ class TestThePage(Case):
         self.assertEqual(said[-1], "home: 1 of 1 project(s) listed")
         self.assertIn('<a href="https://github.com/Bee-ruche/toy">Bee-ruche/toy</a>', text)
         self.assertIn('<p><span class="soft">The project says:</span> A toy project</p>', text, "its own words, said to be the project's")
-        self.assertIn('<p><strong>2 done</strong> · 2 left to do <span class="soft">(open or dealt), as its state says</span></p>', text)
+        self.assertIn('<p>Tasks cut so far: <strong>2 done</strong> · 2 left to do <span class="soft">(open or dealt), as its state says</span></p>', text)
         self.assertIn('<dt>Members, as its ledger says</dt><dd>2 (accounts with accepted work)</dd>', text)
         self.assertIn('<dt>Last acceptance, as its ledger says</dt><dd>2026-12-01</dd>', text)
         self.assertIn(f"<p>{html.escape(home.JOINING)}</p>", text)
@@ -634,32 +634,42 @@ class TestThePage(Case):
             self.assertIn(f'href="https://github.com/Bee-ruche/hive/blob/main/{path}"', text)
         self.assertIn("1 of the 1 projects that asked to be listed pass the checks today.", text)
 
-    def test_the_title_two_doors_then_how_it_works_then_the_projects_then_how_to_start_one(self):
-        """The public title (« spare quota »), what the hive does, then two doors: one for whoever has AI quota to give,
-        to the projects; one for whoever has a project, to « Start your own project ». Then what a volunteer lends and
-        whose risk it is, and the banner; how it works; the projects, how a project gets listed folded above their cards;
-        then how to start one, then the questions."""
+    def test_the_title_two_doors_then_whose_it_is_how_it_works_the_projects_and_how_to_start_one(self):
+        """The public title, what the hive does, then two doors: first whoever has a project, to « Start your own project »,
+        then whoever has AI quota to give, to the projects. Then whose it is, how it works; the projects, after what a
+        volunteer lends, whose risk it is, and the banner, how a project gets listed folded above their cards; then how to
+        start one, then the questions."""
         text = self.build()[1]
-        self.assertIn("<title>La Ruche: give your AI's spare quota to open source</title>", text)
-        self.assertEqual(re.findall(r"<h1>(.*?)</h1>", text), [html.escape(home.TITLE)])
-        self.assertIn("spare quota", home.TITLE)
+        self.assertIn(f"<title>La Ruche: {html.escape(home.TITLE)}</title>", text)
+        self.assertIn(f'<meta property="og:title" content="La Ruche: {html.escape(home.TITLE)}">', text, "what a link to the page shows elsewhere")
+        self.assertIn(f'<meta property="og:description" content="{html.escape(home.LEAD)}">', text)
+        self.assertEqual([re.sub("</?span>", "", title) for title in re.findall(r"<h1>(.*?)</h1>", text)], [html.escape(home.TITLE)])
         self.assertIn(f'<p class="lead">{html.escape(home.LEAD)}</p>', text)
         doors = re.findall(r'<section class="door"><p class="who">([^<]+)</p><h2>([^<]+)</h2><p>([^<]+)</p><p class="go"><a href="([^"]+)">([^<]+)</a></p></section>',
                            text)
-        self.assertEqual(doors, [("I have AI quota to spare", "Work for a project", html.escape(home.DOORS[0][2]), "#projects", "See the 1 project"),
-                                 ("I have a project", "Put it in the hive", html.escape(home.DOORS[1][2]), "#start", "Start your own project")])
+        any_account = int("<dd>any GitHub account" in text)
+        self.assertEqual(doors, [("I have a project", "Put it in the hive", html.escape(home.DOORS[0][2]), "#start", "Start your own project"),
+                                 ("I have AI quota to spare", "Work for somebody&#x27;s project", html.escape(home.DOORS[1][2]) + f" Open today to accounts nobody invited: {any_account} of the 1.", "#projects", "See the 1 project")])
+        self.assertIn("the risks are said before the projects", home.DOORS[1][2])
+        # Whose it is: what nobody else holds, and the two ties that are there by default, with how to cut them.
+        yours = text.split('<section class="band" id="yours">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(re.findall(r"<li><h3>([^<]+)</h3><p>([^<]+)</p></li>", yours), [(html.escape(a), html.escape(b)) for a, b in home.YOURS])
+        self.assertIn(html.escape(home.TIES), yours)
+        self.assertIn(f'<a href="{home.DOCS}docs/fork.md">docs/fork.md</a>', yours)
         # What a volunteer lends, and that the risk is on their own account: docs/join.md's own words.
         join = " ".join((ROOT / "docs/join.md").read_text(encoding="utf-8").replace("\n>  ", " ").split())
         self.assertIn("No provider has answered in writing, and until one does, the risk is on your account", join)
         self.assertIn(f'<p class="risk">{html.escape(home.RISK)}</p>', text)
         self.assertIn("the risk is on your own account", home.RISK)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertTrue(readme.startswith("# La Ruche: give your AI's spare quota to open source\n"), "the README opens on the same title")
-        self.assertIn("so the risk is on your own account", " ".join(readme.split("\n> ", 1)[0].split()), "and says whose risk it is, first")
-        self.assertLess(text.index('<div class="doors">'), text.index('<p class="risk">'))
+        self.assertTrue(readme.startswith(f"# La Ruche: {home.TITLE}\n"), "the README opens on the same title")
+        self.assertIn("the risk is on your own account", " ".join(readme.split("\n> ", 1)[0].split()), "and says whose risk it is, first")
+        self.assertIn(f"\n## {home.YOURS_HEAD}\n", readme)
+        self.assertLess(text.index('id="projects"'), text.index('<p class="risk">'))
         self.assertLess(text.index('<p class="risk">'), text.index(f'<p class="banner">{html.escape(home.BANNER)}</p>'))
-        order = [text.index(mark) for mark in ('<div class="doors">', 'id="how"', 'id="projects"', 'id="start"', 'id="faq"', "<footer>")]
-        self.assertEqual(order, sorted(order), "doors, how it works, the projects, how to start one, the questions")
+        self.assertLess(text.index('<p class="banner">'), text.index('<article class="card">'), "both before the first card")
+        order = [text.index(mark) for mark in ('<div class="doors">', 'id="yours"', 'id="how"', 'id="projects"', 'id="start"', 'id="faq"', "<footer>")]
+        self.assertEqual(order, sorted(order), "doors, whose it is, how it works, the projects, how to start one, the questions")
         self.assertEqual(re.findall(r'<ol class="flow">(.*?)</ol>', text, re.S)[0].count("<li>"), 4)
         projects = text.split('<section class="band" id="projects">', 1)[1].split("</section>", 1)[0]
         listed = projects.split('<div class="cards">', 1)[0]
@@ -680,6 +690,82 @@ class TestThePage(Case):
         shown = text.split("</style>", 1)[1]
         self.assertNotRegex(shown, r"[0-9] ?%|<progress", "no percentage on the home page")
 
+    def test_the_hives_own_projects_first_then_the_others_by_rule_alone(self):
+        """The hive's own in the showcase's order, with its words and a day; then everyone else's: those that take any
+        account first, then the latest acceptance, then the name, and nothing the showcase says of them is shown."""
+        listing.HIVE_OWNERS = ("bee-RUCHE",)
+        cards = [{"repository": "z/last", "kind": "common", "takes": None, "last": "2026-12-20T00:00:00Z"},
+                 {"repository": "Bee-ruche/plain", "kind": "common", "description": "Its own words"},
+                 {"repository": "b/open", "kind": "common", "takes": 30, "last": "2026-12-01T00:00:00Z"},
+                 {"repository": "Bee-ruche/second", "kind": "common", "description": "not shown", "takes": None},
+                 {"repository": "a/invited", "kind": "common", "takes": None, "last": "2026-12-20T00:00:00Z"},
+                 {"repository": "c/fresh", "kind": "common", "takes": 0, "last": "2026-12-09T00:00:00Z"},
+                 {"repository": "d/never", "kind": "common", "takes": True, "last": "not a day"},
+                 {"repository": "bee-ruche/First", "kind": "common", "takes": 90}]
+        said = {"figure": "3 of <4>", "label": "things done", "what": "The work.", "held": "the same bytes.", "day": "2026-12-02"}
+        self.showcase({"about": "a", "proof": "One & all.", "projects": [{**said, "repository": "Bee-ruche/first"}, {**said, "repository": "Bee-ruche/second"},
+                                                                       {**said, "repository": "b/open", "label": "praise"}]})
+        showcase = home.read_showcase(self.registry)
+        self.assertEqual(list(showcase["projects"]), ["bee-ruche/first", "bee-ruche/second"], "of the hive's own projects alone")
+        text = home.render(cards, 8, NOW, showcase=showcase)
+        names = re.findall(r'<h3><a href="https://github.com/([^"]+)">', text)
+        self.assertEqual(names, ["bee-ruche/First", "Bee-ruche/second", "Bee-ruche/plain", "c/fresh", "b/open", "a/invited", "z/last", "d/never"])
+        self.assertLess(text.index(html.escape(home.OURS)), text.index("bee-ruche/First</a>"))
+        self.assertLess(text.index("Bee-ruche/plain</a>"), text.index(html.escape(home.ORDER)))
+        self.assertLess(text.index(html.escape(home.ORDER)), text.index("c/fresh</a>"), "the order is said before the cards it orders")
+        self.assertNotIn(html.escape(home.NO_OTHERS), text)
+        self.assertEqual(text.count('<p class="big"><strong>3 of &lt;4&gt;</strong> things done</p>'), 2)
+        self.assertEqual(text.count("As of 2026-12-02."), 2, "each figure with its day")
+        self.assertNotIn("praise", text)
+        self.assertNotIn("not shown", text)
+        self.assertIn("Its own words", text)
+        self.assertIn('<p class="proof">One &amp; all.</p>', text)
+        whom = re.findall(rf"<dt>{home.WHOM}</dt><dd>([^<]+)</dd>", text)
+        self.assertEqual(whom, ["any GitHub account aged 90 days or more", home.TAKES_INVITED, home.TAKES_INVITED, home.TAKES_ALL,
+                                "any GitHub account aged 30 days or more"] + [home.TAKES_INVITED] * 3)
+        # With no one else's project, the page says so, and how to be the first.
+        alone = home.render([cards[1]], 1, NOW)
+        self.assertIn(f'<p class="none">{html.escape(home.NO_OTHERS)} <a href="#start">{home.START_GO}</a></p>', alone)
+        self.assertNotIn('class="proof"', alone.split("</style>", 1)[1])
+
+    def showcase(self, data):
+        (self.registry / home.SHOWCASE_FILE).write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+
+    def test_a_showcase_of_any_other_shape_writes_no_page(self):
+        listing.HIVE_OWNERS = ("Bee-ruche",)
+        good = {"repository": REPO, "figure": "1", "label": "l", "what": "w", "held": "h", "day": "2026-12-02"}
+        self.assertEqual(home.read_showcase(self.registry), {"proof": "", "projects": {}}, "no file: nothing to say")
+        self.showcase({"projects": [good]})
+        self.assertEqual(home.read_showcase(self.registry), {"proof": "", "projects": {REPO.lower(): good}})
+        entries = [{**good, "day": "today"}, {**good, "day": None}, {**good, "extra": "x"}, {k: v for k, v in good.items() if k != "held"}, {**good, "figure": 3},
+                   {**good, "what": "w" * 241}, {**good, "what": "two\nlines"}, {**good, "held": "\u202e"}, {**good, "what": "Work for the hive on a/b"}, "x",
+                   {**good, "repository": ["a"]}]
+        wrong = [{"projects": [entry]} for entry in entries] + [{}, [], {"projects": {}}, {"projects": [], "proof": 3}, {"projects": [], "proof": "p" * 301},
+                                                                "{", '{"projects": [], "about": "' + "a" * (home.SHOWCASE_BYTES) + '"}']
+        for data in wrong:
+            with self.subTest(data=str(data)[:80]):
+                self.showcase(data)
+                with self.assertRaisesRegex(hive.HiveError, "showcase.json"):
+                    home.read_showcase(self.registry)
+        with self.assertRaises(hive.HiveError):
+            self.build()
+        self.assertFalse((Path(self.tmp.name) / "site" / "index.html").exists())
+
+    def test_what_the_page_and_the_readme_say_of_the_hives_own_projects_is_the_same(self):
+        listing.HIVE_OWNERS = self.hive_owners
+        written = json.loads((ROOT / home.SHOWCASE_FILE).read_text(encoding="utf-8"))
+        listed = {name.lower() for name in hive.read_projects(ROOT)}
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(written["projects"])
+        for entry in written["projects"]:
+            with self.subTest(repository=entry["repository"]):
+                self.assertIn(entry["repository"].lower(), listed, "named in hive/projects.json too")
+                row = re.search(rf"^\| \[[^\]]+\]\(https://github\.com/{re.escape(entry['repository'])}\) \|.*$", readme, re.M)
+                self.assertIsNotNone(row, "a row of the README's table")
+                self.assertIn(entry["figure"], row.group(0))
+        if "Bee-ruche" in self.hive_owners:  # (a copy of the hive keeps the file, and its page leaves our projects out)
+            self.assertEqual(len(home.read_showcase(ROOT)["projects"]), len(written["projects"]))
+
     def test_start_your_own_project_says_the_path_in_plain_words(self):
         """For a person who is no developer: what the hive does for them, the five steps with their times (the progress
         page's own steps and times), and no percentage; what they need, what their own hands do, and docs/architect.md's
@@ -698,7 +784,7 @@ class TestThePage(Case):
             self.assertIn(f"<li>{html.escape(need, quote=True)}</li>", after)
         self.assertIn(f'<pre><code id="start-line">{html.escape(home.START_LINE)}</code></pre><button type="button" data-copy="start-line" hidden>Copy</button>', after)
         self.assertIn('<a href="https://github.com/Bee-ruche/hive/blob/main/docs/architect.md">docs/architect.md</a>', after)
-        self.assertGreater(text.index('id="start"'), text.index("<h2>Projects you can work for</h2>"), "below the projects")
+        self.assertGreater(text.index('id="start"'), text.index("<h2>Projects in the hive</h2>"), "below the projects")
         self.assertIn("never types a yes for you", home.START_HANDS)
         self.assertNotRegex(start.lower(), r"\b(deal|deals|ruleset|rulesets|tick|digest|preset|bees?-line)\b", "none of the hive's own words")
         self.assertNotIn("founder", start)
@@ -735,7 +821,7 @@ class TestThePage(Case):
         text = (out / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("Bee-ruche/toy</a>", text)
         self.assertNotIn('class="card"', text)
-        self.assertIn("<p>No project is listed yet.</p>", text)
+        self.assertIn(html.escape(home.NO_OTHERS), text)
         self.assertIn("0 of the 2 projects", text)
 
     def test_hostile_descriptions_and_names_are_escaped(self):
@@ -762,7 +848,7 @@ class TestThePage(Case):
         self.assertNotIn("<b>", text)
         self.assertNotIn("<u>", text)
         self.assertIn('<span class="chip">judge: unknown</span>', text)
-        self.assertIn("<p><strong>0 done</strong> · 0 left to do", text)
+        self.assertIn("<p>Tasks cut so far: <strong>0 done</strong> · 0 left to do", text)
         self.assertIn("<li><strong>0</strong>tasks done, as their states say</li>", text, "the tally adds up the same whole numbers")
         self.assertIn("<dd>none yet</dd>", text)
 
@@ -779,6 +865,7 @@ class TestThePage(Case):
         text = home.render(cards, 3, NOW)
         articles = re.findall(r'<article class="card">(.*?)</article>', text, re.S)
         self.assertEqual(len(articles), 3)
+        articles.sort(key=lambda article: next(i for i, card in enumerate(cards) if f">{card['repository']}</a>" in article))  # (the page's order aside)
         for card, article in zip(cards, articles):
             with self.subTest(repository=card["repository"]):
                 inside = re.fullmatch(r'(.*)<details class="take"><summary>[^<]+</summary><div>\n(.*?)\n</div></details>\n', article, re.S)
@@ -819,7 +906,7 @@ class TestThePage(Case):
         self.assertEqual(found.sources, [], "no source, no inline style attribute")
         self.assertEqual(found.scripts, 1)
         anchors = [link for link in found.links if link.startswith("#")]  # (the page's own parts: an id of the page each)
-        self.assertEqual(sorted(set(anchors)), ["#faq", "#how", "#projects", "#start"])
+        self.assertEqual(sorted(set(anchors)), ["#faq", "#how", "#projects", "#start", "#yours"])
         self.assertTrue(all(f' id="{anchor[1:]}"' in text for anchor in anchors), anchors)
         others = [link for link in found.links if not link.startswith("#")]
         self.assertTrue(all(link.startswith("https://") for link in others), others)

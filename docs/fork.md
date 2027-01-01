@@ -44,7 +44,8 @@ not on your main runs nothing, and neither does a copy whose file still names th
    The doctor of your copy holds a project to your copy: a call of another hive's run, next run or signal is WRONG
    there, both named, beside a call of your copy's or not.
 4. **Your home page, if you want one** (optional): `hive/projects.json` and `hive/delisted.json` are your copy's: name
-   your own projects there (Bee-ruche's, which call Bee-ruche's run, are not listed on your page). `home.yml` makes the
+   your own projects there (Bee-ruche's, which call Bee-ruche's run, are not listed on your page). `hive/showcase.json`
+   is what the page says of its owner's own projects: yours leaves out what ours says of ours, until you write your own. `home.yml` makes the
    page only in the repository `tools/hive/address` names, so your copy makes its own.
 
 ## What stays

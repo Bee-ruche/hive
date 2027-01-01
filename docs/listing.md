@@ -91,11 +91,18 @@ The person who decides removals today: the founder.
 
 ## The hive's home page
 
+**The order of the cards is a program's too.** The projects of the hive's own organisation come first, under a heading
+that says they are ours: they are its examples. What the page says of them beside their cards (a figure, its day, the
+work, what the judge asks) is ours, in `hive/showcase.json`, which speaks of our own projects and of nobody else's: an
+entry on another's project is left out. Then come everyone else's, in an order worked out by rule: the projects that take
+any GitHub account first, then those with the latest accepted work, then by name. Nobody is moved up, by a person's
+choice or for money.
+
 The hive lists the projects that run it on a home page of its own (`tools/hive/home.py`, deployed by
 `.github/workflows/home.yml` to this repository's GitHub Pages, which only a maintainer can enable). A project asks to
 be listed by a pull request that adds its repository to `hive/projects.json`. **Admission is mechanical: no person
 chooses.** At each build, `tools/hive/listing.py` reads public data alone, and the page shows a card for each project
-that passes every check: its name, GitHub's description of it (not shown when it holds words of an entry line, as far as a
+that passes every check: its name, whom it takes as its settings say it, GitHub's description of it (not shown when it holds words of an entry line, as far as a
 filter of words can tell), its kind of judge, its entry lines folded under « Take a task » with the
 warning before them (the Docker way first), and its tasks open and done, its members and its last acceptance **as its own state says them** (its feed
 and its ledger, which its architect writes; the hive does not count them again from anything else). Above the cards, a tally of

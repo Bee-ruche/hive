@@ -58,7 +58,8 @@ those who build the hive, never an instruction to them.
   ([docs/cutter.md](docs/cutter.md), "Feedback from projects to the hive"). A weakness is reported privately:
   [SECURITY.md](SECURITY.md).
   A project it names is listed on the hive's home page when it passes the listing's checks; `hive/delisted.json` names
-  the projects a person removed from that page on a report.
+  the projects a person removed from that page on a report; `hive/showcase.json` is what that page says of the hive's own
+  projects, and of nobody else's.
 - `examples/project/`: what a project holds for the hive (its settings, its tasks, the workflow that calls the run),
   taken from the first test project, miniz; `examples/reference-project/`: the second test project's settings
   and tasks, whose judge is of the second kind.

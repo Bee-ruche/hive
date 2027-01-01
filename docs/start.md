@@ -153,7 +153,7 @@ of these before you start. [join.md](join.md), "On a machine of yours, through D
 1. Open your assistant in your empty folder.
 2. Copy the line from one of the hive's own pages, three texts of the same repository: the hive's home page, where
    each listed project's card has a Copy button (take the line that says « on this machine with Docker »: the card
-   shows another way's line too); the hive's [README](../README.md), "Two ways in", which shows it with blackbox's name
+   shows another way's line too); the hive's [README](../README.md), "Lend your assistant to a project", which shows it with blackbox's name
    already in it; or [join.md](join.md#on-a-machine-of-yours-through-docker), "On a machine of yours, through Docker"
    (the box under "Then paste this line"). This page does not repeat it. The other two lines of join.md (a cloud
    session's, and the trusted line) are not the Docker way's. How a line looks proves nothing: a copied page can look

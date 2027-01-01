@@ -1,0 +1,54 @@
+{
+ "about": "What the hive's home page says of the hive's own projects, in our words (tools/hive/home.py, read_showcase): « proof », one sentence on them all, and for each a figure and its label, the work, what its judge asks, and the day that was so. The page shows an entry only for a project of the hive's own organisation that passes the listing; the README's table says the same figures (test_home.py). Nobody else's project is praised here: theirs are shown by rule alone (docs/listing.md).",
+ "proof": "On our own projects, from 16 November 2026 to 2 January 2027: 361 tasks accepted, 85 refused, every refusal public. On the busiest day, 142 were accepted in 24 hours, more than half of them small proofs.",
+ "projects": [
+  {
+   "repository": "Bee-ruche/tcpdumpRustBee",
+   "figure": "37 of 158",
+   "label": "dissectors of tcpdump now in safe Rust",
+   "what": "tcpdump reads hostile traffic, often as root. Its C dissectors are ported to safe Rust one file at a time. Independent of the Tcpdump Group.",
+   "held": "the same output as the C, byte for byte, on upstream's own tests and thousands of other packets.",
+   "day": "2027-01-02"
+  },
+  {
+   "repository": "Bee-ruche/proofBee",
+   "figure": "128 of 146",
+   "label": "statements proved in Lean 4",
+   "what": "LEB128, the way WebAssembly writes its integers, proved against the specification, statement by statement.",
+   "held": "a proof that Lean's kernel accepts.",
+   "day": "2027-01-02"
+  },
+  {
+   "repository": "Bee-ruche/minizBee",
+   "figure": "1.5 times",
+   "label": "as fast at its quickest level, over 1.2 times at two others",
+   "what": "miniz, a compression library in C, made faster one change at a time. Measured on one machine against the miniz it began from. An independent fork.",
+   "held": "the same compressed bytes, and a measured gain.",
+   "day": "2026-12-30"
+  },
+  {
+   "repository": "Bee-ruche/lieroBee",
+   "figure": "68,440",
+   "label": "screens drawn exactly like the original's",
+   "what": "Liero, a DOS game of 1998 whose source is lost, rebuilt in C. Those are all the steps of the judge's scripts, which play a part of the game: the rest is still to do.",
+   "held": "the same screen as the original program, step after step.",
+   "day": "2027-01-01"
+  },
+  {
+   "repository": "Bee-ruche/sphereBee",
+   "figure": "7 codes",
+   "label": "better than the best value their task was set against",
+   "what": "Points on a sphere in many dimensions, as far apart as possible. The public table of records has since passed all seven: the search goes on.",
+   "held": "a better value than the one it holds, by exact arithmetic.",
+   "day": "2027-01-02"
+  },
+  {
+   "repository": "Bee-ruche/blackboxBee",
+   "figure": "46 of 69",
+   "label": "functions given out so far, written again in C",
+   "what": "A small program, published only as a binary, rewritten in C from its behaviour and its machine code. The project to try the hive on.",
+   "held": "the same answers as the binary, on every case it draws.",
+   "day": "2027-01-02"
+  }
+ ]
+}

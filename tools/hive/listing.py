@@ -449,7 +449,7 @@ class Listing:
             return self.counted(repository, read, feed, results, card)
         except Exception as error:  # noqa: BLE001 (a state the hive's own counting could not take)
             results["settings"] = results["alive"] = (False, f"its public state could not be counted ({type(error).__name__})")
-            for key in ("kind", "open", "done", "members", "last"):
+            for key in ("kind", "open", "done", "members", "last", "takes"):
                 card.pop(key, None)
             return None
 
@@ -466,10 +466,13 @@ class Listing:
             summary = health["projects"][0]
             accepted = [e for e in ledger.events if isinstance(e, dict) and e.get("type") == "verdict" and e.get("result") == "accepted"]
             instants = [i for i in (instant_of(e.get("at")) for e in accepted) if i is not None and i <= self.instant]
-            # (« open »: the tasks left to do, open or dealt, as the project's page's « Left to do »; the home says so)
+            # (« open »: the tasks left to do, open or dealt, as the project's page's « Left to do »; the home says so. « takes »:
+            # the least age in days of the accounts it takes, when it takes any account; None when it takes those it names alone)
+            members = config["members"]
             card.update(kind=kind, open=summary["tasks"]["open"] + summary["tasks"]["dealt"], done=summary["tasks"]["done"],
                         members=len({e.get("member_id") for e in accepted if type(e.get("member_id")) is int}),
-                        last=hive.iso(max(instants)) if instants else None)
+                        last=hive.iso(max(instants)) if instants else None,
+                        takes=members["min_account_age_days"] if members["only"] is None else None)
         written = written_of(feed)
         lines = [i for i in (instant_of(e.get("at")) for e in ledger.events if isinstance(e, dict)) if i is not None]
         newest = max(lines) if lines else None
