@@ -26022,7 +26022,7 @@ def cmd_release(args):
     if slot is None:
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
-    waits = "and deals you again at its next run (the project trusts you: no wait)" if trusted else (
+    waits = f"and deals you again at its next run (the project {'trusts you: no wait' if trusted else 'asks for no wait'})" if trusted or not config["backoff_hours"] else (
         f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more past your grace of releases, refusals before the judge "
         f"and deals run out in {ESCALATION_DAYS} days since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":

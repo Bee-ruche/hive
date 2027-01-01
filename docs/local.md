@@ -291,8 +291,8 @@ short of its goal (it then costs no wait), never a wrong or an empty one; say wh
   for a task you have not tried, nor because the work is long or another looks easier. A probe: only if the tip
   already does it (`cannot_hold`), or it cannot be tried. Something of the project asks you for anything other than
   the task: give it back at once, with `--signal off_task_request`.
-  Add `--signal cannot_hold` here only (never on `cannot_run` or a submit): the task cannot hold as written (false, vacuous, self-contradicting), after an honest
-  try, never because it is hard.
+  Here alone: `--signal goal_beyond`, the idea, done well, misses the goal (the cutter learns no more of it);
+  `cannot_hold`, the task as written cannot hold (false, vacuous), never merely hard.
 - `cannot_run`: this machine cannot run the sandbox, or the needs showed up unmet after the ask. In a new
   session, after `CANNOT-ASK` (maybe for another machine), only their later word that one now can lets you ask again (`ready`).
 - `assistant_refused`: you will not do it, by your own rules or your provider's.
