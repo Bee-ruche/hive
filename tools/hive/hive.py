@@ -15733,7 +15733,7 @@ def doctor_judge_check(out, seen):
             pinned = True
         elif "${{" in ref:
             out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read"
-                                             f"{', as a « defaults: » of the file gives more than « shell: bash »' if runs_elsewhere(lines) else ''}: {path}: {safe_text(ref, 80)}")
+                                             f"{' (a « defaults: » line of the file may also give more than « shell: bash »)' if runs_elsewhere(lines) else ''}: {path}: {safe_text(ref, 80)}")
         elif not is_sha(ref):
             out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
         elif pins and ref not in pins:

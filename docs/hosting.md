@@ -1440,7 +1440,8 @@ The third:
 Each of those questions to GitHub, but for the wait's, is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
 chain again). The step ends with 0 whatever happened, and each job has `continue-on-error`, so that a timeout, or the
-first step stopping the job, cannot turn the run red either: this job never fails a run.
+first step stopping the job, cannot turn the run red either: this job never fails a run (after a timeout GitHub shows it
+« cancelled »).
 
 What it can and cannot do:
 
@@ -1459,8 +1460,8 @@ What it can and cannot do:
   50 minutes up to 20, 90 up to 60, else 210, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
   that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new, while nobody pushes), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
-  hand and then cancels the waiting run: its four jobs are over, and cancelling ends the wait and frees the group
-  for the run started by hand (not tried).
+  hand: the job sees it within a minute, two minutes after the run's work at the soonest, and ends. Where it does not,
+  its machine is lost ("When GitHub loses the machine that waits", above).
 - **It stops** when the workflow is disabled ("Stopping the hive", above: GitHub then refuses the request, or starts
   nothing), when the job is removed or its `next_minutes` set to 0 by a commit, and for one run when a person cancels
   the run in flight (the schedule, or a run by hand, then starts it again). A paused project's runs still ask for the
@@ -1838,9 +1839,9 @@ on GitHub yet.
     another workflow);
   - that the run's jobs' `started_at` is when the run began its work, also for a run that waited behind the
     concurrency group, and that such a run lists as `pending`;
-  - that the time limit ends a job whose machine GitHub lost, as it ends one that still runs (tried on 1 January 2027: a
-    limit given by this expression on `next_minutes`, a job that sleeps past it, and `again` started two seconds later; the
-    run then ends « cancelled », `continue-on-error` or not);
+  - that the time limit ends a job whose machine GitHub lost, as it ends one that still runs (tried on 1 January 2027: limits of
+    one and two minutes given by an expression of the same shape on `next_minutes`, jobs that sleep past them, and `again`
+    started two or three seconds later; the run then ends « cancelled », although the job has `continue-on-error`);
   - that a request GitHub took and whose answer was lost, asked again, may start two runs, of which the concurrency
     group keeps one waiting and cancels the other;
   - that cancelling a run while its `next` job waits lets a run started by hand begin at once;
