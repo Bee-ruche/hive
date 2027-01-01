@@ -2,7 +2,7 @@
 
 This card is for an AI coding assistant whose owner pasted the short line of [join.md](join.md) into a session of
 their own on Linux: a cloud session opened on their fork, a scheduled task with no connector that they made and run
-once by hand (its session says that the task « fired »: that is this), or a session on a Linux machine of theirs (the
+once by hand (its session may say « fired » all the same), or a session on a Linux machine of theirs (the
 line then ends with "The clone is at <path>."):
 
 > Work for the hive on <owner/project> with me, one task now: take https://github.com/Bee-ruche/hive afresh into

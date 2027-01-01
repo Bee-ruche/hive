@@ -15232,7 +15232,10 @@ class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
         self.assertIn("| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", self.spoken(text))
         self.assertIn(" (a proof's check is not the CHECK line's but: bash ~/.hive/protocol/tools/hive/proof-checker.sh check "
                       "Bee-ruche/toy <statement>); run no git command yourself; then run: hive.py submit ", self.spoken(text)[-1])
-        code, text = self.begin("toy-0001", dealt, "--needs-home", hive.LOCAL_HOME)
+        home = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, home, True)
+        with mock.patch.object(hive, "LOCAL_HOME", str(home)):
+            code, text = self.begin("toy-0001", dealt, "--needs-home", str(home))
         self.assertEqual(code, 0, self.err)
         self.assertIn("never on the host; run no git command yourself; then run: hive.py submit ", self.spoken(text)[-1])
         self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}, "check": "make proofs"})
@@ -45945,6 +45948,27 @@ if kill -0 "$pause"; then echo left; kill "$pause"; else echo gone; fi
 """)
                 ran = subprocess.run([shutil.which("bash"), str(place / "try.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
                 self.assertEqual(ran.stdout, "gone\n", ran.stderr)
+
+    def test_a_second_stop_while_the_self_test_lets_its_mark_go_leaves_no_mark(self):
+        """Ctrl-C pressed twice: the second comes while let_go_mark waits for a toucher slow to end."""
+        text = self.SCRIPT.with_name("private-check.sh").read_text(encoding="utf-8")
+        found = re.findall(r"^let_go_mark\(\) \{.*?^\}$", text, re.M | re.S)
+        self.assertEqual(len(found), 1)
+        place = self.tmp / "twice"
+        (place / "m.busy").mkdir(parents=True)
+        (place / "try.sh").write_text(f"cd '{place}' || exit 1\n" + found[0] + """
+echo "$$" > m.busy/owner
+SELF_TEST_MARK="$PWD/m.busy"
+( trap 'sleep 0.4; exit 0' TERM; : > ready; while :; do sleep 0.1; done ) &
+SELF_TEST_TOUCHER=$!
+trap let_go_mark EXIT
+trap 'exit 2' INT TERM
+until [ -e ready ]; do sleep 0.05; done
+( kill -TERM "$$"; sleep 0.2; kill -TERM "$$" ) &
+while :; do sleep 0.05; done
+""")
+        ran = subprocess.run([shutil.which("bash"), str(place / "try.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, (place / "m.busy").exists()), (2, False), ran.stderr)
 
     def test_two_ticks_on_one_dead_mark_one_alone_takes_it(self):
         # (two ticks at once on a dead tick's mark and a take-over's lock killed half-way: each may move the lock aside, one

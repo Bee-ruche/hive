@@ -540,6 +540,7 @@ proven() {  # proven RECORD CHECK COMMIT PUBLISHED WRONG
 }
 
 let_go_mark() {  # the busy mark the self-test holds, let go as it ends (only while it is still its own), its toucher first
+  trap '' INT TERM  # (a second Ctrl-C while the toucher ends would leave the mark)
   if [ -n "$SELF_TEST_TOUCHER" ]; then  # (asked again until it is gone, a second at most: controller-tick.sh's cleanup says why)
     for touch_try in 1 2 3 4 5 6 7 8 9 10; do kill "$SELF_TEST_TOUCHER" 2>/dev/null || break; sleep 0.1; done
     wait "$SELF_TEST_TOUCHER" 2>/dev/null
