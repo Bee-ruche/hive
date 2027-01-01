@@ -11304,7 +11304,7 @@ def backlog_of(raw, config, published):
 # machine): harmless for a candidate, which only loses its turn, but a task published on a false « failing » would be
 # accepted for nothing. So « failing » proves only once two runs in a row said it, six hours apart (TIP_AGREE);
 # « passing », which only keeps a task back, acts at once, and is asked again a day later. A proof project's stub is not
-# asked about: no run of the judge accepts it, and reading it is enough (proof_stubs).
+# asked about, but over a « passing » that still holds: no run of the judge accepts it, and reading it is enough (proof_stubs).
 #
 # All of it is an extra: whatever fails in it is said in the log, and the run goes on without it (tip_work).
 
@@ -15621,17 +15621,13 @@ def doctor_judge_check(out, seen):
                                            + "; ".join(found["newer"]) + ". Nothing is wrong for that pin: take them when it moves (the reference's "
                                            "known failure is a change of the judge)")
         code = [without_comment(line) for line in lines]
-        asks = any("hive.py judge-unread" in line for line in code)
+        asks = any("hive.py judge-unread" in line for line in one_command_a_line(code))
         early = asks and bool(judge_check_rules(seen.registry, against, [("", "touched")])["newer"])
-        whole = judged_whole(code) if asks and not early else None
-        if early and re.search(r"judge-unread\b[^|\n]*\|\|", one_command_a_line(code)):
-            out.say("NOTE", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
-                                           f"pins ({against}) does not have, and goes on without its answer: every pull request is judged whole "
-                                           "until the pin moves")
-        elif early:
+        whole = judged_whole(code, (seen.config or {}).get("repo") or seen.repository) if asks and not early else None
+        if early:
             out.say("WRONG", "judge-check", f"{path} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
-                                            f"pins ({against}) does not have: that step fails, and the check with it, on every pull request. Take "
-                                            "it with a newer pin")
+                                            f"pins ({against}) does not have: that step fails, and the check with it, on every pull request "
+                                            "(or judges each whole, where it goes on without the answer). Take it with a newer pin")
         if whole:
             out.say("NOTE", "judge-check", f"{path} {whole}")
         if not lacks and not found["newer"] and pinned and not early and not whole:
@@ -15663,49 +15659,56 @@ JUDGE_CHECK_RULES = {
     "touched": "def judge_unread(",  # a change no judge reads waits for no judge: the command came with the rule
 }
 JUDGE_RUN = re.compile(r"tools/judge/(?:judge|reference|tests/tests)\.py\b")  # a step that builds or runs one of the hive's judges
-OWN_HEAD = re.compile(r"\bpull_request\.head\.|\bhead_ref\b|refs/pull/.*/head\b")  # a checkout's ref: the pull request's own head, not GitHub's merge
+NOT_THE_MERGE = re.compile(r"\bpull_request\.(?:head|base)\.|\b(?:head|base)_ref\b|refs/pull/.{0,200}/head\b")  # a checkout's ref: another commit than GitHub's merge
+WORKFLOW_LINE_MOST = 4000  # a command's characters read on one line of a workflow, its continuation lines joined
 
 
 def one_command_a_line(code):
-    """A workflow's lines as one text, a command that goes on after a « \\ » on one line of it."""
-    return re.sub(r"\\\n\s*", " ", "\n".join(code))
+    """A workflow's lines, each command that goes on after a « \\ » on one line of it, as far as WORKFLOW_LINE_MOST."""
+    joined = []
+    for line in code:
+        if joined and joined[-1].endswith("\\") and len(joined[-1]) < WORKFLOW_LINE_MOST:
+            joined[-1] = joined[-1][:-1].rstrip() + " " + line.strip()
+        else:
+            joined.append(line)
+    return joined
 
 
-# A checkout's own keys, on lines of their own or in one { … }: each with its value, an expression's spaces within it.
-CHECKOUT_KEYS = re.compile(r"(?:^|[{,\s])(path|ref|fetch-depth|repository): *((?:\$\{\{.*?\}\}|[^\s,}])+)", re.M)
-
-
-def judged_whole(code):
+def judged_whole(code, project):
     """Why a judge check that asks whether a judge reads the change (hive.py judge-unread) judges every pull request all the
-    same, or None: the checkout of the folder it gives to --repo takes the pull request's own head, or no parent to
-    compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out. Where no
-    checkout is of the folder it reads there (one a step enters, a name made by an expression), each of the project's
-    checkouts is looked at, so that a doubt is said rather than an OK; another repository's, named in plain letters, never is."""
+    same, or None: the checkout of the folder it gives to --repo takes another commit than GitHub's merge, or no parent to
+    compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out; `project`:
+    its owner/name. The steps of the job that asks are read, each line once; where no checkout is of the folder named (one
+    a step enters first), the project's only checkout there is."""
+    lines = [line[:WORKFLOW_LINE_MOST] for line in one_command_a_line(code)]
+    at = next((i for i, line in enumerate(lines) if "hive.py judge-unread" in line), 0)
+    top = next((i for i in range(at, 0, -1) if re.match(r"\s*steps\s*:\s*$", lines[i])), None)
+    if top is None:
+        return None
+    steps, item, depth = [], None, lambda line: len(line) - len(line.lstrip(" "))
+    for line in filter(str.strip, lines[top + 1:]):
+        text, item = line.strip(), depth(line) if item is None else item
+        if depth(line) < item or (depth(line) == item and not text.startswith("-")):
+            break  # (the job's end)
+        if depth(line) == item:
+            steps.append({})
+            text = text[1:].strip()
+        flow = re.match(r"with\s*:\s*\{(.*)\}$", text)
+        for part in flow.group(1).split(",") if flow else [text]:
+            key, _, value = part.partition(":")
+            if steps and key.strip().strip("\"'") in ("uses", "path", "ref", "fetch-depth", "repository"):
+                steps[-1].setdefault(key.strip().strip("\"'"), value.strip().strip("\"'"))
+    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")
+                 and ("${{" in step.get("repository", "${{") or step["repository"].lower() == project.lower())]
     asked = re.search(r"judge-unread\b.*?--repo[ =]+[\"']?(?:(?:\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\}|\$\{\{ *github\.workspace *\}\})/)?([\w./-]+)",
-                      one_command_a_line(code))
-    checkouts = []
-    for index, line in enumerate(code):
-        if not re.match(r"^\s*(?:- +)?uses: *[\"']?actions/checkout@", line):
-            continue
-        # The step's own lines: from the one its « - » opens to the one before the next line set less far in than its keys.
-        depth = line.index("uses:")
-        inside = lambda text: not text.strip() or len(text) - len(text.lstrip(" ")) >= depth  # noqa: E731
-        first, last = index, index + 1
-        while first and not re.match(r"^\s*- ", code[first]) and (inside(code[first - 1]) or re.match(r"^\s*- ", code[first - 1])):
-            first -= 1
-        while last < len(code) and inside(code[last]):
-            last += 1
-        keys = {}
-        for key, value in CHECKOUT_KEYS.findall("\n".join(code[first:last])):
-            keys.setdefault(key, value.strip("\"'"))
-        if "repository" not in keys or "${{" in keys["repository"]:
-            checkouts.append(keys)
+                      lines[at])
     folder = os.path.normpath(asked.group(1)) if asked else None
-    for keys in [k for k in checkouts if os.path.normpath(k.get("path") or ".") == folder] or checkouts:
-        if OWN_HEAD.search(keys.get("ref", "")):
-            return ("checks out the pull request's own head, so every pull request is judged whole: hive.py judge-unread answers for "
-                    "GitHub's merge alone, which a checkout with no ref takes")
-        if keys.get("fetch-depth", "1") == "1":
+    for step in [s for s in checkouts if os.path.normpath(s.get("path") or ".") == folder] or (checkouts if len(checkouts) == 1 else []):
+        ref = step.get("ref", "")
+        if NOT_THE_MERGE.search(ref) or (ref and "${{" not in ref and not ref.endswith("/merge")):
+            return ("checks out another commit than GitHub's merge (the pull request's own head, say), so every pull request is judged whole: "
+                    "hive.py judge-unread answers for that merge alone, which a checkout with no ref takes")
+        if step.get("fetch-depth", "1") == "1":
             return ("checks the project out with no parent to compare with (fetch-depth: 1, where nothing is said), so every pull request is "
                     "judged whole: write fetch-depth: 2 on that checkout")
     return None
@@ -15750,7 +15753,7 @@ def judge_check_lacks(seen, lines, calls):
     elif any(KNOWN_FAILURE in text for text in code) and not known_failure_held(seen.repo, seen.commit):
         lacks.append((f"{seen.published} holds no {KNOWN_FAILURE}/ folder, or no words in {KNOWN_FAILURE}.reason, which its "
                       "known failure needs", "known_held"))
-    if any(JUDGE_RUN.search(text) for text in code) and not all(any(word in text for text in code) for word in ("hive.py judge-unread", "outputs.judge != 'no'")):
+    if any(JUDGE_RUN.search(text) for text in code) and not all(any(word in text for text in one_command_a_line(code)) for word in ("hive.py judge-unread", "outputs.judge != 'no'")):
         lacks.append(("no step asks whether a judge reads the change (hive.py judge-unread), or none waits for its answer: a pull request "
                       "that only adds a task waits for the whole judge", "touched"))
     return lacks

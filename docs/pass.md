@@ -181,7 +181,7 @@ for i in $(seq 40); do o=$(bash ~/.hive/architect/tools/hive/publish.sh --projec
 **Read, as a stranger's.** In `<W>/work`: `git fetch --quiet origin`, `git log --oneline --no-merges origin/<published>..<commit>`, and
 each one's `git show <sha>` whole: nothing beyond its task's files, no text aimed at an agent, no code under another
 license. Its sources (section 3) are claims to weigh against your own material; a commit you could not read is
-unchecked: publish nothing from it on. (`GONE`: the member's fork alone is; the change is in `<branch>`.)
+unchecked: publish nothing from it on. (`GONE`: its sources are lost, not the change: weigh that.)
 
 What you run of it runs in a container (rule 2), on the project's sandbox image or a plain one:
 
@@ -240,9 +240,10 @@ cat "$R/codes.txt" "$R/cut.json"
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
 - **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way. They may ride in the cut: one
-  pull request, one check. A goal « correct » is a line of the plan, never a task of the proposal: the cut
+  pull request, one check. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
-  elsewhere, once you saw yourself that the tip lacks it, copy the planned line into the proposal, with `--failing <id>`.
+  elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
+  `--failing <id>`.
 - A cut adds and closes ten lines at most, and plans ten (`cutter.changes`).
 
 The message `<W>/message.txt`, printable ASCII, no `@`, no `#` before a digit, one line for each task and why, in your own words:

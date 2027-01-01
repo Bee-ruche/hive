@@ -187,8 +187,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   caller's file (the step that compares the commits); no line that names a known failure, or the reference's
   `bee/judge/known-failure/` named but missing from the published branch, or its `.reason` empty; a check that runs the
   common, the reference or the tests judge and asks nowhere whether a judge reads the change (`hive.py judge-unread`), or
-  whose steps do not wait for the answer; one that asks, but whose checkout of the project takes the pull request's own
-  head, or no parent (`fetch-depth`), and so judges every pull request whole. OK when none of it. WRONG when it asks and
+  whose steps do not wait for the answer; one that asks, but whose checkout of the project takes another commit than GitHub's merge (the pull
+  request's own head, say), or no parent (`fetch-depth`), and so judges every pull request whole. OK when none of it. WRONG when it asks and
   the pinned hive does not have that command: the check then fails on every pull request.
   Those rules are the doctor's own hive's, and a project is held to those of the hive it pins: each rule is looked
   for in the pinned commit's `tools/hive/hive.py`, in the hive's clone the doctor runs from. What the pinned hive's

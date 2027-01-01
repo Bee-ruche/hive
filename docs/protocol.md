@@ -679,7 +679,7 @@ the hive runs those git commands with an empty attribute source.
   kind, code 0 is correct, 1 a refusal, 2 a failure to judge, and the project's tip judged against itself is
   answered 0. Another question is asked of the reference and proof kinds alone, in a quiet run (no candidate, no task held): the
   tip judged **as a candidate** for a task, where the unit the tip holds is built and run as a candidate's is (for the
-  proof kind, its own file of the task, judged as a candidate's is; a stub is read instead, and never asked about). Its answer
+  proof kind, its own file of the task, judged as a candidate's is; a stub is read instead, and asked about only over a « passing » that still holds). Its answer
   is no verdict and moves nobody: it
   tells the project's cutter whether a planned task « correct » fails at the tip ([cutter.md](cutter.md), "The proof
   at the tip").

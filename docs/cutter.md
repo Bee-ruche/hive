@@ -772,7 +772,7 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   as a candidate's is. For the reference judge that is the tip's own files of the unit, built and run as a
   candidate's would be, on cases drawn then ([reference-judge.md](reference-judge.md)). For the proof judge it is the tip's own file
   of the task, `Proofs/<statement>.lean`, judged as a candidate's is, where it is no longer a stub (a stub is read, not asked
-  about, below: [proof-judge.md](proof-judge.md)). No question is started that
+  about, but over a « passing » that still holds, below: [proof-judge.md](proof-judge.md)). No question is started that
   could end after the judging's time.
 - **What is asked.** Of the lines of the backlog at the plan's commit, those the deterministic cutter would publish
   but for the proof: not published yet, a goal « correct », held by the gate's rules for a new task's own line, what
@@ -802,7 +802,7 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   ([proof-judge.md](proof-judge.md)). So the cut, the gate and the project's run read the file at the tip: where it is
   that stub, byte for byte but for lines of comment (`--`), for a statement the tip's manifest lists and whose `theorem
   <name>` opens a line of `bee/proof/Statements.lean`, between its `namespace Statements` and `end Statements`, a task the published backlog plans is shown
-  to fail at once, by no one's word and no run of the judge, and the run asks nothing about it. A file that is anything
+  to fail at once, by no one's word and no run of the judge, and the run asks nothing about it, but again over a « passing » that still holds. A file that is anything
   else is asked about as above, and so is a name either of the two lacks; a new task no line of the backlog plans needs
   the architect's word, as before; and an answer `passing` that holds still keeps the line back. What
   this gives up: no run of the judge comes before such a task is published, so a `Statements.lean` that does not compile,

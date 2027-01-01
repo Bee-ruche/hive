@@ -28081,6 +28081,9 @@ class TestTheDoctor(Base):
                          "no commit of the caller's to compare with: the caller's own line says so")
         self.published_file(self.CALLER, self.caller())
         checkout = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          path: project\n(?:          [^\n]*\n)*", reference).group(0)
+        elsewhere_ = "checks out another commit than GitHub's merge (the pull request's own head, say), so every pull request is judged whole"
+        other_job = lambda keys: (reference + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@" + "1" * 40  # noqa: E731
+                                  + "\n        with:\n" + keys)
         own_head = lambda asked: reference.replace("judge-unread --repo project", f"judge-unread {asked}").replace(  # noqa: E731
             "          path: project\n", "          path: project\n          ref: ${{ github.event.pull_request.head.sha }}\n")
         step = lambda name: re.sub(r"      - name: " + re.escape(name) + r".*?(?=      - name: |\Z)", "", reference, flags=re.S)  # noqa: E731
@@ -28110,25 +28113,40 @@ class TestTheDoctor(Base):
                                (step("Whether the change touches anything the judge reads"), "no step asks whether a judge reads the change (hive.py judge-unread)"),
                                (reference.replace("        if: steps.touched.outputs.judge != 'no'\n", ""), "or none waits for its answer: a pull request"),
                                (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.event.pull_request.head.sha }}\n"),
-                                "checks out the pull request's own head, so every pull request is judged whole"),
+                                elsewhere_),
                                (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.head_ref }}\n"),
-                                "checks out the pull request's own head, so every pull request is judged whole"),
+                                elsewhere_),
                                (reference.replace("          path: project\n", "          path: other\n          ref: ${{ github.event.pull_request.head.sha }}\n"
                                                   "      - uses: actions/checkout@" + "1" * 40 + "\n        with:\n          path: project\n"), None),
                                # The same said in other words of the same workflow: read all the same.
-                               *((own_head(asked), "checks out the pull request's own head, so every pull request is judged whole") for asked in (
+                               *((own_head(asked), elsewhere_) for asked in (
                                    '--repo "project"', "--repo=project", '--repo "$GITHUB_WORKSPACE/project"', "--repo ${{ github.workspace }}/project",
                                    "\\\n            --repo project", "--repo .", '--repo "$HERE"')),
+                               (own_head("\\\n            --repo project").replace("hive.py judge-unread", "hive.py \\\n            judge-unread"), elsewhere_),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.base_ref }}\n"), elsewhere_),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: main\n"), elsewhere_),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: ${{ github.sha }}\n"), None),
+                               (reference.replace("          path: project\n", "          path: project\n          ref: refs/pull/${{ github.event.number }}/merge\n"), None),
+                               (reference.replace("          path: project\n", "          path: project\n          repository: Bee-Ruche/Toy\n          ref: ${{ github.head_ref }}\n"), elsewhere_),
+                               (reference.replace("          path: project\n", "          path: project\n          repository: Bee-ruche/other\n"
+                                                  "          ref: ${{ github.head_ref }}\n"), None),
+                               (own_head("--repo project").replace(
+                                   "      - uses: actions/checkout@", "      - name: Check out the project, ref: its own\n        uses: actions/checkout@", 1), elsewhere_),
+                               (reference.replace("          path: project\n          fetch-depth: 0\n", '          "path": project\n          "fetch-depth": 0\n'), None),
+                               # Another job's checkouts are its own, whatever folder they fill.
+                               (other_job("          path: project\n"), None),
+                               (other_job("          persist-credentials: false\n").replace("          path: project\n", "          persist-credentials: false\n")
+                                .replace("--repo project", "--repo .").replace("git -C project", "git"), None),
                                (reference.replace(checkout, "      - with:\n          path: project\n          fetch-depth: 0\n"
                                                             "          ref: ${{ github.event.pull_request.head.sha }}\n        uses: actions/checkout@" + "1" * 40 + "\n"),
-                                "checks out the pull request's own head, so every pull request is judged whole"),
+                                elsewhere_),
                                (reference.replace(checkout, "      - uses: actions/checkout@" + "1" * 40 + "\n        with: {path: project, fetch-depth: 0, "
                                                             "ref: '${{ github.event.pull_request.head.sha }}'}\n"),
-                                "checks out the pull request's own head, so every pull request is judged whole"),
+                                elsewhere_),
                                (reference.replace(checkout, "      - uses: actions/checkout@" + "1" * 40 + "\n        with: {path: project, fetch-depth: 0}\n"), None),
                                (reference.replace("          path: project\n", "          path: project\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n"
                                                   "          ref: ${{ github.event.pull_request.head.sha }}\n"),
-                                "checks out the pull request's own head, so every pull request is judged whole"),
+                                elsewhere_),
                                (reference.replace("          fetch-depth: 0\n", ""), "with no parent to compare with (fetch-depth: 1, where nothing is said)"),
                                (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 1\n"), "with no parent to compare with"),
                                (reference.replace("          fetch-depth: 0\n", "          fetch-depth: 2  # (the merge and its parents)\n"), None),
@@ -28154,6 +28172,19 @@ class TestTheDoctor(Base):
         said = self.said(self.doctor()[1], "judge-check")
         self.assertEqual([word for word, _ in said], ["OK"] * hive.CALLERS_SHOWN + ["NOTE"], said)
         self.assertEqual(said[-1][1], "1 more checkout(s) of Bee-ruche/hive, not shown here")
+
+    def test_a_strangers_judge_check_is_read_in_a_time_that_grows_with_its_size_alone(self):
+        """A workflow is a stranger's file, 256 KB at most: each of its lines is read once, whatever it holds."""
+        top = "jobs:\n  judge:\n    steps:\n      - run: python3 hive.py judge-unread --repo project\n"
+        for body in ("      - uses: actions/checkout@v\n", "uses: actions/checkout@v ${{ ${{\n", "        ref: " + "${{" * 1000 + "\n", "        x: \\\n",
+                     "      - run: hive.py judge-unread " + "judge-unread " * 300 + "\n", "        with: {" + "path: a, " * 400 + "}\n", " " * 4000 + "\n",
+                     "        ref: " + "refs/pull/" * 300 + "\n"):
+            code = (top + body * (256_000 // len(body))).split("\n")
+            with self.subTest(body=body[:60]):
+                began = time.monotonic()
+                hive.judged_whole(code, "a/b")
+                hive.judged_whole([line.replace("python3 hive.py judge-unread", "x") for line in code], "a/b")
+                self.assertLess(time.monotonic() - began, 5)
 
     def test_the_judge_check_is_held_to_the_rules_of_the_hive_the_project_pins(self):
         """The rules the doctor reads a judge check by are its own hive's. A project pinned at an older hive, whose
@@ -28182,8 +28213,8 @@ class TestTheDoctor(Base):
                                                                                           "          mkdir tip plain\n"))
         code, lines = self.doctor()
         early = ("WRONG", f"{self.JUDGE_CHECK} asks whether a judge reads the change (hive.py judge-unread), a command the hive the project "
-                          f"pins ({self.old_pin}) does not have: that step fails, and the check with it, on every pull request. Take it with a "
-                          "newer pin")
+                          f"pins ({self.old_pin}) does not have: that step fails, and the check with it, on every pull request (or judges each "
+                          "whole, where it goes on without the answer). Take it with a newer pin")
         self.assertEqual(self.said(lines, "judge-check"), [("NOTE", f"{self.JUDGE_CHECK}: rules of a newer hive than the one the project pins "
                          f"({self.old_pin}), which does not read them: {strict}. Nothing is wrong for that pin: take them when it moves (the "
                          "reference's known failure is a change of the judge)"), early], lines)
