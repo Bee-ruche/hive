@@ -881,16 +881,17 @@ found_login() {  # FOUND_LOGIN: the GitHub account this machine's git pushes as 
 # line as the CHECK line gives it, « bee/sandbox/sans-docker.sh <command> »: its fixed beginning is no here-string's
 # end, whatever the command holds. This bash reads it and gives the command to the sandbox's sh as one word: no shell
 # of this machine parses it. (A BOM, a line's end and carriage returns, which PowerShell may write, are dropped.)
+# A command of the assistant's own may be a script: the lines after the first are its next ones, for that same sh. (Held to
+# one line, assistants packed theirs, a search or a measure, into base64 to have it pass.)
 if [ "$COMMAND" = sandbox ] && [ -n "$COMMAND_FILE" ]; then
   [ ${#SANDBOXED[@]} -eq 0 ] || die "local.sh sandbox runs either the command given after -- or the one in --command-file, not both"
   [ -f "$COMMAND_FILE" ] && [ ! -L "$COMMAND_FILE" ] || die "--command-file: a file of the session's (not a link), which holds the CHECK line's command"
-  [ "$(wc -c < "$COMMAND_FILE" | tr -d ' ')" -le 8192 ] || die "--command-file: more than 8192 bytes, which no CHECK line holds"
+  [ "$(wc -c < "$COMMAND_FILE" | tr -d ' ')" -le 8192 ] || die "--command-file: more than 8192 bytes"
   sandboxed=$(LC_ALL=C tr -d '\r' < "$COMMAND_FILE")
   sandboxed="${sandboxed#$'\xef\xbb\xbf'}"
-  case "$sandboxed" in *$'\n'*) die "--command-file: more than one line (the CHECK line's command is one line)" ;; esac
   case "$sandboxed" in
     "bee/sandbox/sans-docker.sh "?*) SANDBOXED=(sh -c "${sandboxed#bee/sandbox/sans-docker.sh }") ;;
-    *) die "--command-file: its line begins « bee/sandbox/sans-docker.sh », as the CHECK line gives it" ;;
+    *) die "--command-file: its first line begins « bee/sandbox/sans-docker.sh », as the CHECK line gives it" ;;
   esac
 fi
 # A text file of the session's that goes out with this task was written for it: the files keep their names from one task to

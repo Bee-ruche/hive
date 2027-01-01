@@ -2974,17 +2974,23 @@ printf '\357\273\277bee/sandbox/sans-docker.sh make check; echo \342\200\230q\34
 launch sandbox --project Bee-ruche/toy --login alice --command-file hive-check.txt
 check "sandbox --command-file: the CHECK line's command given to the sandbox's sh as one word, every byte as written (no split, no glob)" \
   eval '[ "$CODE" -eq 0 ] && cmp -s "$STUB_DIR/argv.sandbox" "$T/want-sandbox"'
+# A script of the assistant's own: several lines, one word for the same sh, here-document included.
+printf 'bee/sandbox/sans-docker.sh cat > /tmp/p.py <<\047END\047\r\nprint("a  b", $HOME)\r\n\r\nEND\r\npython3 /tmp/p.py\r\n' > "$T/desk/hive-check.txt"
+printf 'sh\n-c\ncat > /tmp/p.py <<\047END\047\nprint("a  b", $HOME)\n\nEND\npython3 /tmp/p.py\n' > "$T/want-sandbox"
+launch sandbox --project Bee-ruche/toy --login alice --command-file hive-check.txt
+check "sandbox --command-file: a script of several lines goes to the sandbox's sh as one word, its lines as written" \
+  eval '[ "$CODE" -eq 0 ] && cmp -s "$STUB_DIR/argv.sandbox" "$T/want-sandbox"'
 printf 'bee/sandbox/sans-docker.sh make check' > "$T/desk/hive-check.txt"
-for case in "both" "missing" "link" "two lines" "another beginning" "too long" "the beginning alone"; do
+for case in "both" "missing" "link" "another line first" "another beginning" "too long" "the beginning alone"; do
   words=(--command-file hive-check.txt)
   case "$case" in
     both) words+=(-- make check); said="local.sh sandbox runs either the command given after -- or the one in --command-file" ;;
     missing) words=(--command-file no-such-file.txt); said="--command-file: a file of the session's (not a link)" ;;
     link) ln -sf hive-check.txt "$T/desk/hive-link.txt"; words=(--command-file hive-link.txt); said="--command-file: a file of the session's (not a link)" ;;
-    "two lines") printf 'bee/sandbox/sans-docker.sh make\ncheck' > "$T/desk/hive-check.txt"; said="--command-file: more than one line" ;;
-    "another beginning") printf 'make check' > "$T/desk/hive-check.txt"; said="--command-file: its line begins « bee/sandbox/sans-docker.sh »" ;;
+    "another line first") printf '\nbee/sandbox/sans-docker.sh make check' > "$T/desk/hive-check.txt"; said="--command-file: its first line begins « bee/sandbox/sans-docker.sh »" ;;
+    "another beginning") printf 'make check' > "$T/desk/hive-check.txt"; said="--command-file: its first line begins « bee/sandbox/sans-docker.sh »" ;;
     "too long") { printf 'bee/sandbox/sans-docker.sh '; head -c 9000 /dev/zero | tr '\0' x; } > "$T/desk/hive-check.txt"; said="--command-file: more than 8192 bytes" ;;
-    "the beginning alone") printf 'bee/sandbox/sans-docker.sh ' > "$T/desk/hive-check.txt"; said="--command-file: its line begins « bee/sandbox/sans-docker.sh »" ;;
+    "the beginning alone") printf 'bee/sandbox/sans-docker.sh ' > "$T/desk/hive-check.txt"; said="--command-file: its first line begins « bee/sandbox/sans-docker.sh »" ;;
   esac
   launch sandbox --project Bee-ruche/toy --login alice "${words[@]}"
   check "refused: sandbox --command-file, $case, before any container" eval 'refused 2 "$said" && nothing_ran'

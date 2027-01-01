@@ -738,6 +738,10 @@ class TimedOut(HiveError):
     git that failed by what it is, never by its words, which a candidate's paths or refs may fill."""
 
 
+# The project's limit (limits, in hive/project.json) behind a refusal that is one: said to the bee with it (Refusal.said).
+LIMIT_OF = {"too_many_files": "files", "too_large": "changed_lines", "file_too_big": "file_bytes", "line_too_long": "line_bytes"}
+
+
 class Refusal(Exception):
     """A candidate is refused: .reason is a key of REASONS."""
 
@@ -745,6 +749,12 @@ class Refusal(Exception):
         super().__init__(reason)
         assert reason in REASONS, reason
         self.reason, self.detail = reason, detail or {}
+
+    def said(self, config):
+        """What submit says of it, the project's limit beside what passed it: a bee told « too many files » alone has to guess how
+        many are allowed, and it has three submits."""
+        most = {"most": config["limits"][LIMIT_OF[self.reason]]} if self.reason in LIMIT_OF else {}
+        return f"{REASONS[self.reason]} {json.dumps({**self.detail, **most})}"
 
 
 # THE HIVE'S ADDRESS: the GitHub repository whose code this is, as owner/name, written in one place: the file address
@@ -23536,7 +23546,7 @@ def cmd_hand_over_check(args):
                 candidate_proof(store, tip, commit, task, config["limits"])
                 check_structure(own, tree_of(own, tip), merge_tree(own, tip, work, config["limits"]), task, config)
             except Refusal as refusal:
-                print(f"REFUSED ({refusal.reason}): {REASONS[refusal.reason]} {json.dumps(refusal.detail)}")
+                print(f"REFUSED ({refusal.reason}): {refusal.said(config)}")
                 sys.exit(1)
     print(f"CHECKED {commit} {hashlib.sha256(written).hexdigest()} {hashlib.sha256(bundle).hexdigest()}")
 
@@ -24925,6 +24935,8 @@ def cmd_next(args):
         data = {"id": task["id"], "title": task.get("title", ""), "files": task["files"], "size": task.get("size", "S"),
                 "tier": max(1, int(task.get("tier", 1))), "goal": task.get("goal") or {"kind": "correct"},
                 "context": task.get("context", ""),
+                # (the most a candidate may change: known before the first edit, and not from a refusal)
+                "limits": {"changed_files": config["limits"]["files"], "changed_lines": config["limits"]["changed_lines"]},
                 # A probe asks one named thing to be tried: a correct candidate short of its goal is its answer (the
                 # worker's guide says what that changes). Said only when the project's own run knows probes, as its
                 # feed shows (probe_in_feed): a run at an older commit takes the line for a work task, and so does this.
@@ -25617,7 +25629,7 @@ def cmd_submit(args):
             candidate_proof(store, tip, marker, task, config["limits"])
             figures = check_structure(own, tree_of(own, tip), merge_tree(own, tip, work, config["limits"]), task, config)
         except Refusal as refusal:
-            print(f"REFUSED ({refusal.reason}): {REASONS[refusal.reason]} {json.dumps(refusal.detail)}")
+            print(f"REFUSED ({refusal.reason}): {refusal.said(config)}")
             sys.exit(1)
         if sum(passed_over):
             # (A count alone: the names are the work tree's, whatever ran there wrote them.)
