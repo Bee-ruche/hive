@@ -15678,32 +15678,40 @@ def judged_whole(code, project):
     """Why a judge check that asks whether a judge reads the change (hive.py judge-unread) judges every pull request all the
     same, or None: the checkout of the folder it gives to --repo takes another commit than GitHub's merge, or no parent to
     compare with (fetch-depth, 1 where nothing is said). `code`: the workflow's lines, their comments taken out; `project`:
-    its owner/name. The steps of the job that asks are read, each line once; where no checkout is of the folder named (one
-    a step enters first), the project's only checkout there is."""
-    lines = [line[:WORKFLOW_LINE_MOST] for line in one_command_a_line(code)]
-    at = next((i for i, line in enumerate(lines) if "hive.py judge-unread" in line), 0)
-    top = next((i for i in range(at, 0, -1) if re.match(r"\s*steps\s*:\s*$", lines[i])), None)
-    if top is None:
-        return None
-    steps, item, depth = [], None, lambda line: len(line) - len(line.lstrip(" "))
-    for line in filter(str.strip, lines[top + 1:]):
-        text, item = line.strip(), depth(line) if item is None else item
-        if depth(line) < item or (depth(line) == item and not text.startswith("-")):
-            break  # (the job's end)
+    its owner/name. Each line is read once, as of the steps of its job; each job that asks is held to its own checkouts.
+    Where none is of a folder it names (one a step enters first), the project's only checkout there is."""
+    jobs, item, inside, depth = [], None, False, lambda line: len(line) - len(line.lstrip(" "))
+    for line in (line[:WORKFLOW_LINE_MOST] for line in one_command_a_line(code)):
+        text = line.strip()
+        if not text:
+            continue
+        item = depth(line) if inside and item is None else item  # (how far in the job's steps stand: its first line's)
+        if inside and (depth(line) < item or (depth(line) == item and not text.startswith("-"))):
+            inside = False  # (the job's end)
+        if not inside:
+            if re.match(r"steps\s*:$", text):
+                jobs.append({"steps": [], "asks": False, "folders": set()})
+                inside, item = True, None
+            continue
         if depth(line) == item:
-            steps.append({})
+            jobs[-1]["steps"].append({})
             text = text[1:].strip()
+        _, asks, rest = text.partition("hive.py judge-unread")
+        if asks and not text.startswith("name:"):
+            named = re.search(r"--repo[ =]+[\"']?(?:(?:\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\}|\$\{\{ *github\.workspace *\}\})/)?([\w./-]+)", rest)
+            jobs[-1]["asks"] = True
+            jobs[-1]["folders"] |= {os.path.normpath(named.group(1))} if named else set()
         flow = re.match(r"with\s*:\s*\{(.*)\}$", text)
         for part in flow.group(1).split(",") if flow else [text]:
             key, _, value = part.partition(":")
-            if steps and key.strip().strip("\"'") in ("uses", "path", "ref", "fetch-depth", "repository"):
-                steps[-1].setdefault(key.strip().strip("\"'"), value.strip().strip("\"'"))
-    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")
-                 and ("${{" in step.get("repository", "${{") or step["repository"].lower() == project.lower())]
-    asked = re.search(r"judge-unread\b.*?--repo[ =]+[\"']?(?:(?:\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\}|\$\{\{ *github\.workspace *\}\})/)?([\w./-]+)",
-                      lines[at])
-    folder = os.path.normpath(asked.group(1)) if asked else None
-    for step in [s for s in checkouts if os.path.normpath(s.get("path") or ".") == folder] or (checkouts if len(checkouts) == 1 else []):
+            if jobs[-1]["steps"] and key.strip().strip("\"'") in ("uses", "path", "ref", "fetch-depth", "repository"):
+                jobs[-1]["steps"][-1].setdefault(key.strip().strip("\"'"), value.strip().strip("\"'"))
+    held = []
+    for job in jobs:
+        checkouts = [step for step in job["steps"] if job["asks"] and step.get("uses", "").startswith("actions/checkout@")
+                     and ("${{" in step.get("repository", "${{") or step["repository"].lower() == project.lower())]
+        held += [step for step in checkouts if os.path.normpath(step.get("path") or ".") in job["folders"]] or (checkouts if len(checkouts) == 1 else [])
+    for step in held:
         ref = step.get("ref", "")
         if NOT_THE_MERGE.search(ref) or (ref and "${{" not in ref and not ref.endswith("/merge")):
             return ("checks out another commit than GitHub's merge (the pull request's own head, say), so every pull request is judged whole: "

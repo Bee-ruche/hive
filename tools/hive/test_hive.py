@@ -28135,6 +28135,10 @@ class TestTheDoctor(Base):
                                (reference.replace("          path: project\n          fetch-depth: 0\n", '          "path": project\n          "fetch-depth": 0\n'), None),
                                # Another job's checkouts are its own, whatever folder they fill.
                                (other_job("          path: project\n"), None),
+                               (other_job("          path: project\n") + "      - name: says hive.py judge-unread\n", None),
+                               # Each job that asks is held to its own.
+                               (other_job("          fetch-depth: 0\n          ref: ${{ github.event.pull_request.head.sha }}\n")
+                                + "      - run: python3 .hive/tools/hive/hive.py judge-unread --repo .\n", elsewhere_),
                                (other_job("          persist-credentials: false\n").replace("          path: project\n", "          persist-credentials: false\n")
                                 .replace("--repo project", "--repo .").replace("git -C project", "git"), None),
                                (reference.replace(checkout, "      - with:\n          path: project\n          fetch-depth: 0\n"
@@ -28178,7 +28182,9 @@ class TestTheDoctor(Base):
         top = "jobs:\n  judge:\n    steps:\n      - run: python3 hive.py judge-unread --repo project\n"
         for body in ("      - uses: actions/checkout@v\n", "uses: actions/checkout@v ${{ ${{\n", "        ref: " + "${{" * 1000 + "\n", "        x: \\\n",
                      "      - run: hive.py judge-unread " + "judge-unread " * 300 + "\n", "        with: {" + "path: a, " * 400 + "}\n", " " * 4000 + "\n",
-                     "        ref: " + "refs/pull/" * 300 + "\n"):
+                     "        ref: " + "refs/pull/" * 300 + "\n", "      - run: hive.py judge-unread --repo project\n",
+                     "      - uses: actions/checkout@v\n      - run: hive.py judge-unread --repo p\n", "      - run: hive.py judge-unread " + "--repo " * 500 + "\n",
+                     "  j:\n    steps:\n      - uses: actions/checkout@v\n        with: {path: p}\n      - run: hive.py judge-unread --repo p\n"):
             code = (top + body * (256_000 // len(body))).split("\n")
             with self.subTest(body=body[:60]):
                 began = time.monotonic()
@@ -28220,6 +28226,11 @@ class TestTheDoctor(Base):
                          "reference's known failure is a change of the judge)"), early], lines)
         self.published_file(self.JUDGE_CHECK, self.reference_check(self.old_pin))
         self.assertEqual(self.said(self.doctor()[1], "judge-check"), [early], "a check newer than its pin fails on it")
+        check, asks = self.reference_check(self.old_pin), '--merge "$GITHUB_SHA" >> "$GITHUB_OUTPUT"\n'
+        self.assertEqual(check.count(asks), 1)
+        for after in ("|| exit 1", "|| { echo ::error::no answer; exit 1; }", "|| echo judge=yes"):
+            self.published_file(self.JUDGE_CHECK, check.replace(asks, asks[:-1] + f" {after}\n"))
+            self.assertIn(early, self.said(self.doctor()[1], "judge-check"), after)
         # A pin the hive's clone here does not hold: whether it reads the rules cannot be told.
         unknown = "2" * 40
         self.published_file(self.CALLER, self.caller(unknown))
