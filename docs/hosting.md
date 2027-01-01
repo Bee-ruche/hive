@@ -416,7 +416,8 @@ the published branch), one page of each, read for what the hive's run never does
 entries) is not read whole: `CANNOT github asked=activity answer=full`, but the run's account's own page, full as a rule
 (it pushes `hive-state` every run), which is read as its last hundred entries, about a day and a half at the run's pace:
 the watchdog reads every page of it, the whole week ("The watchdog"). An entry of another shape is `answer=shape`. A quiet tick asks nine questions; one with a
-publication open, about thirteen. `--offline` asks
+publication open, about thirteen; each of the three newest cuts' branches (`cutter/<commit>`) that the published branch does not hold
+adds one, and three while its pull request is open. `--offline` asks
 none: no window, no pull request, no run is read, and a publication opened stays due (`publish state=open`) until it is
 published.
 
@@ -438,7 +439,13 @@ GitHub names, so nothing a stranger wrote reaches the routine through it.
   AI by `routine-merge.sh`;
   `state=foreign` where the one open from the published branch or from `hive-pr/sync` is another account's),
   `backlog` (tasks left and the backlog's lines a cut can still publish, counted as the doctor counts them, fall
-  below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned), `stuck` (three
+  below twice `cutter.open`; a NOTE instead where `cutter.plan_complete` says no more lines are planned. With `cut=`, another
+  rule, said first: the tasks a member can still take, `ready=`, are half of what the cutter keeps open, `aim=`, or fewer, and
+  `cut=` lines of the plan would be published by the rules' own cut, read as `hive.py cut` reads them, the judge's answers
+  about the tip included; `word=` counts those that wait for the architect's word; `because=`, with nothing left to take and
+  nothing to publish, what each line waits for. Never on a paused project, before its first run, or, while a task can be taken,
+  where an account is trusted with `cut`; offline, `commit=` names the newest cut whose branch stands), `cut-pull` (a cut's pull
+  request, `cutter.sh`'s, with its `state=` as `publish`; no cut is due while one is open), `stuck` (three
   members with an acceptance failed on it: the tally's `stuck`), `released` (every member active now with an
   acceptance gave it back as out of reach: the tally's `released_by_all`; it may be one account, so a person decides), `grace` (the tightening of the grace holds: the tally's `grace_tightened`, with `since` and `until`,
   keyed on the instant it began, so once however long it holds; told to the person), `judge-behind` (the judge does not

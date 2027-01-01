@@ -231,6 +231,8 @@ cutter_item() {  # backlog, stuck, released
     field task "$TASK" || { told "$WHAT: its task's id does not read."; return; }
     item="$FIELD"
   fi
+  # (no line the cutter may publish: the architect's word, or the plan's own lines to mend; no AI is woken for it)
+  if [ "$KIND" = backlog ] && field cut '^0$'; then told_whole "${HEAD#DUE } needs your look."; return; fi
   # (one cut at a time: while a cut's pull request stands, or once this session opened one, the item waits, with no word)
   [ "$CUT_STANDS" = 0 ] || return 0
   cross="$(order records_cross)" regressions="$(order regressions)"
@@ -323,6 +325,8 @@ item() {  # item LINE: one DUE line, KIND and KEY its own, taken through its row
     measure) if [ "$(order measure)" = no ]; then word told
       else tell "The project's tip has moved far enough to measure it again: hive.py measure, on a Linux machine with Docker (${HEAD#DUE measure key=* })."; word told; fi ;;
     report) report_item ;;
+    # (the same pull request as the tick's own item « cut », where this home opened it: said once, by that one)
+    cut-pull) if [ "$CUT_STANDS" = 1 ]; then word told; else told "${HEAD#DUE } needs your look."; fi ;;
     judge-behind) told_whole "${HEAD#DUE } needs your look." ;;  # (its words are what the person may do, in order: none cut)
     # (doctor, plan-complete, stale, trouble, run-failed, lost, bot-push, force-push, grace, and any item this version does not know)
     *) told "${HEAD#DUE } needs your look." ;;

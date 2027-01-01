@@ -377,7 +377,8 @@ the published branch, as any change of the plan. Where the project runs an AI cu
 cycles, through the gate (its guide, "Writing tasks"), and the architect reads them as any change. A project without
 an AI cutter whose architect writes none starves. Write them before it does, or say there are none to come: a small
 project, or one nearly finished, whose last lines are written sets `cutter.plan_complete` to `true` (a change of the
-settings, on a pin that knows the key), and the doctor and `hive.py due` then say a backlog running low as a NOTE, and
+settings, on a pin that knows the key), and the doctor and `hive.py due` then say a backlog running low as a NOTE (a cut
+its last lines can still fill stays due), and
 a project with nothing left as complete; `false` again to plan more:
 - **When**: the doctor says `backlog-dry` (a NOTE) once fewer tasks are left to do than `cutter.open` and no line
   of the backlog can be published after them (one that waits for ever, `needs_closed`, or that the gate refuses, does
@@ -586,7 +587,8 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
 ## The loop
 
 When `hive.py due` says `backlog`: with `cut=`, few tasks are left that a member can take (half of what the cutter keeps
-open, or fewer) and the plan holds lines a cut can publish now; without it, the plan itself runs low. The project's
+open, or fewer) and the plan holds lines a cut can publish now (`cut=0`: lines that wait for the architect's word, `word=`, or for a mend,
+`because=`); without it, the plan itself runs low. `cut-pull` is a cut's pull request that waits for its merge. The project's
 controller answers it ([controller.md](controller.md)), or the architect's agent where no controller runs, which looks at least once a day; a whole cycle (cut, publish, deal, judge, read) takes a day or more, since GitHub
 starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub starts it when it can").
 

@@ -40424,12 +40424,17 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0002"]}):
             self.assertEqual([fields for level, fields in backlog() if fields.get("key", "").startswith("backlog:")], [{**said, "ready": "2"}],
                              "a task nobody can take is not counted as one that can be")
-        # A cut made on this very published commit stands: it is merged, not made again. An older one's branch says nothing.
-        made = sh("git", "commit-tree", f"{published}^{{tree}}", "-p", published, "-m", "Tasks: 4 new, 0 closed", cwd=self.w.upstream).stdout.strip()
-        sh("git", "update-ref", f"refs/heads/cutter/{made}", made, cwd=self.w.upstream)
-        self.assertEqual(backlog(), [("NOTE", {**{k: v for k, v in said.items() if k != "key"}, "commit": made})])
         published = project(8, plan[:19])
         self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "lines": "19"})])
+        # Each task left is dealt: nothing for a newcomer, and what the cut adds is what the cutter's aim still holds.
+        deals = [deal_line(f"toy-{n:04d}", until="2026-11-12T23:00:00Z") for n in range(1, 5)]
+        with mock.patch.object(hive.Ledger, "deals", lambda ledger: {json.loads(line)["task"]: {**json.loads(line), "state": "live"} for line in deals}):
+            self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:dry:{published[:12]}", "lines": "19", "ready": "0"})])
+        # A ledger's line no run writes takes this item alone down; a paused project has no work to do.
+        with mock.patch.object(hive, "rules_cut", side_effect=KeyError("task")):
+            self.assertEqual(backlog(), [("CANNOT", {})])
+        project(8, plan, paused=True)
+        self.assertEqual(backlog(), [])
         # Half of what the cutter aims at, or fewer; and never beside the duty the run deals an account trusted with cut, but
         # where nothing is left to take.
         project(7, plan)
@@ -40438,17 +40443,22 @@ class TestWhatIsDue(Base):
         self.assertEqual(backlog(), [])
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
             self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:dry:{published[:12]}", "left": "0", "ready": "0"})])
-        # Lines no cut can publish now: nothing due while a task is left, and a note that counts why once none is.
+        # Lines no cut can publish now: nothing while a task is left; once none is, due, as no run changes what they wait for.
         project(8, [{**task, "needs": ["toy-0001"]} for task in plan])
         self.assertEqual(backlog(), [])
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
-            self.assertEqual(backlog(), [("NOTE", {"left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
+            self.assertEqual(backlog(), [("DUE", {"key": "backlog:blocked:needs", "left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
+        # The floor rule's own line waits for the cut: a cutter woken for both would read the same project twice.
+        published = project(8, plan[:5])
+        key = f"backlog:cut:low:{published[:12]}"
+        self.assertEqual([fields["key"] for _, fields in backlog()], [key])
+        self.assertEqual([(level, fields["key"]) for level, fields in backlog("--told", key)], [("HELD", key), ("DUE", "backlog:4:5")])
         # A goal « correct » on a judge never asked about the tip: the architect's word alone publishes it.
         published = project(8, [{k: v for k, v in task.items() if k != "goal"} for task in plan])
-        self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "cut": "0", "word": "4"})])
+        self.assertEqual(backlog(), [("DUE", {**said, "key": "backlog:word:low", "cut": "0", "word": "4"})])
         page = (REGISTRY / "docs/architect.md").read_text(encoding="utf-8")
         row = page[page.index("| `backlog` | With `cut=`"):].split("\n")[0]
-        for field in ("ready", "aim", "cut", "word", "commit", "because"):
+        for field in ("ready", "aim", "cut", "word", "because"):
             self.assertIn(f"`{field}=`", row, "the architect's page says each field")
         # The settings that end the plan change nothing of a cut the plan still holds lines for.
         published = project(8, plan)
@@ -40456,6 +40466,77 @@ class TestWhatIsDue(Base):
         published = self.w.publish()
         self.synced()
         self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}"})])
+
+    def test_a_cuts_pull_request_is_followed_until_it_is_merged_and_no_other_cut_is_due_beside_it(self):
+        """A cut opened and never merged left a project with nothing to deal, and nobody woken: due follows it as it follows a
+        publication. One whose pull request a person closed holds nothing back."""
+        self.quiet_project()
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 8}})
+        (self.w.published / hive.BACKLOG_FILE).write_text(task_lines([
+            {"id": f"toy-{n:04d}", "title": f"Gain more, {n}", "files": ["lib.c"], "goal": {**PROVED_GAIN, "min": round(0.02 + n / 1000, 3)}} for n in range(10, 30)]))
+        published = self.w.publish()
+        self.synced()
+
+        def cut(parent, words):
+            made = sh("git", "commit-tree", f"{parent}^{{tree}}", "-p", parent, "-m", words, cwd=self.w.upstream).stdout.strip()
+            sh("git", "update-ref", f"refs/heads/cutter/{made}", made, cwd=self.w.upstream)
+            return made
+
+        def pull(commit, number=31, login=self.LOGIN, base="stable"):
+            return {"number": number, "head": {"ref": f"cutter/{commit}", "sha": commit, "repo": {"full_name": self.PROJECT}}, "base": {"ref": base}, "user": {"login": login}}
+        lines = lambda **more: [(e[0], e[1], e[2]) for e in self.items(self.due(**more)[1]) if e[1] in ("backlog", "cut-pull")]  # noqa: E731
+        made = cut(published, "Tasks: 4 new, 0 closed")
+        due = {"key": f"backlog:cut:low:{published[:12]}", "left": "4", "ready": "4", "aim": "8", "lines": "20", "cut": "4"}
+        # Closed by a person, or pushed and never opened: the next cut is made afresh. Offline, its branch is named.
+        self.assertEqual(lines(), [("DUE", "backlog", due)])
+        self.assertEqual(lines(offline=True), [("DUE", "backlog", {**due, "commit": made})])
+        detail = {"state": "open", "draft": False, "head": {"sha": made}, "mergeable": True, "mergeable_state": "clean", "created_at": "2026-11-12T11:45:00Z"}
+        run = {**self.run_(9, "completed", "success"), **self.own_run(made, 31), "head_branch": f"cutter/{made}", "workflow_id": 5, "run_number": 1}
+        self.answers.update({self.PULLS: ("ok", [pull(made)]), f"repos/{self.PROJECT}/pulls/31": ("ok", detail),
+                             f"repos/{self.PROJECT}/actions/runs?head_sha={made}&event=pull_request&branch=cutter/{made}&actor={self.LOGIN}&per_page=100&page=1":
+                             ("ok", {"workflow_runs": [run]})})
+        ready = {"key": "cut-pull:31:ready", "pr": "31", "commit": made, "state": "ready"}
+        code, said = self.due()
+        self.assertEqual((code, lines()), (10, [("DUE", "cut-pull", ready)]), said)
+        self.assertEqual(self.due("--told", "cut-pull:31:ready")[0], 0)
+        run["status"] = "in_progress"
+        self.assertEqual(lines(), [("WAIT", "cut-pull", {"pr": "31", "commit": made, "state": "checks"})])
+        run.update({"status": "completed", "conclusion": "failure"})
+        self.assertEqual(lines(), [("DUE", "cut-pull", {**ready, "key": "cut-pull:31:check-failed", "state": "check-failed"})])
+        # Not read: no cut is asked for beside it. Another account's, or one into another branch: the person's.
+        self.answers[self.PULLS] = ("error", None)
+        self.assertEqual(lines(), [])
+        self.assertIn(("CANNOT", "github", {"asked": "pulls", "answer": "error"}), self.items(self.due()[1]))
+        for strange in (pull(made, 32, base="main"), {**pull(made, 32), "user": {"login": "mallory"}}):
+            self.answers[self.PULLS] = ("ok", [strange])
+            with self.subTest(strange=strange):
+                self.assertEqual([(e[0], e[1], e[2]["state"]) for e in self.items(self.due("--account", self.LOGIN)[1]) if e[1] in ("backlog", "cut-pull")],
+                                 [("DUE", "cut-pull", "foreign")])
+        # Merged, it says nothing more; the published branch moved under one still open, it is still the one to follow.
+        self.answers[self.PULLS] = ("ok", [])
+        self.publish_on_stable(made)
+        self.synced()
+        self.asked.clear()
+        lines()
+        self.assertEqual([path for path in self.asked if "cutter/" in path], [], "a cut the published branch holds is asked about no more")
+        older = cut(f"{made}^", "Tasks: 3 new, 0 closed")
+        self.answers[self.PULLS] = ("ok", [pull(older, 33)])
+        self.answers[f"repos/{self.PROJECT}/pulls/33"] = ("ok", {**detail, "head": {"sha": older}, "mergeable_state": "dirty", "mergeable": False})
+        self.assertEqual([(e[0], e[1], e[2]["pr"]) for e in self.items(self.due()[1]) if e[1] in ("backlog", "cut-pull")], [("WAIT", "cut-pull", "33")])
+
+    def test_answers_about_the_tip_are_carried_across_in_a_time_that_grows_with_their_number(self):
+        """due reads them at each tick: a thousand units answered at an older tip, three hundred files moved since."""
+        owned = {f"toy-{n:04d}": [f"src/f{n}.c"] for n in range(1000)}
+        tasks = {task_id: {"id": task_id, "files": files} for task_id, files in owned.items()}
+        config, old, new = {"protected": ["tests/**"]}, "a" * 40, "b" * 40
+        moved = [f"src/f{n}.c" for n in range(300)]
+        diffs, began = {("ancestor", old, new): True}, time.monotonic()
+        with mock.patch.object(hive, "commits_between", return_value=3), mock.patch.object(hive, "changed_between", return_value=moved):
+            held = [task_id for task_id, task in tasks.items()
+                    if hive.proof_holds(None, {"line": hive.line_digest(task), "tip": old}, task, new, owned, config, diffs)]
+            stranger = hive.proof_holds(None, {"line": hive.line_digest(tasks["toy-0999"]), "tip": old}, tasks["toy-0999"], new, {"toy-0999": ["src/f0.c"]}, config, diffs)
+        self.assertEqual((held, stranger), (sorted(tasks)[300:], False), "a task whose own file moved is asked again; each project's owners are its own")
+        self.assertLess(time.monotonic() - began, 10)
 
     def test_a_plan_said_complete_makes_the_backlog_a_note(self):
         """cutter.plan_complete: the architect's word that the backlog holds every line still planned. A backlog below

@@ -117,8 +117,8 @@ The tick ends with 10 (something due), 0 or 11 (nothing, or only a wait), 2, 3, 
 `~/.hive/due/<owner>__<name>.err`, say why; once more, then report). 11 with « another tick »: another session is on this
 project, and `.out` is not yours to read: once more after a minute, then stop.
 
-Due says nothing of three things, which the second reading does. **A cut is due** when the dry cut's `added` or
-`for_the_cutter` is not empty (`released_by_all` aside: your owner's, as `released` below), when its `left` is under its `aim`
+Due leaves three things to the second reading. **A cut is due** too when the dry cut's `added` or
+`for_the_cutter` is not empty (`released_by_all` aside), when its `left` is under its `aim`
 (never where `cutter.plan_complete` is true), or when the tally's `judges.regressions` names an acceptance
 the current judge finds worse: win it back by a task (`cutter "**What an older judge let in.**"`). **MISSING and
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is a file of yours to change
@@ -158,16 +158,17 @@ It merges nothing; its one line: `READY`: merge now; `WAIT`: run it again, twice
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit>`, with `--own` where the work is your owner's own bee's. | |
 | `publish` | `no-pr`: the same line opens it. `ready`: the same with `--merge`. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6). Else write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` true, if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, mend what `because=` names, or tell. No `cut=`: write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` true, if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `cut-pull` | `ready`: `cutter.sh merge --project <PROJECT> --merge`. Another state: section 7. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner decides whether to cut it again or close it. A record to beat may stay open. | |
 | `grace`, `judge-behind` | Tell, with what they may do. | `architect "The judge does not keep up: for"` |
 | `trouble`, `run-failed` | Read the tally and the run's log (`gh run view <id> --repo <PROJECT> --log-failed`), mend what is the project's own file, else tell. | |
 | `stale` | `workflow=disabled_...`: `gh workflow enable hive.yml --repo <PROJECT>`; else, once, `gh workflow run hive.yml --repo <PROJECT>`; then tell. | |
 | `pin` | Tell once: a new pin is your owner's, a change of the judge. Prepare it only if they ask. | `S "**A newer hive**"` |
-| `plan-complete` | Tell first: the pinned hive refuses the settings for that key. Your owner takes it out, or pins a newer hive. | |
+| `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
-| `HELD` | Told already: nothing, but one line in the report if it still waits on your owner. | |
+| `HELD` | Told already: one line in the report if it still waits. | |
 | `WAIT window` | A run works: read, check and write; merge later. | |
 
 The sync is the one merge `--look` does not serve. Its loop, in the background:
