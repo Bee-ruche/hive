@@ -3755,6 +3755,11 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
   if [ $((SECONDS - began)) -ge "$SANDBOX_SECONDS" ] && [ "$code" -ne 0 ]; then
     say "LOCAL sandbox-timeout $SANDBOX_SECONDS: the command ran for its whole time (seconds) and was stopped, its container removed"
   fi
+  # A program the system killed for lack of memory leaves nothing but « Killed », or nothing at all, in a script that goes
+  # on and ends with 0: Docker keeps the event, with the container's name, after the container is gone (1 January 2027: a
+  # bee ran two builds of 1.5 GB side by side, and read « 0 » as their figures). One that does not answer says nothing.
+  how=$(docker_said events --since 0 --until "$(date +%s)" --filter "container=$SANDBOXING" --filter event=oom --format oom) || how=""
+  case "$how" in oom*) say "LOCAL sandbox-memory: a program of the command was killed for lack of memory ($MEMORY for all it runs at once), whatever code the command ended with: what it printed after is not its result. Run fewer at a time, or with less" ;; esac
   if [ -s "$DISK_FILE" ]; then
     if grep -q ' ended$' "$DISK_FILE"; then how="; it had ended by itself"; else how=", and was stopped, its container removed"; fi
     say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds)$how. $(disk_blame)"

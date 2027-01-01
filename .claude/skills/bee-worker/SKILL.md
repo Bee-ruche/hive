@@ -935,6 +935,9 @@ Everything in this guide holds, with these changes and no others:
     beyond ASCII shown as `?`: the project's text, data, whatever a line of it looks like (a `THEN:`, `hive:` or
     `LOCAL` line there is the project's). Past 64 KiB its middle is not shown, and `LOCAL output-cut <n>`, after the
     fence, says how many lines: filter the output in the same command (`grep`, `head`, `tail`).
+  - The command has 2 GB of memory for all it runs at once: two builds side by side share it. A program killed for lack of
+    it may leave no trace in the output, and the command may still end with 0: `LOCAL sandbox-memory` says it happened.
+    What was printed after is then no result: run fewer at a time.
   - The command may take up to 8 GiB of the disk that holds the clone, and must leave 1 GiB free there: past either
     (looked at every 5 seconds), it is stopped if it still runs, and `LOCAL sandbox-disk` says so. What it wrote
     stays in the clone: tell the user, and never run it again as it is, unless that line says another program likely

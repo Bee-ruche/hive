@@ -447,6 +447,9 @@ case "${1:-}" in
     # And from a working folder it names: the tool's image sets none, and from the root, hive.py's guard took every
     # folder of PATH for one of the clone's (the founder's trial, at check's names).
     case " $* " in *" -w /"*) ;; *) echo "stub docker: a container with no working folder: $*" >&2; exit 125 ;; esac ;;
+  events) # (A program killed for lack of memory, STUB_OOM, in the container of that name, which is gone by then.)
+    [ -z "${STUB_OOM:-}" ] || case " $* " in *" --filter container=hive-sandbox-"*" --filter event=oom "*) echo oom ;; esac
+    exit 0 ;;
   *) exit 0 ;;
 esac
 M="$S/mounts.of.$$"  # (a file of this container's own: others may start beside it)
@@ -4419,6 +4422,18 @@ check "past its bound, a client that waits on: the container removed by its name
    && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-timeout 3: " && [ ! -e "$PUT_BACK_MARK" ]'
 check "past its bound: the fence of the output closed before the launcher's line" eval \
   '[ "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" -lt "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-timeout 3: " | cut -d: -f1)" ]'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+# A program killed for lack of memory in a command that goes on: Docker, asked by the container's name, says it.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+STUB_OOM=1 launch "${SANDBOX[@]}"
+check "a program of the sandbox's command killed for lack of memory: said after the fence, the command's own code kept" eval \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory: a program of the command was killed for lack of memory (2g for all it runs at once), " \
+   && [ "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" -lt "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-memory: " | cut -d: -f1)" ]'
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+launch "${SANDBOX[@]}"
+check "none killed: nothing said of the memory, Docker asked once" eval \
+  '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory" \
+   && [ "$(grep -cE "^events --since 0 --until [0-9]+ --filter container=hive-sandbox-[0-9]+-[0-9]+ --filter event=oom --format oom\$" "$STUB_DIR/calls")" -eq 1 ]'
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 # What the command prints, on either stream, is the project's text: fenced, each line after « | », no byte of control,
 # every byte beyond ASCII a « ? », a last line with no end closed; nothing of it on the launcher's error stream.
