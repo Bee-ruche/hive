@@ -377,7 +377,8 @@ the published branch, as any change of the plan. Where the project runs an AI cu
 cycles, through the gate (its guide, "Writing tasks"), and the architect reads them as any change. A project without
 an AI cutter whose architect writes none starves. Write them before it does, or say there are none to come: a small
 project, or one nearly finished, whose last lines are written sets `cutter.plan_complete` to `true` (a change of the
-settings, on a pin that knows the key), and the doctor and `hive.py due` then say a backlog running low as a NOTE (a cut
+settings, on a pin that knows the key; first have its work measured on its real use:
+[practices.md](practices.md), "Before a project is called finished"), and the doctor and `hive.py due` then say a backlog running low as a NOTE (a cut
 its last lines can still fill stays due), and
 a project with nothing left as complete; `false` again to plan more:
 - **When**: the doctor says `backlog-dry` (a NOTE) once fewer tasks are left to do than `cutter.open` and no line

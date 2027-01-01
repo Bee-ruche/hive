@@ -78,7 +78,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    message lets you: a publication, by `publish.sh` alone; a cut, by `cutter.sh` alone, never where the charter asks a
    person to read each cut; a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read:
    `gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>`. Else your owner merges: show the
-   diff, give each head's first twelve digits, and this line for a terminal of their own:
+   diff, give each head's first twelve digits, and this line for their own terminal:
    `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> ...]`.
 5. **Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.** Every change is a
    pull request, from a branch `hive-pr/<one short word>`, never from `<published>` or `<branch>`. At a line
@@ -106,7 +106,7 @@ bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --gh; echo "exit $?"
 grep -E '^(DUE|HELD|WAIT|NOTE|CANNOT) ' ~/.hive/due/<owner>__<name>.out
 ```
 
-At the same time (after it, if you may run one container), in the background, its state:
+At the same time (after it, if you may run one container), in the background, the project's state:
 `bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --standing --gh --lang <en|fr>`. Of its file, read this alone:
 
 ```bash
@@ -123,7 +123,7 @@ Due leaves three things to the second reading. **A cut is due** too when the dry
 `for_the_cutter` is not empty (`released_by_all` aside), when its `left` is under its `aim`
 (never where `cutter.plan_complete` is true), or when the tally's `judges.regressions` names an acceptance
 the current judge finds worse: win it back by a task (`cutter "**What an older judge let in.**"`). **MISSING and
-WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is a file of yours to change
+WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is yours to change
 by a pull request, tell the rest. **Sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
 
 Minutes each, more if busy. Nothing due and no cut: section 8.
@@ -136,16 +136,16 @@ Minutes each, more if busy. Nothing due and no cut: section 8.
 3. Its `MERGED`, or `DONE`.
 4. **Only then** the cut, from its `read` on: a cut read before `<published>` moved is closed, and made again.
 5. The plan's own pull request, or another of yours (merged after the cut), such as a line of the
-   README that the publication made false (of the charter: named in the report, as it is your owner's word).
+   README that the publication made false (the charter's: only report it).
 6. **The sync, last**: each merge into `<published>` before it would make it stale, its checks run twice.
 7. The tick again, and the report.
 
-Three exceptions. A revert comes before everything. New statements of a proof project, or a file a task needs, land
+A revert comes before everything. New statements of a proof project, or a file a task needs, land
 first: their pull request, the sync, then the lines that name them. What waits for a person or fails holds nothing else back.
 Of work accepted meanwhile, one more publication at most, before the cut.
 
-**Each merge is one command, in the background**: `publish.sh` (a publication, the sync: it opens what
-is not open) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, merge, and say
+**Each merge is one command, in the background**: `publish.sh` (a publication, the sync: it opens
+them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, merge, and say
 it. A pull request of your own (`hive-pr/...`) has its wait, with `<head>` its head (`gh pr view <n> --repo <PROJECT> --json headRefOid --jq .headRefOid`):
 
 ```bash
@@ -162,7 +162,7 @@ meanwhile; never end your turn to ask whether to wait.
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
 | `publish` | `no-pr`, `ready`: the same line. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, from the charter and the tip, in the cut where one is due, else on their own. Nothing worth writing: tell, and propose `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, from the charter and the tip, in the cut where one is due, else on their own. Nothing worth writing: tell, and propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
 | `cut-pull` | `cutter.sh merge --project <PROJECT> --merge --wait 30`. `DONE` while this line stands: opened elsewhere; tell. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner cuts it again or closes it. A record to beat may stay open. | |

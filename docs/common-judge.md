@@ -493,6 +493,9 @@ public cases: the private ones are there for that. When accepted work turns out 
 public cases and wrong on fresh ones from the same pool (the private cases show it), add new public cases from that
 pool, and refresh the private ones.
 
+The private cases come from the same pool as the public ones, and share what it leaves out: before the project is called
+finished, its work is measured on its real use too ([practices.md](practices.md), "Before a project is called finished").
+
 When: for a judge held to fixed references (scripted sequences, a corpus of expected outputs),
 or where a task's subject could be faked by matching outputs instead of doing the work. Not needed where the judge
 already draws its cases at each judgement (the verification inputs a plug-in draws from the judge's seed, the reference
@@ -646,7 +649,10 @@ measured in any run, one a run, after the members' candidates and in the time th
 current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
 the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
 could not judge it: its machine, or a piece it does not know, such as a statement or a unit taken out since) says nothing
-either way, and holds nothing else back: the tally lists it apart (`judges.unmeasured`), and the doctor says so.
+either way, and holds nothing else back: the tally lists it apart (`judges.unmeasured`), and the doctor says so. A judge
+mended since (the project's files and settings of its judge, the hive's code of it) is another version, and tries anew. A
+machine mended since is not, nor the hive's code that writes the trees a judge reads: where such a fault outlasted the
+three tries, judge those commits by hand.
 
 **Urgent: a change that closes a hole retires the older version.** Where the older judge lets wrong work through (a
 check a candidate can fool, a case that leaks), waiting for its deals to end is not acceptable. The architect names it

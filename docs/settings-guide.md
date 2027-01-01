@@ -461,7 +461,7 @@ What the project's cutter keeps to. The cutter's gate (`hive.py cut-check`) hold
 - **What it does:** The architect's word that the backlog holds every line still planned. `hive.py due` and the doctor then say a backlog running low as a NOTE, and a project with nothing left as complete; a cut that its last lines can still fill stays due.
 - **Default:** `false`. No preset sets it.
 - **How the bootstrap chooses it:** no rule: the architect's choice.
-- **When to change it:** For a small project, or one nearly finished, whose last lines are written; `false` again to plan more.
+- **When to change it:** For a small project, or one nearly finished, whose last lines are written, once its work was measured on its real use ([practices.md](practices.md), "Before a project is called finished"); `false` again to plan more.
 - **What changing it risks:** A run at a pin from before this key refuses the whole file: pin a hive that knows it first.
 - **Where it is explained:** [cutter.md](cutter.md), "The backlog and the charter"; [hosting.md](hosting.md), "Checking a project" (`plan-complete`).
 

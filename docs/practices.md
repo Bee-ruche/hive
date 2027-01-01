@@ -307,6 +307,30 @@ judged by people waits for one (P26). Where no part of the goal has a measure, t
 is, and the set-up says so. The goal and the choice of its measure stay the architect's; P12 (a measure counts what
 the project wants), P27 and P28 say more of each guard.
 
+## Before a project is called finished
+
+A judge says the work is right on the cases it looks at. Its public cases, the maintainers' private ones and those it
+draws come from one idea of the subject, and share what that idea leaves out. In one project held to recorded scripts
+(measured on 1 January 2027), every public script came out exact; of new scripts of the same gestures, six in seven; of
+long games played as people play them, one in ten.
+
+So before `cutter.plan_complete` is set, and again before any word to the world that the project is done, have its work
+measured on cases of its real use by someone who made none of its cases: another AI session, or a person. This holds for
+every project whose judge looks at cases, drawn ones included. (A proof project runs none: there, someone who wrote
+none of its statements reads them against what they are meant to say.) They:
+- work on a copy of the tip (`git archive`), and run every program of it, and of what it is compared with, in a container
+  with no network and no credential: the work is strangers' code;
+- draw cases as the thing is used: longer, mixed, at its limits, with other settings; and list what no public case
+  reaches (they are shown no private case, and name none);
+- have the original, or whatever else says what is right, answer them;
+- prove their own bench first: each public case answered on it as the judge answers it, and a copy broken on purpose
+  found wrong;
+- report how many cases are right from end to end (rather than a share of steps, where one early fault makes all the
+  later ones wrong), where each first goes wrong, and the smallest case of each cause.
+
+What they find that no open task nor line of the backlog holds yet is work to plan, with new public cases drawn from
+theirs. What the project leaves out on purpose is said where the project says what it does.
+
 ## For the set-up conversation
 
 After its three questions, the architect's set-up names the project's kind with the architect, from K1 to K5. Then it:

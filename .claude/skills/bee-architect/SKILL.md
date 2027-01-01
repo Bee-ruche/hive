@@ -828,7 +828,8 @@ What to weigh:
   than doing the work; a few public cases are soon fitted. Keep private cases from the same pool outside every
   repository for the reading of accepted work ("9. What stays the architect's work"). When accepted work turns out
   right on the public cases and wrong on the private ones, add new public cases from the pool and refresh the private
-  ones (`docs/common-judge.md`, "Held-out cases").
+  ones (`docs/common-judge.md`, "Held-out cases"). Before any project is called finished, its work is measured on its
+  real use, by someone who made none of its cases (`docs/practices.md`, "Before a project is called finished").
 
 **When none fits** (a figure within a tolerance rather than byte for byte, a score on a test set, a proof that needs a
 library the proof judge's image does not hold, such as Mathlib, a program that needs the network or particular hardware, a build none of the kinds' images

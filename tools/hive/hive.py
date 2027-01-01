@@ -7151,8 +7151,8 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
     def machine_works(tip, task, version=None):
         mark = (tip, task["id"], None if judges.is_current(version) else version["id"])
         if mark not in state["works"]:
-            # (the judge's own reason, read from the report it wrote, for this question alone: both trees are the project's
-            # tip, nothing of a candidate's; never for a candidate's judgement)
+            # (the judge's own reason, read from the report it wrote: both trees are the project's tip, nothing of a
+            # candidate's. So for an acceptance measured again, the branch's own; never for a candidate's judgement)
             heard = []
             state["works"][mark] = ask(tip, tree_of(repo, tip), task, tip, "the project's tip against itself", version=version,
                                        read=lambda folder: heard.append(judges_reason(folder)))["code"] == 0
@@ -7300,8 +7300,8 @@ def rebaselines_due(repo, ledger, plan_, instant):
     REBASELINE_WAIT_HOURS for a quiet run is measured in any run, one a run: a project that is never quiet learns what its
     judge says all the same. It waits from its acceptance, from the first deal another version dealt after its own (neither
     the one that judged it nor its deal's; or its deal's, current again, after its acceptance), or from the day after its
-    last « unknown », the latest of the three: a month of acceptances has a day of quiet runs, from a change of the judge,
-    before any is late."""
+    last « unknown », the latest of the three: a month of acceptances has a day of quiet runs, from the first change of
+    the judge after it, before any is late."""
     current = plan_.get("judge")
     if current is None:
         return []
@@ -15072,9 +15072,10 @@ def doctor_judges(out, seen):
                                   "(the tally's judges.regressions: " + ", ".join(f"{e['commit'][:12]} {e['answer']}" for e in regressions
                                                                                   if isinstance(e.get("commit"), str)) + "): cut tasks that win it back")
     if judges["unmeasured"]:
-        out.say("NOTE", "judges", f"{len(judges['unmeasured'])} acceptance(s) under an older judge the current judge could not measure again "
+        out.say("NOTE", "judges", f"{len(judges['unmeasured'])} acceptance(s) under an older judge that a later one could not measure again "
                                   "(the tally's judges.unmeasured: " + ", ".join(e["commit"][:12] for e in judges["unmeasured"]) + "): its machine, "
-                                  "or a piece the current judge does not know; judge them by hand if they matter")
+                                  f"or a piece that judge does not know; each version tries {REBASELINE_TRIES} times, a day apart: after that, judge "
+                                  "them by hand if they matter")
 
 
 def tally_of(seen):
@@ -20391,7 +20392,8 @@ def due(out, args, project, repo):
         elif left + len(coming) < floor and not cut_due:
             out.say("DUE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "tasks left and backlog lines a cut can "
                     "publish fall below twice cutter.open: write the next lines (doctor --plan, cut --plan), by pull request; or, with nothing "
-                    "more worth writing, cutter.plan_complete true, once the pin knows the key (the doctor's plan-complete)", key=f"backlog:{left}:{len(coming)}")
+                    "more worth writing, the work measured on its real use (docs/practices.md, \"Before a project is called finished\"), then "
+                    "cutter.plan_complete true, once the pin knows the key (the doctor's plan-complete)", key=f"backlog:{left}:{len(coming)}")
     # The tally's own words (docs/cutter.md, "Deals given back"): « stuck », three members with an acceptance failed on it;
     # « released_by_all », every member active now with an acceptance gave it back as out of reach (the doctor's « stuck »
     # counts the first alone).
