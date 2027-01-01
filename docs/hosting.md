@@ -1333,8 +1333,9 @@ the file (a test holds the two copies equal), the same permission, `continue-on-
 - GitHub may notice a lost machine late, and shows its job as running until then: the runs asked for meanwhile, by hand or
   by the schedule, wait behind it (1 January 2027: a run every 20 minutes, a bee that asked, and the machine given up after 61
   minutes; `again` then asked for the next run two minutes later). The job's own time is made to end it sooner, so it
-  follows the wait: 30 minutes where `next_minutes` is 20 at most. A job cut there because GitHub answered slowly is
-  relieved by `again` too. Sooner: ask
+  follows the wait: 30 minutes where `next_minutes` is 20 at most. A `next` cut there because GitHub answered slowly is
+  relieved by `again` too; an `again` cut there (`next` lost first, then GitHub not saying when the run started, and slow
+  to answer the rest) asks for nothing, and the schedule starts the chain again. Sooner: ask
   for a run by hand (`gh workflow run hive.yml`): a job that lives sees it within a minute and ends. Still running after
   that, its four jobs over: cancel it (`gh run cancel <id>`).
 - Each step that ends on purpose, also one that warns and asks for nothing, first writes the output `ended`; a machine
@@ -1442,8 +1443,8 @@ The third:
 Each of those questions to GitHub, but for the wait's, is asked once more, 30 seconds later, if it fails; a failure that remains is
 said in a warning of the run's log, and the job then asks for nothing (the schedule, or a run by hand, starts the
 chain again). The step ends with 0 whatever happened, and each job has `continue-on-error`, so that a timeout, or the
-first step stopping the job, cannot turn the run red either: this job never fails a run (after a timeout GitHub shows it
-« cancelled »).
+first step stopping the job, cannot turn the run red either: this job never fails a run (after a timeout GitHub shows the
+job, and the run, « cancelled »; `due` counts such a run as failed only where no newer one waits or goes).
 
 What it can and cannot do:
 
@@ -1458,12 +1459,12 @@ What it can and cannot do:
   questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
-  is at most `next_minutes`, which is why those stop at 180 (the job's own time is its longest wait and ten minutes:
-  30 minutes up to 20, 70 up to 60, else 190, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
+  is at most `next_minutes`, which is why those stop at 180 (the job's own time is ten minutes more than its step's
+  longest wait: 30 minutes up to 20, 70 up to 60, else 190, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
   that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new, while nobody pushes), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
   hand: the job sees it within a minute, two minutes after the run's work at the soonest, and ends. Where it does not,
-  its machine is lost ("When GitHub loses the machine that waits", above).
+  its machine is most likely lost ("When GitHub loses the machine that waits", above).
 - **It stops** when the workflow is disabled ("Stopping the hive", above: GitHub then refuses the request, or starts
   nothing), when the job is removed or its `next_minutes` set to 0 by a commit, and for one run when a person cancels
   the run in flight (the schedule, or a run by hand, then starts it again). A paused project's runs still ask for the

@@ -24,8 +24,10 @@
 # each deliberate end of its steps writes (a lost machine writes none), unless a person cancelled the run. It waits as
 # "next" does, from the run's start, and it is harmless where "next" asked and then was lost: the run asked for waits
 # behind this one (the caller's concurrency group), so it is not over, and "again" sees it and asks for none. The time
-# each job has is its longest wait and ten minutes: a lost machine GitHub has not noticed holds the project's runs until then, and a
-# job cut there because GitHub answered slowly is relieved too. Its steps are those of "next", written twice (GitHub's workflows have no other way here without a file or an action).
+# each job has is ten minutes more than the longest wait of its step (20, 60 or 180): it is there to end a job whose machine GitHub
+# lost and has not noticed, which holds the project's runs meanwhile (not seen yet: docs/hosting.md). A "next" cut there because
+# GitHub answered slowly is relieved too. Its steps are those of "next", written twice (GitHub's workflows have no other way
+# here without a file or an action).
 # tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this file word for word: whoever changes a line
 # here changes that test in the same commit, in sight of a reviewer.
 name: Hive next run

@@ -15733,7 +15733,7 @@ def doctor_judge_check(out, seen):
             pinned = True
         elif "${{" in ref:
             out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read"
-                                             f"{' (a « defaults: » line of the file may also give more than « shell: bash »)' if runs_elsewhere(lines) else ''}: {path}: {safe_text(ref, 80)}")
+                                             f"{' (a « defaults: » of the file gives more than « shell: bash », which may be why)' if runs_elsewhere(lines) else ''}: {path}: {safe_text(ref, 80)}")
         elif not is_sha(ref):
             out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
         elif pins and ref not in pins:
@@ -25719,7 +25719,7 @@ def asked_then(args, config):
         return (f"wait for the task: the hive deals at its next run. Look with local.sh go --project {config['repo']} {said_again(args)} --wait "
                 "(and the --tier and --needs-accepted you gave it before, if any), as docs/local.md says (section 4). If you stop before a "
                 f"task comes, take the ask back, so that none waits for you: hive.py {back}")
-    return ("the hive deals at its next run. A session asked for one task waits for it here, as docs/cloud.md says (« Wait »); a worker that "
+    return ("the hive deals at its next run. A session asked for one task waits for it here, as ~/.hive/protocol/docs/cloud.md says (« Wait »); a worker that "
             "runs again by itself stops here, and its next run finds the task. If nobody will look again, take the ask back so that no "
             f"task waits: hive.py {back}")
 
@@ -25933,7 +25933,7 @@ def submitted_then(args, config, figures, kept):
                  "(and the --needs-accepted you gave it before, if any), as docs/local.md says (section 4).")
     else:
         hours = max(1, config["deal_hours"] - WORK_MARGIN_HOURS)
-        said += (" A session asked for one task asks for no other and waits for the verdict here, as docs/cloud.md says (« Wait »)."
+        said += (" A session asked for one task asks for no other and waits for the verdict here, as ~/.hive/protocol/docs/cloud.md says (« Wait »)."
                  f" If this worker runs by itself at least every {hours} hours (hourly is best), ask for its next task now (hive.py ready --project "
                  f"{config['repo']} {said_again(args)}): the hive deals it as soon as this candidate is accepted or, for a probe, answered; if "
                  "it is refused otherwise, the ask stays and is served once the wait is over. If it does not run that often, do not ask: a "

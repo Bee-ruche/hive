@@ -8977,11 +8977,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command yourself; "
     rf"then run: hive\.py submit --project Bee-ruche/toy --task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one "
     rf"line: what you changed>\" --model <identifier>",
-    r"THEN: the hive deals at its next run\. A session asked for one task waits for it here, as docs/cloud\.md says \(« Wait »\); a worker that "
+    r"THEN: the hive deals at its next run\. A session asked for one task waits for it here, as ~/\.hive/protocol/docs/cloud\.md says \(« Wait »\); a worker that "
     r"runs again by itself stops here, and its next run finds the task\. If nobody will look again, take the ask back so that no "
     rf"task waits: hive\.py ready --project Bee-ruche/toy {WHOSE} --withdraw",
     r"THEN: [0-9]+ file\(s\) and [0-9]+ changed line\(s\) are with the hive\. A session asked for one task asks for no other and waits for the verdict here, "
-    r"as docs/cloud\.md says \(« Wait »\)\. If this worker runs by itself at least every [0-9]+ hours \(hourly "
+    r"as ~/\.hive/protocol/docs/cloud\.md says \(« Wait »\)\. If this worker runs by itself at least every [0-9]+ hours \(hourly "
     rf"is best\), ask for its next task now \(hive\.py ready --project Bee-ruche/toy {WHOSE}\): the hive deals it as soon as this candidate is "
     r"accepted or, for a probe, answered; if it is refused otherwise, the ask stays and is served once the wait is over\. If it does "
     r"not run that often, do not ask: a task dealt and left costs a wait\.( This clone's own branch could not be moved to the candidate, which is pushed all the same: nothing "
@@ -10404,7 +10404,7 @@ class TestVolunteerSide(Volunteer):
         code, text = self.submit("toy-0001", dealt)
         self.assertEqual(code, 0, self.err)
         self.assertTrue(self.spoken(text)[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. A session asked for one task asks for no "
-                                                        "other and waits for the verdict here, as docs/cloud.md says (« Wait »). If this worker runs by itself at "
+                                                        "other and waits for the verdict here, as ~/.hive/protocol/docs/cloud.md says (« Wait »). If this worker runs by itself at "
                                                         "least every 5 hours (hourly is best), ask for its next task now"), text)
         config = hive.load_config(Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2]) / "examples/project" / hive.PROJECT_FILE)
         self.assertEqual(config["deal_hours"] - hive.WORK_MARGIN_HOURS, 2, "what the worker's guide and the volunteers' page say: two hours")
@@ -10466,7 +10466,7 @@ class TestVolunteerSide(Volunteer):
         candidate = self.fork_branch("hive/submit/toy-0001")
         self.assertEqual((code, lines[0], len(lines)), (0, f"PUSHED {candidate}", 2), self.err)
         self.assertTrue(lines[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. A session asked for one task asks for no other and "
-                                            "waits for the verdict here, as docs/cloud.md says (« Wait »). If this worker runs by itself at least every "
+                                            "waits for the verdict here, as ~/.hive/protocol/docs/cloud.md says (« Wait »). If this worker runs by itself at least every "
                                             "2 hours (hourly is best), ask for its next task now (hive.py ready --project Bee-ruche/toy --login alice): "))
         history = sh("git", "log", "--format=%H|%an <%ae>|%cn <%ce>|%s", "-3", candidate, cwd=self.alice.bare).stdout.splitlines()
         who = "alice <alice@users.noreply.github.com>"
@@ -13171,7 +13171,7 @@ true
     def test_the_jobs_are_exactly_these(self):
         """Two jobs, each skipped unless the caller gives next_minutes, given nothing but actions: write, which never fails
         the run (continue-on-error; its step says each failure and ends with 0), with time for the longest wait and
-        the questions after it. The same three steps in both, and no action: the check of this workflow's own repository and commit, as
+        the questions after it, where GitHub answers. The same three steps in both, and no action: the check of this workflow's own repository and commit, as
         every job of the run makes it, the watchdog's waking, then the step that asks; no checkout of any tree, nothing uploaded or
         downloaded; what it reads reaches it through its env, not its text."""
         self.maxDiff = None
@@ -13198,14 +13198,15 @@ true
         # The job's own time follows the wait: a machine GitHub lost holds the project's runs until the job ends (1 January
         # 2027: a project at 20 minutes, its bee asking, GitHub giving the machine up after 61, the limit then 210). Ten minutes
         # are more than the questions take when GitHub answers; where it does not, "again" goes on, and has the time of its
-        # worst case after the wait is over: each question timed out twice, 30 seconds apart.
+        # worst case after the wait is over, the run's start read: each question timed out twice, 30 seconds apart. (Its start
+        # not read, it waits anew: cut, it asks for nothing, as it does where a listing fails twice.)
         limits = [(int(wait), int(time)) for wait, time in re.findall(r"inputs\.next_minutes <= ([0-9]+) && ([0-9]+) \|\| ", self.LIMIT)]
         limits.append((180, int(re.search(r" \|\| ([0-9]+) \}\}$", self.LIMIT).group(1))))
         self.assertEqual(limits, [(20, 30), (60, 70), (180, 190)])
         worst = 210 + 2 * 20 + 120 + 4 * 20 + asked * (60 + 30 + 60)  # the first step's compare, the watchdog's two questions, the two minutes, a last look, and the questions after
         for wait, time in limits:
             self.assertEqual(time, wait + 10)
-            self.assertGreaterEqual(time * 60, worst + 2 * 60, "the relief's worst case, and two minutes more")
+            self.assertGreaterEqual(time * 60, worst + 2 * 60, "the relief's worst case, the run's start read, and two minutes more")
             self.assertLessEqual(time, 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
         self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 8, "each job's condition and time, and its step")

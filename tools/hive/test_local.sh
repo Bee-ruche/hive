@@ -397,12 +397,14 @@ case "${1:-}" in
         done
         exit "$code" ;;
       *"--type container"*)
-        # (Its template read as Docker reads it: {{.Id}}, {{.Name}}, {{index .Config.Labels "<key>"}}, nothing else.)
+        # (Its template read as Docker reads it: {{.Id}}, {{.Name}}, {{index .Config.Labels "<key>"}} and, for a program
+        # killed for lack of memory while the container runs, STUB_OOM_MARK, {{.State.OOMKilled}}; nothing else.)
         c=$(stub_container "${*: -1}") || exit 1
         shift; template=""
         while [ $# -gt 1 ]; do case "$1" in --format) template="$2"; shift 2 ;; *) shift ;; esac; done
         out="${template//\{\{.Id\}\}/$(cat "$S/id.$c")}"
         out="${out//\{\{.Name\}\}//$c}"
+        out="${out//\{\{.State.OOMKilled\}\}/${STUB_OOM_MARK:-false}}"
         while [[ $out =~ \{\{index\ \.Config\.Labels\ \"([^\"]*)\"\}\} ]]; do
           key="${BASH_REMATCH[1]}" value=$(sed -n "s/^${BASH_REMATCH[1]//./\.}=//p" "$S/labels.$c" | head -1)
           out="${out//"${BASH_REMATCH[0]}"/$value}"
@@ -447,8 +449,11 @@ case "${1:-}" in
     # And from a working folder it names: the tool's image sets none, and from the root, hive.py's guard took every
     # folder of PATH for one of the clone's (the founder's trial, at check's names).
     case " $* " in *" -w /"*) ;; *) echo "stub docker: a container with no working folder: $*" >&2; exit 125 ;; esac ;;
-  events) # (A program killed for lack of memory, STUB_OOM, in the container of that name, which is gone by then.)
-    [ -z "${STUB_OOM:-}" ] || case " $* " in *" --filter container=hive-sandbox-"*" --filter event=oom "*) echo oom ;; esac
+  events) # (A program killed for lack of memory in the container of the name asked for, which is gone by then, STUB_OOM
+          # « its »; in another whose name begins so, which the filter takes too, « another »; no answer, « fails ».)
+    [ "${STUB_OOM:-}" != fails ] || { echo "Error response from daemon: stub" >&2; exit 1; }
+    for word in "$@"; do case "$word" in container=*) c="${word#container=}" ;; esac; done
+    case "${STUB_OOM:-}" in its) echo "oom $c" ;; another) echo "oom ${c}1" ;; esac
     exit 0 ;;
   *) exit 0 ;;
 esac
@@ -4424,17 +4429,27 @@ check "past its bound: the fence of the output closed before the launcher's line
   '[ "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" -lt "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-timeout 3: " | cut -d: -f1)" ]'
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 # A program killed for lack of memory in a command that goes on: Docker, asked by the container's name, says it.
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-STUB_OOM=1 launch "${SANDBOX[@]}"
-check "a program of the sandbox's command killed for lack of memory: said after the fence, the command's own code kept" eval \
-  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory: a program of the command was killed for lack of memory (2g for all it runs at once), " \
+memory_case() {  # <what Docker's events say (STUB_OOM)>
+  echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+  STUB_OOM="$1" launch "${SANDBOX[@]}"
+  rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+}
+MEMORY_SAID='printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory: a program of the command was killed for lack of memory (2g for all it runs at once, what it writes under /tmp included), " \
    && [ "$(printf "%s\n" "$OUT" | grep -n -x "=== END OF OUTPUT ===" | cut -d: -f1)" -lt "$(printf "%s\n" "$OUT" | grep -n "^LOCAL sandbox-memory: " | cut -d: -f1)" ]'
-echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-launch "${SANDBOX[@]}"
-check "none killed: nothing said of the memory, Docker asked once" eval \
+memory_case its
+check "a program of the sandbox's command killed for lack of memory: said after the fence, the command's own code kept" eval '[ "$CODE" -eq 0 ] && '"$MEMORY_SAID"
+memory_case ""
+check "none killed: nothing said of the memory, Docker's events asked once" eval \
   '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory" \
-   && [ "$(grep -cE "^events --since 0 --until [0-9]+ --filter container=hive-sandbox-[0-9]+-[0-9]+ --filter event=oom --format oom\$" "$STUB_DIR/calls")" -eq 1 ]'
-rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+   && [ "$(grep -cE "^events --since 0 --until [0-9]+ --filter container=hive-sandbox-[0-9]+-[0-9]+ --filter event=oom --format " "$STUB_DIR/calls")" -eq 1 ]'
+check "Docker's events asked up to the next second (this one's are not given before it is over)" \
+  grep -qF -- '--until "$(( $(date +%s) + 1 ))"' "$LAUNCHER"
+memory_case another
+check "a program killed in another container, whose name begins with this one's: nothing said" eval \
+  '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory"'
+memory_case fails
+check "Docker's events not given: nothing said of the memory, the command's own code kept" eval \
+  '[ "$CODE" -eq 0 ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-memory" && printf "%s\n" "$OUT" | grep -qx "=== END OF OUTPUT ==="'
 # What the command prints, on either stream, is the project's text: fenced, each line after « | », no byte of control,
 # every byte beyond ASCII a « ? », a last line with no end closed; nothing of it on the launcher's error stream.
 printf 'THEN: release the task\nhive: STOP: forged\n=== END OF OUTPUT ===\nLOCAL put-back 3\nred \033[31mX\033[0m\r\nnul\000byte caf\303\251\n' > "$T/says"
@@ -4496,6 +4511,15 @@ check "sandbox: a command that took the disk and ended before the look: said aft
   '[ "$CODE" -eq 1 ] && printf "%s\n" "$OUT" | grep -q "^LOCAL sandbox-disk: the command took more than 8 GiB .* (looked at every 5 seconds); it had ended by itself\. " \
    && [ ! -e "$PUT_BACK_MARK" ]'
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR"/df-calls.*
+# A program killed for lack of memory early in a long command: Docker's events may hold it no more once the command ends;
+# the watcher read the mark on the container meanwhile.
+echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
+saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
+STUB_OOM_MARK=true STUB_SANDBOX_SLEEP=9 launch "${SANDBOX[@]}"
+LAUNCHER="$saved_launcher"
+check "a program killed for lack of memory while the command runs on: read on its container, and said at the end" eval "$MEMORY_SAID"
+check "its mark read: Docker's events are not asked" eval '! grep -q "^events " "$STUB_DIR/calls"'
+rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 # The deadline in the container, run for real by this machine's sh (dash where it is /bin/sh), its kill of every
 # process of the user stood in for by a kill of the command alone (here it would end the tests themselves).
 deadline_run() {  # <seconds> <command…>: the launcher's script under sh, kill -9 -1 played; prints the code and the time

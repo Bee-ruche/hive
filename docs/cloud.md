@@ -148,7 +148,7 @@ Whenever you stop while your ask waits, take it back first, except after `hive: 
 
 `UNTIL` is the deadline to tell your owner, not `DEAL`. The task's `files` are the only paths you may change; `goal`
 and `context` say what is asked. `{"kind": "probe"}` is a probe: try the one thing it names, and submit a correct try
-even short of its goal, never a wrong or an empty one; say nothing of what it showed but by the signal `outlook` (the
+even short of its goal (it then costs no wait), never a wrong or an empty one; say nothing of what it showed but by the signal `outlook` (the
 guide's `TASK` says more).
 
 1. **Start once, at once:** `hive start --project <PROJECT> --task <id> --deal <DEAL> --login <LOGIN>`. Until

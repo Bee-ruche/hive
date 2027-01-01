@@ -3756,11 +3756,17 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
     say "LOCAL sandbox-timeout $SANDBOX_SECONDS: the command ran for its whole time (seconds) and was stopped, its container removed"
   fi
   # A program the system killed for lack of memory leaves nothing but « Killed », or nothing at all, in a script that goes
-  # on and ends with 0: Docker keeps the event, with the container's name, after the container is gone (1 January 2027: a
-  # bee ran two builds of 1.5 GB side by side, and read « 0 » as their figures). One that does not answer says nothing.
-  # (Up to the next second: the events of this one are not given before it is over, and a command killed last ends in it.)
-  how=$(docker_said events --since 0 --until "$(( $(date +%s) + 1 ))" --filter "container=$SANDBOXING" --filter event=oom --format oom) || how=""
-  case "$how" in oom*) say "LOCAL sandbox-memory: a program of the command was killed for lack of memory ($MEMORY for all it runs at once), whatever code the command ended with: what it printed after is not its result. Run fewer at a time, or with less" ;; esac
+  # on and ends with 0 (1 January 2027: a bee ran two builds of 1.5 GB side by side, and read « 0 » as their figures). The
+  # disk's watcher reads Docker's mark of it while the container is there; for what was killed since its last look, a minute
+  # before at most, Docker's events are asked, which outlive the container (the last 256 of the whole machine, no more). A
+  # Docker that does not answer says nothing.
+  # (Up to the next second: the events of this one are not given before it is over, and a command killed last ends in it.
+  # The name is held whole: the filter takes one that only begins so. A Docker whose clock is behind answers that much
+  # later, 30 seconds at most.)
+  if [ -s "$MEMORY_FILE" ]; then how="oom $SANDBOXING"
+  else how=$(docker_said events --since 0 --until "$(( $(date +%s) + 1 ))" --filter "container=$SANDBOXING" --filter event=oom --format '{{.Action}} {{.Actor.Attributes.name}}') || how=""
+  fi
+  case $'\n'"$how"$'\n' in *$'\n'"oom $SANDBOXING"$'\n'*) say "LOCAL sandbox-memory: a program of the command was killed for lack of memory ($MEMORY for all it runs at once, what it writes under /tmp included), whatever code the command ended with: what it printed after is not its result. Run fewer at a time, or with less" ;; esac
   if [ -s "$DISK_FILE" ]; then
     if grep -q ' ended$' "$DISK_FILE"; then how="; it had ended by itself"; else how=", and was stopped, its container removed"; fi
     say "LOCAL sandbox-disk: the command took more than $((SANDBOX_WRITE_KB / 1048576)) GiB of the disk that holds the clone, or left it less than $((SANDBOX_FREE_KB / 1048576)) GiB free (looked at every $SANDBOX_LOOK seconds)$how. $(disk_blame)"
@@ -3792,18 +3798,25 @@ free_kb() {  # <place>: the kibibytes free on its file system, within 30 seconds
   fi
   return 0
 }
-disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watcher of the clone's disk, until the sandbox's bound
+disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watcher of the clone's disk, until the sandbox's
+  # bound; it also reads, at its first look and then each minute, the mark Docker puts on a container where a program was
+  # killed for lack of memory, whichever it was, while the container is there (MEMORY_FILE, for sandbox_run)
   local first
-  DISK_FILE="$CONTEXT_DIR/disk"
-  rm -f "$DISK_FILE"
+  DISK_FILE="$CONTEXT_DIR/disk" MEMORY_FILE="$CONTEXT_DIR/memory"
+  rm -f "$DISK_FILE" "$MEMORY_FILE"
   first="${CLONE_FREE_KB:-}"  # (read before the container was made, the run's first look; else now)
   [[ $first =~ ^[0-9]+$ ]] || first=$(free_kb "$CLONE")
   [[ $first =~ ^[0-9]+$ ]] || return 0
   # (As the watchdog: it holds none of the client's outputs, takes its sleep away with it when it is stopped, outlives a
   # launcher killed with no trap run, and ends with the sandbox's bound.)
-  ( sleeping=""; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
+  ( sleeping="" looks=0; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
     while [ $((SECONDS - $1)) -lt $((SANDBOX_SECONDS + CONTAINER_SECONDS)) ]; do
       sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
+      looks=$((looks + 1))
+      if [ $((looks % 12)) -eq 1 ] && [ ! -s "$MEMORY_FILE" ] \
+          && [ "$(docker_said inspect --type container --format '{{.State.OOMKilled}}' "$SANDBOXING")" = true ]; then
+        echo killed > "$MEMORY_FILE"
+      fi
       now=$(free_kb "$CLONE")
       [[ $now =~ ^[0-9]+$ ]] || continue
       if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
