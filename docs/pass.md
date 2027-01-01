@@ -158,7 +158,7 @@ It merges nothing; its one line: `READY`: merge now; `WAIT`: run it again, twice
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit>`, with `--own` where the work is your owner's own bee's. | |
 | `publish` | `no-pr`: the same line opens it. `ready`: the same with `--merge`. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT>` opens it; then the loop under this table. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | Write the next lines from the charter and the tip's figures (section 6). Nothing more worth writing: tell, and propose `cutter.plan_complete` true, where the project's pin knows that key. | `architect "Write the next lines of the backlog from"` |
+| `backlog` | `cut=`: a cut is due (section 6). Else write the plan's next lines, from the charter and the tip. Nothing worth writing: tell, and propose `cutter.plan_complete` true, if the pin knows it. | `architect "Write the next lines of the backlog from"` |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner decides whether to cut it again or close it. A record to beat may stay open. | |
 | `grace`, `judge-behind` | Tell, with what they may do. | `architect "The judge does not keep up: for"` |

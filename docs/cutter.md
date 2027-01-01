@@ -585,8 +585,9 @@ SUGGEST easy_tasks: no task of tier 1 is left that a newcomer may be dealt: a vo
 
 ## The loop
 
-When the project's controller finds the backlog low ([controller.md](controller.md)), or once a day by the architect's
-agent where no controller runs; a whole cycle (cut, publish, deal, judge, read) takes a day or more, since GitHub
+When `hive.py due` says `backlog`: with `cut=`, few tasks are left that a member can take (half of what the cutter keeps
+open, or fewer) and the plan holds lines a cut can publish now; without it, the plan itself runs low. The project's
+controller answers it ([controller.md](controller.md)), or the architect's agent where no controller runs, which looks at least once a day; a whole cycle (cut, publish, deal, judge, read) takes a day or more, since GitHub
 starts a project's run a few times a day ([hosting.md](hosting.md), "GitHub starts it when it can").
 
 1. **The tally** reads the ledger and the tasks, and gives numbers and ids, no text. Its `tip` is the judge's report

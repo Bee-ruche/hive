@@ -24564,7 +24564,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         """The AI cutter reads `waiting` in what `hive cut` prints: its guide names each reason the rules can give."""
         guide = (REGISTRY / ".claude/skills/bee-cutter/SKILL.md").read_text(encoding="utf-8")
         source = Path(hive.__file__).read_text(encoding="utf-8")
-        body = source[source.index("def cut(config, published"):source.index("def cmd_cut(args)")]
+        body = source[source.index("def cut(config, published"):source.index("def rules_cut(")]
         reasons = set(re.findall(r'"([a-z_]+)" if ', body))
         self.assertEqual(reasons, {"dealt", "changes", "enough_open", "gate", "needs_closed", "needs", "parent", "files", "shown_passing",
                                    "not_shown_failing"})
@@ -24572,7 +24572,7 @@ class TestTheCuttersGuide(unittest.TestCase):
         for reason in sorted(reasons):
             self.assertIn(f"`{reason}`", listed)
         self.assertIn("`shown` `judge`", guide, "and on whose word a task « correct » was published")
-        self.assertIn('"shown"', body + source[source.index("def cmd_cut(args)"):source.index("def backlog_at(")])
+        self.assertIn('"shown"', body + source[source.index("def rules_cut("):source.index("def backlog_at(")])
 
     def test_the_commands_the_guide_gives_are_ones_the_tool_takes(self):
         """The cutter runs the guide's commands as written, the architect's and the trusted account's alike: each
@@ -40446,6 +40446,10 @@ class TestWhatIsDue(Base):
         # A goal « correct » on a judge never asked about the tip: the architect's word alone publishes it.
         published = project(8, [{k: v for k, v in task.items() if k != "goal"} for task in plan])
         self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "cut": "0", "word": "4"})])
+        page = (REGISTRY / "docs/architect.md").read_text(encoding="utf-8")
+        row = page[page.index("| `backlog` | With `cut=`"):].split("\n")[0]
+        for field in ("ready", "aim", "cut", "word", "commit", "because"):
+            self.assertIn(f"`{field}=`", row, "the architect's page says each field")
         # The settings that end the plan change nothing of a cut the plan still holds lines for.
         published = project(8, plan)
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 8, "plan_complete": True}})

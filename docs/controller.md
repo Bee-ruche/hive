@@ -764,7 +764,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass` or `result=released`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the architect's AI merges (`routine-merge.sh`, not yours to run): nothing more (it opens none beside it). |
-| `backlog` | `cut=yes` | When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
+| `backlog` | `cut=yes` | Few tasks left that the plan can fill (`cut=` on its line), or a plan running low. When no `cut` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |
