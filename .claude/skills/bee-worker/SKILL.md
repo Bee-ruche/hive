@@ -628,7 +628,8 @@ assumption. Everything above holds; these points are the kind's own.
   <commit>`: the project's run uses a commit of the hive older than the check, and there is none to run; tell the
   user. A project that brings its own `bee/sandbox/Dockerfile` keeps its own sandbox, and gets the hive's check in it
   all the same (an image without the judge's programs says so: its exit code 3). The plain way,
-  `bee/sandbox/sans-docker.sh`, holds no Lean of the judge's: for a proof project, use the way through Docker.
+  `bee/sandbox/sans-docker.sh`, holds no Lean of the judge's: for a proof project, use the way through Docker, or in a
+  cloud session the hive's `tools/hive/proof-checker.sh` (`docs/cloud.md`, section 6).
 
 ## Giving the deal back
 

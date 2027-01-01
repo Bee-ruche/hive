@@ -2360,7 +2360,7 @@ check "refused: go with a digest of another shape, before anything (no wait, no 
 # project's address, against the one of the copy this machine holds, made here as take_state makes it. With the launcher's
 # own bounds where nothing is waited for (launch gives a case 120 seconds: the 300 would fail it), else in a copy whose wait
 # is of seconds.
-sed -e 's|^GO_WAIT_SECONDS=300 |GO_WAIT_SECONDS=15  |' -e 's|^GO_LOOK_EVERY=20 |GO_LOOK_EVERY=1  |' -e 's|^GO_LOOK_SECONDS=15 |GO_LOOK_SECONDS=2  |' "$LAUNCHER" > "$T/local-wait.sh"
+sed -e 's|^GO_WAIT_SECONDS=300 |GO_WAIT_SECONDS=15  |' -e 's|^GO_LOOK_EVERY=20 |GO_LOOK_EVERY=1  |' -e 's|^GO_LOOK_SECONDS=60 |GO_LOOK_SECONDS=2  |' "$LAUNCHER" > "$T/local-wait.sh"
 sed 's|^GO_WAIT_SECONDS=15 |GO_WAIT_SECONDS=90 |' "$T/local-wait.sh" > "$T/local-wait-long.sh"
 check "the wait's copies differ in its three bounds alone" eval \
   '[ "$(diff "$LAUNCHER" "$T/local-wait.sh" | grep -c "^>")" -eq 3 ] && [ "$(diff "$T/local-wait.sh" "$T/local-wait-long.sh" | grep -c "^>")" -eq 1 ]'
@@ -5557,8 +5557,8 @@ cloud_card_holds() {
       'You never see, ask for or print a password, a token or a code' 'the project'"'"'s own sandbox launcher, a file of the project'"'"'s, runs in this session with their git credentials within its reach' \
       'goes to the sandbox **as one word**' 'An `ASK` after your `ASKED` is no reason to ask again.' '**only if you made it in this session**' \
       '**Never end your turn to ask whether to keep waiting: a wait is no question.**' 'Whenever you stop while your ask waits, take it back first, except after `hive: STOP`.' \
-      'git -C hive merge-base --is-ancestor <PIN> origin/main && git -C hive archive <PIN> tools/judge/proof tools/hive/proof_check.sh' \
-      '**on a machine of your owner'"'"'s, start no Docker and build nothing**' "hive.yml | grep 'run\.yml@'\` must print one line" 'The same holds for `--note` and `--source`.' 'ask for nothing, whatever `next` prints then (`ASK` included)' \
+      'bash ~/.hive/protocol/tools/hive/proof-checker.sh prepare <PROJECT> --start-docker' 'bash ~/.hive/protocol/tools/hive/proof-checker.sh check <PROJECT> <statement>' \
+      '**On a machine of your owner'"'"'s, start no Docker and build nothing**' 'never make the checker another way' 'The same holds for `--note` and `--source`.' 'ask for nothing, whatever `next` prints then (`ASK` included)' \
       'does not read that signal yet, give nothing back' 'give `--model undeclared`**' 'Speak to your owner in the language they write in'; do
     printf %s "$text" | grep -qF -- "$section" || { echo "the cloud card does not say: $section"; return 1; }
   done

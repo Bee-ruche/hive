@@ -112,7 +112,8 @@ PROJECT_COMMITS=500         # how far back from the project's tip a candidate's 
 WAIT_MINUTES=90             # the longest wait of « One task now » (the guide's bound): next says what an ask may bring within it (--within)
 GO_WAIT_SECONDS=300         # the longest wait between two looks of « One task now »: go --wait (go_wait, go_until)
 GO_LOOK_EVERY=20            # how often it asks meanwhile whether the project's state moved, in seconds
-GO_LOOK_SECONDS=15          # how long one such question may take, at most
+GO_LOOK_SECONDS=60          # how long one such question may take, at most (one took 25 to 30 on a Windows PC whose antivirus looks at each
+                            # program started, 1 January 2027: under 15, no move was ever seen, and each wait took its whole time)
 EMPTY_TREE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Read-only in the sandbox: what is run or obeyed on the host (the sandbox's own folder, the CI's, coding tools' and
 # agents' settings and instructions, an editor's tasks, direnv's file) and the hive's files.

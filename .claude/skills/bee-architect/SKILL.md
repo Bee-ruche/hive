@@ -1950,7 +1950,10 @@ The details of each way:
   that file first compared with the example at the new pin (`git -C ~/.hive/architect show
   <pin>:examples/project/.github/workflows/watchdog.yml`): where the example changed beyond its `COMMIT:` line, the file
   becomes that example with the pin written in, as section 11 step 6 makes it), and nothing else, reviewed as code is,
-  and merged as a change of the judge (above): deals live go on under the pin they were dealt under. The doctor says
+  and merged as a change of the judge (above): deals live go on under the pin they were dealt under. Look for the old
+  commit in the whole repository, by its first seven characters: a line elsewhere that names it as the hive's version
+  moves with them (a comment; a proof project's `bee/sandbox/Dockerfile`, where it takes the judge's checker from the
+  hive at the run's commit). The doctor says
   WRONG (`next-run`, `judge-check`, `watchdog`) while they differ (`docs/hosting.md`, "Which version of the hive a project runs").
   The person merges it (`merge.sh`), with any other change of theirs that waits at the same time; then you make its sync
   ("The merges your AI makes"). The hive moves often: the pin the launch wrote may be older than the

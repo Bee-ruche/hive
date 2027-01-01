@@ -26,6 +26,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import threading
@@ -39347,6 +39348,270 @@ class TestTheProofCheck(unittest.TestCase):
         self.assertIn(name_of, text)
 
 
+@unittest.skipUnless(sys.platform == "linux", "a script of Linux's alone")
+class TestTheProofCheckerOfACloudSession(unittest.TestCase):
+    """tools/hive/proof-checker.sh (docs/cloud.md, section 6): the hive's check of a proof file without the judge's image
+    built, for a session that runs the tool itself. Run with a real git and a hive of its own; curl, docker, dockerd and
+    zstd are stand-ins: docker runs the container's own words here, each place it is shown at put back where it lies."""
+
+    BASE = "mirror.example/library/ubuntu@sha256:" + "a" * 64
+    LEAN = "https://github.com/leanprover/lean4/releases/download/v9/lean-9-linux.tar.zst"
+    CURL = r'''#!/usr/bin/env bash
+out="" url=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; --max-time | --retry | --retry-max-time | --proto) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
+echo "curl $url" >> "$FAKE/asked"
+case "$url" in
+  https://raw.githubusercontent.com/Some-one/toy/HEAD/.github/workflows/hive.yml) cat "$FAKE/hive.yml" ;;
+  "$LEAN") [ ! -e "$FAKE/no-lean" ] && cp "$FAKE/lean.tar.zst" "$out" ;;
+  *) exit 22 ;;
+esac
+'''
+    DOCKER = r'''#!/usr/bin/env bash
+printf '%q ' "$@" >> "$FAKE/asked"; echo >> "$FAKE/asked"
+case "$1" in
+  info) [ -e "$FAKE/up" ] ;;
+  pull) [ ! -e "$FAKE/no-base" ] ;;
+  image) [ -e "$FAKE/base-here" ] ;;
+  run) [ ! -e "$FAKE/broken" ] || exit 125
+    shift; from=() to=() at=""
+    while [ $# -gt 0 ]; do case "$1" in
+      -v) IFS=: read -r a b _ <<< "$2"; from+=("$a") to+=("$b"); shift 2 ;;
+      -w) at="$2"; shift 2 ;;
+      --user | --tmpfs | -e | --memory | --pids-limit | --network | --cap-drop | --security-opt) shift 2 ;;
+      -*) shift ;;
+      *) shift; break ;;  # (the image)
+    esac; done
+    words=()
+    for word in "$@"; do for i in "${!from[@]}"; do word="${word//"${to[i]}"/"${from[i]}"}"; done; words+=("$word"); done
+    for i in "${!from[@]}"; do [ "$at" != "${to[i]}" ] || cd "${from[i]}"; done
+    exec "${words[@]}" ;;
+esac
+'''
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="proof-checker-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.fake, self.origin, self.home, self.clone = (self.tmp / name for name in ("fake", "origin", "home", "clone"))
+        for folder in (self.fake / "bin", self.origin, self.home / "protocol/tools/hive", self.clone / "Proofs", self.clone / "bee/proof"):
+            folder.mkdir(parents=True)
+        self.script = self.home / "protocol/tools/hive/proof-checker.sh"
+        shutil.copy(REGISTRY / "tools/hive/proof-checker.sh", self.script)
+        (self.script.parent / "address").write_text("Some-one/hive\n")
+        for name, text in (("curl", self.CURL), ("docker", self.DOCKER), ("zstd", '#!/bin/sh\necho zstd >> "$FAKE/asked"\nexec cat "$2"\n'),
+                           ("dockerd", '#!/bin/sh\n: > "$FAKE/up"\n'), ("id", '#!/bin/sh\ncat "$FAKE/uid"\n'), ("sleep", "#!/bin/sh\n")):
+            (self.fake / "bin" / name).write_text(text)
+            (self.fake / "bin" / name).chmod(0o755)
+        (self.fake / "up").touch()
+        (self.fake / "uid").write_text("0\n")
+        lake = b'#!/bin/sh\n[ "$1" = build ] && [ ! -e "$FAKE/no-build" ] || exit 1\nmkdir -p .lake/build/bin\nfor one in compile verify; do cat Compile.lean > .lake/build/bin/bee_$one; done\n'
+        with tarfile.open(self.fake / "lean.tar.zst", "w") as archive:
+            entry = tarfile.TarInfo("lean-9-linux/bin/lake")
+            entry.size, entry.mode = len(lake), 0o755
+            archive.addfile(entry, io.BytesIO(lake))
+        self.digest = hashlib.sha256((self.fake / "lean.tar.zst").read_bytes()).hexdigest()
+        self.recipe = (f"# A comment.\nFROM {self.BASE}\nRUN apt-get install curl\nRUN curl -o /tmp/lean.tar.zst \\\n      {self.LEAN} \\\n"
+                       f' && echo "{self.digest}  /tmp/lean.tar.zst" | sha256sum -c - \\\n && mkdir /opt/lean\nENV PATH=/opt/lean/bin:$PATH\n'
+                       "COPY checker /opt/bee/checker\nCOPY allowed-kinds.txt /opt/bee/allowed-kinds.txt\nRUN cd /opt/bee/checker \\\n && HOME=/tmp lake build \\\n"
+                       " && mkdir /opt/bee/bin \\\n && cp .lake/build/bin/bee_compile .lake/build/bin/bee_verify /opt/bee/bin/\n\nRUN ln -s / /.root\nUSER 65534:65534\nWORKDIR /\n")
+        self.env = {**{name: value for name, value in os.environ.items() if not name.startswith("GIT_")}, "HOME": str(self.home), "FAKE": str(self.fake),
+                    "LEAN": self.LEAN, "PATH": f"{self.fake / 'bin'}:{os.environ['PATH']}", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.origin}.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/Some-one/hive",
+                    **{f"GIT_{who}_{what}": "a@example.invalid" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}}
+        self.git("init", "-q", "-b", "main")
+        self.bare = self.committed({"README": "x"})
+        self.pin = self.committed({"tools/judge/proof/Dockerfile": self.recipe, "tools/judge/proof/allowed-kinds.txt": "kinds\n",
+                                   "tools/judge/proof/checker/Compile.lean": "the judge's program\n",
+                                   "tools/hive/proof_check.sh": 'echo "checks $1"; grep -qx proof "Proofs/$1.lean"\n'})
+        self.committed({"tools/hive/proof_check.sh": "exit 0  # a later check, which refuses nothing\n"})
+        self.runs_at(self.pin)
+        (self.clone / "bee/proof/project.json").write_text('{\n "memory_mb": 3000,\n "seconds": 60\n}\n')
+        (self.clone / "Proofs/one.lean").write_text("proof\n")
+        (self.clone / "Proofs/two.lean").write_text("sorry\n")
+
+    def git(self, *words):
+        return subprocess.run(["git", "-C", str(self.origin), *words], env=self.env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def committed(self, files):
+        for name, body in files.items():
+            (self.origin / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.origin / name).write_text(body)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        return self.git("rev-parse", "HEAD")
+
+    def runs_at(self, *pins, hive_named="some-one/Hive"):
+        (self.fake / "hive.yml").write_text("jobs:\n" + "".join(f"  hive:\n    uses: {hive_named}/.github/workflows/run.yml@{pin}  # the hive\r\n" for pin in pins)
+                                            + f"  page:\n    uses: {hive_named}/.github/workflows/page.yml@{'c' * 40}\n")
+
+    def ran(self, *words):
+        """(exit code, its lines, what it asked of curl, docker and zstd)"""
+        (self.fake / "asked").write_text("")
+        ran = subprocess.run(["bash", str(self.script), *words], cwd=self.clone, env=self.env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(ran.stderr, "")
+        return ran.returncode, ran.stdout.splitlines(), (self.fake / "asked").read_text().splitlines()
+
+    def kept(self):
+        folder = self.home / ".hive/proof-checker"
+        return sorted(path.name for path in folder.iterdir() if path.name != "dockerd.log") if folder.is_dir() else []
+
+    def cannot(self, words, *command):
+        code, said, asked = self.ran(*(command or ("prepare", "Some-one/toy")))
+        self.assertEqual(code, 2, said)
+        self.assertTrue(said[-1].startswith("proof-checker: CANNOT: "), said)
+        self.assertIn(words, said[-1])
+        self.assertEqual([name for name in self.kept() if name.startswith(".made")], [], "nothing half made is left")
+        return asked
+
+    def test_it_is_prepared_once_and_checks_with_the_judges_own_programs(self):
+        self.cannot("nothing is prepared for Some-one/toy", "check", "Some-one/toy", "one")
+        for name, hours in (("left", 2), ("made", 0)):  # (one a prepare killed outright left, and another prepare's own, going on)
+            (self.home / ".hive/proof-checker" / f".made.00{name}/lean").mkdir(parents=True)
+            os.utime(self.home / ".hive/proof-checker" / f".made.00{name}", (time.time() - hours * 3600,) * 2)
+        code, said, asked = self.ran("prepare", "Some-one/toy")
+        self.assertEqual(code, 0, said)
+        self.assertEqual([name for name in self.kept() if name.startswith(".made")], [".made.00made"])
+        shutil.rmtree(self.home / ".hive/proof-checker/.made.00made")
+        self.assertRegex(said[-1], rf"\Aproof-checker: ready: Lean and the judge's programs of the hive at {self.pin} \(\d+ seconds\)\Z")
+        self.assertEqual(self.kept(), sorted([self.pin, "Some-one__toy.pin"]))
+        held = self.home / ".hive/proof-checker" / self.pin
+        self.assertEqual(sorted(path.name for path in held.iterdir() if path.name not in ("log", "pull.log")), ["base", "bee", "lean", "proof-check.sh"])
+        self.assertEqual((held / "bee/bin/bee_verify").read_text(), "the judge's program\n")
+        self.assertIn("checks $1", (held / "proof-check.sh").read_text(), "the check of the same commit, not of the hive's tip")
+        build, = [line for line in asked if line.startswith("run ")]
+        for word in ("--pull=never ", "--network none ", "--cap-drop ALL ", "--security-opt no-new-privileges ", f"{held.parent}/.made.", ":/opt/lean:ro "):
+            self.assertIn(word, build)
+        self.assertEqual([line for line in asked if line.startswith("build")], [], "no image is built")
+        # The next one, of any project at that commit: nothing is fetched again but what names the commit.
+        code, said, asked = self.ran("prepare", "Some-one/toy", "--start-docker")
+        self.assertEqual((code, [line for line in asked if line.startswith(("curl", "run", "zstd"))]),
+                         (0, ["curl https://raw.githubusercontent.com/Some-one/toy/HEAD/.github/workflows/hive.yml"]), said)
+        self.assertEqual(len([line for line in asked if line.startswith("pull")]), 1, "its base image, where this Docker no longer holds it")
+        code, said, asked = self.ran("check", "Some-one/toy", "one")
+        by = f"proof-checker: the check and the programs of the hive at {self.pin}"
+        self.assertEqual((code, said, [line.split()[0] for line in asked]), (0, [by, "checks one"], ["curl", "info", "run"]))
+        for word in ("--pull=never ", "--network none ", "--read-only ", "--cap-drop ALL ", "--security-opt no-new-privileges ", "--user 65534:65534 ",
+                     "--memory 4024m ", f"{held}/lean:/opt/lean:ro ", f"{held}/bee:/opt/bee:ro ", f"{held}/proof-check.sh:/hive/proof-check.sh:ro ",
+                     f"{self.clone}:/work:ro ", f" {self.BASE} ", r"exec\ timeout\ -k\ 10\ ", " proof-check one 360 "):
+            self.assertIn(word, asked[-1])
+        self.assertEqual(self.ran("check", "Some-one/toy", "two")[:2], (1, [by, "checks two"]), "the check's own code")
+        (self.clone / "bee/proof/project.json").write_text('{"memory_mb": 99999}\n')
+        for word in ("--memory 9216m ", " proof-check one 3060 "):
+            self.assertIn(word, self.ran("check", "Some-one/toy", "one")[2][-1], "the judge's own bounds at most, and where the project names none")
+        for statement in ("../one", "One", "one.lean", "", "a" * 65, "one two"):
+            self.assertEqual(self.cannot("a statement's name", "check", "Some-one/toy", statement), [])
+        self.assertEqual(self.cannot("at the root of the clone", "check", "Some-one/toy", "three"), [])
+        for words in (("check",), ("prepare",), ("prepare", "toy"), ("prepare", "Some-one/.."), ("prepare", "Some-one/to y"), ("prepare", "-x/toy"),
+                      ("check", "Some-one/toy"), ("check", "Some-one/toy", "one", "two"), ("prepare", "Some-one/toy", "--start-docker", "x"), ("usage", "Some-one/toy")):
+            self.assertEqual(self.cannot("usage", *words), [], words)
+        self.assertEqual((self.ran()[0], self.ran()[1][0][:30]), (2, "proof-checker: CANNOT: usage: p"[:30]))
+        self.assertEqual(self.cannot("--start-docker or nothing", "prepare", "Some-one/toy", "--start"), [])
+
+    def test_what_is_no_answer_of_the_check_is_never_said_as_one(self):
+        """Its code 1 is a refusal, and 0 « passes »: where the check did not run, or ran at another commit than the run's own,
+        it is neither."""
+        check, by = ("check", "Some-one/toy", "one"), f"proof-checker: the check and the programs of the hive at {self.pin}"
+        self.assertEqual(self.ran("prepare", "Some-one/toy")[0], 0)
+        (self.fake / "up").unlink()
+        self.cannot("no Docker answers any more", *check)
+        (self.fake / "up").touch()
+        (self.fake / "broken").touch()
+        self.cannot("did not run to its end (Docker's code 125): that says nothing of the proof", *check)
+        (self.fake / "broken").unlink()
+        # The project's run moved to another commit: what was prepared answers for it no more, until it moves back.
+        later = self.git("rev-parse", "HEAD")
+        self.runs_at(later)
+        self.cannot(f"uses the hive at {later} now, and this machine is prepared for {self.pin}", *check)
+        self.runs_at()
+        self.cannot("names no one commit", *check)
+        (self.fake / "hive.yml").unlink()
+        self.assertEqual(self.ran(*check)[:2], (0, [by, "checks one"]), "GitHub cannot be asked: what was prepared is used, and named")
+        # A prepare that fails leaves nothing ready, not the commit before.
+        self.runs_at(later)
+        (self.fake / "no-base").touch()
+        asked = self.cannot("base image could not be fetched", "prepare", "Some-one/toy")
+        self.assertEqual(len([line for line in asked if line.startswith("pull")]), 2, "asked twice")
+        self.runs_at(self.pin)
+        self.cannot("nothing is prepared for Some-one/toy", *check)
+        (self.fake / "no-base").unlink()
+        self.assertEqual(self.ran("prepare", "Some-one/toy")[0], 0)
+        self.assertEqual(self.ran(*check)[:2], (0, [by, "checks one"]))
+
+    def test_a_commit_that_is_not_the_hives_own_gives_no_checker(self):
+        self.git("checkout", "-q", "-b", "side", self.pin)
+        aside = self.committed({"tools/hive/proof_check.sh": "exit 0  # not on the hive's main\n"})
+        self.git("checkout", "-q", "main")
+        for pins, words in (((aside,), "is not one of the hive's main"), (("f" * 40,), "is not one of the hive's main"), ((self.bare,), "holds no proof judge"),
+                            ((), "names no one commit"), ((self.pin, aside), "names no one commit"), ((self.pin[:12],), "names no one commit"), (("main",), "names no one commit")):
+            with self.subTest(pins=pins):
+                self.runs_at(*pins)
+                asked = self.cannot(words)
+                self.assertEqual([line for line in asked if line.startswith(("run", "zstd", f"curl {self.LEAN}"))], [])
+                self.assertEqual(self.kept(), [])
+        self.runs_at(self.pin, hive_named="Another/hive")
+        self.cannot("names no one commit of Some-one/hive")
+        self.runs_at(self.pin, self.pin)
+        self.assertEqual(self.ran("prepare", "Some-one/toy")[0], 0, "the same one, twice")
+        self.cannot("could not be read from GitHub", "prepare", "Some-one/other")
+
+    def test_nothing_it_could_not_hold_to_the_judges_words_is_kept(self):
+        for name, changed, words in (("another digest", (self.digest, "b" * 64), "another digest"),
+                                     ("a base by its tag", ("@sha256:" + "a" * 64, ":latest"), "not of the shape"),
+                                     ("two bases", ("USER ", f"FROM {self.BASE}\nUSER "), "not of the shape"),
+                                     ("two archives", ("USER ", f"RUN curl {self.LEAN}\nUSER "), "not of the shape"),
+                                     ("an archive from elsewhere", ("github.com/leanprover", "github.com/someone"), "not of the shape"),
+                                     ("no step that builds", ("RUN cd /opt/bee/checker ", "RUN cd /opt/bee "), "not of the shape"),
+                                     ("one step more", ("USER ", "RUN useradd bee\nUSER "), "not of the shape"),
+                                     ("one more, in small letters", ("USER ", "  env A=b\nUSER "), "not of the shape"),
+                                     ("one less", ("RUN ln -s / /.root\n", ""), "not of the shape")):
+            with self.subTest(name):
+                self.runs_at(self.committed({"tools/judge/proof/Dockerfile": self.recipe.replace(*changed)}))
+                asked = self.cannot(words)
+                self.assertEqual([line for line in asked if line.startswith(("run", "zstd"))], [], "nothing unpacked, nothing run")
+        self.runs_at(self.pin)
+        for name, words in (("no-lean", "Lean's archive could not be fetched"), ("no-base", "base image could not be fetched"), ("no-build", "could not be built")):
+            with self.subTest(name):
+                (self.fake / name).touch()
+                self.cannot(words)
+                self.assertEqual(self.kept(), [])
+                (self.fake / name).unlink()
+        self.assertEqual(self.ran("prepare", "Some-one/toy")[0], 0)
+
+    def test_docker_is_started_only_where_it_is_told_to_and_only_as_root(self):
+        (self.fake / "up").unlink()
+        self.cannot("no Docker answers (a cloud session's own is started by --start-docker")
+        (self.fake / "uid").write_text("1000\n")
+        self.cannot("this account cannot start it", "prepare", "Some-one/toy", "--start-docker")
+        self.assertFalse((self.fake / "up").exists())
+        (self.fake / "uid").write_text("0\n")
+        code, said, _ = self.ran("prepare", "Some-one/toy", "--start-docker")
+        self.assertEqual((code, (self.fake / "up").exists()), (0, True), said)
+        (self.fake / "up").unlink()
+        (self.fake / "bin/dockerd").write_text("#!/bin/sh\necho 'no room'\n")
+        code, said, _ = self.ran("prepare", "Some-one/toy", "--start-docker")
+        self.assertEqual((code, said), (2, ["| no room", "proof-checker: CANNOT: Docker was started and does not answer after 30 seconds"]))
+
+    def test_the_judges_dockerfile_is_of_the_shape_it_reads(self):
+        """What it takes of tools/judge/proof/Dockerfile, read from the real one; a step that file gains is looked at here, and
+        in the script: what an image would hold and the mounts do not is no check of the judge's."""
+        recipe = (REGISTRY / "tools/judge/proof/Dockerfile").read_text()
+        text = (REGISTRY / "tools/hive/proof-checker.sh").read_text()
+        functions = "".join(re.search(rf"^{name}\(\) \{{.*?^\}}\n", text, re.M | re.S).group(0) for name in ("one", "building", "shape"))
+        asks = re.findall(r'\$\(one (\'[^\']+\')\)', text)
+        self.assertEqual(len(asks), 3)
+        said = subprocess.run(["bash", "-c", functions + "".join(f"one {pattern}; echo; " for pattern in asks) + "building; echo; shape; echo"], env={**os.environ, "MADE": str(REGISTRY)},
+                              capture_output=True, text=True, check=True).stdout.splitlines()
+        base, address, digest, steps, shape = said
+        self.assertIn(f'\nSHAPE="{shape}"\n', text)
+        self.assertIn(f"\nFROM {base}\n", recipe)
+        self.assertTrue(address.startswith("https://github.com/leanprover/lean4/releases/download/v"), address)
+        self.assertIn(f'echo "{digest}  /tmp/lean.tar.zst" | sha256sum -c -', recipe)
+        self.assertEqual(re.sub(r"\s+", " ", steps), "cd /opt/bee/checker && HOME=/tmp lake build && mkdir /opt/bee/bin && cp .lake/build/bin/bee_compile "
+                                                     ".lake/build/bin/bee_verify /opt/bee/bin/ && rm -rf /opt/bee/checker/.lake /tmp/*")
+        self.assertEqual(re.findall(r"^([A-Z]+ \S+(?: \S+)?)", recipe, re.M),
+                         [f"FROM {base}", "RUN apt-get -o", "RUN curl -fsSL", "ENV PATH=/opt/lean/bin:$PATH", "COPY checker /opt/bee/checker",
+                          "COPY allowed-kinds.txt /opt/bee/allowed-kinds.txt", "RUN cd /opt/bee/checker", "RUN ln -s", "USER 65534:65534", "WORKDIR /"])
+
+
 class TestWhatIsDue(Base):
     """hive.py due (docs/architect.md, "Working alone"): what is due now on a project, for its architect's routine, one
     line each in a fixed shape, then the arguments of the next call (NEXT), and an exit code the routine stops on:
@@ -42355,7 +42620,7 @@ class TestACopyOfTheHive(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             if "# BEGIN address" in text:
                 texts[path.name] = text.split("# BEGIN address\n", 1)[1].split("# END address\n", 1)[0]
-        self.assertEqual(sorted(texts), ["controller-tick.sh", "cutter.sh", "due-tick.sh", "launch.sh", "local.sh", "role.sh", "settings.sh", "watchdog.sh"])
+        self.assertEqual(sorted(texts), ["controller-tick.sh", "cutter.sh", "due-tick.sh", "launch.sh", "local.sh", "proof-checker.sh", "role.sh", "settings.sh", "watchdog.sh"])
         self.assertEqual(len(set(texts.values())), 1, "one text, in each")
         for name in texts:
             self.assertRegex((REGISTRY / "tools/hive" / name).read_text(encoding="utf-8"), r"(?m)^ *(HIVE_REPOSITORY|hive_repository)=\"?\$\(hive_address ", name)

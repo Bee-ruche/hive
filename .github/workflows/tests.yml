@@ -565,6 +565,9 @@ jobs:
         env:
           BEE_JUDGE_INTEGRATION: "1"
         run: python3 tools/judge/proof.py --tip tools/judge/proof_toy --image-only && python3 tools/judge/test_proof.py -v
+      # (A session that runs the hive's tool itself: docs/cloud.md, section 6. Lean fetched, the two programs built.)
+      - name: The check a cloud session makes without that image, for real, on the toy project
+        run: bash tools/hive/smoke_proof_checker.sh
       - name: The images this run built, kept for the next runs (on main only, once per key, the tests passed)
         id: kept
         if: github.event_name == 'push' && steps.images.outputs.cache-hit != 'true'
