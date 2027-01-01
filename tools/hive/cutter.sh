@@ -34,7 +34,8 @@
 #          closed (cut again). The cut's pull request is the one the account gh answers as opened (another account's from
 #          its branch: PERSON state=foreign), and its checks the runs that account started.
 #          --wait, with --merge: called again every 45 seconds while the answer is WAIT, that many minutes at most (1 to
-#          120), the last answer its own; once it is stopped, the call it made asks nothing more of GitHub, and merges nothing.
+#          120), the last answer its own; once it, or the shell it was started from, is gone, the call it made asks nothing more
+#          of GitHub, and merges nothing (so it is never started with « & » from a shell that ends).
 #          Never under the controller's session or its role: its ticks are what comes again.
 #
 # One line on the standard output (but check's and a gate's REFUSED lines, printed before it), and the exit code:
@@ -144,10 +145,10 @@ if [ -n "$wait_" ]; then
   [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
   [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
   # (each call is this script run again without --wait, with its own lock: one line and one exit code each, the last one said;
-  # HIVE_WAITING, this one's process, tells it that it is waited for: github)
+  # HIVE_WAITING, this one's process and its shell's, tells it that it is waited for: github)
   slept=0 SECONDS=0
   while :; do
-    said="$(HIVE_WAITING=$$ "$BASH" "${BASH_SOURCE[0]}" merge --project "$project" --merge --workflow "$workflow" --cpus "$cpus" --memory "$memory" --timeout "$seconds")"; code=$?
+    said="$(HIVE_WAITING="$$ $PPID" "$BASH" "${BASH_SOURCE[0]}" merge --project "$project" --merge --workflow "$workflow" --cpus "$cpus" --memory "$memory" --timeout "$seconds")"; code=$?
     [ -n "$said" ] || line CANNOT "" "a call ended with no word (exit code $code): run it again" 2
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
@@ -483,9 +484,11 @@ GH_SECONDS=120
 github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
   # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
   # (124 past its time). As tools/hive/publish.sh's.
-  # (a waiting call of this script, --wait, started this one and is gone, stopped: nothing more is asked nor done)
-  [ -z "${HIVE_WAITING:-}" ] || kill -0 "$HIVE_WAITING" 2> /dev/null || exit 4
-  local both_ one_ out_="" err_="" code_=""
+  # (a waiting call of this script, --wait, started this one, and it or the shell it was started from is gone, stopped: nothing more
+  # is asked nor done. That shell too: on Windows, an assistant's tool that stops its background task ends the shell it began, and
+  # leaves the scripts that shell runs going. Started by no shell of Git Bash's, it has 1 for one, which says nothing.)
+  local both_ one_ out_="" err_="" code_="" waits_
+  for waits_ in ${HIVE_WAITING:-}; do [ "$waits_" -le 1 ] || kill -0 "$waits_" 2> /dev/null || exit 4; done
   both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
              3> >(awk '{ print "E" $0 }') )"
   while IFS= read -r one_; do

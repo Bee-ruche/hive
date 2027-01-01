@@ -28,7 +28,8 @@
 # line printed first, the last answer's after it): one call then opens the pull request, waits for its checks and for the moment no run writes, and merges
 # it; it ends there, or at DONE publish where that commit is published already (GitHub's answer lost, a person's merge), and the
 # next step is another call: under --wait, a call with --sha never goes on to the published branch's own. It ends too where a person
-# acts (state=person). Each call asks nothing more of GitHub once the one that waits is gone: stopped, it merges nothing later.
+# acts (state=person). Each call asks nothing more of GitHub once the one that waits, or the shell
+# it was started from, is gone: stopped, it merges nothing later (so it is never started with « & » from a shell that ends).
 # Never under the controller's session: its ticks are what comes again.
 # A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
@@ -108,7 +109,7 @@ if [ -n "$wait_" ]; then
   [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
   [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
   # (each call is this script run again without --wait: one line and one exit code each, the last one said; HIVE_WAITING,
-  # this one's process, tells it that it is waited for: github, and the end at the publication)
+  # this one's process and its shell's, tells it that it is waited for: github, and the end at the publication)
   again=(--project "$project" --workflow "$workflow")
   [ -z "$sha" ] || again+=(--sha "$sha")
   [ -z "$look" ] || again+=(--look "$look")
@@ -116,7 +117,7 @@ if [ -n "$wait_" ]; then
   [ "$own" = 0 ] || again+=(--own)
   slept=0 SECONDS=0 opened=""
   while :; do
-    said="$(HIVE_WAITING=$$ "$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
+    said="$(HIVE_WAITING="$$ $PPID" "$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
     [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): run it again" 2
     case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; *" state=person: "*) break ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
@@ -149,9 +150,11 @@ now="$(date -u +%s)"
 github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
   # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
   # (124 past its time)
-  # (a waiting call of this script, --wait, started this one and is gone, stopped: nothing more is asked nor done)
-  [ -z "${HIVE_WAITING:-}" ] || kill -0 "$HIVE_WAITING" 2> /dev/null || exit 4
-  local both_ one_ out_="" err_="" code_=""
+  # (a waiting call of this script, --wait, started this one, and it or the shell it was started from is gone, stopped: nothing more
+  # is asked nor done. That shell too: on Windows, an assistant's tool that stops its background task ends the shell it began, and
+  # leaves the scripts that shell runs going. Started by no shell of Git Bash's, it has 1 for one, which says nothing.)
+  local both_ one_ out_="" err_="" code_="" waits_
+  for waits_ in ${HIVE_WAITING:-}; do [ "$waits_" -le 1 ] || kill -0 "$waits_" 2> /dev/null || exit 4; done
   both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
              3> >(awk '{ print "E" $0 }') )"
   while IFS= read -r one_; do

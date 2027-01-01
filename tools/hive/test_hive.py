@@ -41173,17 +41173,22 @@ sys.exit(done.returncode)
         return ran.returncode, ran.stdout.strip(), asked
 
     def stopped(self, call, env, asked, log):
-        """The waiting call `call` (--wait) stopped alone, by its process id, while GitHub answers the question `asked`: what
-        was asked by the time everything it started has ended."""
-        ran = subprocess.Popen(call, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        late = time.monotonic() + 60
-        while time.monotonic() < late and not (log.exists() and asked in log.read_text()):
-            time.sleep(0.02)
-        ran.terminate()
-        ran.wait(timeout=60)  # (first: until then its number is still a process's)
-        ran.communicate(timeout=60)  # (its error stream is open until the last of them ends)
-        self.assertEqual(ran.returncode, -signal.SIGTERM)
-        return self.writes([json.loads(entry) for entry in log.read_text().splitlines()])
+        """The waiting call `call` (--wait) stopped alone, by its process id, while GitHub answers the question `asked`; then
+        again, the shell it was started from stopped alone (an assistant's tool on Windows leaves the script going): what was
+        written on GitHub by the time everything they started has ended."""
+        written = []
+        for command in (call, [call[0], "-c", '"$@"; exit "$?"', "shell", *call]):
+            log.unlink(missing_ok=True)
+            ran = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            late = time.monotonic() + 60
+            while time.monotonic() < late and not (log.exists() and asked in log.read_text()):
+                time.sleep(0.02)
+            ran.terminate()
+            ran.wait(timeout=60)  # (first: until then its number is still a process's)
+            said = ran.communicate(timeout=60)[0]  # (its streams are open until the last of them ends)
+            self.assertEqual((ran.returncode, "MERGED" in said), (-signal.SIGTERM, False), said)
+            written += self.writes([json.loads(entry) for entry in log.read_text().splitlines()])
+        return written
 
     @staticmethod
     def writes(asked):
