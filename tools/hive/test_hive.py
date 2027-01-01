@@ -12976,7 +12976,7 @@ class TestTheNextRunWorkflow(unittest.TestCase):
     also run here, with bash, as the runner runs them, with stand-ins for gh and sleep."""
 
     ROOT = TestTheRunWorkflow.ROOT
-    LIMIT = "${{ inputs.next_minutes <= 20 && 50 || inputs.next_minutes <= 60 && 90 || 210 }}"
+    LIMIT = "${{ inputs.next_minutes <= 20 && 30 || inputs.next_minutes <= 60 && 70 || 190 }}"
     END = ('end() { [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "ended=yes" >> "$GITHUB_OUTPUT"; exit "$1"; }  '
            '# a deliberate end, said to the job "again"\n')
     STEP = END + r"""
@@ -13191,14 +13191,17 @@ true
         asked = questions - 1 + 2 + 3  # this run's jobs, the runs (of three events), the request, and the jobs of three runs at most
         self.assertIn("for event in schedule workflow_dispatch push; do", self.STEP)
         self.assertEqual(self.WAKE["run"].count("timeout 20 gh api "), self.WAKE["run"].count("gh api "))
-        # The job's own time follows the wait: a machine GitHub lost and did not notice holds the project's runs until it ends
-        # (1 January 2027: a project at 20 minutes, its bee asking, and nothing for it while a job of 210 minutes stood still).
+        # The job's own time follows the wait: a machine GitHub lost holds the project's runs until the job ends (1 January
+        # 2027: a project at 20 minutes, its bee asking, GitHub giving the machine up after 61, the limit then 210). Ten minutes
+        # are more than the questions take when GitHub answers; where it does not, "again" goes on, and has the time of its
+        # worst case after the wait is over: each question timed out twice, 30 seconds apart.
         limits = [(int(wait), int(time)) for wait, time in re.findall(r"inputs\.next_minutes <= ([0-9]+) && ([0-9]+) \|\| ", self.LIMIT)]
         limits.append((180, int(re.search(r" \|\| ([0-9]+) \}\}$", self.LIMIT).group(1))))
-        self.assertEqual(limits, [(20, 50), (60, 90), (180, 210)])
+        self.assertEqual(limits, [(20, 30), (60, 70), (180, 190)])
+        worst = 210 + 2 * 20 + 120 + 4 * 20 + asked * (60 + 30 + 60)  # the first step's compare, the watchdog's two questions, the two minutes, a last look, and the questions after
         for wait, time in limits:
-            worst = 210 + 2 * 20 + wait * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the first step's compare, the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
-            self.assertGreaterEqual(time * 60, worst + 4 * 60, "the worst case, GitHub answering nothing in time, and four minutes more")
+            self.assertEqual(time, wait + 10)
+            self.assertGreaterEqual(time * 60, worst + 2 * 60, "the relief's worst case, and two minutes more")
             self.assertLessEqual(time, 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
         self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 8, "each job's condition and time, and its step")
@@ -13921,7 +13924,7 @@ else:
                       "**Is the chain alive?**", "`gh workflow run hive.yml`", "`gh run cancel <id>`", "made in the last six hours",
                       "« a ghost run of ... is skipped, not counted »", "a run made before this one and more than 30 minutes ago that has no job",
                       "three runs at most", "GitHub cancels a waiting run when a newer one comes", "GitHub may refuse to cancel a ghost with no job",
-                      "the job's own time is its longest wait and half an hour",
+                      "the job's own time is its longest wait and ten minutes",
                       "disable and enable a workflow", "Actions caches", "ASCII letters, digits, `.`, `_`, `/` and `-`",
                       "a second job, `again`", "`needs.next.outputs.ended`", "`!cancelled()`", "written twice", "`next / again`"):
             self.assertIn(words, section)

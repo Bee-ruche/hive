@@ -1330,9 +1330,11 @@ December 2026: 14 gaps of more than 90 minutes in 19 days, over eight projects).
 a second job, `again`, which needs `next` and does the same thing once more, with the same three steps, written twice in
 the file (a test holds the two copies equal), the same permission, `continue-on-error` and time:
 
-- A machine lost is not always noticed by GitHub, which then shows the job as running, and the runs asked for meanwhile,
-  by hand or by the schedule, wait behind it (1 January 2027: a run every 20 minutes, and nothing for a bee that asked).
-  The job's own time is what ends it, so it follows the wait: 50 minutes where `next_minutes` is 20 at most. Sooner: ask
+- GitHub may notice a lost machine late, and shows its job as running until then: the runs asked for meanwhile, by hand or
+  by the schedule, wait behind it (1 January 2027: a run every 20 minutes, a bee that asked, and the machine given up after 61
+  minutes; `again` then asked for the next run two minutes later). The job's own time is made to end it sooner, so it
+  follows the wait: 30 minutes where `next_minutes` is 20 at most. A job cut there because GitHub answered slowly is
+  relieved by `again` too. Sooner: ask
   for a run by hand (`gh workflow run hive.yml`): a job that lives sees it within a minute and ends. Still running after
   that, its four jobs over: cancel it (`gh run cancel <id>`).
 - Each step that ends on purpose, also one that warns and asks for nothing, first writes the output `ended`; a machine
@@ -1456,8 +1458,8 @@ What it can and cannot do:
   questions above.
 - **It holds the concurrency group while it waits**: the run is not over until the job ends, so a run started by hand
   or by the schedule meanwhile waits behind it, and then the job sees that run waiting and asks for none. The wait
-  is at most `next_minutes`, which is why those stop at 180 (the job's own time is its longest wait and half an hour:
-  50 minutes up to 20, 90 up to 60, else 210, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
+  is at most `next_minutes`, which is why those stop at 180 (the job's own time is its longest wait and ten minutes:
+  30 minutes up to 20, 70 up to 60, else 190, under GitHub's six hours). The minutes spent waiting are a public repository's free minutes of a hosted runner, but the job holds
   that runner meanwhile (about 17 minutes of every 20 for a run that finds nothing new, while nobody pushes), and it counts against the
   account's number of jobs that may run at once. A lead who wants a run at once, while the job waits, starts one by
   hand: the job sees it within a minute, two minutes after the run's work at the soonest, and ends. Where it does not,

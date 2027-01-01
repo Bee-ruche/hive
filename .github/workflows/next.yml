@@ -24,8 +24,8 @@
 # each deliberate end of its steps writes (a lost machine writes none), unless a person cancelled the run. It waits as
 # "next" does, from the run's start, and it is harmless where "next" asked and then was lost: the run asked for waits
 # behind this one (the caller's concurrency group), so it is not over, and "again" sees it and asks for none. The time
-# each job has is its longest wait and half an hour: a lost machine GitHub did not notice holds the project's runs until then. Its
-# steps are those of "next", written twice (GitHub's workflows have no other way here without a file or an action).
+# each job has is its longest wait and ten minutes: a lost machine GitHub has not noticed holds the project's runs until then, and a
+# job cut there because GitHub answered slowly is relieved too. Its steps are those of "next", written twice (GitHub's workflows have no other way here without a file or an action).
 # tools/hive/test_hive.py (TestTheNextRunWorkflow) holds this file word for word: whoever changes a line
 # here changes that test in the same commit, in sight of a reviewer.
 name: Hive next run
@@ -41,7 +41,7 @@ jobs:
   next:
     if: ${{ inputs.next_minutes != 0 }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.next_minutes <= 20 && 50 || inputs.next_minutes <= 60 && 90 || 210 }}
+    timeout-minutes: ${{ inputs.next_minutes <= 20 && 30 || inputs.next_minutes <= 60 && 70 || 190 }}
     continue-on-error: true
     outputs:  # written by a step that ends the job on purpose, never by a job whose machine was lost
       ended: ${{ steps.check.outputs.ended || steps.ask.outputs.ended }}
@@ -227,7 +227,7 @@ jobs:
     needs: next
     if: ${{ !cancelled() && inputs.next_minutes != 0 && needs.next.outputs.ended != 'yes' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.next_minutes <= 20 && 50 || inputs.next_minutes <= 60 && 90 || 210 }}
+    timeout-minutes: ${{ inputs.next_minutes <= 20 && 30 || inputs.next_minutes <= 60 && 70 || 190 }}
     continue-on-error: true
     permissions:
       actions: write
