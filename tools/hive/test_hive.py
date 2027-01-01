@@ -41129,9 +41129,10 @@ sys.exit(done.returncode)
                 f"GET repos/{self.P}/actions/runs?head_sha={head}&event=pull_request&branch=publish/{head}&actor={self.LOGIN}&per_page=100&page=1": checks if checks is not None else {
                     "total_count": 1, "workflow_runs": [{**self.own_run(), "status": "completed", "conclusion": "success", "workflow_id": 4, "run_number": 1}]}}
 
-    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None, more=None, lines=1):
+    def publish(self, world, *argv, gh=True, trace=False, controller=None, link=None, more=None, lines=1, stop=None):
         """(exit code, what it printed, the questions gh was asked) of one call, `lines` the lines it prints; `controller`: files of a controller that
-        runs the project on this machine ({name under ~/.hive/controller/: text}); `more`: more of its environment."""
+        runs the project on this machine ({name under ~/.hive/controller/: text}); `more`: more of its environment; `stop`:
+        the question at which the call is stopped (stopped), its writes alone given back."""
         folder = Path(tempfile.mkdtemp(prefix="publish-step-"))
         self.addCleanup(shutil.rmtree, folder, True)
         for name, text in (controller or {}).items():
@@ -41157,6 +41158,8 @@ sys.exit(done.returncode)
         # (under MSYS2, its programs load the runtime's libraries from their own folder: the python the stand-ins run needs it)
         runtime = f":{os.path.dirname(sys.executable)}" if sys.platform.startswith(("msys", "cygwin")) else ""
         env = {"PATH": str(folder / "bin") + runtime, "FAKE": str(folder), "HOME": str(folder), "GH_TOKEN": "ghp_SECRETSECRET", **(more or {})}
+        if stop:
+            return self.stopped([shutil.which("bash"), str(self.SCRIPT), *argv], env, stop, folder / "gh.log")
         ran = subprocess.run([shutil.which("bash"), *(["-x"] if trace else []), str(self.SCRIPT), *argv], env=env, capture_output=True, text=True,
                              timeout=120)
         log = folder / "gh.log"
@@ -41168,6 +41171,19 @@ sys.exit(done.returncode)
         self.assertEqual(len(ran.stdout.splitlines()), lines, ran.stdout)
         self.assertTrue(all(" " <= c <= "~" for line in ran.stdout.splitlines() for c in line), ran.stdout)
         return ran.returncode, ran.stdout.strip(), asked
+
+    def stopped(self, call, env, asked, log):
+        """The waiting call `call` (--wait) stopped alone, by its process id, while GitHub answers the question `asked`: what
+        was asked by the time everything it started has ended."""
+        ran = subprocess.Popen(call, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        late = time.monotonic() + 60
+        while time.monotonic() < late and not (log.exists() and asked in log.read_text()):
+            time.sleep(0.02)
+        ran.terminate()
+        ran.wait(timeout=60)  # (first: until then its number is still a process's)
+        ran.communicate(timeout=60)  # (its error stream is open until the last of them ends)
+        self.assertEqual(ran.returncode, -signal.SIGTERM)
+        return self.writes([json.loads(entry) for entry in log.read_text().splitlines()])
 
     @staticmethod
     def writes(asked):
@@ -41661,9 +41677,35 @@ sys.exit(done.returncode)
                 self.assertEqual(sum(method == "POST" and path.endswith("/pulls") for method, path, _ in self.writes(asked)), lines - 1)
         code, said, asked = self.publish(self.world(**{**self.open_pull(), **judging, listed_: [self.pull()]}), "--project", self.P, "--sha", self.S, "--merge", "--wait", "1")
         self.assertEqual((code, said.split(" pr=")[0], self.writes(asked)), (11, "WAIT publish", []), "a run that never ends: its minutes, and no merge")
+        # (published meanwhile, GitHub's answer to the merge lost or a person's merge: it ends there, and never goes on to the published
+        # branch's own pull request, which one call without --wait opens; so does a call made again after it)
+        between = f"GET repos/{self.P}/compare/{self.PT}...{self.S}?per_page=100"
+        ahead, behind = {**self.own_run(), "status": "ahead"}, {**self.own_run(), "status": "behind"}
+        lost = {f"PUT repos/{self.P}/pulls/12/merge": {"__error__": "gh: Bad Gateway (HTTP 502)"}}
+        for case, more, puts in (("its answer lost", {**lost, between: {"__seq__": [ahead, behind]}}, 1),
+                                 ("a person's merge", {**judging, between: {"__seq__": [ahead, behind]}}, 0), ("called again", {between: behind}, 0)):
+            with self.subTest(published=case):
+                state = self.world(**{**self.open_pull(), listed_: [self.pull()], **more})
+                code, said, asked = self.publish(state, "--project", self.P, "--sha", self.S, "--merge", "--wait", "10")
+                self.assertEqual((code, said.split(":")[0]), (0, f"DONE publish commit={self.S}"), said)
+                self.assertEqual([method for method, _, _ in self.writes(asked)], ["PUT"] * puts)
+        code, said, asked = self.publish(self.world(**{between: behind}), "--project", self.P, "--sha", self.S, "--merge")
+        self.assertEqual((code, said.split(" pr=")[0]), (0, "OPENED sync"), said)
+        # (the published branch's, which the architect brings by a pull request of their own: a person acts, and no minute is waited)
+        guided = {f"GET repos/{self.P}/pulls?state=open&base=main&head=Bee-ruche:hive-pr/sync&per_page=100": [
+                      self.pull(41, head="9" * 40, ref="hive-pr/sync", base="main")],
+                  f"GET repos/{self.P}/compare/{'9' * 40}...{self.PT}?per_page=100": ahead,
+                  f"GET repos/{self.P}/compare/{'9' * 40}...{self.HT}?per_page=100": {**self.own_run(), "status": "diverged"}}
+        code, said, asked = self.publish(self.world(**guided), "--project", self.P, "--merge", "--wait", "10")
+        self.assertEqual((code, said.split(":")[0], sum("hive-pr/sync" in words[-3] for words in asked)), (11, f"WAIT sync pr=41 commit={'9' * 40} state=person", 1))
+        # (stopped alone while it waits for GitHub's answer: the call it made merges nothing once it is gone)
+        about = f"GET repos/{self.P}/pulls/12"
+        slow = self.world(**{**self.open_pull(), listed_: [self.pull()], about: {**self.open_pull()[about], "__sleep__": 1}})
+        self.assertEqual(self.publish(slow, "--project", self.P, "--sha", self.S, "--merge", "--wait", "10", stop=f"repos/{self.P}/pulls/12\""), [])
         for argv in (("--sha", self.S, "--merge", "--wait", "5"), ("--merge", "--wait", "5")):
-            code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv, more={"HIVE_CONTROLLER_PROJECT": self.P})
-            self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), "the controller's session never waits")
+            for session in ("HIVE_CONTROLLER_PROJECT", "HIVE_ROLE_PROJECT"):
+                code, said, asked = self.publish(self.world(**self.open_pull()), "--project", self.P, *argv, more={session: self.P})
+                self.assertEqual((code, said.split(" ")[0], asked), (2, "REFUSED", []), "the controller's session never waits")
         for argv in (("--look", "12"), ("--look", "x", "--sha", self.S), ("--look", "12", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--own"),
                      ("--look", "", "--sha", self.S), ("--look", "", "--sha", self.S, "--merge"), ("--look", "12", "--sha", self.S, "--wait", ""), ("--look", "", "--sha", ""), ("--sha", ""),
                      ("--sha", self.S, "--wait", "5"), ("--sha", self.S, "--merge", "--wait", "121"), ("--look", "12", "--sha", self.S, "--wait", "0"), ("--look", "12", "--sha", self.S, "--wait", "121")):
@@ -42981,6 +43023,15 @@ sys.exit(int(mode("code", "0")))
         # (--wait: called again while it waits, its minutes at most; never under the controller's session or its role)
         code, said = self.cut("merge", "--project", P, "--merge", "--wait", "1", world=self.merged_world(cut, **going), lines=None)
         self.assertEqual((code, said.splitlines()[-1].split(":")[0]), (11, f"WAIT cut pr=40 commit={cut} state=checks"), said)
+        # (stopped alone while it waits for GitHub's answer: the call it made merges nothing once it is gone)
+        slow = self.merged_world(cut)
+        slow[f"GET repos/{P}/pulls/40"] = {**slow[f"GET repos/{P}/pulls/40"], "__sleep__": 1}
+        self.world(**slow)
+        log = self.tmp / "gh.log"
+        log.unlink()
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
+        call = [shutil.which("bash"), str(self.hive / "tools/hive/cutter.sh"), "merge", "--project", P, "--merge", "--wait", "10"]
+        self.assertEqual(TestThePublishStep.stopped(TestThePublishStep(), call, env, f"repos/{P}/pulls/40\"", log), [])
         for argv, more in ((("--wait", "5"), {}), (("--merge", "--wait", "0"), {}), (("--merge", "--wait", "121"), {}), (("--merge", "--wait", ""), {}),
                            (("--merge", "--wait", "5"), {"HIVE_CONTROLLER_PROJECT": P}), (("--merge", "--wait", "5"), {"HIVE_ROLE_PROJECT": P})):
             with self.subTest(argv=argv, more=more):
@@ -43361,6 +43412,11 @@ class TestTheScriptsRegularExpressions(unittest.TestCase):
             for system, expected in (("cygwin", "docker.exe"), ("msys", "docker.exe"), ("linux-gnu", "docker"), ("darwin23", "docker")):
                 ran = subprocess.run([bash, "-uc", call], env={"PATH": folder, "OSTYPE": system}, capture_output=True, text=True)
                 self.assertEqual((ran.stdout.split("\n"), ran.stderr), ([f"{expected} a b", expected, ""], ""), system)
+            # (a docker of another folder, first on PATH: the person's choice, or a test's stand-in, never passed by)
+            with tempfile.TemporaryDirectory() as first:
+                shutil.copy(Path(folder, "docker"), first)
+                ran = subprocess.run([bash, "-uc", call], env={"PATH": f"{first}:{folder}", "OSTYPE": "msys"}, capture_output=True, text=True)
+                self.assertEqual((ran.stdout.split("\n"), ran.stderr), (["docker a b", "docker", ""], ""), "another docker first")
             os.remove(Path(folder, "docker.exe"))
             ran = subprocess.run([bash, "-uc", call], env={"PATH": folder, "OSTYPE": "msys"}, capture_output=True, text=True)
             self.assertEqual((ran.stdout.split("\n"), ran.stderr), (["docker a b", "docker", ""], ""), "no docker.exe there: as before")

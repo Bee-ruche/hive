@@ -375,8 +375,8 @@ main() {
   local variable project="" cpus="${HIVE_TICK_CPUS:-2}" memory="${HIVE_TICK_MEMORY:-2g}" seconds="${HIVE_TICK_TIMEOUT:-}"
   local megabytes notes args code next hive main_tip advised kept made=0 commit image lock token name pid elapsed gh=0 q_ hive_repository standing=0 page_lang=en behind_=""
   for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
-  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
-  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
+  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before the docker.exe beside it)
+  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
   # gh asks github.com with its own sign-in and the system's trust: no other host, repository, certificate, key log or trace
   # taken from the caller's environment (a proxy the machine names is kept: TLS from end to end).
   builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER CLICOLOR_FORCE \
@@ -390,7 +390,7 @@ main() {
     case "$1" in
       --cpus) [ $# -ge 2 ] || { echo "--cpus needs a number: stop" >&2; return 2; }; cpus="$2"; shift 2 ;;
       --memory) [ $# -ge 2 ] || { echo "--memory needs a size: stop" >&2; return 2; }; memory="$2"; shift 2 ;;
-      --timeout) [ $# -ge 2 ] || { echo "--timeout needs a number of seconds: stop" >&2; return 2; }; seconds="$2"; shift 2 ;;
+      --timeout) [ $# -ge 2 ] || { echo "--timeout needs a number of seconds: stop" >&2; return 2; }; seconds="${2:-none}"; shift 2 ;;
       --gh) gh=1; shift ;;
       --standing) standing=1; shift ;;
       --lang) [ "${2:-}" = en ] || [ "${2:-}" = fr ] || { echo "--lang: en or fr: stop" >&2; return 2; }; page_lang="$2"; shift 2 ;;

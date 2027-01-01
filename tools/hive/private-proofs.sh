@@ -25,8 +25,8 @@
 unset BASH_ENV ENV CDPATH
 set -u -o pipefail
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
-# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
-case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
+# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before the docker.exe beside it)
+case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 
 main() {
   local clone="${1:-}" published="${2:-}" sha="${3:-}" hive tip tree caller pin checker check memory status path code name others=0 worst=0 count=0

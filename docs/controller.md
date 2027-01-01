@@ -433,8 +433,8 @@ mends it, with Sonnet and Haiku alike.
 The scripts take the session's project alone: `controller-run.sh` exports `HIVE_CONTROLLER_PROJECT` for the session, which
 its rules let it neither set nor change (a `VAR=` before a command is no command they name), and `publish.sh`,
 `cutter.sh`, `revert.sh` and `role.sh` then refuse any other project, and the words that would change what they ask or
-bound (`publish.sh`'s `--own` and `--workflow`, `cutter.sh`'s `--workflow`, `--cpus`, `--memory` and `--timeout`), whatever
-the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode no script of the hive starts the session:
+bound (`publish.sh`'s `--own`, `--wait` and `--workflow`, `cutter.sh`'s `--wait`, `--workflow`, `--cpus`, `--memory` and
+`--timeout`), whatever the session was told. The roles it runs inherit it. (In the `ai-scheduler` mode no script of the hive starts the session:
 nothing binds it so.)
 
 The roles run with narrower rights still, each a settings file `role.sh` writes for it, and its prompt says them in

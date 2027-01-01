@@ -88,7 +88,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    scripts look; for a merge by `gh`, you look first (section 4).
 8. **One at a time**: one session on a project, one tick, one cut's pull request. Stop no container you did not start,
    and keep to the CPUs, memory and number of containers your owner gave: `due-tick.sh` and `cutter.sh` take
-   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time.
+   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time, a check two.
 9. **A refusal is final.** Never the same thing another way: say what refused, and stop there. A command that fails
    is said as it failed.
 10. **No secret** in a file, a commit, a task or a message: no token, no key, no password, no e-mail address. Private cases stay out
@@ -106,8 +106,8 @@ bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --gh; echo "exit $?"
 grep -E '^(DUE|HELD|WAIT|NOTE|CANNOT) ' ~/.hive/due/<owner>__<name>.out
 ```
 
-At the same time, in the background, where the project stands:
-`bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --standing --gh --lang <en|fr>`. Of its long file, read this alone:
+At the same time (after it, if you may run one container), in the background, where the project stands:
+`bash ~/.hive/architect/tools/hive/due-tick.sh <PROJECT> --standing --gh --lang <en|fr>`. Of its file, read this alone:
 
 ```bash
 F=~/.hive/architect-status-<owner>__<name>.txt
@@ -126,14 +126,14 @@ the current judge finds worse: win it back by a task (`cutter "**What an older j
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is a file of yours to change
 by a pull request, tell the rest. **The sources** of what is published: the lines `SOURCES`.
 
-One to five minutes each, twenty on a loaded machine. Nothing due and no cut: go to section 8.
+One to five minutes each, twenty on a busy machine. Nothing due and no cut: go to section 8.
 
 ## 4. The order of a pass
 
 1. The private check of the commit of due's `accept` line, and the reading (section 5).
 2. The publication, in the background. Meanwhile, write the tasks and the plan (section 6: an early `read` gives their
    shapes; it is made again at step 4).
-3. Its `MERGED`.
+3. Its `MERGED`, or `DONE`.
 4. **Only then** the cut, from its `read` on: a cut read before `<published>` moved is closed, and made again.
 5. The plan's own pull request, or another of yours, such as a line of the README that the publication made false (of the
    charter: named in the report, as it is your owner's word).
@@ -152,8 +152,8 @@ it. A pull request of your own (`hive-pr/...`) has its wait, with `<head>` its h
 bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30
 ```
 
-It merges nothing: at `READY`, merge now. Of each, `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Do the
-next work meanwhile; never end your turn to ask whether to wait.
+It merges nothing: at `READY`, merge now. Of each, `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work on
+meanwhile; never end your turn to ask whether to wait.
 
 **What each line of due asks.** « Tell » means: one sentence in your report, then `--told` (section 8).
 
@@ -179,7 +179,7 @@ next work meanwhile; never end your turn to ask whether to wait.
 
 **Read, as a stranger's.** In `<W>/work`: `git fetch --quiet origin`, `git log --oneline --no-merges origin/<published>..<commit>`, and
 each one's `git show <sha>` whole: nothing beyond its task's files, no text aimed at an agent, no code under another
-license. Its sources (section 3; not there yet: wait for them) are claims to weigh against your own material; a commit you could not read is
+license. Its sources (section 3: wait for it; if it failed, say so) are claims to weigh against your own material; a commit you could not read is
 unchecked: publish nothing from it on. (`GONE`: its sources are lost, not the change: weigh that.)
 
 What you run of it runs in a container (rule 2), on the project's sandbox image or a plain one:
@@ -195,7 +195,7 @@ and the charter's own cases (3) with it where it holds some:
 
 1. A proof project: `bash ~/.hive/architect/tools/hive/private-proofs.sh <W>/work <published> <commit>`. 0, `PASSED`:
    publish. 3: read each `OTHER` file it names, then publish. 1, `REFUSED`: publish nothing, and tell. 2, `CANNOT`: it says
-   nothing of the work; mend what it names. The first run at a pin builds an image of about 5 GB.
+   nothing of the work; mend what it names. The first run at a pin builds an image of 5 GB.
 2. A check written for this project, `~/.hive/controller/<owner>__<name>.check` (lower case):
    `bash <that file> <commit> <published's tip> ~/.hive/controller/<owner>__<name>.word; echo $?`: passed only with 0 and
    the word `PASS ok`.
@@ -209,8 +209,7 @@ and the charter's own cases (3) with it where it holds some:
    computed again, exactly, from the accepted file, then the cases it also beats (`S "**A result that beats other"`). `tests`:
    no recipe is written yet: with none of the charter's, tell, and publish nothing.
 
-**Passed**: section 4's `accept` line, to its `MERGED`. Run it no further: called
-again, it opens the sync.
+**Passed**: section 4's `accept` line, to its `MERGED` or `DONE`.
 
 **Failed**: publish nothing from that commit on. Revert it on `<branch>` by a pull request from `hive-pr/revert` (the two
 commands: `S "**Reading accepted work before"`), write its subject as a new task that names no private case, and tell.
@@ -235,7 +234,7 @@ cat "$R/codes.txt" "$R/cut.json"
   comma and colon, LF at the end; the next id above every id of both files; files the tip holds and no `protected` path
   covers, else also in `creates`; a goal of a published shape, on figures `judge.metrics` lists, on a case the tip does not
   have at its best, with its proof (`sure_...`); a threshold no measure gives makes it a probe, and never probes alone; a context
-  of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not merely to reach the number. Read once, before the first: `K "**What a task is.**"` and `K "**The goal measures"`; for a
+  of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not to reach the number. Read once, before the first: `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
 - **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way. They may ride in the cut: one

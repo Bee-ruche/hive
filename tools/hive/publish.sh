@@ -26,7 +26,10 @@
 # --wait, with --look or --merge: with it alone does this script wait: it is called again every 45 seconds while the answer
 # is WAIT, that many minutes at most (1 to 120), and the last answer is its own. With --merge it goes on after OPENED too (its
 # line printed first, the last answer's after it): one call then opens the pull request, waits for its checks and for the moment no run writes, and merges
-# it; it ends there, and the next step is another call. Never under the controller's session: its ticks are what comes again.
+# it; it ends there, or at DONE publish where that commit is published already (GitHub's answer lost, a person's merge), and the
+# next step is another call: under --wait, a call with --sha never goes on to the published branch's own. It ends too where a person
+# acts (state=person). Each call asks nothing more of GitHub once the one that waits is gone: stopped, it merges nothing later.
+# Never under the controller's session: its ticks are what comes again.
 # A publication whose files include .github/, hive/project.json or hive/controller.json is never merged here: the person
 # merges it. The published branch brought into the hive's is, whatever it carries: its head is the published branch itself, at
 # the commit merged, so it brings nothing the published branch does not hold (the person's own changes there included).
@@ -44,7 +47,8 @@
 # One line on its standard output, « <WORD> <publish|sync|look> name=value…: what next », and its exit code:
 #   0  OPENED, MERGED (a step done), DONE (nothing left);
 #   10 READY (green, mergeable, the window open: call again with --merge; of --look: merge it now), PERSON (a person decides: why in state=);
-#   11 WAIT (checks running, mergeability not computed, the window closed, GitHub not answering: call again at the next tick);
+#   11 WAIT (checks running, mergeability not computed, the window closed, GitHub not answering: call again at the next tick;
+#      with --wait, its minutes ended, an OPENED line printed before it or not);
 #   2  REFUSED (a --sha the hive's branch does not hold, a command line it does not read) or CANNOT (GitHub refused a question).
 # tools/hive/test_hive.py (TestThePublishStep) runs it with a stand-in for gh.
 # Nothing of the caller's shell traces, exports or stands in for a program here (as tools/hive/local.sh): no xtrace or
@@ -101,9 +105,10 @@ if [ -n "$look" ]; then
 fi
 if [ -n "$wait_" ]; then
   [ -n "$look" ] || [ "$merge" = 1 ] || refused "--wait goes with --look or --merge"
-  [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
+  [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
   [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
-  # (each call is this script run again without --wait: one line and one exit code each, the last one said)
+  # (each call is this script run again without --wait: one line and one exit code each, the last one said; HIVE_WAITING,
+  # this one's process, tells it that it is waited for: github, and the end at the publication)
   again=(--project "$project" --workflow "$workflow")
   [ -z "$sha" ] || again+=(--sha "$sha")
   [ -z "$look" ] || again+=(--look "$look")
@@ -111,9 +116,9 @@ if [ -n "$wait_" ]; then
   [ "$own" = 0 ] || again+=(--own)
   slept=0 SECONDS=0 opened=""
   while :; do
-    said="$("$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
+    said="$(HIVE_WAITING=$$ "$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
     [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): run it again" 2
-    case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; esac
+    case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; *" state=person: "*) break ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
   done
@@ -144,6 +149,8 @@ now="$(date -u +%s)"
 github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
   # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
   # (124 past its time)
+  # (a waiting call of this script, --wait, started this one and is gone, stopped: nothing more is asked nor done)
+  [ -z "${HIVE_WAITING:-}" ] || kill -0 "$HIVE_WAITING" 2> /dev/null || exit 4
   local both_ one_ out_="" err_="" code_=""
   both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
              3> >(awk '{ print "E" $0 }') )"
@@ -556,7 +563,8 @@ if [ -n "$sha" ]; then
   case "$held" in identical|ahead) ;; *) refused "--sha: the hive's branch ($hive) does not hold $sha: give the commit of that branch the private check passed" ;; esac
   compare done_ "$published_tip" "$sha"
   case "$done_" in
-    identical|behind) ;;  # (published already: the step after is to bring the published branch to the hive's)
+    identical|behind)  # (published already: the step after is to bring the published branch to the hive's)
+      [ -z "${HIVE_WAITING:-}" ] || line DONE publish "commit=$sha" "it is published: a call without --sha brings the published branch to the hive's" 0 ;;
     *)
       controller_gate "$sha"  # (before opening, and before each merge: what a later check or the reviewer held stops it)
       # (its closed pull requests first: a person's close of the routine's own stands, whatever is open from that branch since;

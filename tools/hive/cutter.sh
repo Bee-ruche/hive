@@ -34,7 +34,8 @@
 #          closed (cut again). The cut's pull request is the one the account gh answers as opened (another account's from
 #          its branch: PERSON state=foreign), and its checks the runs that account started.
 #          --wait, with --merge: called again every 45 seconds while the answer is WAIT, that many minutes at most (1 to
-#          120), the last answer its own. Never under the controller's session or its role: its ticks are what comes again.
+#          120), the last answer its own; once it is stopped, the call it made asks nothing more of GitHub, and merges nothing.
+#          Never under the controller's session or its role: its ticks are what comes again.
 #
 # One line on the standard output (but check's and a gate's REFUSED lines, printed before it), and the exit code:
 #   0  READ, PASSED, OPENED, MERGED, DONE;
@@ -62,8 +63,8 @@ for imported in $(builtin compgen -A function); do builtin unset -f "$imported";
 for variable in $(builtin compgen -e); do case "$variable" in GIT_*) builtin unset "$variable" ;; esac; done
 set -u
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never  # (no prompt, in a terminal or a window: a routine has no one to answer)
-# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
-case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
+# (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before the docker.exe beside it)
+case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 
 # On Windows, Git Bash alone: WSL's bash (which PowerShell's « bash » may start) has another HOME, git and gh, and Cygwin
 # another Docker client; neither is the architect's machine as the cutter's guide sets it up.
@@ -142,10 +143,11 @@ if [ -n "$wait_" ]; then
   [ "$merge" = 1 ] || refused "--wait goes with merge --merge"
   [ -z "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ] || refused "--wait is the architect's: the controller's session never waits, its next tick goes on"
   [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || refused "--wait: a number of minutes, 1 to 120"
-  # (each call is this script run again without --wait, with its own lock: one line and one exit code each, the last one said)
+  # (each call is this script run again without --wait, with its own lock: one line and one exit code each, the last one said;
+  # HIVE_WAITING, this one's process, tells it that it is waited for: github)
   slept=0 SECONDS=0
   while :; do
-    said="$("$BASH" "${BASH_SOURCE[0]}" merge --project "$project" --merge --workflow "$workflow" --cpus "$cpus" --memory "$memory" --timeout "$seconds")"; code=$?
+    said="$(HIVE_WAITING=$$ "$BASH" "${BASH_SOURCE[0]}" merge --project "$project" --merge --workflow "$workflow" --cpus "$cpus" --memory "$memory" --timeout "$seconds")"; code=$?
     [ -n "$said" ] || line CANNOT "" "a call ended with no word (exit code $code): run it again" 2
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
@@ -481,6 +483,8 @@ GH_SECONDS=120
 github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer in VAR, what gh said on its error stream apart in
   # GITHUB_SAID (each line marked, then gh's own exit code: a notice of gh's never reads as the answer), and gh's exit code
   # (124 past its time). As tools/hive/publish.sh's.
+  # (a waiting call of this script, --wait, started this one and is gone, stopped: nothing more is asked nor done)
+  [ -z "${HIVE_WAITING:-}" ] || kill -0 "$HIVE_WAITING" 2> /dev/null || exit 4
   local both_ one_ out_="" err_="" code_=""
   both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
              3> >(awk '{ print "E" $0 }') )"

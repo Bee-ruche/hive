@@ -498,14 +498,14 @@ command line it cannot read, or another system than Linux).
 
 ## The publication, one step at a time
 
-`tools/hive/publish.sh` does the next step of a publication, then ends; the routine's next tick calls it again for
+`tools/hive/publish.sh` does the next step of a publication, then ends (but with `--wait`); the routine's next tick calls it again for
 the step after, so nobody waits on a check. It needs bash (3.2 or later: Git Bash on Windows, macOS, Linux) and `gh`
 signed in as the architect's account; it asks GitHub's API alone (no clone, nothing checked out), and reads, prints
 and hands no token (gh reads its own).
 
 ```bash
-bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge] [--own] [--workflow hive.yml]
-bash tools/hive/publish.sh --project <owner/name> [--merge]     # the published branch brought to the hive's alone
+bash tools/hive/publish.sh --project <owner/name> --sha <the commit the private check passed> [--merge [--wait <minutes>]] [--own] [--workflow hive.yml]
+bash tools/hive/publish.sh --project <owner/name> [--merge [--wait <minutes>]]     # the published branch brought to the hive's alone
 bash tools/hive/publish.sh --project <owner/name> --look <n> --sha <its head> [--wait <minutes>]   # whether a pull request may be merged now; writes nothing
 ```
 

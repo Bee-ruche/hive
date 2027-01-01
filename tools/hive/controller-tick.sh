@@ -678,8 +678,8 @@ main() {
   builtin unset GH_HOST GH_REPO GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_FORCE_TTY GH_PAGER PAGER \
     CLICOLOR_FORCE GH_CONFIG_DIR DOCKER_CONFIG SSL_CERT_FILE SSL_CERT_DIR SSLKEYLOGFILE OPENSSL_CONF CURL_CA_BUNDLE REQUESTS_CA_BUNDLE
   export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
-  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
-  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
+  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before the docker.exe beside it)
+  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
   # The config: key=value lines, each key once and of its own pattern; unknown keys refused.
   seen_keys=" "
   while IFS= read -r line || [ -n "$line" ]; do

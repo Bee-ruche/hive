@@ -64,8 +64,8 @@ word() {  # word WORD REASON: the check's word, to its word file (the tick reads
 main() {
   set -u -o pipefail
   export LC_ALL=C
-  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before docker.exe)
-  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker.exe 2> /dev/null || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
+  # (Git Bash: the docker Docker Desktop puts on PATH is a script that starts five programs more before the docker.exe beside it)
+  case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
   umask 077
   local commit="${1:-}" published="${2:-}" lower base clone image code unit path owned pattern units="" failed="" same before
   local -a ignored=() kept=()

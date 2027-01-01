@@ -1024,7 +1024,7 @@ could not see. The second line takes the hive afresh; the third runs it as `~/.h
 nowhere, and says when it is behind main. Docker builds the image the first time (a few minutes). It writes
 `~/.hive/architect-status-<owner>__<name>.txt` and the page `~/.hive/progress/<owner>__<name>/index.html` (one of each per
 project, as one machine may lead several), says where, and ends with 0 whatever the doctor says; 3 when a clone failed, 4 when
-it ran out of its time (900 seconds unless `--timeout` gives another), 2 when it stopped, with why, 11 while another one of the same project goes.
+it ran out of its time (2400 seconds unless `--timeout` gives another), 2 when it stopped, with why, 11 while another one of the same project goes.
 
 **A dry run of a changed backlog** (`docs/cutter.md`, "Changing the plan"): what the doctor says of your change of
 `hive/backlog.jsonl` and what the cut would do once it lands, before it does. Run the command above first (it makes the
