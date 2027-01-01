@@ -25631,9 +25631,10 @@ def cmd_start(args):
     check = check_of(config, task)
     if check and ONE_LINE.match(check):
         print_check(task["id"], check)
-    # (A session that runs this tool itself has no proof checker at the CHECK line's place: docs/cloud.md, section 6.)
-    proof = (" (without the local bee's launcher, a proof's check is not the CHECK line's: bash ~/.hive/protocol/tools/hive/proof-checker.sh "
-             f"check {config['repo']} <statement>)" if (config.get("judge") or {}).get("kind") == "proof" else "")
+    # (A session that runs this tool itself has no proof checker at the CHECK line's place: docs/cloud.md, section 6; the
+    # local bee's launcher, which gives --needs-home, has one.)
+    proof = (f" (a proof's check is not the CHECK line's but: bash ~/.hive/protocol/tools/hive/proof-checker.sh check {config['repo']} <statement>)"
+             if (config.get("judge") or {}).get("kind") == "proof" and getattr(args, "needs_home", None) is None else "")
     print(f"THEN: change only the task's files; build and test inside the sandbox only, never on the host{proof}; run no git command "
           f"yourself; then run: hive.py submit --project {config['repo']} --task {task['id']} --deal {args.deal} {said_again(args)} "
           "--message \"<one line: what you changed>\" --model <identifier>")

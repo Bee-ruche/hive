@@ -465,14 +465,14 @@ self_test() {  # --self-test <accepted commit> <published>: the check on the acc
          echo "self-test: a tick of this project runs now (its busy mark): run the self-test again once it has ended, or with the schedule off"; return 2; }
   every=60  # (the toucher's round, a minute as a tick's; HIVE_TICK_TOUCH_SECONDS, a second to a minute, only makes it shorter)
   ! [[ "${HIVE_TICK_TOUCH_SECONDS:-}" =~ ^[1-9][0-9]?$ ]] || [ "$HIVE_TICK_TOUCH_SECONDS" -gt 60 ] || every="$HIVE_TICK_TOUCH_SECONDS"
-  ( nap="" rounds=0
-    trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
+  ( set +u; before="$!" rounds=0  # (its pause known by $!, unset before the first: killed, then waited for)
+    trap '[ "$!" = "$before" ] || { kill "$!"; wait "$!"; } 2> /dev/null; exit 0' TERM
     exec < /dev/null > /dev/null 2>&1
     while [ "$rounds" -lt "$((SELF_TEST_TOUCH_MINUTES * 60 / every))" ] && kill -0 "$$" 2> /dev/null && [ ! -L "$SELF_TEST_MARK" ] \
         && [ ! -L "$SELF_TEST_MARK/owner" ] && [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2> /dev/null)" = "$$" ]; do
       touch -c "$SELF_TEST_MARK"; rounds=$((rounds + 1))
-      sleep "$every" & nap=$!
-      wait "$nap"
+      sleep "$every" &
+      wait "$!"
     done ) &
   SELF_TEST_TOUCHER=$!
   # (its record, beside the config: the check proven, for these very bytes: read once, now, before anything runs)
@@ -540,7 +540,10 @@ proven() {  # proven RECORD CHECK COMMIT PUBLISHED WRONG
 }
 
 let_go_mark() {  # the busy mark the self-test holds, let go as it ends (only while it is still its own), its toucher first
-  [ -z "$SELF_TEST_TOUCHER" ] || { kill "$SELF_TEST_TOUCHER" 2>/dev/null; wait "$SELF_TEST_TOUCHER" 2>/dev/null; }
+  if [ -n "$SELF_TEST_TOUCHER" ]; then  # (asked again until it is gone, a second at most: controller-tick.sh's cleanup says why)
+    for touch_try in 1 2 3 4 5 6 7 8 9 10; do kill "$SELF_TEST_TOUCHER" 2>/dev/null || break; sleep 0.1; done
+    wait "$SELF_TEST_TOUCHER" 2>/dev/null
+  fi
   SELF_TEST_TOUCHER=""
   [ -z "$SELF_TEST_MARK" ] || rm -rf "$SELF_TEST_MARK.new.$$"  # (a mark made aside, not renamed yet)
   [ -z "$SELF_TEST_MARK" ] || [ "$(head -n 1 "$SELF_TEST_MARK/owner" 2>/dev/null)" != "$$" ] || rm -rf "$SELF_TEST_MARK"

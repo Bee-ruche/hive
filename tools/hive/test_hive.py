@@ -8974,8 +8974,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"SET-ASIDE [1-9][0-9]* change\(s\) of an earlier run: git stash list shows them",
     r"REMOVED [1-9][0-9]* leftover file\(s\) or folder\(s\) of an earlier run",
     rf"STARTED hive/submit/toy-[0-9]{{4}} at {COMMIT}",
-    rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host( \(without the local bee's launcher, a proof's "
-    rf"check is not the CHECK line's: bash ~/\.hive/protocol/tools/hive/proof-checker\.sh check Bee-ruche/toy <statement>\))?; run no git command yourself; "
+    rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host( \(a proof's "
+    rf"check is not the CHECK line's but: bash ~/\.hive/protocol/tools/hive/proof-checker\.sh check Bee-ruche/toy <statement>\))?; run no git command yourself; "
     rf"then run: hive\.py submit --project Bee-ruche/toy --task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one "
     rf"line: what you changed>\" --model <identifier>",
     r"THEN: the hive deals at its next run\. A session asked for one task waits for it here, as ~/\.hive/protocol/docs/cloud\.md says \(« Wait »\); a worker that "
@@ -15224,12 +15224,16 @@ class TestAWorkerReadsTheProjectWhereTheHiveDoes(Volunteer):
         self.w.run()
         lines = self.spoken(self.next()[1])
         self.assertIn("| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", lines)
-        # (« start » says where a session that runs this tool itself finds that check: it has no launcher to give it.)
+        # (« start » says where a session that runs this tool itself finds that check: it has no launcher to give it. The
+        # launcher, which names its container's home, has it: its bees are told nothing more.)
         code, text = self.begin("toy-0001", dealt)
         self.assertEqual(code, 0, self.err)
         self.assertIn("| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh add_comm", self.spoken(text))
-        self.assertIn(" (without the local bee's launcher, a proof's check is not the CHECK line's: bash ~/.hive/protocol/tools/hive/proof-checker.sh check "
+        self.assertIn(" (a proof's check is not the CHECK line's but: bash ~/.hive/protocol/tools/hive/proof-checker.sh check "
                       "Bee-ruche/toy <statement>); run no git command yourself; then run: hive.py submit ", self.spoken(text)[-1])
+        code, text = self.begin("toy-0001", dealt, "--needs-home", hive.LOCAL_HOME)
+        self.assertEqual(code, 0, self.err)
+        self.assertIn("never on the host; run no git command yourself; then run: hive.py submit ", self.spoken(text)[-1])
         self.w.set_config({"judge": {"kind": "proof", "timeout_seconds": 1800}, "check": "make proofs"})
         self.assertIn("| bee/sandbox/sans-docker.sh make proofs", self.spoken(self.next()[1]))
 
@@ -45902,6 +45906,34 @@ print("{}")
             time.sleep(0.1)
         with self.assertRaises(ProcessLookupError, msg="no toucher outlives its tick"):
             os.killpg(ticking.pid, 0)
+
+    def test_a_toucher_stopped_as_its_pause_begins_leaves_no_pause(self):
+        """The loop that touches a mark, in the tick and in the private check's self-test, as the scripts hold it, stopped
+        on the very command after the one that starts its pause (a DEBUG trap sends the stop there): the pause is stopped
+        with it, not left to end by itself."""
+        for script, beside in (("controller-tick.sh", ""), ("private-check.sh", "set -u\n")):
+            with self.subTest(script=script):
+                found = re.findall(r"^ *\( (?:set \+u; )?before=.*?^ *done \) &$", (self.SCRIPT.with_name(script)).read_text(encoding="utf-8"), re.M | re.S)
+                self.assertEqual(len(found), 1)
+                place = self.tmp / f"toucher-{script}"
+                (place / "m.busy").mkdir(parents=True)
+                (place / "try.sh").write_text(beside + f"cd '{place}' || exit 1\n" + """
+echo "$$" > m.busy/owner
+base="$PWD/m" SELF_TEST_MARK="$PWD/m.busy" every=60 BUSY_MINUTES=2 SELF_TEST_TOUCH_MINUTES=2 started=""
+set -T
+trap 'if [ "$BASH_SUBSHELL" != 0 ]; then
+  if [ -n "$started" ]; then started=""; echo "$!" > pause; kill -TERM "$(exec sh -c "echo \\$PPID")"; fi
+  case "$BASH_COMMAND" in "sleep "*) started=1 ;; esac
+fi' DEBUG
+""" + found[0] + """
+toucher=$!
+trap - DEBUG
+wait "$toucher"
+pause="$(cat pause)"
+if kill -0 "$pause"; then echo left; kill "$pause"; else echo gone; fi
+""")
+                ran = subprocess.run([shutil.which("bash"), str(place / "try.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+                self.assertEqual(ran.stdout, "gone\n", ran.stderr)
 
     def test_two_ticks_on_one_dead_mark_one_alone_takes_it(self):
         # (two ticks at once on a dead tick's mark and a take-over's lock killed half-way: each may move the lock aside, one

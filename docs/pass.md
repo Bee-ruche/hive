@@ -81,7 +81,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    diff, give each head's first twelve digits, and this line for their own terminal:
    `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> ...]`.
 5. **Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.** Every change is a
-   pull request, from a branch `hive-pr/<one short word>` (a new one), never from `<published>` or `<branch>`. At a line
+   pull request, from a branch `hive-pr/<one short word>` (new, or named below), never from `<published>` or `<branch>`. At a line
    « Bypassed rule violations », stop, push nothing more, and tell your owner. You approve no review of your own.
 6. **No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.
 7. **No merge while a run of the hive plans, records, judges or writes**: it throws the run's answers away. The
@@ -238,7 +238,7 @@ cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
   of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not for the number. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
-- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way, until the tasks left and the lines a cut can publish reach twice `cutter.open` (due's `floor=`, not said while a cut is due: count it then too). They may ride in the cut. A goal « correct » is a line of the plan: the cut
+- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way, until due's `left=` and `lines=` (not `cut=`) reach twice `cutter.open` (its `floor=`, not said while a cut is due: count it then too). They may ride in the cut. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
   elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
   `--failing <id>`.

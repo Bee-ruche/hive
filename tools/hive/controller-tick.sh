@@ -193,7 +193,12 @@ cleanup() {
   [ -z "$TICK_CONTAINER" ] || { docker kill "$TICK_CONTAINER" > /dev/null 2>&1; docker rm -f "$TICK_CONTAINER" > /dev/null 2>&1; }
   [ -z "$TICK_TOKEN" ] || give_lock "$TICK_LOCK" "$TICK_TOKEN"
   [ -z "$TICK_WORK" ] || rm -rf "$TICK_WORK"
-  [ -z "$TICK_TOUCHER" ] || { kill "$TICK_TOUCHER" 2>/dev/null; wait "$TICK_TOUCHER" 2>/dev/null; }
+  # (asked again until it is gone, a second at most: a stop that reaches it, or the pause it starts, before either has its
+  # own way with signals is lost, and the wait would last a whole round)
+  if [ -n "$TICK_TOUCHER" ]; then
+    for touch_try in 1 2 3 4 5 6 7 8 9 10; do kill "$TICK_TOUCHER" 2>/dev/null || break; sleep 0.1; done
+    wait "$TICK_TOUCHER" 2>/dev/null
+  fi
   [ -z "$TICK_BUSY" ] || [ "$(head -n 1 "$TICK_BUSY/owner" 2>/dev/null)" != "$$" ] || rm -rf "$TICK_BUSY"
   TICK_CONTAINER="" TICK_TOKEN="" TICK_WORK="" TICK_BUSY="" TICK_TOUCHER=""
 }

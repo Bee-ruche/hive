@@ -1,9 +1,9 @@
 # One task now, in a session that runs the hive's tool itself: the card
 
 This card is for an AI coding assistant whose owner pasted the short line of [join.md](join.md) into a session of
-their own on Linux: a cloud session opened on their fork, a scheduled task with no connector that they made
-(started by hand or by its schedule), or a session on a Linux machine of theirs (the line then ends with "The clone
-is at <path>."):
+their own on Linux: a cloud session opened on their fork, a scheduled task with no connector that they made and run
+once by hand (its session says that the task « fired »: that is this), or a session on a Linux machine of theirs (the
+line then ends with "The clone is at <path>."):
 
 > Work for the hive on <owner/project> with me, one task now: take https://github.com/Bee-ruche/hive afresh into
 > ~/.hive/protocol and follow its docs/enter.md.
