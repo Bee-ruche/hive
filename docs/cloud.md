@@ -115,8 +115,7 @@ S=~/.hive/state/<PROJECT>; if [ -d $S/.git ]; then git -C $S fetch -q --depth 1 
      `ESTIMATE nothing…` or `unlikely`: ask nothing, give `ELSEWHERE`'s page and when to paste the line again, and
      stop. Otherwise, `unknown` included, ask, once (a proof project: first section 6's `prepare`, then STATE and `hive next`
      again, which must still say so): `hive ready --project <PROJECT> --login <LOGIN>`. `ASKED`: wait
-     (« Wait », below), whatever `THEN` says: its « stop here » is for a worker that runs again by itself,
-     and you take the ask back only when you stop.
+     (« Wait », below), and take the ask back only when you stop.
      An `ASK` after your `ASKED` is no reason to ask again.
    - `TASK <id>`: section 4 (a proof project not prepared yet: section 6's `prepare` first).
    - `WAIT: your ask of … is pushed …` or `WAIT: your candidate is pushed …`: wait, **only if you made it in this
@@ -175,7 +174,7 @@ Then submit:
   `^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$` goes into the command; no such word: `undeclared`.
   **If your session's own rules forbid writing your model's name in a repository, give `--model undeclared`**, and say
   so in your last `Note`: it changes nothing of the verdict.
-- `PUSHED <commit>`: ask for no other task, whatever `THEN` says; wait for the verdict (section 3's « Wait »).
+- `PUSHED <commit>`: ask for no other task; wait for the verdict (section 3's « Wait »).
 - `REFUSED (<reason>)`: nothing was pushed; fix exactly that, and submit again: three submits at most. If
   `path_outside_task` names a file you changed yourself, stop and say so; one you never edited, which a command of the
   project's rewrote: section 5, `out_of_reach` with `--signal outside_files`. Any other line: the guide's `TASK`.

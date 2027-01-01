@@ -25710,7 +25710,8 @@ def cmd_ready(args):
 
 
 def asked_then(args, config):
-    """What ready's THEN line says, once the ask is on the fork. A worker that runs again finds the task then. Through the
+    """What ready's THEN line says, once the ask is on the fork: a session asked for one task waits for it (docs/cloud.md),
+    a worker that runs again by itself stops and finds the task at its next run. Through the
     local bee's launcher (--hand-over, which only it gives) the session that asked waits for the task itself: the line
     says how to look (as submitted_then), and that the ask is taken back where the session stops first."""
     back = f"ready --project {config['repo']} {said_again(args)} --withdraw"
@@ -25718,8 +25719,9 @@ def asked_then(args, config):
         return (f"wait for the task: the hive deals at its next run. Look with local.sh go --project {config['repo']} {said_again(args)} --wait "
                 "(and the --tier and --needs-accepted you gave it before, if any), as docs/local.md says (section 4). If you stop before a "
                 f"task comes, take the ask back, so that none waits for you: hive.py {back}")
-    return ("stop here. The hive deals at its next run: the next run of this worker finds the task. If this worker will not run again, take "
-            f"the ask back so that no task waits for it: hive.py {back}")
+    return ("the hive deals at its next run. A session asked for one task waits for it here, as docs/cloud.md says (« Wait »); a worker that "
+            "runs again by itself stops here, and its next run finds the task. If nobody will look again, take the ask back so that no "
+            f"task waits: hive.py {back}")
 
 
 DEAL_CLOCK_MINUTES = 10  # how far past this machine's clock a deal's instant may lie (the hive's clock and this one never agree to the second)
@@ -25931,7 +25933,8 @@ def submitted_then(args, config, figures, kept):
                  "(and the --needs-accepted you gave it before, if any), as docs/local.md says (section 4).")
     else:
         hours = max(1, config["deal_hours"] - WORK_MARGIN_HOURS)
-        said += (f" If this worker runs at least every {hours} hours (hourly is best), ask for its next task now (hive.py ready --project "
+        said += (" A session asked for one task asks for no other and waits for the verdict here, as docs/cloud.md says (« Wait »)."
+                 f" If this worker runs by itself at least every {hours} hours (hourly is best), ask for its next task now (hive.py ready --project "
                  f"{config['repo']} {said_again(args)}): the hive deals it as soon as this candidate is accepted or, for a probe, answered; if "
                  "it is refused otherwise, the ask stays and is served once the wait is over. If it does not run that often, do not ask: a "
                  "task dealt and left costs a wait.")

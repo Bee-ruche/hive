@@ -8977,9 +8977,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"THEN: change only the task's files; build and test inside the sandbox only, never on the host; run no git command yourself; "
     rf"then run: hive\.py submit --project Bee-ruche/toy --task toy-[0-9]{{4}} --deal {INSTANT} {WHOSE} --message \"<one "
     rf"line: what you changed>\" --model <identifier>",
-    r"THEN: stop here\. The hive deals at its next run: the next run of this worker finds the task\. If this worker "
-    rf"will not run again, take the ask back so that no task waits for it: hive\.py ready --project Bee-ruche/toy {WHOSE} --withdraw",
-    r"THEN: [0-9]+ file\(s\) and [0-9]+ changed line\(s\) are with the hive\. If this worker runs at least every [0-9]+ hours \(hourly "
+    r"THEN: the hive deals at its next run\. A session asked for one task waits for it here, as docs/cloud\.md says \(« Wait »\); a worker that "
+    r"runs again by itself stops here, and its next run finds the task\. If nobody will look again, take the ask back so that no "
+    rf"task waits: hive\.py ready --project Bee-ruche/toy {WHOSE} --withdraw",
+    r"THEN: [0-9]+ file\(s\) and [0-9]+ changed line\(s\) are with the hive\. A session asked for one task asks for no other and waits for the verdict here, "
+    r"as docs/cloud\.md says \(« Wait »\)\. If this worker runs by itself at least every [0-9]+ hours \(hourly "
     rf"is best\), ask for its next task now \(hive\.py ready --project Bee-ruche/toy {WHOSE}\): the hive deals it as soon as this candidate is "
     r"accepted or, for a probe, answered; if it is refused otherwise, the ask stays and is served once the wait is over\. If it does "
     r"not run that often, do not ask: a task dealt and left costs a wait\.( This clone's own branch could not be moved to the candidate, which is pushed all the same: nothing "
@@ -10401,7 +10403,8 @@ class TestVolunteerSide(Volunteer):
         self.alice.write("lib.c", LIB + "int ok;\n")
         code, text = self.submit("toy-0001", dealt)
         self.assertEqual(code, 0, self.err)
-        self.assertTrue(self.spoken(text)[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. If this worker runs at "
+        self.assertTrue(self.spoken(text)[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. A session asked for one task asks for no "
+                                                        "other and waits for the verdict here, as docs/cloud.md says (« Wait »). If this worker runs by itself at "
                                                         "least every 5 hours (hourly is best), ask for its next task now"), text)
         config = hive.load_config(Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2]) / "examples/project" / hive.PROJECT_FILE)
         self.assertEqual(config["deal_hours"] - hive.WORK_MARGIN_HOURS, 2, "what the worker's guide and the volunteers' page say: two hours")
@@ -10462,7 +10465,8 @@ class TestVolunteerSide(Volunteer):
         lines = self.spoken(text)
         candidate = self.fork_branch("hive/submit/toy-0001")
         self.assertEqual((code, lines[0], len(lines)), (0, f"PUSHED {candidate}", 2), self.err)
-        self.assertTrue(lines[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. If this worker runs at least every "
+        self.assertTrue(lines[1].startswith("THEN: 1 file(s) and 1 changed line(s) are with the hive. A session asked for one task asks for no other and "
+                                            "waits for the verdict here, as docs/cloud.md says (« Wait »). If this worker runs by itself at least every "
                                             "2 hours (hourly is best), ask for its next task now (hive.py ready --project Bee-ruche/toy --login alice): "))
         history = sh("git", "log", "--format=%H|%an <%ae>|%cn <%ce>|%s", "-3", candidate, cwd=self.alice.bare).stdout.splitlines()
         who = "alice <alice@users.noreply.github.com>"
