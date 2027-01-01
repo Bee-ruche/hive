@@ -26908,7 +26908,7 @@ class TestJudgeVersions(Base):
     run »): its line records the version (hive.judge_version), a later candidate of its is judged by that version's
     files and settings while a newer judge deals the new deals, a version the project retires hands its deals to the
     current judge at no cost to their members, one that cannot be rebuilt ends its deals at no cost, and an acceptance
-    under an older version is measured again by the current judge at the next run."""
+    under an older version is measured again by the current judge at the next quiet run, in any run after a day."""
     TASKS = [{"id": "toy-0001", "title": "Make f0 faster", "files": ["lib.c"]}, {"id": "toy-0002", "title": "Work in src", "files": ["src/"]}]
 
     def setUp(self):
@@ -26963,20 +26963,97 @@ class TestJudgeVersions(Base):
         self.assertEqual((outcome["result"], outcome.get("reason"), outcome["judged_by"]), ("refused", "judge_refused", current))
         self.assertIn((("BAD1", "BAD2"), True, "BAD1\nBAD2\n"), judge_by_rule.seen)
 
-    def test_an_acceptance_under_an_older_judge_is_measured_again_by_the_current_one_at_the_next_run(self):
+    def test_an_acceptance_under_an_older_judge_is_measured_again_by_the_current_one_at_the_next_quiet_run(self):
         first, second, result = self.accepted_under_version_one()
-        self.assertEqual([e for e in self.w.load()[2].events if e["type"] == "rebaseline"], [], "not in the run that accepted it")
+        self.assertEqual(self.measured(), [], "not in the run that accepted it")
         judge_by_rule.seen = []
         self.assertEqual(self.go(), [])
-        lines = [e for e in self.w.load()[2].events if e["type"] == "rebaseline"]
+        self.assertEqual((self.measured(), judge_by_rule.seen), ([], []), "nor while Bob holds a task: his push would wait for it")
+        self.bob.attempt(second["task"], second["at"], junk="BAD2")
+        self.assertEqual(self.one(self.go())["result"], "refused")
+        self.assertEqual((self.measured(), len(judge_by_rule.seen)), ([], 1), "nor in the run that judges his: its verdict would wait")
+        judge_by_rule.seen = []
+        self.assertEqual(self.go(), [])
+        lines = self.measured()
         self.assertEqual([(e["commit"], e["from"], e["judge"], e["answer"]) for e in lines],
                          [(result["commit"], first["judge"]["id"], second["judge"]["id"], "failing")],
                          "the current judge refuses what version 1 let in: work to cut, not a refusal of Alice's candidate")
         self.assertEqual(lines[0]["parent"], result["tip"], "measured against the tip it was accepted on")
         self.assertEqual(judge_by_rule.seen, [(("BAD1", "BAD2"), True, "BAD1\nBAD2\n")], "both sides with the current judge's files")
-        self.assertEqual([e["result"] for e in self.w.events() if e["type"] == "verdict"], ["accepted"], "the acceptance stands")
+        self.assertEqual([e["result"] for e in self.w.events() if e["type"] == "verdict"], ["accepted", "refused"], "the acceptance stands")
         self.go()
-        self.assertEqual(len([e for e in self.w.load()[2].events if e["type"] == "rebaseline"]), 1, "measured once")
+        self.assertEqual(len(self.measured()), 1, "measured once")
+
+    def measured(self):
+        """The ledger's lines of acceptances measured again."""
+        return [e for e in self.w.load()[2].events if e["type"] == "rebaseline"]
+
+    def test_an_acceptance_that_waited_a_day_for_a_quiet_run_is_measured_in_any_run(self):
+        """A project whose members never leave it quiet still learns what its judge says of what an older one let in: the
+        last of these runs judges a candidate too, and its write step records both answers."""
+        first, second, result = self.accepted_under_version_one()
+        carol = self.w.fork("carol", 103)
+        carol.ready()
+        for hours, held, count in ((23, 0, 0), (24, 1, 1)):
+            with self.subTest(hours=hours), mock.patch.dict(os.environ, {"HIVE_NOW": hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(hours=hours))}):
+                if held:
+                    carol.attempt(self.deal_of(carol)["task"], self.deal_of(carol)["at"])
+                outcomes = self.go()
+                self.assertEqual([(o["member_id"], o["result"], o.get("reason")) for o in outcomes], [(carol.id, "refused", "judge_refused")] * held, "(the tip holds the word since Alice's)")
+                self.assertEqual([e["member_id"] for e in self.w.load()[2].deals().values() if e["state"] == "live"], [carol.id] * (1 - held), "not quiet")
+                self.assertEqual([e["commit"] for e in self.measured()], [result["commit"]] * count)
+
+    def test_which_acceptances_a_run_measures_again_and_in_which_order(self):
+        """Two in a quiet run, the longest waiting first; else the first of them alone, once it waited a day. It waits from its
+        acceptance, or from the first deal another version dealt after its own, the later of the two."""
+        commits = []
+        for n in range(3):
+            self.w.upstream_commit(f"work{n}.txt", "an accepted work\n")
+            commits.append(self.w.tip())
+        made = self.w.plan()
+        sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
+        start, older, one, two = hive.parse_iso(NOW), "0" * 12, "1" * 12, "2" * 12
+
+        def at(hours):
+            return hive.iso(start + hive.dt.timedelta(hours=hours))
+
+        def line(commit, version, hours, dealt):
+            return {"type": "verdict", "at": at(hours), "run": f"r{hours}", "task": "toy-0001", "member": "alice", "member_id": 101, "result": "accepted",
+                    "sha": commit, "commit": commit, "judged_by": version, "deal": at(dealt)}
+
+        def deal(version, hours):
+            return {"type": "deal", "at": at(hours), "until": at(hours + 1), "run": f"d{hours}", "task": "toy-0001", "member": "alice", "member_id": 101,
+                    "repo_id": 1101, "judge": {**made["judge"], "id": version}}
+        # The first was accepted by version 2; then, by version 1, a commit the branch does not hold and the second, of older deals than its; the third
+        # by version 2, which went on dealing until hour 9.
+        ledger = hive.Ledger(self.w.state)
+        ledger.append([deal(older, -6), deal(one, -3), deal(one, -2), deal(two, 0), line(commits[0], two, 1, 0), deal(two, 2), line("f" * 40, one, 3, -3),
+                       line(commits[1], one, 4, -2), line(commits[2], two, 5, 2), deal(made["judge"]["id"], 9)], write=False)
+
+        def due(hours, plan_=made):
+            return [(d["commit"], d["from"]) for d in hive.rebaselines_due(self.w.bench, ledger, plan_, start + hive.dt.timedelta(hours=hours))]
+        self.assertFalse(hive.quiet(made, ledger), "the last deal is live")
+        self.assertEqual(due(27.9), [], "the second waits from hour 4, its acceptance: version 2 dealt before it, and after its own deal")
+        self.assertEqual(due(28), [(commits[1], one)], "the one before it is not on the branch, and is no reason to stop")
+        self.assertEqual(due(40), [(commits[1], one)], "one a run, however many are late")
+        ledger.append([{"type": "expired", "at": at(10), "run": "x", "task": "toy-0001", "member": "alice", "member_id": 101, "deal": at(9)}], write=False)
+        self.assertTrue(hive.quiet(made, ledger))
+        self.assertEqual(due(10), [(commits[1], one), (commits[0], two)], "a quiet run: two, at once")
+        self.assertEqual(due(10, {**made, "queue": [{"task": "toy-0001"}]}), [], "a candidate waits for its verdict")
+        self.assertEqual(due(28, {**made, "queue": [{"task": "toy-0001"}]}), [(commits[1], one)], "but a day is long enough")
+        self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]})[1:] for n in (28, 99)], [[], []])
+        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, {**made, "judge": None}, start), [], "a run given no version measures nothing")
+        # Judged by the current version though its deal was older (that one retired), it waits from the first deal of a third.
+        ledger.append([deal(older, 20), line("d" * 40, one, 21, 20), deal(one, 22)], write=False)
+        ledger.events = [{**e, "commit": commits[0]} if e.get("commit") == "d" * 40 else e for e in ledger.events if e.get("commit") not in commits]
+        self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]}) for n in (46, 99)], [[], []], "no third yet")
+        ledger.append([deal(two, 40)], write=False)
+        self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]}) for n in (63.9, 64)], [[], [(commits[0], one)]])
+        ledger.events = [line(commits[0], two, 1, 0), line(commits[1], one, 4, -2), line(commits[2], two, 5, 2)]
+        # With no deal under another version yet, it waits from now on; and a line with no instant stops nothing.
+        ledger.events = [{**line("e" * 40, one, 0, 0), "at": None}] + [e for e in ledger.events if e["type"] == "verdict"]
+        self.assertEqual(due(99, {**made, "queue": [{"task": "toy-0001"}]}), [])
+        self.assertEqual(due(99), [(commits[0], two), (commits[1], one)])
 
     def test_an_acceptance_the_current_judge_finds_correct_says_which_requirements_it_misses(self):
         lines = hive.rebaseline_lines([{"commit": "a" * 40, "parent": "b" * 40, "task": "toy-0001", "from": "1" * 12}],
@@ -27017,7 +27094,8 @@ class TestJudgeVersions(Base):
 
     def test_the_feed_the_tally_and_the_doctor_name_the_live_versions_and_what_the_current_judge_finds_worse(self):
         first, second, result = self.accepted_under_version_one()
-        self.go()  # the acceptance under version 1 measured again
+        with mock.patch.object(hive, "quiet", return_value=True):  # (Bob's deal, which the lines below name, kept live)
+            self.go()  # the acceptance under version 1 measured again
         older, current = first["judge"]["id"], second["judge"]["id"]
         feed = self.w.feed_file()
         self.assertEqual(feed["judges"], {"current": current, "live": {current: {"deals": 1, "until": second["until"]}}, "retired": [], "why": {}})
@@ -27199,16 +27277,16 @@ class TestJudgeVersions(Base):
         first, second, result = self.accepted_under_version_one()
         made = self.w.plan()
         sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
-        ledger = hive.Ledger(self.w.state)
+        ledger, late = hive.Ledger(self.w.state), hive.parse_iso(NOW) + hive.dt.timedelta(days=2)
         unknown = {"type": "rebaseline", "at": NOW, "commit": result["commit"], "parent": result["tip"], "task": first["task"],
                    "from": first["judge"]["id"], "judge": second["judge"]["id"], "answer": "unknown", "report": {}, "short": []}
         for run in ("r1", "r2"):
             ledger.append([{**unknown, "run": run}])
-            self.assertEqual([d["commit"] for d in hive.rebaselines_due(self.w.bench, ledger, made)], [result["commit"]], run)
+            self.assertEqual([d["commit"] for d in hive.rebaselines_due(self.w.bench, ledger, made, late)], [result["commit"]], run)
         ledger.append([{**unknown, "run": "r2"}])
         self.assertEqual(len([e for e in ledger.events if e["type"] == "rebaseline"]), 2, "once per commit and run")
         ledger.append([{**unknown, "run": "r3"}])
-        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, made), [], "three times unknown: measured no more")
+        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, made, late), [], "three times unknown: measured no more")
         said = hive.judges_tallied(ledger, self.w.load()[0])["judges"]
         self.assertEqual(([e["commit"] for e in said["unmeasured"]], said["regressions"]), ([result["commit"]], []), "listed once, apart")
         ledger.append([{**unknown, "run": "r4", "answer": "failing"}])

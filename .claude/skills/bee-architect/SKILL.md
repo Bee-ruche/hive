@@ -1805,7 +1805,7 @@ The details of each way:
   `hive doctor`. (A proof project's new statements alone go the other way, `<published>` first: "The next tasks, before
   the backlog runs dry", below.) An older version retires by itself once its last deal ends (`deal_hours`, then `grace_hours`); the
   tally (`judges.live`) and the doctor (`judges`) name the versions live. Each acceptance under an older version is
-  measured again by the current judge at the next run: what it finds worse is listed in the tally
+  measured again by the current judge, in a run nobody waits for, or in any run after a day: what it finds worse is listed in the tally
   (`judges.regressions`) and the doctor's NOTE `judges`, and is work to cut, never a refusal (what it could not measure is in
   `judges.unmeasured`). **A change that closes a
   hole** (the older judge lets wrong work through): with the architect's yes, add the older version to `judge.retire`
