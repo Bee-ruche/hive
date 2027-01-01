@@ -27005,7 +27005,7 @@ class TestJudgeVersions(Base):
 
     def test_which_acceptances_a_run_measures_again_and_in_which_order(self):
         """Two in a quiet run, the longest waiting first; else the first of them alone, once it waited a day. It waits from its
-        acceptance, or from the first deal another version dealt after its own, the later of the two."""
+        acceptance, from the first deal another version dealt after its own, or from the day after its last « unknown »."""
         commits = []
         for n in range(3):
             self.w.upstream_commit(f"work{n}.txt", "an accepted work\n")
@@ -27039,6 +27039,16 @@ class TestJudgeVersions(Base):
         ledger.append([{"type": "expired", "at": at(10), "run": "x", "task": "toy-0001", "member": "alice", "member_id": 101, "deal": at(9)}], write=False)
         self.assertTrue(hive.quiet(made, ledger))
         self.assertEqual(due(10), [(commits[1], one), (commits[0], two)], "a quiet run: two, at once")
+        kept, busy = list(ledger.events), {**made, "queue": [{"task": "toy-0001"}]}
+        unknown = {"type": "rebaseline", "at": at(30), "run": "u", "commit": commits[1], "judge": made["judge"]["id"], "answer": "unknown"}
+        ledger.events += [unknown]
+        self.assertEqual(due(55), [(commits[0], two), (commits[2], two)], "one the judge could not judge waits behind the others")
+        ledger.events += [{**unknown, "commit": commit, "answer": "passing"} for commit in (commits[0], commits[2])]
+        self.assertEqual([due(n) for n in (53.9, 54)], [[], [(commits[1], one)]], "a day later, in a quiet run")
+        self.assertEqual([due(n, busy) for n in (77.9, 78)], [[], [(commits[1], one)]], "it has a day of quiet runs again before it is late")
+        ledger.events = kept + [{**unknown, "at": None}] * 3
+        self.assertEqual(due(28), [(commits[1], one), (commits[0], two)], "a line with no instant stops nothing, and counts for none")
+        ledger.events = kept
         self.assertEqual(due(10, {**made, "queue": [{"task": "toy-0001"}]}), [], "a candidate waits for its verdict")
         self.assertEqual(due(28, {**made, "queue": [{"task": "toy-0001"}]}), [(commits[1], one)], "but a day is long enough")
         self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]})[1:] for n in (28, 99)], [[], []])
@@ -27049,6 +27059,11 @@ class TestJudgeVersions(Base):
         self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]}) for n in (46, 99)], [[], []], "no third yet")
         ledger.append([deal(two, 40)], write=False)
         self.assertEqual([due(n, {**made, "queue": [{"task": "toy-0001"}]}) for n in (63.9, 64)], [[], [(commits[0], one)]])
+        ledger.events.pop()
+        back = {**made, "judge": {**made["judge"], "id": older}, "queue": [{"task": "toy-0001"}]}
+        self.assertEqual(due(99, back), [], "its deal's version is the current one again, and dealt nothing since: its own deal is no start")
+        ledger.append([deal(older, 50)], write=False)
+        self.assertEqual([due(n, back) for n in (73.9, 74)], [[], [(commits[0], one)]], "it waits from that version's first deal since")
         ledger.events = [line(commits[0], two, 1, 0), line(commits[1], one, 4, -2), line(commits[2], two, 5, 2)]
         # With no deal under another version yet, it waits from now on; and a line with no instant stops nothing.
         ledger.events = [{**line("e" * 40, one, 0, 0), "at": None}] + [e for e in ledger.events if e["type"] == "verdict"]
@@ -27273,7 +27288,42 @@ class TestJudgeVersions(Base):
         self.assertEqual([(e["commit"], e["short"], e["report"]) for e in said["regressions"]],
                          [("c" * 40, ["gain"], {"gain": 0.1}), ("d" * 40, ["gain"], {"gain": 0.1})])
 
-    def test_an_acceptance_the_current_judge_cannot_judge_is_tried_again_three_runs_at_most(self):
+    def test_an_acceptance_the_current_judge_cannot_judge_holds_no_other_back(self):
+        """A statement or a unit taken out since: the judge fails for that task, on the tip too, and at every run. It was then
+        taken for a broken machine, no try was spent, and the acceptance stood before the others for ever."""
+        self.alice.ready()
+        self.bob.ready()
+        self.go()
+        first, second = self.deal_of(self.alice), self.deal_of(self.bob)
+        self.change_the_judge()
+        self.alice.attempt(first["task"], first["at"])
+        self.bob.attempt(second["task"], second["at"])
+        accepted = {o["task"]: o["commit"] for o in self.go() if o["result"] == "accepted"}
+        self.assertEqual(set(accepted), {first["task"], second["task"]})
+
+        def judge(base, candidate, task, tip, commit):
+            if task["id"] != first["task"]:
+                return judge_by_rule(base, candidate, task, tip, commit)
+            Path(base).parent.joinpath(hive.JUDGE_REPORTS[0]).write_text(json.dumps({"reason": "no statement of that name"}))
+            return {"code": 2}
+
+        def after(hours, judge=judge):
+            """What one run so many hours later measured again: {task: answer}."""
+            before = len(self.measured())
+            with mock.patch.dict(os.environ, {"HIVE_NOW": hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(hours=hours))}):
+                self.assertEqual(self.w.run(judge), [])
+            self.assertFalse(self.w.notes["down"])
+            return {e["task"]: e["answer"] for e in self.measured()[before:]}
+        with mock.patch.object(hive, "judge_trees", side_effect=hive.HiveError("no tree")):
+            self.assertEqual(after(0), {first["task"]: "unknown", second["task"]: "unknown"}, "trees that cannot be made: as well")
+        self.assertEqual([after(hours) for hours in (1, 23.9)], [{}, {}], "a machine that fails for hours spends one try of each")
+        with mock.patch.object(hive, "log") as said:
+            self.assertEqual(after(24), {first["task"]: "unknown", second["task"]: "passing"}, "the second is measured though the first cannot be")
+        self.assertIn(f"{accepted[first['task']][:12]}: accepted under {first['judge']['id']}, measured again: \"unknown\"; the judge said: no statement of that name",
+                      [c.args[0] for c in said.call_args_list])
+        self.assertEqual([after(hours) for hours in (47, 48, 72, 96)], [{}, {first["task"]: "unknown"}, {}, {}], "three times, a day apart")
+
+    def test_an_acceptance_the_current_judge_cannot_judge_is_tried_again_three_times_at_most(self):
         first, second, result = self.accepted_under_version_one()
         made = self.w.plan()
         sh("git", "fetch", "--quiet", "origin", cwd=self.w.bench)
@@ -27286,7 +27336,9 @@ class TestJudgeVersions(Base):
         ledger.append([{**unknown, "run": "r2"}])
         self.assertEqual(len([e for e in ledger.events if e["type"] == "rebaseline"]), 2, "once per commit and run")
         ledger.append([{**unknown, "run": "r3"}])
-        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, made, late), [], "three times unknown: measured no more")
+        self.assertEqual(hive.rebaselines_due(self.w.bench, ledger, made, late), [], "three times unknown: measured no more by this version")
+        mended = {**made, "judge": {**made["judge"], "id": "3" * 12}}
+        self.assertEqual([d["commit"] for d in hive.rebaselines_due(self.w.bench, ledger, mended, late)], [result["commit"]], "a mended judge tries anew")
         said = hive.judges_tallied(ledger, self.w.load()[0])["judges"]
         self.assertEqual(([e["commit"] for e in said["unmeasured"]], said["regressions"]), ([result["commit"]], []), "listed once, apart")
         ledger.append([{**unknown, "run": "r4", "answer": "failing"}])

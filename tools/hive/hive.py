@@ -647,7 +647,7 @@ OLDER_JUDGES_MOST = 3  # the most older versions one run rebuilds for its candid
 RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.retire)
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a quiet run measures again under the current judge (rebaselines_due)
 REBASELINE_WAIT_HOURS = 24  # how long one waits for a quiet run: any run then measures it again, one a run
-REBASELINE_TRIES = 3  # the most runs an acceptance is measured again while the current judge cannot judge it (« unknown »)
+REBASELINE_TRIES = 3  # the most times one judge version measures an acceptance again, a day apart, while it cannot judge it (« unknown »)
 # How long the image step gives the run's own judge's image, a try each (image_code). Made in half a minute as a rule, and once in
 # 21 minutes: a slow try is given up, past what a relay project's data may take to come (ten minutes), and the program run again.
 # Both fit what the judging job has left for its images at the least (image_seconds).
@@ -7231,20 +7231,27 @@ def judging(repo, judge, workdir, verdicts, metrics, deadline=None, longest=0, s
         """An acceptance under an older version measured again by the current judge (rebaselines_due): the accepted
         commit against its parent, both given the current judge's files (those of the plan's tip), as a candidate on
         that parent would be judged now. The judge's answer ({« code », « report »}), or None once the run's judging is
-        over: what is left is measured at a later run. No machine is blamed for a failure: it is the answer."""
+        over: what is left is measured at a later run. No machine is blamed for a failure, and the tip is not asked: it is
+        the answer (« unknown », tried again a day later). A task may name what the current judge no longer knows (a
+        statement taken out, a unit): the judge then fails on the tip for it too, at every run, and an acceptance that
+        spent no try for that would stand before all the others for ever."""
         if not state["down"] and deadline is not None and time.monotonic() + longest > deadline:
             state["down"] = True
             log("the time allowed for judging is used up: the acceptances under older judges are measured again at a later run")
         if state["down"] or judges.current is None:
             return None
-        files = judges.current["tip"]
-        base = with_judge_files(repo, tree_of(repo, due["parent"]), files, judges.config)
-        tree = with_judge_files(repo, tree_of(repo, due["commit"]), files, judges.config)
-        answer = ask(due["parent"], tree, task, due["commit"], f"{due['commit'][:12]}: accepted under {due['from']}, measured again", base=base)
-        if answer["code"] == 2 and not machine_works(files, task):
-            state["down"] = True  # (the current judge fails on the tip itself: no try is spent, measured again at a later run)
-            log("the judge fails on the project's own tip: the acceptances under older judges are measured again at a later run")
-            return None
+        files, said, heard = judges.current["tip"], f"{due['commit'][:12]}: accepted under {due['from']}, measured again", []
+        try:
+            base = with_judge_files(repo, tree_of(repo, due["parent"]), files, judges.config)
+            tree = with_judge_files(repo, tree_of(repo, due["commit"]), files, judges.config)
+            # (the judge's own reason is read, as for the tip against itself: both trees are the branch's own)
+            answer = ask(due["parent"], tree, task, due["commit"], said, base=base, read=lambda folder: heard.append(judges_reason(folder)))
+        except HiveError as error:
+            log(f"{said}: its trees could not be made for the current judge ({safe_text(str(error))}): \"unknown\"")
+            return {"code": 2, "report": {}}
+        if answer["code"] == 2:
+            reason = next((one for one in heard if one), None)
+            log(f"{said}: \"unknown\"; the judge " + (f"said: {safe_text(reason, 240)}" if reason else "wrote no reason"))
         return {"code": answer["code"], "report": answer["report"]}
 
     def about_the_tip(tip, task):
@@ -7278,8 +7285,10 @@ def rebaselines_due(repo, ledger, plan_, instant):
     """The acceptances this run measures again under its own judge, those that have waited the longest first:
     commits the ledger says were accepted by an older version (a verdict's « judged_by » that is not the plan's version),
     on the branch the hive writes (an ancestor of the plan's tip), with one parent, that no « rebaseline » line answers
-    yet, or only « unknown » ones, fewer than REBASELINE_TRIES. [{« commit », « parent », « task », « from »: the version that
-    accepted it}]. The judging step and the write step
+    yet, or only « unknown » ones, those of the plan's own version fewer than REBASELINE_TRIES and the last of them a day old
+    (REBASELINE_WAIT_HOURS: a machine that fails for hours spends one try of each, no more; and a judge mended, or given back
+    the piece a task names, is another version, which tries anew). [{« commit », « parent », « task », « from »: the version
+    that accepted it}]. The judging step and the write step
     work them out alike, from the same plan, its instant and the same ledger, before this run answers anything; the write step takes
     the judging step's answers for these commits alone. An acceptance under an older version became the tip, and the
     current judge measures every later candidate against it: what it finds worse there is work to cut (a task), not a
@@ -7289,19 +7298,20 @@ def rebaselines_due(repo, ledger, plan_, instant):
     judging is over, and a push waits for the end of the run before it, so that in any other run a member waits for these
     judgements, which no member asked for (on proofBee, 19 candidates had their verdict late for them). One that has waited
     REBASELINE_WAIT_HOURS for a quiet run is measured in any run, one a run: a project that is never quiet learns what its
-    judge says all the same. It waits from its acceptance, or from the first deal another version (neither the one that
-    judged it nor its deal's) dealt after its own, the later of the two: a month of acceptances has a day of quiet runs,
-    from a change of the judge, before any is late."""
+    judge says all the same. It waits from its acceptance, from the first deal another version dealt after its own (neither
+    the one that judged it nor its deal's; or its deal's, current again, after its acceptance), or from the day after its
+    last « unknown », the latest of the three: a month of acceptances has a day of quiet runs, from a change of the judge,
+    before any is late."""
     current = plan_.get("judge")
     if current is None:
         return []
-    answered, tries = set(), {}
+    answered, tries, late = set(), {}, iso(instant - dt.timedelta(hours=REBASELINE_WAIT_HOURS))
     for e in ledger.events:
         if e.get("type") == "rebaseline" and e.get("answer") in ("passing", "failing"):
             answered.add(e.get("commit"))
-        elif e.get("type") == "rebaseline" and isinstance(e.get("commit"), str):
-            tries[e["commit"]] = tries.get(e["commit"], 0) + 1
-    answered |= {commit for commit, n in tries.items() if n >= REBASELINE_TRIES}  # (unknown that many times: measured no more)
+        elif e.get("type") == "rebaseline" and isinstance(e.get("commit"), str) and dated(e.get("at")) and e.get("judge") == current["id"]:
+            tries.setdefault(e["commit"], []).append(iso(parse_iso(e["at"]) + dt.timedelta(hours=REBASELINE_WAIT_HOURS)))  # (from when it may be tried again)
+    answered |= {commit for commit, again in tries.items() if len(again) >= REBASELINE_TRIES or max(again) > iso(instant)}  # (no more; or not yet)
     dealt = [(e["at"], e.get("task"), e["judge"]["id"]) for e in ledger.events if e.get("type") == "deal" and version_ok(e.get("judge"))]
     waiting = {}
     for e in ledger.events:
@@ -7312,9 +7322,9 @@ def rebaselines_due(repo, ledger, plan_, instant):
             own = e["deal"] if stamp(e.get("deal")) else e["at"]
             # (its deal's version is its own too: the work of a deal under a retired version is judged by the current one)
             its = {older, *(version for at, task, version in dealt if (at, task) == (e.get("deal"), e.get("task")))}
-            waiting[e["commit"]] = (max(e["at"], min((at for at, _, version in dealt if at >= own and version not in its), default=iso(instant))), e)
-    late, due = iso(instant - dt.timedelta(hours=REBASELINE_WAIT_HOURS)), []
-    calm = bool(waiting) and quiet(plan_, ledger)
+            since = min((at for at, _, version in dealt if (at >= own and version not in its) or (at > e["at"] and version == current["id"])), default=iso(instant))
+            waiting[e["commit"]] = (max(e["at"], since, *tries.get(e["commit"], ())), e)
+    due, calm = [], bool(waiting) and quiet(plan_, ledger)
     # (in one order for both kinds of run: the one a run that is not quiet takes is among those a quiet run would)
     for since, e in sorted(waiting.values(), key=lambda held: held[0]):
         if len(due) >= (REBASELINES_PER_RUN if calm else 1) or not (calm or since <= late):

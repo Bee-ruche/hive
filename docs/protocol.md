@@ -1299,7 +1299,7 @@ The hive's files there:
   its candidate is judged by that version ([common-judge.md](common-judge.md), "Changing the judge while deals run").
   A verdict judged by a version says which (`judged_by`). Each acceptance under an older version is measured again by
   the current judge at a later run, on a line of its own, `rebaseline` (`commit`, `parent`, `task`, `from`, `judge`,
-  `answer`: « passing », « failing » or « unknown », `report`, `short`), recorded once per commit once the current judge answers (an « unknown » is tried again, three runs at most;
+  `answer`: « passing », « failing » or « unknown », `report`, `short`), recorded once per commit once the current judge answers (an « unknown » is tried again a day later, three times at most by one version;
   the tally lists those apart, `judges.unmeasured`): it changes no
   verdict. Lines without these fields (written before this rule) stay valid: such a deal is judged by the run's own
   judge.

@@ -639,15 +639,14 @@ run's verdicts), the judging step judges each such commit against its parent, bo
 files (`rebaselines_due`, two a run at most, the longest waiting first), and the write step records the answer on a line of its
 own (`rebaseline`: the commit, its parent, its task, `from` the version that accepted it, `judge` the current one,
 `answer` « passing », « failing » or « unknown », the current judge's figures, and `short`, the project's requirements a
-passing answer misses), once per commit once the current judge answers (« unknown » is tried again at a later run,
-three runs at most). One that has waited a day for a quiet run (from its acceptance, or from the first deal of another
-version after its own, the later of the two) is measured in any run, one a run, after the members' candidates and in the
-time they left. Nothing is undone: the candidate was judged fairly by its own judge. What the
+passing answer misses), once per commit once the current judge answers (« unknown » is tried again a day later,
+three times at most by one version of the judge). One that has waited a day for a quiet run (from its acceptance, from
+the first deal of another version after its own, or from the day after its last « unknown », the latest of the three) is
+measured in any run, one a run, after the members' candidates and in the time they left. Nothing is undone: the candidate was judged fairly by its own judge. What the
 current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
 the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
-could not judge it: its machine, a piece it does not know) says nothing either way (a run whose current judge fails on the tip itself
-spends no try): the tally lists it apart
-(`judges.unmeasured`), and the doctor says so.
+could not judge it: its machine, or a piece it does not know, such as a statement or a unit taken out since) says nothing
+either way, and holds nothing else back: the tally lists it apart (`judges.unmeasured`), and the doctor says so.
 
 **Urgent: a change that closes a hole retires the older version.** Where the older judge lets wrong work through (a
 check a candidate can fool, a case that leaks), waiting for its deals to end is not acceptable. The architect names it
