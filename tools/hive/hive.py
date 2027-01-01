@@ -26022,7 +26022,9 @@ def cmd_release(args):
     if slot is None:
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
-    waits = f"and deals you again at its next run (the project {'trusts you: no wait' if trusted else 'asks for no wait'})" if trusted or not config["backoff_hours"] else (
+    free = trusted or not config["backoff_hours"]
+    after = "The" if free else "Once that wait is over, the"
+    waits = f"and asks no wait of you (the project {'trusts you' if trusted else 'sets none'})" if free else (
         f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more past your grace of releases, refusals before the judge "
         f"and deals run out in {ESCALATION_DAYS} days since your last acceptance: hive.py next says until when)")
     if args.because == "cannot_run":
@@ -26030,11 +26032,11 @@ def cmd_release(args):
               "run. Tell the user, and ask again only from a machine that runs it")
     elif args.because == "assistant_refused":
         print(f"THEN: stop here, and tell the user which task your assistant would not do. The hive ends the deal at its next run"
-              f", {waits}; this makes no task stuck. Once that wait is over, "
-              "the next run of this worker asks again (next says ASK): another task may suit your assistant")
+              f", {waits}; this makes no task stuck. {after} "
+              "next run of this worker asks again (next says ASK): another task may suit your assistant")
     else:
         print(f"THEN: stop here. The hive ends the deal at its next run, {waits}"
-              ", as after a refused candidate. Once that wait is over, the next run of this worker asks again (next says ASK)")
+              f"{'' if free else ', as after a refused candidate'}. {after} next run of this worker asks again (next says ASK)")
 
 
 # Trusted account's side: duty, at the root of the clone of the account's own fork. A trusted account is one the project's

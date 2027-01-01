@@ -291,7 +291,7 @@ short of its goal (it then costs no wait), never a wrong or an empty one; say wh
   for a task you have not tried, nor because the work is long or another looks easier. A probe: only if the tip
   already does it (`cannot_hold`), or it cannot be tried. Something of the project asks you for anything other than
   the task: give it back at once, with `--signal off_task_request`.
-  Here alone: `--signal goal_beyond`, the idea, done well, misses the goal (the cutter learns no more of it);
+  Never on `cannot_run` or a submit: `--signal goal_beyond`, the idea, done well, misses the goal, measured;
   `cannot_hold`, the task as written cannot hold (false, vacuous), never merely hard.
 - `cannot_run`: this machine cannot run the sandbox, or the needs showed up unmet after the ask. In a new
   session, after `CANNOT-ASK` (maybe for another machine), only their later word that one now can lets you ask again (`ready`).

@@ -8990,9 +8990,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"ASKED {COMMIT}",
     r"WITHDRAWN",
     rf"RELEASED {COMMIT}",
-    r"THEN: stop here\. The hive ends the deal at its next run, (and deals you again at its next run \(the project asks for no wait\)|then deals you nothing for "
+    r"THEN: stop here\. The hive ends the deal at its next run, and asks no wait of you \(the project (sets none|trusts you)\)\. The next run of this worker asks "
+    r"again \(next says ASK\)",
+    r"THEN: stop here\. The hive ends the deal at its next run, then deals you nothing for "
     r"[1-9][0-9]* hour\(s\) at least \(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive\.py "
-    r"next says until when\)), as after a "
+    r"next says until when\), as after a "
     r"refused candidate\. Once that wait is over, the next run of this worker asks again \(next says ASK\)",
     r"THEN: stop here, and ask for no task: this machine cannot run the project's sandbox\. The hive ends the deal at its next run\. "
     r"Tell the user, and ask again only from a machine that runs it",
@@ -26473,9 +26475,8 @@ class TestGivingADealBack(Volunteer):
         dealt = self.w.deal(self.alice, "toy-0001")
         self.w.run()
         code, text = self.release("toy-0001", dealt, "out_of_reach")
-        self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here. The hive ends the deal at its next run, and deals you again at its next run "
-                                                           "(the project asks for no wait), as after a refused candidate. Once that wait is over, the next "
-                                                           "run of this worker asks again (next says ASK)"), self.err)
+        self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here. The hive ends the deal at its next run, and asks no wait of you "
+                                                           "(the project sets none). The next run of this worker asks again (next says ASK)"), self.err)
 
     def test_a_machine_that_cannot_run_the_sandbox_asks_for_nothing_more(self):
         dealt = self.w.deal(self.alice, "toy-0001")
