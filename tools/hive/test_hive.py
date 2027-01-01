@@ -40395,6 +40395,64 @@ class TestWhatIsDue(Base):
                 self.quiet_project((self.w.state / "ledger.jsonl").read_text(), self.w.feed_file())
                 self.assertEqual([(level, fields) for level, item, fields in self.items(self.due(offline=True)[1]) if item == "judge-behind"], due)
 
+    def test_a_cut_is_due_once_few_tasks_are_left_and_the_plan_holds_lines_for_it(self):
+        """proofBee, 31 December 2026: nothing left to deal, eighteen lines planned, and due said nothing, as the plan was
+        long enough: a routine on due alone, a controller's too, would have left the project idle. The number it says is the
+        cut's own (rules_cut, hive cut's one reading)."""
+        self.quiet_project()
+
+        def project(size, lines, **more):
+            self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": size}, **more})
+            (self.w.published / hive.BACKLOG_FILE).write_text(task_lines(lines))
+            published = self.w.publish()
+            self.synced()
+            return published
+        backlog = lambda *more: [(e[0], e[2]) for e in self.items(self.due(*more)[1]) if e[1] == "backlog"]  # noqa: E731
+        plan = [{"id": f"toy-{n:04d}", "title": f"Gain more, {n}", "files": ["lib.c"], "goal": {**PROVED_GAIN, "min": round(0.02 + n / 1000, 3)}}
+                for n in range(10, 30)]
+        published = project(8, plan)
+        key = f"backlog:cut:low:{published[:12]}"
+        said = {"key": key, "left": "4", "ready": "4", "aim": "8", "lines": "20", "cut": "4"}
+        self.assertEqual(backlog(), [("DUE", said)])
+        self.assertEqual(backlog("--told", key), [("HELD", said)])
+        state = Path(self.tmp.name) / "the-state"
+        sh("git", "clone", "--quiet", "--branch", hive.STATE_BRANCH, str(self.w.upstream), str(state), cwd=self.tmp.name)
+        config, tasks, _ = self.w.load()
+        cut = hive.rules_cut(self.w.upstream, state, config, tasks, {task["id"]: task for task in plan}, hive.Ledger(state), hive.now(), self.w.tip())[1]
+        self.assertEqual((str(len(cut["added"])), str(cut["aim"])), (said["cut"], said["aim"]), "the cut's own reading")
+        real = hive.tally_of
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0002"]}):
+            self.assertEqual([fields for level, fields in backlog() if fields.get("key", "").startswith("backlog:")], [{**said, "ready": "2"}],
+                             "a task nobody can take is not counted as one that can be")
+        # A cut made on this very published commit stands: it is merged, not made again. An older one's branch says nothing.
+        made = sh("git", "commit-tree", f"{published}^{{tree}}", "-p", published, "-m", "Tasks: 4 new, 0 closed", cwd=self.w.upstream).stdout.strip()
+        sh("git", "update-ref", f"refs/heads/cutter/{made}", made, cwd=self.w.upstream)
+        self.assertEqual(backlog(), [("NOTE", {**{k: v for k, v in said.items() if k != "key"}, "commit": made})])
+        published = project(8, plan[:19])
+        self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "lines": "19"})])
+        # Half of what the cutter aims at, or fewer; and never beside the duty the run deals an account trusted with cut, but
+        # where nothing is left to take.
+        project(7, plan)
+        self.assertEqual(backlog(), [])
+        published = project(8, plan, trusted=TRUSTED)
+        self.assertEqual(backlog(), [])
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
+            self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:dry:{published[:12]}", "left": "0", "ready": "0"})])
+        # Lines no cut can publish now: nothing due while a task is left, and a note that counts why once none is.
+        project(8, [{**task, "needs": ["toy-0001"]} for task in plan])
+        self.assertEqual(backlog(), [])
+        with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
+            self.assertEqual(backlog(), [("NOTE", {"left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
+        # A goal « correct » on a judge never asked about the tip: the architect's word alone publishes it.
+        published = project(8, [{k: v for k, v in task.items() if k != "goal"} for task in plan])
+        self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}", "cut": "0", "word": "4"})])
+        # The settings that end the plan change nothing of a cut the plan still holds lines for.
+        published = project(8, plan)
+        self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {**hive.DEFAULTS["cutter"], "open": 8, "plan_complete": True}})
+        published = self.w.publish()
+        self.synced()
+        self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:low:{published[:12]}"})])
+
     def test_a_plan_said_complete_makes_the_backlog_a_note(self):
         """cutter.plan_complete: the architect's word that the backlog holds every line still planned. A backlog below
         twice cutter.open is then a NOTE, which wakes nobody; and a project with nothing left says its plan is complete."""

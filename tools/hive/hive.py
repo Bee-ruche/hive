@@ -11171,6 +11171,32 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     return proposal, said
 
 
+def rules_cut(repo, state_folder, config, published, backlog, ledger, instant, tip, word=frozenset()):
+    """(proposal, said, held): the rules' own cut (cut) of a project as its published tasks, its backlog, its ledger, the
+    judge's answers in its state (state_folder's TIP_FILE) and the tip of the branch the hive writes stand at `instant`.
+    `said`: what cut says, with the pace it aims at, and what each task « correct » from the backlog is published on
+    (« shown »: the judge's word, its stub, or `word`, the ids the architect says fail). `held`: (live, done, paths, failing,
+    passing), as the gate takes them (cut_check). The one reading of `hive cut` and of « due », which says a cut is due only
+    where this one would change something. It writes nothing."""
+    lines = [line for line in map(tally_line, ledger.events) if line is not None]
+    live, done = {task_id for task_id, deal in ledger.deals().items() if deal["state"] == "live"}, ledger.done()
+    paths = tip_paths(repo, tip)
+    shown = shown_at_the_tip(repo, state_folder, config, {t: task for t, task in backlog.items() if t not in published}, tip,
+                             owned_files(published, backlog), backlog)
+    judged, passing, stubs = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing", "stub"))
+    failing = judged | stubs | set(word)
+    paced = open_aim(config, lines, ledger.deals(), instant)
+    counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
+                    config=config, exempt=own_accounts(ledger.events, config))
+    proposal, said = cut(config, published, backlog, counted, live, done, paths, failing, passing, paced["aim"])
+    said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
+                    "open_more": config["cutter"]["open_more"]}
+    for entry in said["added"]:
+        if entry["from"] == "backlog" and (backlog[entry["id"]].get("goal") or {"kind": "correct"}).get("kind") != "metric":
+            entry["shown"] = "judge" if entry["id"] in judged else "stub" if entry["id"] in stubs else "word"
+    return proposal, said, (live, done, paths, failing, passing)
+
+
 def cmd_cut(args):
     """The deterministic cutter (cut). Reads the project's settings, tasks and backlog where a run reads its settings
     (on its published branch, at its tip), the ledger and the judge's answers about the tip (shown_at_the_tip) in the
@@ -11196,32 +11222,15 @@ def cmd_cut(args):
         backlog, unread = backlog_of(planned, config, published)
         if unread:  # (a dry run that publishes nothing because its plan does not read would pass for a safe change)
             raise HiveError(f"--plan: the backlog does not read as the hive reads one, and the cut would publish nothing of it: {unread}")
-    ledger, instant = Ledger(cutters_state(args.state, config)), now()
-    lines = [line for line in map(tally_line, ledger.events) if line is not None]
-    live, done = {task_id for task_id, deal in ledger.deals().items() if deal["state"] == "live"}, ledger.done()
-    tip = work_tip(args.repo, config)
-    paths, word = tip_paths(args.repo, tip), set(args.failing or ())
-    shown = shown_at_the_tip(args.repo, args.state, config, {t: task for t, task in backlog.items() if t not in published}, tip,
-                             owned_files(published, backlog), backlog)
-    judged, passing, stubs = ({t for t, answer in shown.items() if answer == kind} for kind in ("failing", "passing", "stub"))
-    failing = judged | stubs | word
-    paced = open_aim(config, lines, ledger.deals(), instant)
-    counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
-                    config=config, exempt=own_accounts(ledger.events, config))
-    proposal, said = cut(config, published, backlog, counted, live, done, paths,
-                         failing, passing, paced["aim"])
-    said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
-                    "open_more": config["cutter"]["open_more"]}
+    ledger, instant, tip = Ledger(cutters_state(args.state, config)), now(), work_tip(args.repo, config)
+    proposal, said, held = rules_cut(args.repo, args.state, config, published, backlog, ledger, instant, tip, set(args.failing or ()))
     for entry in said["waiting"]:  # why the gate holds a line of the plan back, apart from the JSON, which holds ids, codes and numbers alone
         if entry["because"] == "gate":
             for refusal in new_task_refusals(config, entry["id"], backlog[entry["id"]], options_known(config, published)):
                 log(f"the gate holds back {refusal}")
-    for entry in said["added"]:  # what a task « correct » from the backlog is published on: the judge's word, its stub, or the architect's word
-        if entry["from"] == "backlog" and (backlog[entry["id"]].get("goal") or {"kind": "correct"}).get("kind") != "metric":
-            entry["shown"] = "judge" if entry["id"] in judged else "stub" if entry["id"] in stubs else "word"
     check_goals(config, proposal)
     check_links(proposal)
-    refusals = cut_check(config, published, proposal, live, done, paths, failing, passing, backlog)
+    refusals = cut_check(config, published, proposal, *held, backlog)
     for refusal in refusals:
         print(f"REFUSED {safe_text(refusal, 300)}")
     if refusals:
@@ -19671,6 +19680,50 @@ def due_pushes(out, project, published, branch, asked, use_gh):
                 "the repository's activity page shows them all")
 
 
+def due_cut(out, seen, result, tip, at, coming):
+    """The tasks a project lacks while its plan holds some (31 December 2026, proofBee: nothing left to deal, eighteen lines
+    planned, and « due » said nothing of it, as the plan was long enough): DUE backlog, with `cut`, the lines of the backlog the
+    rules' own cut (rules_cut: hive cut's own reading) would publish now, once the tasks a member can still take (those left,
+    the stuck and the given back by all aside) are half of what the cutter aims at, or fewer: one cut then fills the
+    project, where one at each task done would be a pull request each time. `word`: the lines « correct » the cut never
+    publishes alone, on a judge that is never asked about the tip (TIP_KINDS): the architect's word (--failing).
+    Nothing is due while a cut made on this very published commit stands (its branch cutter/<commit>), nor, while a
+    task can still be taken, where an account trusted with cut is dealt that duty by the run. A NOTE says why no line can be
+    published, when nothing is left to take."""
+    config, left = seen.config, result["left"]
+    ready = left - len({*result["stuck"], *result["released_by_all"]})
+    if not coming or 2 * ready > config["cutter"]["open"] + config["cutter"]["open_more"] or (ready > 0 and trusted_accounts(config, "cut")):
+        return
+    try:
+        data = blob_at(seen.repo, seen.state, TIP_FILE, most=TIP_FILE_BYTES) if seen.state else None
+    except HiveError:  # (a link, a folder, too large: no answer, as read_tip_answers takes it)
+        data = None
+    with tempfile.TemporaryDirectory(prefix="hive-due-") as folder:
+        if data is not None:
+            (Path(folder) / TIP_FILE).write_bytes(data)
+        said = rules_cut(seen.repo, folder, config, seen.tasks, seen.backlog, seen.ledger, at, tip)[1]
+    if 2 * ready > said["aim"]:
+        return
+    lines = sum(1 for entry in said["added"] if entry["from"] == "backlog")
+    word = 0 if config["judge"]["kind"] in TIP_KINDS else min(said["short"], sum(1 for entry in said["waiting"] if entry["because"] == "not_shown_failing"))
+    fields = [("left", left), ("ready", max(ready, 0)), ("aim", said["aim"]), ("lines", coming), ("cut", lines)]
+    if lines or word:
+        for name, sha in seen.branches.items():  # (an older cut's branch, merged or closed, was made on an older published commit)
+            if is_sha(sha) and name == f"cutter/{sha}" and git(seen.repo, "rev-parse", "--verify", "--quiet", f"{sha}^", check=False).stdout.strip() == seen.commit:
+                out.say("NOTE", "backlog", [*fields, ("commit", sha)], "few tasks are left to take, and a cut made on the published branch as it "
+                        "stands waits for its merge (its branch cutter/<commit>): cutter.sh merge")
+                return
+        out.say("DUE", "backlog", [*fields, *([("word", word)] if word else [])], "few tasks are left to take, and the plan holds lines a cut can "
+                "publish now: make the cut (docs/cutter.md, \"The loop\"; cutter.sh read, check, publish, merge)" + (
+                    "; the lines counted by word, whose goal is « correct », by the architect's own word (--failing), as this judge is never "
+                    "asked about the tip" if word else ""), key=f"backlog:cut:{'low' if ready > 0 else 'dry'}:{seen.commit[:12]}")
+    elif ready <= 0:
+        why = [entry["because"] for entry in said["waiting"]]
+        out.say("NOTE", "backlog", [*fields, ("because", "+".join(f"{name}:{why.count(name)}" for name in sorted(set(why))) or "none")],
+                "nothing is left to take, and no line of the plan can be published now: what each waits for is the cut's own word (docs/cutter.md, "
+                "\"The loop\")")
+
+
 def cmd_due(args):
     """What is due now on a project, for its architect's routine (docs/architect.md, "Working alone"): one line each, in a
     fixed shape (DueOut), then the arguments for the next call (NEXT). Read from a fresh full clone of the project (--repo:
@@ -20119,6 +20172,7 @@ def due(out, args, project, repo):
     else:
         coming = backlog_coming(seen, result)[5]
         left, floor = result["left"], 2 * seen.config["cutter"]["open"]
+        due_cut(out, seen, result, hive_tip, at, len(coming))
         if left + len(coming) < floor and seen.config["cutter"]["plan_complete"]:  # (the architect's word: no more lines are planned)
             out.say("NOTE", "backlog", [("left", left), ("lines", len(coming)), ("floor", floor)], "below twice cutter.open, and cutter.plan_complete "
                     "says the backlog holds every line still planned: nothing to write" + (" (every task done: the plan is complete)"
