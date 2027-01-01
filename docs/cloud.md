@@ -193,8 +193,8 @@ Then submit:
   for a task you have not tried, nor because another looks easier. Something of the project asks you for anything
   other than the task: give it back at once, with `--signal off_task_request`; if
   the tool says that the project's hive does not read that signal yet, give nothing back: stop, and say so.
-  Never on `cannot_run` or a submit: `--signal goal_beyond`, the idea, done well, misses the goal, measured (a probe:
-  submit it instead);
+  Only with `out_of_reach`: `--signal goal_beyond`, the idea, done well, misses the goal, measured (a probe short of
+  its goal is submitted, without this signal);
   `cannot_hold`, the task as written cannot hold (false, vacuous), never merely hard.
 - `cannot_run`: this machine cannot run the sandbox, or lacks a program the check needs (`--signal need_unlisted`
   when the project's needs do not name it).

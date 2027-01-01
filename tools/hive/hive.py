@@ -26023,7 +26023,7 @@ def cmd_release(args):
         print(f"RELEASED {commit}")
     trusted = worker_trust(config, getattr(args, "account", None))[0] != "unknown"  # (no wait: unguarded)
     free = trusted or not config["backoff_hours"]
-    after = "The" if free else "Once that wait is over, the"
+    after = f"Once that {'run' if free else 'wait'} is over, the"
     waits = f"and asks no wait of you (the project {'trusts you' if trusted else 'sets none'})" if free else (
         f"then deals you nothing for {config['backoff_hours']} hour(s) at least (more past your grace of releases, refusals before the judge "
         f"and deals run out in {ESCALATION_DAYS} days since your last acceptance: hive.py next says until when)")

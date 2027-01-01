@@ -8990,8 +8990,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"ASKED {COMMIT}",
     r"WITHDRAWN",
     rf"RELEASED {COMMIT}",
-    r"THEN: stop here\. The hive ends the deal at its next run, and asks no wait of you \(the project (sets none|trusts you)\)\. The next run of this worker asks "
-    r"again \(next says ASK\)",
+    r"THEN: stop here\. The hive ends the deal at its next run, and asks no wait of you \(the project (sets none|trusts you)\)\. Once that run is over, "
+    r"the next run of this worker asks again \(next says ASK\)",
+    r"THEN: stop here, and tell the user which task your assistant would not do\. The hive ends the deal at its next run, and asks no wait of you "
+    r"\(the project (sets none|trusts you)\); this makes no task stuck\. Once that run is over, the next run of this worker asks again "
+    r"\(next says ASK\): another task may suit your assistant",
     r"THEN: stop here\. The hive ends the deal at its next run, then deals you nothing for "
     r"[1-9][0-9]* hour\(s\) at least \(more past your grace of releases, refusals before the judge and deals run out in 7 days since your last acceptance: hive\.py "
     r"next says until when\), as after a "
@@ -26476,7 +26479,29 @@ class TestGivingADealBack(Volunteer):
         self.w.run()
         code, text = self.release("toy-0001", dealt, "out_of_reach")
         self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here. The hive ends the deal at its next run, and asks no wait of you "
-                                                           "(the project sets none). The next run of this worker asks again (next says ASK)"), self.err)
+                                                           "(the project sets none). Once that run is over, the next run of this worker asks "
+                                                           "again (next says ASK)"), self.err)
+        self.assertTrue(self.next()[1].startswith("WAIT: you gave this deal back"), "until that run, no ask")
+        self.w.run()
+        self.assertRegex(self.next()[1], r"\AASK\b")
+
+    def test_a_task_the_assistant_would_not_do_and_a_trusted_account_cost_no_wait_either(self):
+        self.w.set_config({"backoff_hours": 0, "members": {"only": [101]}})
+        dealt = self.w.deal(self.alice, "toy-0001")
+        self.w.run()
+        code, text = self.release("toy-0001", dealt, "assistant_refused")
+        self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here, and tell the user which task your assistant would not do. The hive ends the "
+                                                           "deal at its next run, and asks no wait of you (the project sets none); this makes no task "
+                                                           "stuck. Once that run is over, the next run of this worker asks again (next says ASK): another "
+                                                           "task may suit your assistant"), self.err)
+        self.w.run()
+        self.w.set_config({"backoff_hours": 2, "members": {"only": [101], "trusted": [101]}})
+        dealt = self.w.deal(self.alice, "toy-0002")
+        self.w.run()
+        code, text = self.release("toy-0002", dealt, "out_of_reach", "--account", "101")
+        self.assertEqual((code, self.spoken(text)[1]), (0, "THEN: stop here. The hive ends the deal at its next run, and asks no wait of you "
+                                                           "(the project trusts you). Once that run is over, the next run of this worker asks "
+                                                           "again (next says ASK)"), self.err)
 
     def test_a_machine_that_cannot_run_the_sandbox_asks_for_nothing_more(self):
         dealt = self.w.deal(self.alice, "toy-0001")
