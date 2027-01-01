@@ -40432,6 +40432,11 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive.Ledger, "deals", lambda ledger: deals):
             self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:{published[:12]}", "lines": "19", "ready": "0"})])
             self.assertEqual(backlog("--told", f"backlog:cut:{published[:12]}")[0][0], "HELD", "the last task dealt says nothing anew")
+        # One task dealt and given back around the half says it once: the key told is kept until the tasks are what the cutter aims at.
+        keys = ["--told", f"backlog:cut:{published[:12]}", "--told", "backlog:word", "--told", "backlog:cut:0123456789ab"]
+        for left, held in ((4, keys[1:2]), (5, keys[1:4:2]), (7, keys[1:4:2]), (8, [])):
+            with self.subTest(left=left), mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": left}):
+                self.assertEqual(re.findall(r"--told (backlog:\S+)", self.due(*keys)[1][-1]), held)
         # A ledger's line no run writes takes this item alone down; a paused project has no work to do.
         with mock.patch.object(hive, "rules_cut", side_effect=KeyError("task")):
             self.assertEqual(backlog(), [("CANNOT", {})])
@@ -40450,6 +40455,11 @@ class TestWhatIsDue(Base):
         self.assertEqual(backlog(), [])
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
             self.assertEqual(backlog(), [("DUE", {"key": "backlog:blocked:needs", "left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
+            reading = hive.rules_cut
+            with mock.patch.object(hive, "rules_cut", side_effect=lambda *a, **k: (lambda made, said, held: (
+                    made, {**said, "waiting": [*said["waiting"], {"id": "toy-0001", "because": "dealt"}]}, held))(*reading(*a, **k))):
+                self.assertEqual(backlog()[0][1]["because"], "needs:20", "what the plan's lines wait for, and no published task")
+        self.assertIn("--told backlog:blocked:needs", self.due("--told", "backlog:blocked:needs")[1][-1], "a task to take again, still few: said already")
         # Tasks nobody can take fill what the cutter keeps open: no run makes room, and the project is idle.
         project(4, plan)
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "released_by_all": [f"toy-{n:04d}" for n in range(1, 5)]}):
@@ -40549,9 +40559,10 @@ class TestWhatIsDue(Base):
         self.assertEqual(lines(), [("WAIT", "cut-pull", {"pr": "31", "commit": made, "state": "checks"})])
         # A run of the hive closes the window: a line already told is held through it, not said anew after each run.
         run["status"] = "completed"
-        with mock.patch.object(hive, "due_pull_state", return_value=("WAIT", "window")):
-            self.assertEqual(lines(), [("WAIT", "cut-pull", {**ready, "state": "window"})])
-            self.assertIn("--told cut-pull:31:ready", self.due("--told", "cut-pull:31:ready")[1][-1])
+        for state in ("window", "mergeable"):
+            with self.subTest(state=state), mock.patch.object(hive, "due_pull_state", return_value=("WAIT", state)):
+                self.assertEqual(lines(), [("WAIT", "cut-pull", {**ready, "state": state})])
+                self.assertIn("--told cut-pull:31:ready", self.due("--told", "cut-pull:31:ready")[1][-1])
         run.update({"status": "completed", "conclusion": "failure"})
         self.assertEqual(lines(), [("DUE", "cut-pull", {**ready, "key": "cut-pull:31:check-failed", "state": "check-failed"})])
         # Not read: no cut is asked for beside it. Another account's, or one into another branch: the person's.
@@ -40570,11 +40581,10 @@ class TestWhatIsDue(Base):
             old = [cut(published, f"Tasks: {n} new, 0 closed") for n in range(2)]
         with mock.patch.dict(GIT_ENV, {"GIT_COMMITTER_DATE": "2026-11-12T11:00:00Z"}):
             new = [cut(published, f"Tasks: {n} new, 1 closed") for n in range(2)]
-        sh("git", "update-ref", f"refs/heads/cutter/{made}", published, cwd=self.w.upstream)
-        branches = {**{f"cutter/{sha}": sha for sha in [*old, *new]}, f"cutter/{made}": published, "cutter/a-name": made, "cutter/" + "e" * 40: "e" * 40}
+        rebased = sh("git", "commit-tree", f"{published}^{{tree}}", "-p", published, "-m", "Rebased", cwd=self.w.upstream).stdout.strip()
+        branches = {**{f"cutter/{sha}": sha for sha in [*old, *new]}, f"cutter/{made}": rebased, "cutter/a-name": made, "cutter/" + "e" * 40: published}
         standing = hive.cuts_standing(self.w.upstream, branches, published)
         self.assertEqual((set(standing[:2]), standing[2:]), (set(new), [made]))
-        sh("git", "update-ref", f"refs/heads/cutter/{made}", made, cwd=self.w.upstream)
         for sha in [*old, *new]:
             sh("git", "update-ref", "-d", f"refs/heads/cutter/{sha}", cwd=self.w.upstream)
         # Merged, it says nothing more; the published branch moved under one still open, it is still the one to follow.
@@ -47789,8 +47799,8 @@ sys.exit(code)
             "accept-held.out": ({}, [], "accept:3f2a9c1d0b7e told", "is not published: the private check has no word on it"),
             "accept-released.out": ({"publish": opened}, [[*publish, "--sha", self.C]], "accept:3f2a9c1d0b7e opened", None),
             "backlog.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:4:1 cut", None),
-            "backlog-cut.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:cut:dry:98303a98af5b cut", None),
-            "backlog-blocked.out": ({}, [], "backlog:blocked:files told", "mend those lines, or tell the person"),
+            "backlog-cut.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:cut:98303a98af5b cut", None),
+            "backlog-blocked.out": ({}, [], "backlog:blocked:files told", "Mend those lines, or tell the person"),
             "cut-pull.out": ({}, [], "cut-pull:41:ready told", "from any other, the person does"),
             "stuck.out": ({"role_cutter": self.cutter()}, [[*cut, "toy-0004", *orders]], "stuck:toy-0004 cut", None),
             "released.out": ({}, [], "released:toy-0005 told", "cut it again or close it"),
@@ -47998,14 +48008,18 @@ sys.exit(code)
                 ("told while its check was red, green since", ready + cut.replace("DUE", "HELD"), {}, merged, [merge], "cut-pull:41:ready merged"),
                 ("its hour not over, green already", ready + cut.replace("DUE", "WAIT"), {}, merged, [merge], "cut-pull:41:ready merged"),
                 ("red, told by its own item", red + cut.replace("DUE", "HELD"), {}, merged, [], "cut-pull:41:check-failed told"),
-                ("the orders say cut no", ready + cut.replace("DUE", "HELD"), {"cut": "no"}, merged, [], "cut-pull:41:ready told")):
+                ("green before its number was known", ready + cut.replace("DUE", "HELD").replace("41", "pending"), {}, merged, [merge], "cut-pull:41:ready merged")):
             with self.subTest(said=said):
                 code, called, words, told = self.step(lines, orders, cutter=answer)
                 self.assertEqual((code, called, words, told), (0, calls, journal, ""))
-        # Another home's, or another pull request than this home's: told. And no cutter cuts beside it, told or waited for.
-        *_, journal, told = self.step(ready + cut.replace("DUE", "HELD").replace("41", "50"))
-        self.assertEqual(journal, "cut-pull:41:ready told")
-        self.assertIn("from any other, the person does", told)
+        *_, called, journal, told = self.step(ready + cut.replace("DUE", "HELD"), {"cut": "no"}, cutter=("READY cut pr=41 commit=x: green", 10))
+        self.assertEqual((called, journal), ([merge[:-1]], "cut-pull:41:ready told"))
+        self.assertIn("is ready to merge", told, "the orders say cut no: the person hears it is green")
+        # Another home's cut, or another account's pull request of this one: told. And no cutter cuts beside it, told or waited for.
+        for line in (ready + cut.replace("DUE", "HELD").replace(self.C, "d" * 40), ready.replace("state=ready", "state=foreign") + cut.replace("DUE", "HELD")):
+            *_, journal, told = self.step(line)
+            self.assertEqual(journal, "cut-pull:41:ready told")
+            self.assertIn("from any other, the person does", told)
         for line in ("HELD cut-pull key=cut-pull:41:ready pr=41 state=ready: x\n", "WAIT cut-pull pr=41 state=checks: x\n"):
             with self.subTest(line=line):
                 self.assertEqual(self.step(self.fixture("backlog.out") + self.fixture("stuck.out") + line, role_cutter=self.cutter())[1:3], ([], "none"))

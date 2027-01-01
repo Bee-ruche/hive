@@ -766,7 +766,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the architect's AI merges (`routine-merge.sh`, not yours to run): nothing more (it opens none beside it). |
 | `backlog` | `cut=yes` | Few tasks left that the plan can fill (`cut=` on its line), or a plan running low. When no `cut` nor `cut-pull` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |
 | `backlog` with `cut=0` | any | No line the cutter may publish: the architect's word (`word=`), or lines to mend (`because=`). No cutter is run; tell, with its hint. |
-| `cut-pull` | any | A cut's pull request as GitHub shows it. The `.out` has a `cut` item of the same `pr=`: `DUE`, nothing, with no word (that item steps it); `HELD` or `WAIT`, the `cut` row where `state=ready` and the orders say `cut` yes, else the word `told`. None (another home opened it): tell. |
+| `cut-pull` | any | A cut's pull request as GitHub shows it. The `.out` has a `cut` item of the same `commit=`: `DUE`, nothing, with no word (that item steps it); `HELD` or `WAIT`, the `cut` row where `state=ready`, else the word `told`. None (another home opened it): tell, as for `state=foreign`. |
 | `stuck` | `cut=yes` | As `backlog`, its item the task. |
 | `released` | `recut_released=yes` | As `backlog`, its item the task. |
 | `backlog`, `stuck` | `cut=no` | Tell. |

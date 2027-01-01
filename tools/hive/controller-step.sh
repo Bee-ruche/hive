@@ -153,15 +153,15 @@ cut_item() {  # the cut's pull request
 }
 
 cut_pull_item() {  # the cut's pull request as GitHub shows it
-  local pr own
-  field pr '^[1-9][0-9]{0,9}$'; pr="$FIELD"
-  own="$(printf '%s\n' "$OUT" | grep -a -E "^(DUE|HELD|WAIT) cut key=cut:${pr:-none}:" | head -n 1)"
+  local own=""
+  ! field commit "$SHA" || own="$(printf '%s\n' "$OUT" | grep -a -E "^(DUE|HELD|WAIT) cut key=[^ ]+ pr=[^ ]+ commit=$FIELD( |$)" | head -n 1)"
+  ! field state '^foreign$' || own=""
   # (the one this home opened is the tick's own item « cut »: due, it was stepped just now, and this one waits with no word.
   # Told of, or waited for, it is stepped again once it is ready, as a check run again makes it; in another state, its item said it)
   case "$own" in
     DUE\ *) ;;
     "") told "${HEAD#DUE } needs your look." ;;
-    *) if field state '^ready$' && [ "$(order cut)" = yes ]; then cut_item; else word told; fi ;;
+    *) if field state '^ready$'; then cut_item; else word told; fi ;;
   esac
 }
 
