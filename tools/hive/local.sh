@@ -3757,9 +3757,9 @@ sandbox_run() {  # <docker create's words…>: the container SANDBOXING created 
   fi
   # A program the system killed for lack of memory leaves nothing but « Killed », or nothing at all, in a script that goes
   # on and ends with 0 (1 January 2027: a bee ran two builds of 1.5 GB side by side, and read « 0 » as their figures). The
-  # disk's watcher reads Docker's mark of it while the container is there; for what was killed since its last look, a minute
-  # before at most, Docker's events are asked, which outlive the container (the last 256 of the whole machine, no more). A
-  # Docker that does not answer says nothing.
+  # disk's watcher reads Docker's mark of it while the container is there (before Docker 24 it is put only as the container
+  # ends, too late for it); for what was killed since its last question, a minute before or so, Docker's events are asked,
+  # which outlive the container (the last 256 of the whole machine, no more). A Docker that does not answer says nothing.
   # (Up to the next second: the events of this one are not given before it is over, and a command killed last ends in it.
   # The name is held whole: the filter takes one that only begins so. A Docker whose clock is behind answers that much
   # later, 30 seconds at most.)
@@ -3809,14 +3809,10 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
   [[ $first =~ ^[0-9]+$ ]] || return 0
   # (As the watchdog: it holds none of the client's outputs, takes its sleep away with it when it is stopped, outlives a
   # launcher killed with no trap run, and ends with the sandbox's bound.)
-  ( sleeping="" looks=0; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
+  ( sleeping="" looks=0 ask=1; trap '[ -z "$sleeping" ] || kill "$sleeping" 2>/dev/null; exit 0' TERM
     while [ $((SECONDS - $1)) -lt $((SANDBOX_SECONDS + CONTAINER_SECONDS)) ]; do
       sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
       looks=$((looks + 1))
-      if [ $((looks % 12)) -eq 1 ] && [ ! -s "$MEMORY_FILE" ] \
-          && [ "$(docker_said inspect --type container --format '{{.State.OOMKilled}}' "$SANDBOXING")" = true ]; then
-        echo killed > "$MEMORY_FILE"
-      fi
       now=$(free_kb "$CLONE")
       [[ $now =~ ^[0-9]+$ ]] || continue
       if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
@@ -3833,6 +3829,12 @@ disk_watch() {  # <when the command started (SECONDS)>: SANDBOX_DISK, the watche
           [ "$try" -eq 3 ] || { sleep "$CONTAINER_SECONDS" & sleeping=$!; wait "$sleeping"; sleeping=""; }
         done
         exit 0
+      fi
+      # (After the look at the disk, and 5 seconds at most: a Docker slow to answer holds back no look for long.)
+      if [ "$looks" -ge "$ask" ] && [ ! -s "$MEMORY_FILE" ]; then
+        ask=$((looks + 12))
+        killed=$(GIT_MEMORY_KB="" within 5 /dev/null "$DOCKER" inspect --type container --format '{{.State.OOMKilled}}' "$SANDBOXING" 2>/dev/null)
+        [ "${killed%$'\r'}" != true ] || echo killed > "$MEMORY_FILE"
       fi
     done ) < /dev/null > /dev/null 2>&1 &
   SANDBOX_DISK=$!

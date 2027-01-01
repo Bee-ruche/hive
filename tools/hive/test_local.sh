@@ -398,13 +398,17 @@ case "${1:-}" in
         exit "$code" ;;
       *"--type container"*)
         # (Its template read as Docker reads it: {{.Id}}, {{.Name}}, {{index .Config.Labels "<key>"}} and, for a program
-        # killed for lack of memory while the container runs, STUB_OOM_MARK, {{.State.OOMKilled}}; nothing else.)
+        # killed for lack of memory while the container runs, {{.State.OOMKilled}}: false the first time it is asked and
+        # true after with STUB_OOM_LATER, else false; nothing else.)
         c=$(stub_container "${*: -1}") || exit 1
         shift; template=""
         while [ $# -gt 1 ]; do case "$1" in --format) template="$2"; shift 2 ;; *) shift ;; esac; done
         out="${template//\{\{.Id\}\}/$(cat "$S/id.$c")}"
         out="${out//\{\{.Name\}\}//$c}"
-        out="${out//\{\{.State.OOMKilled\}\}/${STUB_OOM_MARK:-false}}"
+        case "$out" in *"{{.State.OOMKilled}}"*)
+          killed=false; [ -z "${STUB_OOM_LATER:-}" ] || [ ! -e "$S/oom-asked" ] || killed=true
+          : > "$S/oom-asked"; out="${out//\{\{.State.OOMKilled\}\}/$killed}" ;;
+        esac
         while [[ $out =~ \{\{index\ \.Config\.Labels\ \"([^\"]*)\"\}\} ]]; do
           key="${BASH_REMATCH[1]}" value=$(sed -n "s/^${BASH_REMATCH[1]//./\.}=//p" "$S/labels.$c" | head -1)
           out="${out//"${BASH_REMATCH[0]}"/$value}"
@@ -4512,14 +4516,17 @@ check "sandbox: a command that took the disk and ended before the look: said aft
    && [ ! -e "$PUT_BACK_MARK" ]'
 rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.* "$STUB_DIR"/df-calls.*
 # A program killed for lack of memory early in a long command: Docker's events may hold it no more once the command ends;
-# the watcher read the mark on the container meanwhile.
+# the watcher read the mark on the container meanwhile, at its second question, twelve looks after the first (a copy
+# that looks each second).
+sed 's|^SANDBOX_LOOK=5$|SANDBOX_LOOK=1|' "$T/local-disk.sh" > "$T/local-looks.sh"
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
-saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-disk.sh"
-STUB_OOM_MARK=true STUB_SANDBOX_SLEEP=9 launch "${SANDBOX[@]}"
+rm -f "$STUB_DIR/oom-asked"; saved_launcher="$LAUNCHER"; LAUNCHER="$T/local-looks.sh"
+STUB_OOM_LATER=1 STUB_SANDBOX_SLEEP=25 launch "${SANDBOX[@]}"
 LAUNCHER="$saved_launcher"
 check "a program killed for lack of memory while the command runs on: read on its container, and said at the end" eval "$MEMORY_SAID"
-check "its mark read: Docker's events are not asked" eval '! grep -q "^events " "$STUB_DIR/calls"'
-rm -f "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
+check "its mark asked for twice, then read: no third question, and Docker's events not asked" eval \
+  '[ "$(grep -c "State.OOMKilled" "$STUB_DIR/calls")" -eq 2 ] && ! grep -q "^events " "$STUB_DIR/calls"'
+rm -f "$STUB_DIR/oom-asked" "$STUB_DIR"/container.* "$STUB_DIR"/labels.* "$STUB_DIR"/id.*
 # The deadline in the container, run for real by this machine's sh (dash where it is /bin/sh), its kill of every
 # process of the user stood in for by a kill of the command alone (here it would end the tests themselves).
 deadline_run() {  # <seconds> <command…>: the launcher's script under sh, kill -9 -1 played; prints the code and the time
