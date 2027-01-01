@@ -28241,7 +28241,32 @@ class TestTheDoctor(Base):
                 code, lines = self.doctor()
                 self.assertEqual((code, self.word(lines, "judge-check")), (1 if word == "WRONG" else 0, word), lines)
                 self.assertIn(words, self.text(lines, "judge-check"))
+        # The commit taken from the caller's file by a step before it, as it runs, names no other; any other expression is not read.
+        taken = reference.replace(pinned, "          ref: ${{ steps.pin.outputs.commit }}\n")
+        checkout_ = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          repository: Bee-ruche/hive\n", taken).group(0)
+        reads = ("      - name: The commit of the hive that hive.yml runs\n        id: pin\n        run: |\n          set -euo pipefail\n"
+                 "          runs=\"$(sed -n 's|^ *uses: Bee-ruche/hive/\\.github/workflows/run\\.yml@||p' project/.github/workflows/hive.yml)\"\n"
+                 "          echo \"commit=$runs\" >> \"$GITHUB_OUTPUT\"\n")
+        before = lambda step_: taken.replace(checkout_, step_ + checkout_)  # noqa: E731
+        for name, content, word in (("the step before it", before(reads), "OK"),
+                                    ("its id first", before(reads.replace("      - name: The commit of the hive that hive.yml runs\n        id: pin\n", "      - id: pin\n")), "OK"),
+                                    ("another step between", before(reads + "      - run: python3 -B tip/check.py\n"), "OK"),
+                                    ("the step after it", taken + reads, "CANNOT"),
+                                    ("another id", before(reads.replace("id: pin", "id: pins")), "CANNOT"),
+                                    ("another output", before(reads.replace('"commit=', '"hive_commit=')), "CANNOT"),
+                                    ("another file", before(reads.replace("hive.yml)", "other.yml)")), "CANNOT"),
+                                    ("the output in a comment", before(reads.replace('          echo "commit=', '          # echo "commit=')), "CANNOT"),
+                                    ("more than the output", before(reads).replace("outputs.commit }}", "outputs.commit || 'main' }}"), "CANNOT"),
+                                    ("the step of another job", taken.replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    steps:\n" + reads, 1), "CANNOT")):
+            with self.subTest(name=name):
+                self.published_file(self.JUDGE_CHECK, content)
+                code, lines = self.doctor()
+                self.assertEqual((code, self.word(lines, "judge-check")), (0, word), lines)
+                self.assertIn("at the commit its step pin reads in the caller's file as it runs, and holds" if word == "OK" else
+                              "an expression this command does not read", self.text(lines, "judge-check"))
         self.published_file(self.CALLER, self.caller(hive.NO_COMMIT))
+        self.published_file(self.JUDGE_CHECK, before(reads))
+        self.assertEqual(self.word(self.doctor()[1], "judge-check"), "CANNOT", "the caller names no commit yet")
         self.published_file(self.JUDGE_CHECK, reference.replace(pinned, f'          ref: "{self.off_main}"\n'))
         self.assertEqual(self.said(self.doctor()[1], "judge-check"),
                          [("OK", f"{self.JUDGE_CHECK} checks out Bee-ruche/hive at {self.off_main}, and holds what the reference holds: set -euo "

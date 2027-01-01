@@ -181,7 +181,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
 - `judge-check`, for each workflow of the published branch that checks out `Bee-ruche/hive` (`repository:`): the
   project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
   third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
-  commit than the caller's run is WRONG; an expression is CANNOT. Then a NOTE names what it lacks of the reference
+  commit than the caller's run is WRONG; an expression is CANNOT, unless it is the output of an earlier step of the job
+  that reads the commit in the caller's own file as it runs. Then a NOTE names what it lacks of the reference
   (`examples/project/.github/workflows/judge-check.yml`), read as text: a step that runs more than one command (a
   block of more than one line that is not a comment, or a line with `|`, `;`, `&` or `\`) and does not begin with
   `set -euo pipefail` (or `set -e -u -o pipefail`); `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the

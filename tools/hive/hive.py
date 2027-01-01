@@ -12950,6 +12950,7 @@ CALLERS_SHOWN = 10  # the most callers the doctor says one line each of (it says
 # that names the hive's commit; what it runs, read as text; and what the reference holds.
 HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?""" + HIVE_NAMED + r"""["']?\s*""")
 STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
+STEP_OUTPUT = re.compile(r"\$\{\{\s*steps\.([A-Za-z_][A-Za-z0-9_-]*)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}")
 LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
             ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
 KNOWN_FAILURE = "bee/judge/known-failure"
@@ -15681,7 +15682,8 @@ def doctor_judge_check(out, seen):
     caller_of reads the run's) is one. The commit it checks out is the third line that names the hive's commit, beside
     the caller's run.yml and next.yml (docs/hosting.md, "Which version of the hive a project runs"): WRONG when it names
     none, the forty zeros, something else than a full commit id, or another commit than the caller's run; CANNOT for an
-    expression. Then a NOTE names what it lacks of the reference (examples/project): set -euo pipefail first in each
+    expression, but for the output of a step before it that reads the caller's own file as it runs (read_from_caller),
+    which cannot name another. Then a NOTE names what it lacks of the reference (examples/project): set -euo pipefail first in each
     step, nothing that lets a failure pass, a step that compares its commit with the caller's, and a known failure
     the published branch holds. None of it is run. A project with no such workflow has a NOTE that names the reference."""
     files, unread = workflow_files(seen.repo, seen.commit)
@@ -15697,13 +15699,15 @@ def doctor_judge_check(out, seen):
         return
     for path, lines, index in checks[:CALLERS_SHOWN]:
         ref = job_of(lines, index)[1].get("ref", (None, ""))[1].strip().strip("\"'").strip()
-        pinned = False
+        pinned, step = False, read_from_caller(lines, index, ref, calls) if len(pins) == 1 else None
         if not ref:
             out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} with no ref, so it checks the hive's main as that moves, not the "
                                             f"commit the run names: write that commit ({PIN_LINES}): {path}")
         elif ref == NO_COMMIT:
             out.say("WRONG", "judge-check", f"the forty zeros name no commit: write the commit that the caller's run.yml and next.yml "
                                             f"lines name ({PIN_LINES}): {path}")
+        elif step:
+            pinned = True
         elif "${{" in ref:
             out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read: {path}: {safe_text(ref, 80)}")
         elif not is_sha(ref):
@@ -15742,7 +15746,8 @@ def doctor_judge_check(out, seen):
         if whole:
             out.say("NOTE", "judge-check", f"{path} {whole}")
         if not lacks and not found["newer"] and pinned and not early and not whole:
-            out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at {ref}" + (", the commit the caller runs" if pins else "")
+            out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at " + (f"the commit its step {step} reads in the caller's file as it runs" if step
+                                                                                       else ref + (", the commit the caller runs" if pins else ""))
                     + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
                       "compared with the caller's, a known failure" + (", no judge for a change no judge reads" if asks else ""))
     if len(checks) > CALLERS_SHOWN:
@@ -15755,6 +15760,36 @@ def doctor_judge_check(out, seen):
                                            "check then shows that the judge refuses the known failure, not that it catches a wrong answer of the "
                                            "reference's size. A known failure whose answers differ from the reference's at that size shows it "
                                            "(docs/reference-judge.md, \"The project's judge check\")")
+
+
+def read_from_caller(lines, index, ref, calls):
+    """The id of the step that gives the checkout at lines[index] its ref, where that ref is the output of a step before
+    it in the same job (${{ steps.<id>.outputs.<name> }}, whole) whose lines name a caller's file and write that output
+    from what they read there; None otherwise, and for anything this reading does not follow."""
+    asked = STEP_OUTPUT.fullmatch(ref)
+    if not asked:
+        return None
+    written = re.compile(r"""^(?:echo|printf) .*?["' ]""" + re.escape(asked.group(2)) + r"""=.*>> *"?\$\{?GITHUB_OUTPUT\b""")
+    dash = len(lines[index]) - len(lines[index].lstrip(" "))
+    while index >= 0 and not (lines[index].strip() and lines[index].startswith("- ", len(lines[index]) - len(lines[index].lstrip(" ")))
+                              and len(lines[index]) - len(lines[index].lstrip(" ")) < dash):
+        index -= 1
+    if index < 0:
+        return None
+    dash, step = len(lines[index]) - len(lines[index].lstrip(" ")), []
+    for line in reversed(lines[max(0, index - JOB_LINES_MOST):index]):
+        text, depth = without_comment(line).strip(), len(line) - len(line.lstrip(" "))
+        if not text:
+            continue
+        if depth < dash or depth == dash and not text.startswith("- "):
+            return None
+        step.append(text[2:].strip() if depth == dash else text)
+        if depth == dash:
+            if any(re.fullmatch(r"id: *([\"']?)" + re.escape(asked.group(1)) + r"\1", text) for text in step):
+                files = {call[0] for call in calls}
+                return asked.group(1) if any(path in text for text in step for path in files) and any(written.search(text) for text in step) else None
+            step = []
+    return None
 
 
 # Each rule of the judge check's reading (judge_check_lacks): a text that tools/hive/hive.py holds at a commit of the hive
