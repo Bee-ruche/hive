@@ -1,4 +1,4 @@
 NOTE read published=98303a98af5b4fd4a8d85289f32469ba7c743baa branch=264ef1e5293285c104ed6a34e1da06b39488e963 state=74f648fe0e49cfd3e4d5042dff62604dd304f68e lines=12 since=10
-DUE backlog key=backlog:blocked:files left=0 ready=0 aim=8 lines=5 cut=0 because=files:5: nothing is left to take, and no line of the plan can be published: what each line waits for is the cut's own word (docs/cutter.md, "The loop"). Mend those lines, or tell the person; not_shown_failing alone, on a judge asked about the tip, waits for its answer, which a run brings
+DUE backlog key=backlog:blocked:5d1f0c27ab94:files left=0 ready=0 aim=8 lines=5 cut=0 because=files:5: nothing is left to take, and no line of the plan can be published: what each line waits for is the cut's own word (docs/cutter.md, "The loop"). Mend those lines, or tell the person; not_shown_failing alone, on a judge asked about the tip, waits for its answer, which a run brings
 NOTE asked questions=3 account=host
 NEXT --since 12

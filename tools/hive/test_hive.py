@@ -40410,6 +40410,7 @@ class TestWhatIsDue(Base):
         backlog = lambda *more: [(e[0], e[2]) for e in self.items(self.due(*more)[1]) if e[1] == "backlog"]  # noqa: E731
         plan = [{"id": f"toy-{n:04d}", "title": f"Gain more, {n}", "files": ["lib.c"], "goal": {**PROVED_GAIN, "min": round(0.02 + n / 1000, 3)}}
                 for n in range(10, 30)]
+        of = lambda lines: hashlib.sha256("\n".join(task["id"] for task in lines).encode()).hexdigest()[:12]  # noqa: E731 (the plan a key names)
         published = project(8, plan)
         key = f"backlog:cut:{published[:12]}"
         said = {"key": key, "left": "4", "ready": "4", "aim": "8", "lines": "20", "cut": "4"}
@@ -40432,11 +40433,13 @@ class TestWhatIsDue(Base):
         with mock.patch.object(hive.Ledger, "deals", lambda ledger: deals):
             self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:{published[:12]}", "lines": "19", "ready": "0"})])
             self.assertEqual(backlog("--told", f"backlog:cut:{published[:12]}")[0][0], "HELD", "the last task dealt says nothing anew")
-        # One task dealt and given back around the half says it once: the key told is kept until the tasks are what the cutter aims at.
-        keys = ["--told", f"backlog:cut:{published[:12]}", "--told", "backlog:word", "--told", "backlog:cut:0123456789ab"]
-        for left, held in ((4, keys[1:2]), (5, keys[1:4:2]), (7, keys[1:4:2]), (8, [])):
+        # One task dealt and given back around the half says it once: the key told is kept until the tasks are what the cutter keeps
+        # open. Of another commit, or of a plan that held other lines, it is not: the next lack is another.
+        mine = [f"backlog:cut:{published[:12]}", f"backlog:word:{of(plan[:19])}", f"backlog:blocked:{of(plan[:19])}:files"]
+        keys = [*mine, "backlog:cut:0123456789ab", f"backlog:word:{of(plan)}", f"backlog:blocked:{of(plan)}:files"]
+        for left, held in ((4, sorted(mine)), (5, sorted(mine)), (7, sorted(mine)), (8, [])):
             with self.subTest(left=left), mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": left}):
-                self.assertEqual(re.findall(r"--told (backlog:\S+)", self.due(*keys)[1][-1]), held)
+                self.assertEqual(sorted(re.findall(r"--told (backlog:\S+)", self.due(*(word for key in keys for word in ("--told", key)))[1][-1])), held)
         # A ledger's line no run writes takes this item alone down; a paused project has no work to do.
         with mock.patch.object(hive, "rules_cut", side_effect=KeyError("task")):
             self.assertEqual(backlog(), [("CANNOT", {})])
@@ -40448,23 +40451,26 @@ class TestWhatIsDue(Base):
         self.assertEqual(backlog(), [])
         published = project(8, plan, trusted=TRUSTED)
         self.assertEqual(backlog(), [])
+        self.assertIn(f"--told backlog:cut:{published[:12]}", self.due("--told", f"backlog:cut:{published[:12]}")[1][-1])
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
             self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:cut:{published[:12]}", "left": "0", "ready": "0"})])
         # Lines no cut can publish now: nothing while a task is left; once none is, due, as no run changes what they wait for.
         project(8, [{**task, "needs": ["toy-0001"]} for task in plan])
         self.assertEqual(backlog(), [])
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
-            self.assertEqual(backlog(), [("DUE", {"key": "backlog:blocked:needs", "left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
+            self.assertEqual(backlog(), [("DUE", {"key": f"backlog:blocked:{of(plan)}:needs", "left": "0", "ready": "0", "aim": "8", "lines": "20", "cut": "0", "because": "needs:20"})])
             reading = hive.rules_cut
             with mock.patch.object(hive, "rules_cut", side_effect=lambda *a, **k: (lambda made, said, held: (
                     made, {**said, "waiting": [*said["waiting"], {"id": "toy-0001", "because": "dealt"}]}, held))(*reading(*a, **k))):
                 self.assertEqual(backlog()[0][1]["because"], "needs:20", "what the plan's lines wait for, and no published task")
-        self.assertIn("--told backlog:blocked:needs", self.due("--told", "backlog:blocked:needs")[1][-1], "a task to take again, still few: said already")
+            self.assertEqual(backlog("--told", f"backlog:blocked:{of(plan)}:needs")[0][0], "HELD")
+            # Lines cut and done since are another plan: idle again, the project is said again.
+            self.assertEqual(backlog("--told", f"backlog:blocked:{of(plan[2:])}:needs")[0][0], "DUE")
         # Tasks nobody can take fill what the cutter keeps open: no run makes room, and the project is idle.
         project(4, plan)
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "released_by_all": [f"toy-{n:04d}" for n in range(1, 5)]}):
             self.assertEqual([fields for level, fields in backlog() if level == "DUE"],
-                             [{"key": "backlog:blocked:enough_open", "left": "4", "ready": "0", "aim": "4", "lines": "20", "cut": "0", "because": "enough_open:20"}])
+                             [{"key": f"backlog:blocked:{of(plan)}:enough_open", "left": "4", "ready": "0", "aim": "4", "lines": "20", "cut": "0", "because": "enough_open:20"}])
         # Every line waits for a task closed undone: no line is coming, and the plan is not complete for all that.
         project(8, [{**task, "needs": ["toy-0001"]} for task in plan], cutter={**hive.DEFAULTS["cutter"], "open": 8, "plan_complete": True})
         closed = lambda seen: {**real(seen), "left": 0, "tasks": {t: {**row, "status": "closed"} for t, row in real(seen)["tasks"].items()}}  # noqa: E731
@@ -40479,7 +40485,7 @@ class TestWhatIsDue(Base):
         self.assertEqual([(level, fields["key"]) for level, fields in backlog("--told", key)], [("HELD", key), ("DUE", "backlog:4:5")])
         # A goal « correct » on a judge never asked about the tip: the architect's word alone publishes it.
         published = project(8, [{k: v for k, v in task.items() if k != "goal"} for task in plan])
-        self.assertEqual(backlog(), [("DUE", {**said, "key": "backlog:word", "cut": "0", "word": "4"})])
+        self.assertEqual(backlog(), [("DUE", {**said, "key": f"backlog:word:{of(plan)}", "cut": "0", "word": "4"})])
         page = (REGISTRY / "docs/architect.md").read_text(encoding="utf-8")
         row = page[page.index("| `backlog` | With `cut=`"):].split("\n")[0]
         for field in ("ready", "aim", "cut", "word", "because"):
@@ -47800,7 +47806,7 @@ sys.exit(code)
             "accept-released.out": ({"publish": opened}, [[*publish, "--sha", self.C]], "accept:3f2a9c1d0b7e opened", None),
             "backlog.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:4:1 cut", None),
             "backlog-cut.out": ({"role_cutter": self.cutter()}, [[*cut, "backlog", *orders]], "backlog:cut:98303a98af5b cut", None),
-            "backlog-blocked.out": ({}, [], "backlog:blocked:files told", "Mend those lines, or tell the person"),
+            "backlog-blocked.out": ({}, [], "backlog:blocked:5d1f0c27ab94:files told", "Mend those lines, or tell the person"),
             "cut-pull.out": ({}, [], "cut-pull:41:ready told", "from any other, the person does"),
             "stuck.out": ({"role_cutter": self.cutter()}, [[*cut, "toy-0004", *orders]], "stuck:toy-0004 cut", None),
             "released.out": ({}, [], "released:toy-0005 told", "cut it again or close it"),
