@@ -182,8 +182,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   project's check of its judge ([common-judge.md](common-judge.md), "The project's judge check"). Its `ref:` is the
   third line that names the hive's commit: none, the forty zeros, something other than a full commit id, or another
   commit than the caller's run is WRONG; an expression is CANNOT, but for the output of an earlier step of the same job
-  that reads the caller's own file as it runs, written line for line as below (any other line could give another commit;
-  the launch's rehearsal asks for the commit written out all the same). Then a NOTE names what it lacks of the reference
+  that reads the caller's own file as it runs, written line for line as [common-judge.md](common-judge.md) says (any other
+  line could give another commit; the launch's rehearsal asks for the commit written out all the same). Then a NOTE names what it lacks of the reference
   (`examples/project/.github/workflows/judge-check.yml`), read as text: a step that runs more than one command (a
   block of more than one line that is not a comment, or a line with `|`, `;`, `&` or `\`) and does not begin with
   `set -euo pipefail` (or `set -e -u -o pipefail`); `set +e`, `|| true`, `|| :` or `continue-on-error`; no line that names the
@@ -199,19 +199,6 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   pin, nothing wrong with the project, taken when the pin moves (a change of the judge check, and of the judge where
   it adds the known failure); where that clone does not hold the pinned commit, the NOTE says it cannot tell.
   With no such workflow, a NOTE names the reference to adopt (CANNOT when some workflow files could not be read).
-  The step that reads the caller's file, for a checkout of the hive at `ref: ${{ steps.pin.outputs.commit }}`: one line
-  fewer to move with a pin. Its name, its id, its variable and the words of its stop are yours, and so is the folder the
-  project is checked out in; `set -euo pipefail` comes first as in every step:
-
-  ```yaml
-      - name: The commit of the hive that hive.yml runs
-        id: pin
-        run: |
-          set -euo pipefail
-          runs="$(sed -n 's|^ *uses: Bee-ruche/hive/\.github/workflows/run\.yml@\([0-9a-f]\{40\}\)$|\1|p' project/.github/workflows/hive.yml)"
-          [ -n "$runs" ] || { echo "::error::hive.yml names no commit of the hive"; exit 1; }
-          echo "commit=$runs" >> "$GITHUB_OUTPUT"
-  ```
 - `hive-commit`: the commit the caller names is on the hive's main, as the clone the command runs from knows it. The
   line also names that clone's own commit: the run uses the pinned one, whatever the doctor runs at. It is CANNOT when
   that tree is no clone, does not hold the commit, or does not show it on its main, which may be older than the

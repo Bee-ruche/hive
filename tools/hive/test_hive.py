@@ -24068,7 +24068,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             code, said, runs = checked(other)
             self.assertEqual((code, len(runs), sorted(line for line in said if line.startswith("OTHER"))),
                              (3, 3, ["OTHER A Proofs/Odd\\ Name.lean", "OTHER D Proofs/three.lean", "OTHER M bee/proof/Statements.lean"]))
-            self.assertEqual([line for line in said if "GATE" in line or line.startswith("  |")], ["  | 3 of 3 statement(s) OK", "GATE PASSED"])
+            self.assertEqual([line for line in said if "GATE" in line or line.startswith("  |")], ["  | 3 statement(s): 3 OK, 0 NOTE, 0 WRONG", "GATE PASSED"])
             self.assertIn(f" hive-proof-checker:{pin} sh -c ", runs[2])
             # (a submodule too, whatever the clone's own settings say of submodules)
             git(clone, "config", "diff.ignoreSubmodules", "all")
@@ -24093,19 +24093,25 @@ class TestTheArchitectsGuide(unittest.TestCase):
             said_of = lambda *lines: [f"  | {line}" for line in lines]  # noqa: E731
             for files, ended, last, shown in (
                     ({"bee/proof/Witnesses.lean": "two NOTE no witness\n"}, 3, "0 proof(s) hold, and 1 other change(s)",
-                     said_of("2 of 3 statement(s) OK", "BEE-GATE two NOTE no witness") + ["GATE PASSED"]),
+                     said_of("BEE-GATE two NOTE no witness", "3 statement(s): 2 OK, 1 NOTE, 0 WRONG") + ["GATE PASSED"]),
                     ({"bee/proof/Witnesses.lean": "two WRONG another type\n", "Proofs/one.lean": "proof"}, 1, refused,
-                     said_of("2 of 3 statement(s) OK", "BEE-GATE two WRONG another type") + ["GATE REFUSED"]),
+                     said_of("BEE-GATE two WRONG another type", "3 statement(s): 2 OK, 0 NOTE, 1 WRONG") + ["GATE REFUSED"]),
                     ({"bee/proof/Witnesses.lean": "two unsaid\n"}, 2, unchecked, said_of("the gate said nothing of two") + ["GATE NOT-CHECKED (exit 2)"]),
                     ({"bee/proof/Witnesses.lean": "broken\n"}, 1, refused,
                      said_of("error: Witnesses.lean", "bee/proof/Witnesses.lean does not compile (exit 1)") + ["GATE REFUSED"]),
                     ({"bee/proof/Statements.lean": "broken\n"}, 1, refused,
                      said_of("error: Statements.lean", "bee/proof/Statements.lean does not compile (exit 1)") + ["GATE REFUSED"]),
                     ({"bee/proof/Statements.lean": None}, 1, refused,
-                     said_of("no statement listed in bee/proof/project.json, or no bee/proof/Statements.lean") + ["GATE REFUSED"]),
-                    ({"bee/proof/project.json": manifest % '"one", "four"'}, 3, "0 proof(s) hold, and 1 other change(s)", said_of("2 of 2 statement(s) OK") + ["GATE PASSED"]),
+                     said_of("no list of statements in bee/proof/project.json that the judge would read, or no bee/proof/Statements.lean") + ["GATE REFUSED"]),
+                    ({"bee/proof/project.json": manifest % '"one", "four"'}, 3, "0 proof(s) hold, and 1 other change(s)", said_of("2 statement(s): 2 OK, 0 NOTE, 0 WRONG") + ["GATE PASSED"]),
                     ({"bee/proof/project.json": manifest % '"one", "Odd Name"'}, 1, refused,
-                     said_of("no statement listed in bee/proof/project.json, or no bee/proof/Statements.lean") + ["GATE REFUSED"])):
+                     said_of("no list of statements in bee/proof/project.json that the judge would read, or no bee/proof/Statements.lean") + ["GATE REFUSED"]),
+                    ({"bee/proof/project.json": manifest % '"one", "two",'}, 1, refused,
+                     said_of("no list of statements in bee/proof/project.json that the judge would read, or no bee/proof/Statements.lean") + ["GATE REFUSED"]),
+                    ({"bee/proof/project.json": manifest % '"one", "two", "one"'}, 1, refused,
+                     said_of("bee/proof/project.json lists a statement twice, or more than 256: the judge refuses it") + ["GATE REFUSED"]),
+                    ({"bee/proof/project.json": manifest % ", ".join(f'"s{number}"' for number in range(257))}, 1, refused,
+                     said_of("bee/proof/project.json lists a statement twice, or more than 256: the judge refuses it") + ["GATE REFUSED"])):
                 with self.subTest(files=files):
                     git(clone, "checkout", "-q", "--detach", base)
                     code, said, runs = checked(committed(clone, files), HELD="1")
@@ -28288,10 +28294,13 @@ class TestTheDoctor(Base):
         # The commit taken from the caller's file by a step before it, as it runs, names no other; any other expression is not read.
         taken = reference.replace(pinned, "          ref: ${{ steps.pin.outputs.commit }}\n")
         checkout_ = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          repository: Bee-ruche/hive\n", taken).group(0)
-        reads = re.search(r"  ```yaml\n(      - name: The commit of the hive that hive\.yml runs\n.*?)  ```\n", (REGISTRY / "docs/hosting.md").read_text(encoding="utf-8"), re.S).group(1)  # (the guide's own)
+        reads = re.search(r"```yaml\n(      - name: The commit of the hive that hive\.yml runs\n.*?)```\n", (REGISTRY / "docs/common-judge.md").read_text(encoding="utf-8"), re.S).group(1)  # (the guide's own)
         runs, stop, gives = reads.splitlines(keepends=True)[-3:]
         self.assertIn("\n          set -euo pipefail\n" + runs, reads)
         before = lambda step_: taken.replace(checkout_, step_ + checkout_)  # noqa: E731
+        own = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          path: project\n(?:          [^\n]*\n)*", taken).group(0)
+        self.assertIn(own + checkout_, taken)
+        from_ = lambda checkout: before(reads).replace(own, checkout)  # noqa: E731
         given = lambda old, new: before(reads.replace(old, new))  # noqa: E731
         for name, content, word in (("the step before it", before(reads), "OK"),
                                     ("its id first", given("- name: The commit of the hive that hive.yml runs\n        id: pin\n", "- id: pin\n"), "OK"),
@@ -28299,6 +28308,17 @@ class TestTheDoctor(Base):
                                     ("another step between", before(reads + "      - run: python3 -B tip/check.py\n"), "OK"),
                                     ("another name, a comment, the zeros refused too", before(reads.replace("runs", "sha").replace(
                                         '"$sha" ] ||', f'"$sha" ] && [ "$sha" != {hive.NO_COMMIT} ] ||').replace(gives.replace("runs", "sha"), "          # the pin\n" + gives.replace("runs", "sha"))), "OK"),
+                                    ("the pull request's head, in a folder of another name", from_(own.replace("path: project\n", "path: 'mine'\n          ref: ${{ github.event.pull_request.head.sha }}  # its head\n")).replace(
+                                        " project/.github/workflows/hive.yml)", " mine/.github/workflows/hive.yml)", 1), "NOTE"),
+                                    ("the workspace's root", from_(own.replace("          path: project\n", "")).replace(" project/.github/workflows/hive.yml)", " .github/workflows/hive.yml)", 1), "OK"),
+                                    # The file of another repository, of another commit of this one, or of a folder something else may have written.
+                                    ("another folder", given(" project/.github", " other/.github"), "CANNOT"),
+                                    ("the folder's file where the project is at the root", from_(own.replace("          path: project\n", "")), "CANNOT"),
+                                    ("another project", from_(own.replace("path: project\n", "path: project\n          repository: Bee-ruche/other\n")), "CANNOT"),
+                                    ("another commit", from_(own.replace("path: project\n", "path: project\n          ref: main\n")), "CANNOT"),
+                                    ("a checkout that may not run", from_(own + "        if: always()\n"), "CANNOT"),
+                                    ("a step between the checkout and it", before("      - run: git -C project checkout main\n" + reads), "CANNOT"),
+                                    ("no checkout before it", from_(""), "CANNOT"),
                                     ("the step after it", taken + reads, "CANNOT"),
                                     ("another id", given("id: pin", "id: pins"), "CANNOT"),
                                     ("another output", given('"commit=', '"hive_commit='), "CANNOT"),
@@ -28321,10 +28341,13 @@ class TestTheDoctor(Base):
             with self.subTest(name=name):
                 self.published_file(self.JUDGE_CHECK, content)
                 code, lines = self.doctor()
-                self.assertEqual((code, self.word(lines, "judge-check")), (0, word), lines)
-                self.assertIn("at the commit its step pin reads in the caller's file as it runs, and holds what the reference holds: set -euo pipefail first in "
-                              "each step, no failure let pass, its commit the caller's own, a known failure" if word == "OK" else
-                              "an expression this command does not read", self.text(lines, "judge-check"))
+                said = self.said(lines, "judge-check")
+                self.assertEqual((code, [text for first, text in said if "an expression this command does not read" in text and first == "CANNOT"] != []),
+                                 (0, word == "CANNOT"), said)
+                if word == "OK":  # (NOTE: read too, and something else of the reference is lacking)
+                    self.assertEqual([first for first, _ in said], ["OK"], said)
+                    self.assertIn("at the commit its step pin reads in the caller's file as it runs, and holds what the reference holds: set -euo pipefail "
+                                  "first in each step, no failure let pass, its commit the caller's own, a known failure", said[0][1])
         self.published_file(self.CALLER, self.caller(hive.NO_COMMIT))
         self.published_file(self.JUDGE_CHECK, before(reads))
         self.assertEqual(self.word(self.doctor()[1], "judge-check"), "CANNOT", "the caller names no commit yet")

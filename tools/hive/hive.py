@@ -15767,47 +15767,69 @@ def doctor_judge_check(out, seen):
 def read_from_caller(lines, index, ref, calls):
     """The id of the step that gives the checkout at lines[index] its ref, where the commit it gives can be no other than
     the one the caller runs; None otherwise. One shape alone is read: the ref is ${{ steps.<id>.outputs.<name> }}, whole;
-    that step comes before the checkout in the same job, with a name, its id and a run, and no other key (no if:); and its
-    run is, line for line, caller_read's: the caller's run.yml line read by the one pattern, a stop where it gives nothing,
-    the output written from it. Any other line may give another commit, so nothing else is accepted."""
+    that step comes before the checkout in the same job, right after the project's own checkout (own_checkout), with a
+    name, its id and a run, and no other key (no if:); and its run is, line for line, caller_read's. Any other line, or
+    a file of another folder, may give another commit, so nothing else is accepted."""
     asked = STEP_OUTPUT.fullmatch(ref)
     if not asked:
         return None
-    depth = lambda line: len(line) - len(line.lstrip(" "))  # noqa: E731
     while index >= 0 and not re.match(r" *- ", lines[index]):
         index -= 1
     if index < 0:
         return None
-    dash, step = depth(lines[index]), []
+    depth = lambda line: len(line) - len(line.lstrip(" "))  # noqa: E731
+    dash, steps, step = depth(lines[index]), [], []  # (steps: those before the checkout, the nearest first, each its lines at the keys' depth)
     for line in reversed(lines[max(0, index - JOB_LINES_MOST):index]):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if depth(line) < dash or depth(line) == dash and not line.startswith("- ", dash):
-            return None
-        step.insert(0, line.rstrip())
-        if depth(line) > dash:
+            break
+        step.insert(0, line.rstrip()[dash + 2:] if depth(line) == dash or line.startswith(" " * (dash + 2)) else "?")
+        if depth(line) == dash:
+            steps.append(step)
+            step = []
+    for step, before in zip(steps, steps[1:]):
+        keys = [text for text in step if depth(text) == 0]
+        if not any(re.fullmatch(r"id: *([\"']?)" + re.escape(asked.group(1)) + r"\1(?: +#.*)?", text) for text in keys):
             continue
-        step[0] = " " * dash + "  " + step[0][dash + 2:]
-        keys = [text.strip() for text in step if depth(text) == dash + 2]
-        if any(re.fullmatch(r"id: *([\"']?)" + re.escape(asked.group(1)) + r"\1(?: +#.*)?", text) for text in keys):
-            run = [at for at, text in enumerate(step) if re.fullmatch(r" {%d}run: *\|-?" % (dash + 2), text)]
-            said = [text.strip() for text in step[run[0] + 1:] if depth(text) > dash + 2] if len(run) == 1 else []
-            plain = len(keys) == len(step) - len(said) and all(re.match(r"(?:name|id|run):", text) for text in keys)
-            return asked.group(1) if plain and any(caller_read(said, call[0], asked.group(2)) for call in calls) else None
-        step = []
+        run = [at for at, text in enumerate(step) if re.fullmatch(r"run: *\|-?", text)]
+        said = [text.strip() for text in step[run[0] + 1:] if depth(text) > 0] if len(run) == 1 else []
+        folder = own_checkout(before)
+        plain = len(keys) == len(step) - len(said) and all(re.match(r"(?:name|id|run):", text) for text in keys)
+        return asked.group(1) if plain and folder is not None and any(caller_read(said, folder + call[0], asked.group(2)) for call in calls) else None
     return None
+
+
+def own_checkout(step):
+    """The folder (« project/ », or « » at the workspace's root) where this step checks out the project itself as the event
+    gives it, or as the pull request's head; None for another repository, another ref, or a key this reading does not know."""
+    entries = {}
+    for line in step:
+        name, _, value = without_comment(line).strip().partition(":")
+        if name in entries or len(line) - len(line.lstrip(" ")) != (2 if name in ("path", "ref", "fetch-depth", "persist-credentials") else 0):
+            return None
+        entries[name] = value.strip().strip("\"'")
+    if not set(entries) <= {"name", "uses", "with", "path", "ref", "fetch-depth", "persist-credentials"} or entries.get("with"):
+        return None
+    if not entries.get("uses", "").startswith("actions/checkout@") or entries.get("ref") not in (None, "${{ github.sha }}", "${{ github.event.pull_request.head.sha }}"):
+        return None
+    if "path" not in entries:
+        return ""
+    return entries["path"] + "/" if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", entries["path"]) else None
 
 
 def caller_read(said, path, output):
     """Whether these lines of a step (stripped, comments left out) give `output` the commit that the caller's file at
-    `path` runs, and can give it no other: read_from_caller's one shape, as docs/hosting.md writes it out."""
+    `path` runs, and can give it no other: its run.yml line read by the one pattern, a stop where that gives nothing, and the
+    output written from it, as docs/common-judge.md writes them out."""
     said = said[1:] if said[:1] == ["set -euo pipefail"] else said
-    first = re.fullmatch(r"""([A-Za-z_][A-Za-z0-9_]*)="\$\(sed -n '(.*)' (?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)?""" + re.escape(path) + r"""\)\"""", said[0]) if len(said) == 3 else None
-    if not first or first.group(2) != CALLER_READ:
+    first = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=.*", said[0]) if len(said) == 3 else None
+    if not first:
         return False
     name = first.group(1)
     stop = r"""\[ -n "\$NAME" \](?: && \[ "\$NAME" != 0{40} \])? \|\| \{ echo "[^"$`\\]*"; exit 1; \}""".replace("NAME", name)
-    return bool(re.fullmatch(stop, said[1])) and said[2] == f'echo "{output}=${name}" >> "$GITHUB_OUTPUT"'
+    return (said[0] == f"""{name}="$(sed -n '{CALLER_READ}' {path})\"""" and bool(re.fullmatch(stop, said[1]))
+            and said[2] == f'echo "{output}=${name}" >> "$GITHUB_OUTPUT"')
 
 
 # Each rule of the judge check's reading (judge_check_lacks): a text that tools/hive/hive.py holds at a commit of the hive

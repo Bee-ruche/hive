@@ -751,6 +751,24 @@ and write in it the pin, the branches and the known failure. The known failure a
 (`known-failure/` and `known-failure.reason`), the judge's own folder: merge them as a change of the judge ("Changing
 the judge while deals run"): into the hive's branch, and on the published branch.
 
+**One line fewer to move with a pin.** The judge check may take the hive's commit from the caller's own file as it runs,
+instead of writing it a third time. Its checkout of the hive then says `ref: ${{ steps.pin.outputs.commit }}`, and this
+step comes before it, right after the project's own checkout (`actions/checkout`, with no `repository:`, and no `ref:`
+but the pull request's head), whose folder it reads, `project` here:
+
+```yaml
+      - name: The commit of the hive that hive.yml runs
+        id: pin
+        run: |
+          set -euo pipefail
+          runs="$(sed -n 's|^ *uses: Bee-ruche/hive/\.github/workflows/run\.yml@\([0-9a-f]\{40\}\)$|\1|p' project/.github/workflows/hive.yml)"
+          [ -n "$runs" ] || { echo "::error::hive.yml names no commit of the hive"; exit 1; }
+          echo "commit=$runs" >> "$GITHUB_OUTPUT"
+```
+
+The doctor reads that step line for line, since any other could give another commit than the caller's: the step's name,
+its id, its variable and the words of its stop are yours, and nothing else.
+
 ## Versions
 
 - The common judge is versioned by tag: `judge-v4`, `judge-v5`… (the registry's `juge-v1` to `juge-v3` before; each number
