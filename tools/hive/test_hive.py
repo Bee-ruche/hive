@@ -21521,11 +21521,11 @@ class TestTheCut(unittest.TestCase):
         self.config = hive.config_of({**CONFIG, "cutter": {"floors": {"gain": 0.01}, "open": 3}}, "hive/project.json")
         self.published = {t["id"]: dict(t) for t in TASKS}
 
-    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3, judged=1):
+    def cut(self, stuck=(), backlog=(), live=(), done=(), failing=(), failures=3, judged=1, zero=()):
         counted = {"stuck": list(stuck), "tasks": {task_id: {"established_failures": failures if task_id in stuck else 0,
                                                              "judged_failures": judged if task_id in stuck else 0} for task_id in self.published}}
         backlog = {task["id"]: task for task in backlog}
-        proposal, said = hive.cut(self.config, self.published, backlog, counted, set(live), set(done), self.PATHS, set(failing))
+        proposal, said = hive.cut(self.config, self.published, backlog, counted, set(live), set(done), self.PATHS, set(failing), zero=frozenset(zero))
         self.assertEqual(hive.cut_check(self.config, self.published, proposal, set(live), set(done), self.PATHS, set(failing)), [],
                          "what the cutter proposes passes the gate")
         hive.check_goals(self.config, proposal)
@@ -21619,6 +21619,30 @@ class TestTheCut(unittest.TestCase):
         self.assertEqual(said["added"], [])
         self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
                          {"toy-0010": "needs", "toy-0011": "enough_open", "toy-0012": "not_shown_failing", "toy-0013": "files"})
+
+    def test_no_task_asks_a_gain_from_a_figure_at_zero(self):
+        """The judge gives no gain from 0: a line that asks one waits (« at_zero »), after what may yet move the figure (a task
+        it needs, its parent), and a stuck task that asks one is closed and left to the cutter: half of that gain is none."""
+        self.config["cutter"].update({"open": 9, "floors": {"gain_frames": 0.01}})
+        for names in ("metrics", "confirm"):
+            self.config["judge"][names] = [*self.config["judge"][names], *(["gain_frames"] if names == "metrics" else []), "sure_frames"]
+        gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        self.published["toy-0004"] = {**TASKS[3], "goal": gain}
+        task = lambda number, **more: {"id": f"toy-00{number}", "title": f"Task {number}", "files": ["lib.c"], "goal": gain, **more}  # noqa: E731
+        backlog = [task(10), task(11, needs=["toy-0002"]), task(12, parent="toy-0002"), task(13, goal={"kind": "correct"})]
+        for metric, held in (("speed", False), ("frames", True)):
+            with self.subTest(metric=metric):
+                said = self.cut(backlog=backlog, zero=[metric], failing=["toy-0013"])[1]
+                self.assertEqual({entry["id"]: entry["because"] for entry in said["waiting"]},
+                                 {**({"toy-0010": "at_zero"} if held else {}), "toy-0011": "needs", "toy-0012": "parent"})
+                self.assertEqual([entry["id"] for entry in said["added"]], ["toy-0013"] if held else ["toy-0010", "toy-0013"])
+                proposal, said = self.cut(stuck=["toy-0004"], zero=[metric])
+                self.assertIs(proposal["toy-0004"]["closed"], True)
+                self.assertEqual(([entry["from"] for entry in said["added"]], said["for_the_cutter"]),
+                                 ([], [{"id": "toy-0004", "because": "at_zero"}]) if held else (["easier"], []))
+        self.config["cutter"]["floors"] = {"gain_frames": 0.05}
+        for metric, why in (("speed", "at_the_floor"), ("frames", "at_zero")):
+            self.assertEqual(self.cut(stuck=["toy-0004"], zero=[metric])[1]["for_the_cutter"], [{"id": "toy-0004", "because": why}], "zero first: no floor would help")
 
     def test_a_line_that_says_it_creates_a_file_does_not_wait_on_it(self):
         """A port's unit is a file the task is to write: the tip does not hold it. A line that says so (« creates ») is
@@ -24581,8 +24605,8 @@ class TestTheCuttersGuide(unittest.TestCase):
         source = Path(hive.__file__).read_text(encoding="utf-8")
         body = source[source.index("def cut(config, published"):source.index("def rules_cut(")]
         reasons = set(re.findall(r'"([a-z_]+)" if ', body))
-        self.assertEqual(reasons, {"dealt", "changes", "enough_open", "gate", "needs_closed", "needs", "parent", "files", "shown_passing",
-                                   "not_shown_failing"})
+        self.assertEqual(reasons, {"dealt", "changes", "enough_open", "gate", "needs_closed", "at_zero", "needs", "parent", "files",
+                                   "shown_passing", "not_shown_failing"})
         listed = guide[guide.index("- `waiting`"):guide.index("- `left`")]
         for reason in sorted(reasons):
             self.assertIn(f"`{reason}`", listed)
@@ -28790,7 +28814,8 @@ class TestTheDoctor(Base):
         self.w.set_config({"protected": ["tests/**", "bee/**"], "cutter": {"open": 5, "floors": {"gain": 0.01}}})
         self.assertEqual(self.said(self.doctor()[1], "floors"), [("OK", "gain at least 0.01")])
 
-    def exact_project(self, plugin, goal=None, repetitions=None, require=(), metrics=("value_frames", "base_frames", "sure_frames"), confirm=("sure_frames",)):
+    def exact_project(self, plugin, goal=None, repetitions=None, require=(), metrics=("value_frames", "base_frames", "sure_frames"), confirm=("sure_frames",),
+                      protected=("tests/**", "bee/**")):
         """The healthy project with an exact figure's names in its settings (judge.metrics, judge.require) and in one open task's
         goal, and the plugin at the tip of the branch the hive writes as given."""
         self.healthy()
@@ -28801,7 +28826,7 @@ class TestTheDoctor(Base):
                  "require": [{"name": "suspects", "max": 0}, *require]}
         if repetitions is not None:
             judge["repetitions"] = repetitions
-        self.w.set_config({"protected": ["tests/**", "bee/**"], "judge": judge})
+        self.w.set_config({"protected": [*protected], "judge": judge})
         tasks = [*TASKS[:4], {**TASKS[4], "goal": goal} if goal else TASKS[4]]
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in tasks))
         return self.doctor()
@@ -29310,7 +29335,126 @@ class TestTheDoctor(Base):
         self.w.upstream_commit("lib.c", LIB + "/* a unit, not the judge */\n")
         self.state_branch(deal.replace(accepted_at, self.w.tip()) + accepted(0).replace(accepted_at, self.w.tip()))
         self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the accepted commit holds the judge's files as the tip does")
+        # A README the project protects, brought to the new figures after the publication: the next run's judge version has
+        # another name for the same judge (lieroBee, 1 January 2027). Seen only where the deal's version says what it ran on.
+        self.exact_project(plugin, gain, metrics=metrics, protected=("tests/**", "bee/**", "README.md"))
+        commit, renamed = self.w.tip(), {"judges": {"current": "c" * 12, "live": {}, "retired": [], "why": {}}}
+        ran = (deal.replace(accepted_at, commit).replace('"hive": null', f'"hive": "{self.hive_commit}"'), accepted(0).replace(accepted_at, commit))
+        self.state_branch("".join(ran), feed=renamed)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(newer), "another name, and no README to explain it")
+        self.w.upstream_commit("README.md", "The figures after toy-0001.\n")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), [at_zero], "the README alone changed")
+        self.state_branch("".join(ran).replace(f'"hive": "{self.hive_commit}"}}}}', '"hive": null}}'), feed=renamed)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale(newer), "the hive commit it ran is not known")
+        self.state_branch(ran[0] + accepted(0, judged="d" * 12).replace(accepted_at, commit), feed=renamed)
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"), stale("judge version dddddddddddd, the latest run's cccccccccccc"),
+                         "judged by another version than the deal's")
+        self.state_branch("".join(ran), feed=renamed)
+        self.w.upstream_commit("tests/case-3.txt", "another case made public\n")
+        self.assertEqual(self.said(self.doctor()[1], "goals-tip"),
+                         stale(f"{newer}; the protected paths at the tip of main differ from the accepted commit {commit[:12]}"))
         self.w.tasks_file.write_text("".join(json.dumps(t) + "\n" for t in TASKS))
+
+    def test_the_cut_publishes_no_line_that_asks_a_gain_from_zero_while_the_report_says_the_tip(self):
+        """lieroBee, 1 January 2027: an acceptance went further than planned and left the plan's next line nothing to gain; the
+        cut would have published it, a task no candidate can do. The cut holds such a line (« at_zero ») on what the doctor's
+        goals-tip reads, and only while that report says the tip: where the judge changed since (a case made public, new
+        settings, another version), or a file a task names, it publishes as before. A line held for a figure that moved
+        would never end: no task, no candidate, no new report."""
+        plugin = "class Project:\n    METRICS = [('Frames', 'lower', 'frames')]\n    EXACT = ('Frames',)\n"
+        metrics = ("value_frames", "base_frames", "sure_frames", "gain_frames", "value_other", "gain_other")
+        gain = {"kind": "metric", "name": "gain_frames", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        in_and = {"kind": "metric", "name": "sure_frames", "min": 1, "and": [{"name": "gain_frames", "min": 0.05}]}
+        other = {"kind": "metric", "name": "gain_other", "min": 0.05, "and": [{"name": "sure_frames", "min": 1}]}
+        plan = "".join(json.dumps({"id": task_id, "title": f"Later, {task_id}", "files": ["lib.c"], "goal": goal}) + "\n"
+                       for task_id, goal in (("toy-0011", gain), ("toy-0012", in_and), ("toy-0013", other)))
+        # (one that needs a task still to do, which may move the figure: a line to come)
+        plan += json.dumps({"id": "toy-0014", "title": "Later still", "files": ["lib.c"], "goal": gain, "needs": ["toy-0002"]}) + "\n"
+        # (one whose parent is a line of the plan: the cut says « parent » of it)
+        plan += json.dumps({"id": "toy-0015", "title": "A part", "files": ["lib.c"], "goal": gain, "parent": "toy-0013"}) + "\n"
+        (self.w.published / hive.BACKLOG_FILE).write_text(plan)
+        self.exact_project(plugin, metrics=metrics)
+        accepted_at, settings = self.w.tip(), self.w.publish()
+
+        def state(value, commit=accepted_at, current=None, judged="a" * 12, pin=True, dealt_at=None):
+            deal = {"type": "deal", "at": "2026-11-12T09:00:00Z", "until": "2026-11-12T15:00:00Z", "run": "r1", "task": "toy-0001", "member": "alice",
+                    "member_id": 101, "repo_id": 1101, "judge": {"id": "a" * 12, "tip": dealt_at or commit, "settings": settings,
+                                                                 "hive": self.hive_commit if pin else None}}
+            done = {"type": "verdict", "at": "2026-11-12T10:00:00Z", "task": "toy-0001", "deal": "2026-11-12T09:00:00Z", "member_id": 101,
+                    "repo_id": 1101, "sha": "a" * 40, "result": "accepted", "judged": True, "model": None, "member": "alice", "commit": commit,
+                    "figures": {}, "report": {"value_frames": value, "base_frames": 7, "value_other": 4}, "judged_by": judged, "hive": HIVE_COMMIT}
+            self.state_branch("".join(json.dumps(line) + "\n" for line in (deal, done)),
+                              **({"feed": {"judges": {"current": current, "live": {}, "retired": [], "why": {}}}} if current else {}))
+
+        def held():
+            """The lines a cut holds « at_zero », by its own command, on a clone of the project and one of its state."""
+            self.cuts = getattr(self, "cuts", 0) + 1
+            clone, folder = (Path(self.tmp.name) / f"cut-{self.cuts}-{name}" for name in ("clone", "state"))
+            sh("git", "clone", "--quiet", str(self.w.upstream), str(clone), cwd=self.tmp.name)
+            sh("git", "clone", "--quiet", "--branch", hive.STATE_BRANCH, str(self.w.upstream), str(folder), cwd=self.tmp.name)
+            config, tasks, _ = self.w.load()
+            commit = sh("git", "rev-parse", "HEAD", cwd=clone).stdout.strip()
+            backlog, unread = hive.backlog_at(clone, commit, config, tasks)
+            self.assertIsNone(unread)
+            said = hive.rules_cut(clone, folder, config, tasks, backlog, hive.Ledger(folder), hive.now(), self.w.tip(), commit)[1]
+            self.assertNotIn("toy-0013", [entry["id"] for entry in said["waiting"] if entry["because"] == "at_zero"], "a figure not at 0")
+            return sorted(entry["id"] for entry in said["waiting"] if entry["because"] == "at_zero")
+        both = ["toy-0011", "toy-0012"]
+        state(0)
+        self.assertEqual(held(), both)
+        state(3)
+        self.assertEqual(held(), [], "a figure not at 0")
+        state(0, current="a" * 12)
+        self.assertEqual(held(), both, "the feed names the same judge version")
+        code, lines = self.doctor()
+        self.assertEqual(self.said(lines, "backlog-dry"), [("OK", "3 task(s) left to do, fewer than the 10 the cutter keeps open (cutter.open), and 3 line(s) "
+                         "of the backlog not published yet that neither wait for ever on a task closed without being done nor are refused by the gate: "
+                         "`hive cut` says when each can be published (its waiting)")], "a line held so is no line to come")
+        ladder = [{"id": task_id, "title": "Above", "files": ["lib.c"], "goal": other, "needs": [need]} for task_id, need in (("toy-0016", "toy-0011"), ("toy-0017", "toy-0016"))]
+        (self.w.published / hive.BACKLOG_FILE).write_text("".join(plan.splitlines(keepends=True)[:2]) + "".join(json.dumps(line) + "\n" for line in ladder))
+        self.assertEqual(self.said(self.doctor()[1], "backlog-dry"), [(
+            "NOTE", "3 task(s) left to do, fewer than the 10 the cutter keeps open (cutter.open), and the backlog holds no line a cut could publish after "
+                    "them (of its lines not published, 4 ask a gain from a figure at 0, or need a line that does (goals-tip)): plan the next lines before the project starves "
+                    "(docs/cutter.md, \"When the backlog runs dry\")")])
+        (self.w.published / hive.BACKLOG_FILE).write_text(plan)
+        self.doctor()
+        state(0, current="c" * 12)
+        self.assertEqual(held(), [], "the latest run deals under another judge version")
+        state(0, commit="b" * 40)
+        self.assertEqual(held(), [], "an accepted commit the clone does not hold")
+        for what, line in (("an acceptance that names no judge version", {"judged": None}), ("judged by another version than the deal's", {"judged": "d" * 12}),
+                           ("a deal whose version names no hive commit", {"pin": False})):
+            with self.subTest(what=what):
+                state(0, **line)
+                self.assertEqual(held(), [])
+        # A README the project protects, brought to the new figures: the same judge under another name. Never where the version
+        # that judged read its cases before one was made public, which the accepted commit then held already.
+        self.exact_project(plugin, metrics=metrics, protected=("tests/**", "bee/**", "README.md"))
+        before = self.w.tip()
+        self.w.upstream_commit("tests/case-1.txt", "a case made public between the deal and the acceptance\n")
+        between = self.w.tip()
+        self.w.upstream_commit("README.md", "The figures after toy-0001.\n")
+        state(0, commit=between, current="c" * 12)
+        self.assertEqual(held(), both, "the README alone changed since")
+        state(0, commit=between, current="c" * 12, dealt_at=before)
+        self.assertEqual(held(), [], "judged on fewer cases than the judge has now")
+        state(0, commit=between, dealt_at=before)
+        self.assertEqual(held(), [], "the same with no feed to name another judge")
+        state(0, commit=self.w.tip())
+        self.assertEqual(held(), both)
+        self.w.upstream_commit("common.h", "/* no task names it, and a figure may rest on it */\n")
+        self.assertEqual(held(), [], "a file the project does not protect changed since, whoever's")
+        state(0, commit=self.w.tip())
+        self.w.upstream_commit("tests/case-2.txt", "a case made public\n")
+        self.assertEqual(held(), [], "a case added to the judge's files since: lieroBee's next clocks")
+        state(0, commit=self.w.tip())
+        self.assertEqual(held(), both)
+        self.w.upstream_commit("lib.c", LIB + "/* a revert by hand */\n")
+        self.assertEqual(held(), [], "a file a task names changed since")
+        state(0, commit=self.w.tip())
+        self.assertEqual(held(), both)
+        self.exact_project(plugin, metrics=metrics, repetitions=7, protected=("tests/**", "bee/**", "README.md"))
+        self.assertEqual(held(), [], "the judge's settings changed since")
 
     def test_the_doctor_reads_a_plan_in_place_of_the_published_backlog(self):
         """hive doctor --plan <file>: the backlog as the architect means to publish it, read in place of the published one by every
@@ -40714,7 +40858,7 @@ class TestWhatIsDue(Base):
         state = Path(self.tmp.name) / "the-state"
         sh("git", "clone", "--quiet", "--branch", hive.STATE_BRANCH, str(self.w.upstream), str(state), cwd=self.tmp.name)
         config, tasks, _ = self.w.load()
-        cut = hive.rules_cut(self.w.upstream, state, config, tasks, {task["id"]: task for task in plan}, hive.Ledger(state), hive.now(), self.w.tip())[1]
+        cut = hive.rules_cut(self.w.upstream, state, config, tasks, {task["id"]: task for task in plan}, hive.Ledger(state), hive.now(), self.w.tip(), published)[1]
         self.assertEqual((str(len(cut["added"])), str(cut["aim"])), (said["cut"], said["aim"]), "the cut's own reading")
         real = hive.tally_of
         with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "stuck": ["toy-0001"], "released_by_all": ["toy-0001", "toy-0002"]}):
@@ -40735,6 +40879,11 @@ class TestWhatIsDue(Base):
         for left, held in ((4, sorted(mine)), (5, sorted(mine)), (7, sorted(mine)), (8, [])):
             with self.subTest(left=left), mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": left}):
                 self.assertEqual(sorted(re.findall(r"--told (backlog:\S+)", self.due(*(word for key in keys for word in ("--told", key)))[1][-1])), held)
+        # The cut reads the judge's answers and the feed (the judge the latest run deals under: « at_zero ») in the state it is given.
+        given, cut_of = [], hive.rules_cut
+        with mock.patch.object(hive, "rules_cut", side_effect=lambda repo, folder, *more: given.append(sorted(os.listdir(folder))) or cut_of(repo, folder, *more)):
+            self.assertEqual([level for level, _ in backlog()], ["DUE"])
+        self.assertEqual(given, [["feed.json"]])
         # A ledger's line no run writes takes this item alone down; a paused project has no work to do.
         with mock.patch.object(hive, "rules_cut", side_effect=KeyError("task")):
             self.assertEqual(backlog(), [("CANNOT", {})])
@@ -40773,6 +40922,13 @@ class TestWhatIsDue(Base):
             code, lines = self.due()
             self.assertEqual([(e[0], e[2].get("because", e[2].get("lines"))) for e in self.items(lines) if e[1] == "backlog"], [("DUE", "needs:20"), ("NOTE", "0")])  # (the cut reads the real tasks)
             self.assertNotIn("the plan is complete", "\n".join(lines))
+        # Every line asks a gain from a figure at 0: none is a line to come, said while tasks are left, and by its name once none is.
+        project(8, plan)
+        with mock.patch.object(hive, "asks_from_zero", return_value=True):
+            self.assertEqual([(level, fields["key"], fields["lines"]) for level, fields in backlog()], [("DUE", "backlog:4:0", "0")])
+            with mock.patch.object(hive, "tally_of", side_effect=lambda seen: {**real(seen), "left": 0}):
+                self.assertEqual([(level, fields["key"], fields.get("because")) for level, fields in backlog()],
+                                 [("DUE", f"backlog:blocked:{of(plan)}:at_zero", "at_zero:20"), ("DUE", "backlog:0:0", None)])
         # The floor rule's own line waits for the cut: a cutter woken for both would read the same project twice.
         published = project(8, plan[:5])
         key = f"backlog:cut:{published[:12]}"
@@ -40812,14 +40968,14 @@ class TestWhatIsDue(Base):
         real, handed = hive.rules_cut, []
 
         def cut(aim, *more):
-            def reading(repo, folder, config, tasks, backlog, ledger, instant, at):
-                handed.append((at, (Path(folder) / hive.TIP_FILE).read_text()))
-                _, said, held = real(repo, folder, config, tasks, backlog, ledger, instant, at)
+            def reading(repo, folder, config, tasks, backlog, ledger, instant, at, commit):
+                handed.append((at, commit, (Path(folder) / hive.TIP_FILE).read_text()))
+                _, said, held = real(repo, folder, config, tasks, backlog, ledger, instant, at, commit)
                 return None, {**said, "aim": aim, "added": [*said["added"], *more]}, held
             with mock.patch.object(hive, "rules_cut", side_effect=reading):
                 return [(e[0], e[2]["aim"], int(e[2]["cut"])) for e in self.items(self.due()[1]) if e[1] == "backlog"]
         (level, aim, lines), = cut(8)
-        self.assertEqual((level, aim, handed), ("DUE", "8", [(tip, answers)]))
+        self.assertEqual((level, aim, handed), ("DUE", "8", [(tip, published, answers)]))
         self.assertGreater(lines, 0)
         self.assertEqual(cut(8, {"id": "toy-0090", "from": "smaller"}), [("DUE", "8", lines)], "a task cut smaller is no line of the plan")
         self.assertEqual(cut(7), [], "a pace that aims at fewer open tasks has enough of them")

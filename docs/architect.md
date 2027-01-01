@@ -881,9 +881,10 @@ runs anything of your project (git only fetches into your clone); your AI runs a
   whether it starves, which tasks are stuck, and what the members signalled ([cutter.md](cutter.md), "Signals").
 - **`hive.py cut`**, dry: what the cutter's rules would do now (tasks closed, added, held back and why). It writes
   one file and pushes nothing. A backlog line held back gives what holds it back of its own first (`gate`,
-  `needs_closed`, `needs`, `parent`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` or `changes`
-  only when nothing else does. `needs_closed` is a line that needs a task closed without being done: it waits for
-  ever until you write it again.
+  `needs_closed`, `needs`, `parent`, `at_zero`, `files`, `shown_passing`, `not_shown_failing`), and `enough_open` or `changes`
+  only when nothing else does. `needs_closed` is a line that needs a task closed without being done, `at_zero` one that
+  asks the gain of a figure the tip already has at 0: each waits until you write it again or take it out (`at_zero`,
+  until another task moves that figure too).
 - **The pin's age**: the commits of the hive's main after the one your caller pins. A run at an old pin lacks what
   came after.
 - **The state's own files** on your branch `hive-state`: `feed.json`'s `generated_at` (a time that stops moving is a

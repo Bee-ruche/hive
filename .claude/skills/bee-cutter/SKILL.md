@@ -134,7 +134,8 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   seven codes C1 reads (`cannot_hold`, `duplicate`, `needs_first`, `off_task_request`, `outside_files`, `too_large`,
   `unclear`), how many established members said it on the task, on
   any line, not only the releases C1 counted; `gate`: its copy with a lower goal keeps words the gate refuses in a new
-  line, a link or a control; `context_too_long`, `needs`, `files`, `changes`: its copy with a lower goal was not
+  line, a link or a control; `at_zero`: its goal asks the gain of a figure the tip already has at 0, where no lower goal helps
+  (your new task asks for a case that is left); `context_too_long`, `needs`, `files`, `changes`: its copy with a lower goal was not
   written, for a context past `cutter.context_chars` once the cut's words are added, a task it needs that is not
   done, a file of its own that the tip lacks or the project protects, or the cut's bound on lines (`cutter.changes`);
   `ids_exhausted`: the project's ids reached its `-9999`, which you report to the
@@ -164,18 +165,20 @@ report its lines (a trusted account on a live duty proposes nothing instead: "No
   what does hold); or leave it open, and say in your report what you read that makes it right as it is. (A probe the
   tip already satisfies is the one exception, closed and not cut again: "What members signalled".) It is
   listed at every cycle while it stays open and is not dealt.
-- `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `files`, `not_shown_failing`,
+- `waiting`: tasks it left for later, with the reason (`dealt`, `needs_closed`, `needs`, `parent`, `at_zero`, `files`, `not_shown_failing`,
   `shown_passing`, `gate`, `enough_open`, `changes`): what holds a line back of its own first, `enough_open` and
   `changes` only when nothing else does. Nothing to do for them in this run, but `files`,
   `not_shown_failing` (a task « correct » no run of the judge has shown to fail at the tip yet: the project's quiet
   runs, with no candidate and no task held, ask, two planned tasks at most per run, and a failure counts once two runs
   saw it, six hours apart at least), `shown_passing` (a run of the judge showed the tip passes it already: done, or empty; it is asked
   again a day later, and the architect clears it at once by changing the line, or takes the line out of the backlog
-  when the task is done), `gate` (a line of the backlog the gate would refuse: the architect mends it) and
+  when the task is done), `gate` (a line of the backlog the gate would refuse: the architect mends it), `at_zero` (its goal
+  asks the gain of a figure the tip already has at 0, which no candidate has: the architect writes it on a case that is left, or takes
+  it out) and
   `needs_closed` (a line that needs a task closed without being done, directly or through other lines of the backlog,
   named in `need`: it waits for ever, and the architect writes it again to need the task cut from that one), which
   you report. You do not mend, clear or remove a line of the backlog that waits (`shown_passing`, `gate`,
-  `needs_closed`): that is the architect's. You still add your own new lines to the backlog, as "Writing tasks" says.
+  `at_zero`, `needs_closed`): that is the architect's. You still add your own new lines to the backlog, as "Writing tasks" says.
 - `left`, `aim`, `short`: the tasks left to do, the project's target (`cutter.open`, or with `cutter.open_more` what its pace
   asks: `pace` says the tasks held and the acceptances it read, docs/cutter.md "How many tasks"), what is missing. **`starving`:
   nothing is left to do: the first line of your report**, which says whether this cycle ends it.
@@ -725,7 +728,7 @@ Your final message, for the architect, short:
 1. **`STARVING`** first if `starving` was true, and whether what this cycle publishes ends it.
 2. What was published (the commit, the ids), or that nothing was and why.
 3. What waits for the architect: tasks « correct » in the backlog that wait for a run of the judge
-   (`not_shown_failing`), and those it showed the tip passes already (`shown_passing`); `files` that are missing or
+   (`not_shown_failing`), and those it showed the tip passes already (`shown_passing`); the lines held `at_zero`; `files` that are missing or
    protected; stuck tasks you could not cut; pieces the judge cannot check yet; a missing charter; the
    gate's refusals; the new values of `unit` you wrote, and where the charter or the prompt gave them; anything in
    the project that disagreed with this guide.

@@ -11069,14 +11069,21 @@ def closed_needs(planned, closed, done):
     return found
 
 
-def cut(config, published, backlog, counted, live, done, paths, failing=(), passing=(), aim=None):
+def asks_from_zero(goal, zero):
+    """True when a goal on figures asks the gain of a metric in `zero`, those the tip has at 0 (zero_at_the_tip): the judge
+    gives no gain from 0, so no candidate meets it."""
+    return goal.get("kind") == "metric" and any(
+        isinstance(c.get("name"), str) and c["name"].startswith("gain_") and c["name"][len("gain_"):] in zero for c in [goal, *goal.get("and", [])])
+
+
+def cut(config, published, backlog, counted, live, done, paths, failing=(), passing=(), aim=None, zero=frozenset()):
     """The deterministic cutter (docs/cutter.md, "The loop"): the proposal its rules make of the project's task file,
     and what it did and left undone, in ids, codes and numbers. `published`: the project's tasks; `backlog`: the tasks
     its architect plans (BACKLOG_FILE), in their order; `counted`: the tally of the published tasks; `live`: the tasks
     dealt now; `done`: those with an accepted candidate; `paths`: the files of the project's tip; `failing`: the tasks
     of the backlog whose goal is « correct » shown to fail at that tip (by a run of the judge, or the architect's
     word); `passing`: those a run of the judge showed the tip passes already, which wait (« shown_passing »): done
-    already, or empty.
+    already, or empty; `zero`: the metrics the tip is known to have at 0 (zero_at_the_tip), whose gain no candidate has.
 
     In this order, and within cutter.changes lines added or closed:
       1. each stuck task (tally) on which the judge examined and refused a candidate of an established member (its
@@ -11093,7 +11100,9 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
          (new_task_refusals) waits, « gate », for the architect to mend it; a line that needs a task closed and not
          done, directly or through other lines of the backlog (closed_needs), waits « needs_closed », with that task
          (`need`): it is never published as it is, and the architect writes it again, to need what was cut from
-         that task instead.
+         that task instead; and one that asks the gain of a metric the tip has at 0 waits « at_zero » (lieroBee, 1 January
+         2027: an acceptance that went further than planned left the next line nothing to gain, and the cut would have
+         published it all the same).
     It says what is left to do against that aim, whether the project still starves, and the stuck tasks it could not
     cut again (for_the_cutter: the AI cutter's, or the architect's). What it proposes is held to the gate (cut_check),
     as any proposal is: a line of the backlog the gate refuses is the architect's to mend."""
@@ -11126,7 +11135,9 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
                 if code in SIGNALLED_FAILURES and counts["by_established"]}})
             continue
         child, lowered = easier(config, published[task_id])
-        if child is None:
+        if asks_from_zero(published[task_id].get("goal") or {}, zero):  # (no candidate has any part of that gain, the half of it neither)
+            said["for_the_cutter"].append({"id": task_id, "because": "at_zero"})
+        elif child is None:
             said["for_the_cutter"].append({"id": task_id, "because": lowered})
         elif len(child["context"]) > cutter["context_chars"]:
             said["for_the_cutter"].append({"id": task_id, "because": "context_too_long"})
@@ -11168,6 +11179,7 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
                "needs_closed" if task_id in stranded else
                "needs" if any(other not in done for other in task.get("needs") or []) else
                "parent" if parent is not None and parent not in done and (proposal.get(parent) or {}).get("closed") is not True else
+               "at_zero" if asks_from_zero(goal, zero) else
                "files" if files_wait(task, config, paths) else
                "shown_passing" if goal.get("kind") != "metric" and task_id in passing else
                "not_shown_failing" if goal.get("kind") != "metric" and task_id not in failing else
@@ -11182,9 +11194,10 @@ def cut(config, published, backlog, counted, live, done, paths, failing=(), pass
     return proposal, said
 
 
-def rules_cut(repo, state_folder, config, published, backlog, ledger, instant, tip, word=frozenset()):
+def rules_cut(repo, state_folder, config, published, backlog, ledger, instant, tip, commit, word=frozenset()):
     """(proposal, said, held): the rules' own cut (cut) of a project as its published tasks, its backlog, its ledger, the
-    judge's answers in its state (state_folder's TIP_FILE) and the tip of the branch the hive writes stand at `instant`.
+    judge's answers in its state (state_folder's TIP_FILE), the tip of the branch the hive writes and the published branch's
+    `commit` stand at `instant`.
     `said`: what cut says, with the pace it aims at, and what each task « correct » from the backlog is published on
     (« shown »: the judge's word, its stub, or `word`, the ids the architect says fail). `held`: (live, done, paths, failing,
     passing), as the gate takes them (cut_check). The one reading of `hive cut` and of « due », which says a cut is due only
@@ -11199,13 +11212,41 @@ def rules_cut(repo, state_folder, config, published, backlog, ledger, instant, t
     paced = open_aim(config, lines, ledger.deals(), instant)
     counted = tally(published, lines, instant, taken=taken_accounts(ledger, config), members=active_members(ledger, instant, config),
                     config=config, exempt=own_accounts(ledger.events, config))
-    proposal, said = cut(config, published, backlog, counted, live, done, paths, failing, passing, paced["aim"])
+    zero = zero_at_the_tip(repo, read_untrusted(Path(state_folder) / "feed.json", LEDGER_BYTES)[1], config, ledger, commit, tip, instant)
+    proposal, said = cut(config, published, backlog, counted, live, done, paths, failing, passing, paced["aim"], zero)
     said["pace"] = {"held": paced["held"], "accepted": paced["accepted"], "hours": PACE_HOURS, "open": config["cutter"]["open"],
                     "open_more": config["cutter"]["open_more"]}
     for entry in said["added"]:
         if entry["from"] == "backlog" and (backlog[entry["id"]].get("goal") or {"kind": "correct"}).get("kind") != "metric":
             entry["shown"] = "judge" if entry["id"] in judged else "stub" if entry["id"] in stubs else "word"
     return proposal, said, (live, done, paths, failing, passing)
+
+
+def zero_at_the_tip(repo, feed, config, ledger, commit, tip, instant):
+    """The metrics the tip of the branch the hive writes is known to have at 0, for the cut (asks_from_zero): those whose
+    value_<metric> is 0 in the report of the latest acceptance, as the doctor's « goals-tip » reads it, while that report
+    still says the tip. `feed`: the state's, or None; `commit`: the published branch's. Empty on any doubt, and the cut is
+    then the one it was before this was read: a line held for a figure that moved would wait with no candidate to measure it
+    anew, while a line published for nothing is given back. So it asks more than goals-tip, which only says: the deal names
+    the judge version that judged the acceptance, and the hive commit it ran; nothing shows another judge since
+    (report_predates); and every path that differs between the accepted commit and the tip is one the project protects, which
+    the judge's sign covers, or one no judge reads (NO_JUDGE_READS): never a source, a header or a build file changed by
+    hand."""
+    line = last_accepted(ledger, instant)
+    report = tally_line(line)["report"] if line is not None else {}
+    zero = frozenset(name[len("value_"):] for name, value in report.items() if name.startswith("value_") and value == 0)
+    version = (ledger.deal_line(line.get("task"), line.get("member_id"), line.get("deal")) or {}).get("judge") if zero else None
+    if not version_ok(version) or version["hive"] is None or version["id"] != line.get("judged_by") or not is_sha(line.get("commit")):
+        return frozenset()
+    try:
+        raw = json.loads((blob_at(repo, commit, PROJECT_FILE) or b"null").decode("utf-8"))
+        if report_predates(repo, ledger, config, raw, commit, tip, line, feed):
+            return frozenset()
+    except (HiveError, ValueError, RecursionError):
+        return frozenset()
+    changed = changed_between(repo, line["commit"], tip, {})
+    moved = changed is None or any(not protected(path, config["protected"]) and os.fsencode(path) not in NO_JUDGE_READS for path in changed)
+    return frozenset() if moved else zero
 
 
 def cmd_cut(args):
@@ -11234,7 +11275,7 @@ def cmd_cut(args):
         if unread:  # (a dry run that publishes nothing because its plan does not read would pass for a safe change)
             raise HiveError(f"--plan: the backlog does not read as the hive reads one, and the cut would publish nothing of it: {unread}")
     ledger, instant, tip = Ledger(cutters_state(args.state, config)), now(), work_tip(args.repo, config)
-    proposal, said, held = rules_cut(args.repo, args.state, config, published, backlog, ledger, instant, tip, set(args.failing or ()))
+    proposal, said, held = rules_cut(args.repo, args.state, config, published, backlog, ledger, instant, tip, commit, set(args.failing or ()))
     for entry in said["waiting"]:  # why the gate holds a line of the plan back, apart from the JSON, which holds ids, codes and numbers alone
         if entry["because"] == "gate":
             for refusal in new_task_refusals(config, entry["id"], backlog[entry["id"]], options_known(config, published)):
@@ -15153,7 +15194,7 @@ def dry_backlog(out, seen, result):
         out.say("OK", "backlog-dry", f"{left} task(s) left to do, dealable or not (the line tasks says how many are dealable now), at least the "
                                      f"{aim} the cutter keeps open (cutter.open): the next lines are not needed yet")
         return
-    planned, done, closed, stranded, refused, coming = backlog_coming(seen, result)
+    planned, done, closed, stranded, refused, flat, coming = backlog_coming(seen, result)
     orphans = sum(1 for task_id in coming if planned[task_id].get("parent") in seen.tasks
                   and planned[task_id]["parent"] not in done | closed)
     lines = (f"{len(coming)} line(s) of the backlog not published yet that neither wait for ever on a task closed without being done nor are "
@@ -15167,23 +15208,39 @@ def dry_backlog(out, seen, result):
         out.say("OK", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and {lines}")
         return
     why = [f"{count} {what}" for count, what in ((len(stranded), "wait for ever on a task closed without being done"),
-                                                (len(refused), "the gate refuses")) if count]
+                                                (len(refused), "the gate refuses"), (len(flat), "ask a gain from a figure at 0, or need a line that does (goals-tip)")) if count]
     out.say("NOTE", "backlog-dry", f"{left} task(s) left to do, fewer than the {aim} the cutter keeps open (cutter.open), and the backlog holds "
                                    "no line a cut could publish after them" + (f" (of its lines not published, {' and '.join(why)})" if why else "")
                                    + ": plan the next lines before the project starves (docs/cutter.md, \"When the backlog runs dry\")")
 
 
 def backlog_coming(seen, result):
-    """(planned, done, closed, stranded, refused, coming) of the backlog read against the published tasks and the tally
+    """(planned, done, closed, stranded, refused, flat, coming) of the backlog read against the published tasks and the tally
     (result): its lines not published yet (planned_lines), those that wait for ever on a task closed without being done
-    (closed_needs), those the gate refuses (new_task_refusals), and the rest, in the backlog's order: the lines a cut can
-    still publish. Read by the doctor (dry_backlog) and by « due » alike, so that both count the same lines."""
+    (closed_needs), those the gate refuses (new_task_refusals), those that ask the gain of a figure the tip has at 0 and wait
+    on no task still to do, which could move it (asks_from_zero), with those that need such a line, and the rest, in the
+    backlog's order: the lines a cut can still publish. Read by the doctor (dry_backlog) and by « due » alike, so that both
+    count the same lines."""
     planned, done, closed = planned_lines(seen, result)
     stranded = closed_needs(planned, closed, done)
     known = options_known(seen.config, seen.tasks)
     refused = [task_id for task_id, line in planned.items() if task_id not in stranded and new_task_refusals(seen.config, task_id, line, known)]
-    coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused]
-    return planned, done, closed, stranded, refused, coming
+    tip = seen.branches.get(seen.config["branch"])  # (seen.tip is given by a later check, and not in « due »)
+    zero = zero_at_the_tip(seen.repo, feed_of(seen), seen.config, seen.ledger, seen.commit, tip, now()) if planned and seen.ledger and is_sha(tip) else ()
+    flat = [task_id for task_id, line in planned.items() if task_id not in stranded and task_id not in refused and asks_from_zero(line.get("goal") or {}, zero)
+            and all(need in done for need in line.get("needs") or ()) and (line.get("parent") is None or line["parent"] in done | closed)]
+    after = closed_needs(planned, set(flat), done)  # (a line that needs one of them waits as long as it)
+    flat += [task_id for task_id in planned if task_id in after and task_id not in stranded and task_id not in refused]
+    coming = [task_id for task_id in planned if task_id not in stranded and task_id not in refused and task_id not in flat]
+    return planned, done, closed, stranded, refused, flat, coming
+
+
+def feed_of(seen):
+    """The project's feed, as its state holds it; None without one, or where it does not read."""
+    try:
+        return json.loads((blob_at(seen.repo, seen.state, "feed.json", most=LEDGER_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
+    except (HiveError, ValueError, RecursionError):
+        return None
 
 
 PLAN_MARKER = "\"plan_complete\": False"  # in the hive's hive.py from the commit on that knows cutter.plan_complete
@@ -17522,53 +17579,79 @@ def doctor_instruction_goals(out, seen):
         out.say("OK", "goals-instructions", "each goal still to do that asks a gain in instructions asks a timed gain beside it")
 
 
+def last_accepted(ledger, instant):
+    """The ledger's line of the latest acceptance up to `instant`, as the tally chooses its tip (tally_line); None before one."""
+    until, line = iso(instant), None
+    for event in ledger.events:
+        read = tally_line(event)
+        if read is not None and read["type"] == "verdict" and read["result"] == "accepted" and read["at"] <= until:
+            line = event
+    return line
+
+
 def tip_report_stale(seen):
-    """Why the report of the latest acceptance on the ledger (the line the tally's « tip » is read from) may not hold the
-    current judge's figures, each in a few words; [] where nothing shows that the judge changed since it. Each sign is
+    """Why the report of the latest acceptance may not hold the current judge's figures (report_predates), for the doctor:
+    read from the project's clone and its state alone; [] with no ledger, no settings or no acceptance."""
+    ledger, config = seen.ledger, seen.config
+    line = last_accepted(ledger, now()) if ledger is not None and config is not None else None
+    if line is None:
+        return []
+    return report_predates(seen.repo, ledger, config, seen.raw, seen.commit, seen.tip, line, feed_of(seen))
+
+
+NO_JUDGE_READS = frozenset({b"README.md"})  # (most projects protect it, and each publication changes its figures. A project whose judge
+# did read it would only have « at 0 » said, or a line held, over a change of it: judge-check's --also stays the architect's word)
+
+
+def report_predates(repo, ledger, config, raw, commit, tip, line, feed):
+    """Why the report of an acceptance (`line`, the ledger's latest: last_accepted) may not hold the current judge's
+    figures, each in a few words; [] where nothing shows that the judge changed since it. `raw`: the settings of the
+    published branch at `commit`, as its file holds them; `feed`: the state's, or None. Each sign is
     read from the project's clone and its state alone, never from a judge version this command works out: the hive's
     tree it runs from need not be the commit the project pins, and a version named there would match no line.
       - the judge version that judged it (the verdict's « judged_by ») is not the one the latest run deals under (the
         feed's « judges.current », else the version of the ledger's latest deal that names one);
       - the judge's files (judge_files: the paths the project protects) at the accepted commit are not those at the tip
-        of the branch the hive writes: a case added or a scenario made public since, which no run may have read yet;
+        of the branch the hive writes: a case added or a scenario made public since, which no run may have read yet
+        (NO_JUDGE_READS aside). Where neither sign shows, those at the tip that version read them at are looked at too: with
+        no feed, a case made public between the deal and the acceptance shows nowhere else;
       - the judge settings of the published branch (« judge » of hive/project.json, « retire » aside, which changes no
-        judge) are not those at the commit of the published branch that the deal's version names."""
-    ledger, config = seen.ledger, seen.config
-    if ledger is None or config is None:
-        return []
-    until, line = iso(now()), None
-    for event in ledger.events:  # (the tally's own choice of the tip: the last acceptance it reads, up to now)
-        read = tally_line(event)
-        if read is not None and read["type"] == "verdict" and read["result"] == "accepted" and read["at"] <= until:
-            line = event
-    if line is None:
-        return []
-    why = []
+        judge) are not those at the commit of the published branch that the deal's version names.
+    A judge version's name covers every path the project protects: a README brought to the new figures after a publication gives the
+    next run another name for the same judge. The first sign is therefore none where such a path is all that differs between the tip
+    and the tree that version read its files at (its « tip », never the accepted commit: a case made public between the deal and the
+    acceptance is in the one alone), the version the deal names is the one that judged it, and its settings and its hive commit are
+    seen to be those of now."""
+    why, same = [], 0
     current = None
-    try:
-        feed = json.loads((blob_at(seen.repo, seen.state, "feed.json", most=LEDGER_BYTES) or b"null").decode("utf-8")) if is_sha(seen.state) else None
-    except (HiveError, ValueError, RecursionError):
-        feed = None
     judges = feed.get("judges") if isinstance(feed, dict) else None
     if isinstance(judges, dict) and isinstance(judges.get("current"), str) and JUDGE_ID.match(judges["current"]):
         current = judges["current"]
     else:
         current = next((e["judge"]["id"] for e in reversed(ledger.events) if e.get("type") == "deal" and version_ok(e.get("judge"))), None)
     judged = line.get("judged_by")
-    if isinstance(judged, str) and JUDGE_ID.match(judged) and current is not None and judged != current:
-        why.append(f"judge version {judged}, the latest run's {current}")
-    if is_sha(line.get("commit")) and is_sha(seen.tip):
-        try:
-            if judge_entries(seen.repo, line["commit"], config) != judge_entries(seen.repo, seen.tip, config):
-                why.append(f"the protected paths at the tip of {config['branch']} differ from the accepted commit {line['commit'][:12]}")
-        except HiveError:
-            pass  # (a commit the clone does not hold: nothing said of it)
+    another = isinstance(judged, str) and JUDGE_ID.match(judged) and current is not None and judged != current
     deal = ledger.deal_line(line.get("task"), line.get("member_id"), line.get("deal")) or {}
     version = deal.get("judge") if version_ok(deal.get("judge")) else None
-    now_judge = seen.raw.get("judge") if isinstance(seen.raw, dict) else None
+
+    def differ(old):
+        """The judge's files that differ between a commit and the tip; None where the clone does not hold it: nothing said of it."""
+        try:
+            then, here = judge_entries(repo, old, config), judge_entries(repo, tip, config)
+        except HiveError:
+            return None
+        return {name for name in {*then, *here} if then.get(name) != here.get(name)}
+    if is_sha(tip):
+        if is_sha(line.get("commit")) and (differ(line["commit"]) or set()) - NO_JUDGE_READS:
+            why.append(f"the protected paths at the tip of {config['branch']} differ from the accepted commit {line['commit'][:12]}")
+        read = differ(version["tip"]) if version is not None else None
+        same += bool(read) and read <= NO_JUDGE_READS
+        if not why and not another and version is not None and version["id"] == judged and (read or set()) - NO_JUDGE_READS:
+            why.append(f"the protected paths at the tip of {config['branch']} differ from those its judge read, at {version['tip'][:12]}")
+    now_judge = raw.get("judge") if isinstance(raw, dict) else None
     if version is not None and isinstance(now_judge, dict):
         try:
-            then = json.loads((blob_at(seen.repo, version["settings"], PROJECT_FILE) or b"null").decode("utf-8"))
+            then = json.loads((blob_at(repo, version["settings"], PROJECT_FILE) or b"null").decode("utf-8"))
         except (HiveError, ValueError, RecursionError):
             then = None
         then_judge = then.get("judge") if isinstance(then, dict) else None
@@ -17577,11 +17660,17 @@ def tip_report_stale(seen):
                 return {key: value for key, value in section.items() if key != "retire"}
             if kept(then_judge) != kept(now_judge):
                 why.append(f"the judge settings differ from those at {version['settings'][:12]}")
-    if version is not None and is_sha(version["hive"]) and seen.commit is not None:
+            else:
+                same += 1
+    if version is not None and is_sha(version["hive"]) and commit is not None:
         # The hive's own judge code moves with the caller's pin: a pin moved since the deal's version, no run since.
-        pins = sorted({call[1] for call in caller_of(seen.repo, seen.commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT})
+        pins = sorted({call[1] for call in caller_of(repo, commit)[0] if is_sha(call[1]) and call[1] != NO_COMMIT})
         if pins and version["hive"] not in pins:
             why.append(f"the caller pins the hive at {pins[0][:12]}, the deal's version ran {version['hive'][:12]}")
+        elif pins == [version["hive"]]:
+            same += 1
+    if another and not (same == 3 and version["id"] == judged):
+        why.insert(0, f"judge version {judged}, the latest run's {current}")
     return why
 
 
@@ -19751,15 +19840,18 @@ def due_cut(out, seen, result, tip, at, planned, coming, standing=()):
         out.keep(*(key for key in out.told if key.startswith(tuple(keys.values()))))
     if 2 * free > most or (ready > 0 and trusted_accounts(config, "cut")):
         return False
-    try:
-        data = blob_at(seen.repo, seen.state, TIP_FILE, most=TIP_FILE_BYTES)
-    except HiveError:  # (a link, a folder, too large: no answer, as read_tip_answers takes it)
-        data = None
+    held = {}
+    for name, size in ((TIP_FILE, TIP_FILE_BYTES), ("feed.json", LEDGER_BYTES)):
+        try:
+            held[name] = blob_at(seen.repo, seen.state, name, most=size)
+        except HiveError:  # (a link, a folder, too large: no answer, as read_tip_answers takes it; no feed)
+            held[name] = None
     try:
         with tempfile.TemporaryDirectory(prefix="hive-due-") as folder:
-            if data is not None:
-                (Path(folder) / TIP_FILE).write_bytes(data)
-            said = rules_cut(seen.repo, folder, config, seen.tasks, seen.backlog, seen.ledger, at, tip)[1]
+            for name, data in held.items():
+                if data is not None:
+                    (Path(folder) / name).write_bytes(data)
+            said = rules_cut(seen.repo, folder, config, seen.tasks, seen.backlog, seen.ledger, at, tip, seen.commit)[1]
     except (HiveError, KeyError, TypeError, ValueError, AttributeError):  # (a ledger's line no run writes: the other items stand)
         out.say("CANNOT", "backlog", hint="what a cut would publish cannot be read: hive.py cut says why")
         return False

@@ -381,8 +381,8 @@ settings, on a pin that knows the key), and the doctor and `hive.py due` then sa
 its last lines can still fill stays due), and
 a project with nothing left as complete; `false` again to plan more:
 - **When**: the doctor says `backlog-dry` (a NOTE) once fewer tasks are left to do than `cutter.open` and no line
-  of the backlog can be published after them (one that waits for ever, `needs_closed`, or that the gate refuses, does
-  not count); `starving` says nothing while a task is still open or dealt. The forecast's `write_tasks` says it too,
+  of the backlog can be published after them (one that waits for ever, `needs_closed`, that the gate refuses, or that is
+  held `at_zero` or needs such a line, does not count); `starving` says nothing while a task is still open or dealt. The forecast's `write_tasks` says it too,
   at the project's pace.
 - **From what**: the charter (the goal, its directions, what not to plan), and the tip's figures: the report of the
   latest acceptance (`hive tally`, its `tip`), case by case where `judge.metrics` keeps a metric by case, to see which
@@ -392,7 +392,7 @@ a project with nothing left as complete; `false` again to plan more:
   0 is the best there is (no candidate is better, so its `sure_` is never 1). Plan on the cases left; a case done
   is kept from going back by `judge.require` (its `worse_` at `max` 0), not by a task. The doctor says `goals-tip`
   (a NOTE) for a goal still to do that asks the gain of a metric the tip has at 0: an earlier task went further than
-  planned. It reads the tip's figures in the report of the latest acceptance; after a change of the judge that report
+  planned; and the cut publishes no such line of the backlog (`at_zero`). It reads the tip's figures in the report of the latest acceptance; after a change of the judge that report
   is an older judge's, and the doctor says so (a CANNOT that names the change) rather than « at 0 » or « not at 0 »:
   `hive measure` then gives the current judge's figures to plan on.
 - **With which checks**: before the commit lands, `hive doctor --plan <file>` (each check of the doctor on the
@@ -443,7 +443,7 @@ within `cutter.changes` lines added or closed:
    A task whose goal is « correct », or already at its floor, is closed and left to the AI cutter (`for_the_cutter`);
    so is one whose lower copy the gate would refuse as a new line (`gate`: its words, which the copy keeps, hold a
    link or a control, say), one whose lower copy is not written for another reason (`context_too_long`: its context
-   with the cut's words is past `cutter.context_chars`; `needs`: a task it needs is not done; `files`: a file of its
+   with the cut's words is past `cutter.context_chars`; `at_zero`: its goal asks the gain of a figure the tip has at 0; `needs`: a task it needs is not done; `files`: a file of its
    own is missing from the tip or protected; `changes`: the cut's bound on lines is reached), or when no id is left
    (`ids_exhausted`: the project's ids reached its `-9999`).
    **C1**: so is a stuck task more than half of whose counted failures are releases whose member said the task, not
@@ -463,7 +463,11 @@ within `cutter.changes` lines added or closed:
    judge showed the tip passes already waits (`shown_passing`): the task is done, or empty, whatever word is given. A
    line the gate would refuse waits (`gate`) for the architect to mend it, and the rest of the cut goes on. A line
    that needs a task closed without being done waits for ever (`needs_closed`, "The map"), for the architect to
-   write it again.
+   write it again. One whose goal asks the gain of a figure the tip has at 0 waits too (`at_zero`): no candidate gains
+   from 0, so the architect takes it out of the plan, or writes it on a case that is left, unless another task is to move
+   that figure. The cut reads that 0 in the report of the latest acceptance, as the doctor's `goals-tip` does, and only while
+   that report still says the tip: where the judge, the hive's pin, or a file the project does not protect changed since,
+   it holds nothing back for it until the next acceptance.
 3. **It says what is left to do** against its aim (`left`, `aim`, `short`, and `pace`: "How many tasks"),
    whether the project **starves** (nothing left to do), and what it left undone and why, as codes: the AI cutter's
    work, or the architect's.

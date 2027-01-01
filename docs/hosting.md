@@ -83,7 +83,8 @@ holds it on files. A check that stops on what it read says so in its own WRONG l
   "Changing the plan"). `backlog-needs`, a NOTE for each line not published yet that needs a task closed without being
   done, directly or through other lines, and so waits for ever: written again to need the task cut from it, or taken
   out ([cutter.md](cutter.md), "Deals given back"); OK when there is none. `backlog-dry`, a NOTE: fewer tasks are left to do than `cutter.open`, and no line of the backlog
-  can be published after them (none not published yet but those that wait for ever or that the gate refuses): the
+  can be published after them (none not published yet but those that wait for ever, that the gate refuses, or that ask
+  a gain from a figure at 0 or need a line that does): the
   project starves once those are done ([cutter.md](cutter.md), "When the backlog runs dry"). Otherwise it says OK:
   as many tasks left as `cutter.open` or more, dealable or not, or how many lines can follow them, and how many of
   those wait on a parent still open (what else holds a line back, its files or the proof at the tip, `hive cut` says);
