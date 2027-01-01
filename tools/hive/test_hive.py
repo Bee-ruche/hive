@@ -24243,6 +24243,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("up to 90 minutes each time", self.flat("docs/local.md"))
         self.assertRegex(self.read("tools/hive/local.sh"), rf"(?m)^GO_WAIT_SECONDS={hive.WAIT_SECONDS} ", "the bee's look, every five minutes at least")
         self.assertEqual(hive.WAIT_SECONDS, 5 * 60)
+        self.assertRegex(self.read("tools/hive/local.sh"), rf"(?m)^GO_LOOK_EVERY={hive.WAIT_EVERY} ", "the same pace as hive wait's")
         self.assertIn("each of the bee's two waits 90 minutes at most in its own session, which looks by itself each time the hive has run, at least "
                       "every five minutes", guide)
         self.assertRegex(self.read("tools/hive/controller-run.sh"), r"(?m)^SESSION_SECONDS=2700 ")
@@ -39358,7 +39359,7 @@ class TestTheProofCheckerOfACloudSession(unittest.TestCase):
     LEAN = "https://github.com/leanprover/lean4/releases/download/v9/lean-9-linux.tar.zst"
     CURL = r'''#!/usr/bin/env bash
 out="" url=""
-while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; --max-time | --retry | --retry-max-time | --proto) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; --max-time | --retry | --retry-max-time | --speed-limit | --speed-time | --proto) shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
 echo "curl $url" >> "$FAKE/asked"
 case "$url" in
   https://raw.githubusercontent.com/Some-one/toy/HEAD/.github/workflows/hive.yml) cat "$FAKE/hive.yml" ;;
@@ -39372,7 +39373,7 @@ case "$1" in
   info) [ -e "$FAKE/up" ] ;;
   pull) [ ! -e "$FAKE/no-base" ] ;;
   image) [ -e "$FAKE/base-here" ] ;;
-  run) [ ! -e "$FAKE/broken" ] || exit 125
+  run) [ ! -e "$FAKE/broken" ] || exit "$(cat "$FAKE/broken")"
     shift; from=() to=() at=""
     while [ $# -gt 0 ]; do case "$1" in
       -v) IFS=: read -r a b _ <<< "$2"; from+=("$a") to+=("$b"); shift 2 ;;
@@ -39398,7 +39399,7 @@ esac
         shutil.copy(REGISTRY / "tools/hive/proof-checker.sh", self.script)
         (self.script.parent / "address").write_text("Some-one/hive\n")
         for name, text in (("curl", self.CURL), ("docker", self.DOCKER), ("zstd", '#!/bin/sh\necho zstd >> "$FAKE/asked"\nexec cat "$2"\n'),
-                           ("dockerd", '#!/bin/sh\n: > "$FAKE/up"\n'), ("id", '#!/bin/sh\ncat "$FAKE/uid"\n'), ("sleep", "#!/bin/sh\n")):
+                           ("dockerd", '#!/bin/sh\n: > "$FAKE/up"\n'), ("id", '#!/bin/sh\ncat "$FAKE/uid"\n'), ("sleep", '#!/bin/sh\necho "sleep $1" >> "$FAKE/asked"\n')):
             (self.fake / "bin" / name).write_text(text)
             (self.fake / "bin" / name).chmod(0o755)
         (self.fake / "up").touch()
@@ -39481,7 +39482,8 @@ esac
         for word in ("--pull=never ", "--network none ", "--cap-drop ALL ", "--security-opt no-new-privileges ", f"{held.parent}/.made.", ":/opt/lean:ro "):
             self.assertIn(word, build)
         self.assertEqual([line for line in asked if line.startswith("build")], [], "no image is built")
-        # The next one, of any project at that commit: nothing is fetched again but what names the commit.
+        # The next one, of any project at that commit: nothing is fetched again but what names the commit. (Made two hours ago: kept.)
+        os.utime(held, (time.time() - 2 * 3600,) * 2)
         code, said, asked = self.ran("prepare", "Some-one/toy", "--start-docker")
         self.assertEqual((code, [line for line in asked if line.startswith(("curl", "run", "zstd"))]),
                          (0, ["curl https://raw.githubusercontent.com/Some-one/toy/HEAD/.github/workflows/hive.yml"]), said)
@@ -39514,8 +39516,9 @@ esac
         (self.fake / "up").unlink()
         self.cannot("no Docker answers any more", *check)
         (self.fake / "up").touch()
-        (self.fake / "broken").touch()
-        self.cannot("did not run to its end (Docker's code 125): that says nothing of the proof", *check)
+        for code in (124, 125, 143):  # (its time over, no container made, one that was stopped)
+            (self.fake / "broken").write_text(f"{code}\n")
+            self.cannot(f"did not run to its end (Docker's code {code}): that says nothing of the proof", *check)
         (self.fake / "broken").unlink()
         # The project's run moved to another commit: what was prepared answers for it no more, until it moves back.
         later = self.git("rev-parse", "HEAD")
@@ -39574,6 +39577,9 @@ esac
                 self.cannot(words)
                 self.assertEqual(self.kept(), [])
                 (self.fake / name).unlink()
+        self.origin.rename(self.tmp / "away")
+        self.assertEqual(self.cannot("the hive could not be fetched").count("sleep 5"), 1, "the clone, asked twice")
+        (self.tmp / "away").rename(self.origin)
         self.assertEqual(self.ran("prepare", "Some-one/toy")[0], 0)
 
     def test_docker_is_started_only_where_it_is_told_to_and_only_as_root(self):

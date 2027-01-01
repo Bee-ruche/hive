@@ -23732,7 +23732,8 @@ def cmd_status(args):
 
 
 # hive wait: the wait between two looks of a worker that waits with its user (the guide's « One task now », point 2), the
-# same as the local bee's launcher's (local.sh go --wait: GO_WAIT_SECONDS, GO_LOOK_EVERY, GO_LOOK_SECONDS).
+# same as the local bee's launcher's (local.sh go --wait: GO_WAIT_SECONDS, GO_LOOK_EVERY). Its GO_LOOK_SECONDS is longer: this
+# wait runs on Linux alone, where no antivirus holds each program started.
 WAIT_SECONDS, WAIT_EVERY, WAIT_LOOK = 300, 20, 15  # at most; between two questions to the project's address; for one of them
 WAIT_LEAST = 90  # at least: a busy project's runs move the state for others too, and each look of a worker costs its user quota (and
 # no longer: many an assistant's tool ends a command at two minutes, and the guide then says to run it again)

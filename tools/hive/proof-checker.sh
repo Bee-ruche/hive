@@ -98,7 +98,7 @@ pinned() {  # <owner/project>: PIN, the commit of the hive its run uses, as its 
   # hive's own; else 1, or 2 where GitHub could not be asked, and WHY. HIVE_REPOSITORY is the hive's name.
   local caller named pin pins=""
   PIN="" WHY="the project's .github/workflows/hive.yml could not be read from GitHub"
-  caller="$(curl -fsS --proto '=https' --max-time 60 "https://raw.githubusercontent.com/$1/HEAD/.github/workflows/hive.yml" 2> /dev/null | head -c 65536 | tr -d '\r')" || return 2
+  caller="$(curl -fsS --proto '=https' --retry 2 --max-time 20 "https://raw.githubusercontent.com/$1/HEAD/.github/workflows/hive.yml" 2> /dev/null | head -c 65536 | tr -d '\r')" || return 2
   while read -r named pin; do
     [ "${named,,}" != "${HIVE_REPOSITORY,,}" ] || [[ " $pins " == *" $pin "* ]] || pins="$pins${pins:+ }$pin"
   done < <(printf '%s\n' "$caller" \
@@ -137,7 +137,8 @@ prepare() {  # <owner/project> <yes, where Docker may be started>
       || cannot "the judge's Dockerfile at $pin is not of the shape this script reads: take the hive afresh, or use the way through Docker (docs/local.md)"
     twice docker pull --quiet "$base" > "$MADE/pull.log" 2>&1 &
     pull=$!
-    curl -fsSL --proto '=https' --retry 3 --retry-max-time 200 --max-time 200 -o "$MADE/lean.tar.zst" "$address" 2> "$MADE/log" \
+    # (A slow line has its time, half an hour; one gone quiet for a minute is asked again, in the first ten minutes.)
+    curl -fsSL --proto '=https' --retry 3 --retry-max-time 600 --speed-limit 50000 --speed-time 60 --max-time 1800 -o "$MADE/lean.tar.zst" "$address" 2> "$MADE/log" \
       || { shown "$MADE/log"; cannot "Lean's archive could not be fetched ($address)"; }
     [ "$(sha256sum < "$MADE/lean.tar.zst")" = "$digest  -" ] || cannot "Lean's archive has another digest than the one the judge names: nothing of it was unpacked"
     mkdir -p "$MADE/lean" "$MADE/bee" && unpacked "$MADE/lean.tar.zst" | tar -x --no-same-owner -C "$MADE/lean" --strip-components=1 2> /dev/null \
@@ -166,12 +167,12 @@ check() {  # <owner/project> <statement>
   [ -f bee/proof/project.json ] && [ -f "Proofs/$2.lean" ] || cannot "no bee/proof/project.json or no Proofs/$2.lean here: run it at the root of the clone"
   { read -r pin < "$KEPT/${1/\//__}.pin"; } 2> /dev/null
   held="$KEPT/$pin"
-  [[ $pin =~ ^[0-9a-f]{40}$ ]] && [ -f "$held/base" ] || cannot "nothing is prepared for $1 on this machine: prepare it first (proof-checker.sh prepare $1)"
+  [[ $pin =~ ^[0-9a-f]{40}$ ]] && [ -f "$held/base" ] || cannot "nothing is prepared for $1 on this machine: prepare it first (proof-checker.sh prepare $1; with --start-docker in a cloud session)"
   pinned "$1" || [ "$?" = 2 ] || cannot "$WHY"
   [ -z "$PIN" ] || [ "$PIN" = "$pin" ] \
-    || cannot "the project's run uses the hive at $PIN now, and this machine is prepared for $pin: prepare it again (proof-checker.sh prepare $1), then check"
+    || cannot "the project's run uses the hive at $PIN now, and this machine is prepared for $pin: prepare it again (proof-checker.sh prepare $1; with --start-docker in a cloud session), then check"
   # (Docker's client ends with 1 where no Docker answers, as the check where it refuses.)
-  docker info > /dev/null 2>&1 || cannot "no Docker answers any more: prepare it again (proof-checker.sh prepare $1), then check"
+  docker info > /dev/null 2>&1 || cannot "no Docker answers any more: prepare it again (proof-checker.sh prepare $1; with --start-docker in a cloud session), then check"
   printf 'proof-checker: the check and the programs of the hive at %s\n' "$pin"
   # (The judge's bound of a step, 8 GiB at most and 4 where the project says none, and one more for what the check writes in its memory.)
   memory="$(sed -n 's/.*"memory_mb" *: *\([0-9]\{1,5\}\).*/\1/p' bee/proof/project.json | head -n 1)"
