@@ -9922,7 +9922,7 @@ def cmd_tally(args):
 
 def measured_lines(rows):
     """The tally's tasks (tally) for whoever plans the next ones, one line for each that was dealt, the latest id last: what the
-    judge measured of it, and how its deals ended. (1 January 2027: the tally of a project of eighty tasks is three
+    judge measured of it (the best figure of any candidate, a refused one's too), and how its deals ended. (1 January 2027: the tally of a project of eighty tasks is three
     thousand lines, and each architect's session wrote a script of its own to read it.) The tally's own numbers, codes and ids."""
     for task_id in sorted(rows, key=lambda name: (len(name), name)):
         row, best = rows[task_id], rows[task_id]["best"] or {}
@@ -9931,10 +9931,11 @@ def measured_lines(rows):
         counts = lambda codes: ", ".join(f"{code} {count}" for code, count in sorted(codes.items()))  # noqa: E731
         outlook = (row["signals"].get("outlook") or {}).get("values") or {}
         said = "; ".join(filter(None, (
-            f"{best['figure']} {best['value']} (asked: {'at least' if 'min' in best else 'at most'} {best.get('min', best.get('max'))})" if best.get("value") is not None else "",
-            f"accepted {row['accepted']}" if row["accepted"] else "", f"answers {row['answered_by']} of {row['answers_asked']}" if row["kind"] == "probe" and not row["accepted"] else "",
+            f"best {best['figure']} {best['value']} of any candidate (asked: {'at least' if 'min' in best else 'at most'} {best.get('min', best.get('max'))})" if best.get("value") is not None else "",
+            f"accepted {row['accepted']}" if row["accepted"] else "", f"answers {row['answered_by']} of {row['answers_asked']}" + (f", {row['answers_needed']} more needed" if row["answers_needed"] else "") if row["kind"] == "probe" and not row["accepted"] else "",
             f"refused: {counts(row['refused'])}" if row["refused"] else "", f"outlook: {counts(outlook)}" if outlook else "",
             f"given back: {counts(row['released_for'])}" if row["released_for"] else "", f"ran out {row['expired']}" if row["expired"] else "",
+            f"ended at nobody's cost {row['expired_free']}" if row["expired_free"] else "",
             f"the judge failed: {counts(row['errors'])}" if row["errors"] else "")))
         yield f"{task_id} {row['status']} {row['kind'] or NO_WORD} {row['size']}: " + (said or f"{row['deals']} deal(s), no answer yet")
 
@@ -15731,7 +15732,8 @@ def doctor_judge_check(out, seen):
         elif step:
             pinned = True
         elif "${{" in ref:
-            out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read: {path}: {safe_text(ref, 80)}")
+            out.say("CANNOT", "judge-check", f"it checks out {HIVE_REPOSITORY} at an expression this command does not read"
+                                             f"{', as a « defaults: » of the file gives more than « shell: bash »' if runs_elsewhere(lines) else ''}: {path}: {safe_text(ref, 80)}")
         elif not is_sha(ref):
             out.say("WRONG", "judge-check", f"it checks out {HIVE_REPOSITORY} at {safe_text(ref, 80)}, not a commit's full id ({PIN_LINES}): {path}")
         elif pins and ref not in pins:
@@ -15831,11 +15833,11 @@ def runs_elsewhere(lines):
             continue
         depth = len(line) - len(line.lstrip(" "))
         if inside is not None and depth > inside:
-            if line.strip() not in ("run:", "shell: bash"):
+            if line.strip() not in ("run:", "shell: bash", 'shell: "bash"', "shell: 'bash'"):
                 return True
             continue
-        inside = depth if re.match(r" *[\"']?defaults[\"']? *:", line) else None
-        if inside is not None and line.strip() != "defaults:":
+        inside = depth if re.match(r" *[\"']?defaults[\"']?\s*:", line) else None
+        if inside is not None and line.split(":", 1)[1].strip():
             return True
     return False
 

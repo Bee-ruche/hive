@@ -13188,7 +13188,8 @@ true
         self.assertEqual(questions, 4)
         self.assertEqual(self.STEP.count("timeout 20 gh api "), 4, "a look: three questions, and the free one, each 20 seconds at most and asked once")
         self.assertIn("(( checked <= 3 )) ||", self.STEP, "at most three runs are asked about their jobs")
-        asked = questions - 1 + 3  # this run's jobs, the runs, the request, and the jobs of three runs at most
+        asked = questions - 1 + 2 + 3  # this run's jobs, the runs (of three events), the request, and the jobs of three runs at most
+        self.assertIn("for event in schedule workflow_dispatch push; do", self.STEP)
         self.assertEqual(self.WAKE["run"].count("timeout 20 gh api "), self.WAKE["run"].count("gh api "))
         # The job's own time follows the wait: a machine GitHub lost and did not notice holds the project's runs until it ends
         # (1 January 2027: a project at 20 minutes, its bee asking, and nothing for it while a job of 210 minutes stood still).
@@ -13196,8 +13197,8 @@ true
         limits.append((180, int(re.search(r" \|\| ([0-9]+) \}\}$", self.LIMIT).group(1))))
         self.assertEqual(limits, [(20, 50), (60, 90), (180, 210)])
         for wait, time in limits:
-            worst = 2 * 20 + wait * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
-            self.assertGreaterEqual(time * 60, worst + 10 * 60, "the worst case, and ten minutes more")
+            worst = 210 + 2 * 20 + wait * 60 + 4 * 20 + asked * (60 + 30 + 60)  # the first step's compare, the watchdog's two questions, the longest wait, a last look, and each question timed out twice, 30 seconds apart
+            self.assertGreaterEqual(time * 60, worst + 4 * 60, "the worst case, GitHub answering nothing in time, and four minutes more")
             self.assertLessEqual(time, 360, "GitHub's own limit for a job")
         self.assertNotIn("${{", self.STEP)
         self.assertEqual(re.findall(r"\binputs\.(\w+)", self.uncommented), ["next_minutes"] * 8, "each job's condition and time, and its step")
@@ -21054,17 +21055,18 @@ class TestTheTallyCommand(Base):
         """measured_lines (`tally --measured`, cutter.sh read's measured.txt): what an architect's session needs of a tally of
         three thousand lines before it plans: of each task dealt, its latest id last, the figure its goal asks beside the one
         measured, and how its deals ended; a task never dealt is not there."""
-        row = {"status": "open", "kind": "work", "size": "S", "best": None, "deals": 1, "accepted": 0, "refused": {}, "signals": {}, "released_for": {}, "expired": 0, "errors": {}}
+        row = {"status": "open", "kind": "work", "size": "S", "best": None, "deals": 1, "accepted": 0, "refused": {}, "signals": {}, "released_for": {}, "expired": 0, "expired_free": 0, "errors": {}}
         best = {"figure": "gain_bytes", "value": -0.000122, "min": 0.001}
-        rows = {"toy-10000": row, "toy-0009": {**row, "deals": 0}, "toy-0010": {**row, "size": "L", "best": {**best, "value": None}, "refused": {"goal_not_met": 2, "judge_refused": 1}, "expired": 1},
-                "toy-0002": {**row, "kind": "probe", "status": "done", "best": best, "answers_asked": 2, "answered_by": 1, "signals": {"outlook": {"values": {"dead_end": 1}}}},
-                "toy-0003": {**row, "kind": "probe", "status": "done", "accepted": 1, "best": {"figure": "seconds", "value": 0, "max": 3}, "answers_asked": 1, "answered_by": 0},
+        rows = {"toy-10000": row, "toy-9999": {**row, "expired_free": 1}, "toy-0009": {**row, "deals": 0}, "toy-0010": {**row, "size": "L", "best": {**best, "value": None}, "refused": {"goal_not_met": 2, "judge_refused": 1}, "expired": 1},
+                "toy-0002": {**row, "kind": "probe", "status": "done", "best": best, "answers_asked": 2, "answered_by": 1, "answers_needed": 1, "signals": {"outlook": {"values": {"dead_end": 1}}}},
+                "toy-0003": {**row, "kind": "probe", "status": "done", "accepted": 1, "best": {"figure": "seconds", "value": 0, "max": 3}, "answers_asked": 1, "answered_by": 0, "answers_needed": 0},
                 "toy-0004": {**row, "kind": None, "released_for": {"out_of_reach": 1}, "errors": {"judge": 2}}}
         self.assertEqual(list(hive.measured_lines(rows)), [
-            "toy-0002 done probe S: gain_bytes -0.000122 (asked: at least 0.001); answers 1 of 2; outlook: dead_end 1",
-            "toy-0003 done probe S: seconds 0 (asked: at most 3); accepted 1",
+            "toy-0002 done probe S: best gain_bytes -0.000122 of any candidate (asked: at least 0.001); answers 1 of 2, 1 more needed; outlook: dead_end 1",
+            "toy-0003 done probe S: best seconds 0 of any candidate (asked: at most 3); accepted 1",
             "toy-0004 open (none) S: given back: out_of_reach 1; the judge failed: judge 2",
             "toy-0010 open work L: refused: goal_not_met 2, judge_refused 1; ran out 1",
+            "toy-9999 open work S: ended at nobody's cost 1",
             "toy-10000 open work S: 1 deal(s), no answer yet"])
 
 
@@ -28368,6 +28370,7 @@ class TestTheDoctor(Base):
                                     # The job's defaults, which every run follows, and those of the whole file.
                                     ("defaults with a folder", before(reads).replace("        shell: bash\n", "        shell: bash\n        working-directory: other\n", 1), "CANNOT"),
                                     ("defaults with another shell", before(reads).replace("        shell: bash\n", "        shell: bash other/{0}\n", 1), "CANNOT"),
+                                    ("defaults quoted", before(reads).replace("        shell: bash\n", "        shell: 'bash'\n", 1), "OK"),
                                     ("defaults of the file, on one line", before(reads).replace("jobs:\n", "defaults: {run: {working-directory: other}}\njobs:\n", 1), "CANNOT"),
                                     ("the step of another job", taken.replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    steps:\n" + reads, 1), "CANNOT")):
             with self.subTest(name=name):

@@ -767,7 +767,8 @@ but the pull request's head), whose folder it reads, `project` here:
 ```
 
 The doctor reads that step line for line, since any other could give another commit than the caller's: the step's name,
-its id, its variable and the words of its stop are yours, and nothing else.
+its id, its variable and the words of its stop are yours, and nothing else. A `defaults:` of the file that gives more
+than `shell: bash` (a folder, another shell) is not read either: the doctor then says CANNOT.
 
 ## Versions
 

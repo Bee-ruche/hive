@@ -1332,8 +1332,9 @@ the file (a test holds the two copies equal), the same permission, `continue-on-
 
 - A machine lost is not always noticed by GitHub, which then shows the job as running, and the runs asked for meanwhile,
   by hand or by the schedule, wait behind it (1 January 2027: a run every 20 minutes, and nothing for a bee that asked).
-  The job's own time is what ends it, so it follows the wait: 50 minutes where `next_minutes` is 20 at most. Sooner: cancel
-  that run by hand (`gh run cancel <id>`), its four jobs over, with another asked for first (`gh workflow run hive.yml`).
+  The job's own time is what ends it, so it follows the wait: 50 minutes where `next_minutes` is 20 at most. Sooner: ask
+  for a run by hand (`gh workflow run hive.yml`): a job that lives sees it within a minute and ends. Still running after
+  that, its four jobs over: cancel it (`gh run cancel <id>`).
 - Each step that ends on purpose, also one that warns and asks for nothing, first writes the output `ended`; a machine
   lost, or a job stopped at its time limit, writes none. `again` runs when `needs.next.outputs.ended` is not there, and
   not by `needs.next.result`, which `continue-on-error` leaves uncertain.
@@ -1837,7 +1838,9 @@ on GitHub yet.
     another workflow);
   - that the run's jobs' `started_at` is when the run began its work, also for a run that waited behind the
     concurrency group, and that such a run lists as `pending`;
-  - that `continue-on-error` on a called workflow's job keeps the run green when the job times out;
+  - that the time limit ends a job whose machine GitHub lost, as it ends one that still runs (tried on 1 January 2027: a
+    limit given by this expression on `next_minutes`, a job that sleeps past it, and `again` started two seconds later; the
+    run then ends « cancelled », `continue-on-error` or not);
   - that a request GitHub took and whose answer was lost, asked again, may start two runs, of which the concurrency
     group keeps one waiting and cancels the other;
   - that cancelling a run while its `next` job waits lets a run started by hand begin at once;
