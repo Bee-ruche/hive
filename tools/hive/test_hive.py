@@ -54801,6 +54801,152 @@ STATUS_NO_WORKFLOW = TestThePreflight.STATUS.replace(", 'workflow'", "")
 STATUS_FAILED = "github.com\n  X Failed to log in to github.com account octo-cat (keyring)\n  - Active account: true\n  - The token in keyring is invalid.\n"
 
 
+class TestTheLaunchersWords(unittest.TestCase):
+    """tools/hive/local.sh reads its texts in bash itself, with no program of this machine started for each: those
+    functions alone, taken from the file as it stands, run by the system's own bash (tests.yml's job « machines »: macOS's
+    3.2, and Windows'), where test_local.sh, the launcher's whole suite, runs on Linux alone. And what guards something
+    refuses where bash has no room for the temporary file it gives a loop, or a read, its text by, at times."""
+
+    FUNCTIONS = ("lower", "lowered", "same_word", "line_after", "file_start", "real_of", "hosted", "size_of", "under_ci", "recipe_fault", "from_held",
+                 "dockerfile_held", "plain_lines", "commit_field", "shown_in", "words_cost")
+    CASES = r'''
+is() { [ "$2" = "$3" ] || printf '%s: %q, not %q\n' "$1" "$2" "$3"; }
+yes() { local what="$1"; shift; "$@" || echo "$what: no"; }
+no() { local what="$1"; shift; ! "$@" || echo "$what: yes"; }
+e_=$'\303\251' nbsp_=$'\302\240' nl_=$'\n' cr_=$'\r' tab_=$'\t'
+AT="$1"
+lap() { echo "$1: $SECONDS s" >&2; [ "$SECONDS" -lt 60 ] || echo "$1 took $SECONDS seconds"; SECONDS=0; }  # (an older bash's own way may take hours where a later one's takes none)
+
+lowered got "AbC-Z é{[@"; is "lowered" "$got" "abc-z é{[@"
+yes "same_word" same_word Bee-Ruche/Toy bee-ruche/tOY; no "same_word, another" same_word a b
+text="a 1${cr_}${nl_}b 2${cr_}${nl_}a 3${nl_}xa 4"
+line_after got "$text" "a "; is "line_after" "$got" 1
+line_after got "$text" "a " last; is "line_after, the last" "$got" 3
+line_after got "$text" "c "; is "line_after, none" "$got" ""
+line_after got "$text" "xa "; is "line_after, no end" "$got" 4
+shown_in got "a${e_}b${tab_}c"; is "shown_in" "$got" "a??b?c"
+words_cost got a 'b"c\d' ""; is "words_cost" "$got" 17
+
+lap "the words"
+
+printf 'one\ntwo\0three' > "$AT/text"
+file_start got "$AT/text" 5; is "file_start" "$got" "one${nl_}t"
+file_start got "$AT/text" 100; is "file_start, to a NUL" "$got" "one${nl_}two"
+file_start got "$AT/none" 100; is "file_start, no file" "$got" ""
+size_of got "$AT/text"; is "size_of" "$got" 13
+
+yes "plain_lines" plain_lines "a b${nl_}~!${nl_}" 7; no "plain_lines, its size" plain_lines "a" 2
+for other in "$tab_" "$cr_" "$e_" $'\177' $'\001'; do no "plain_lines, $(printf %q "$other")" plain_lines "a${other}" "$((1 + $(printf '%s' "$other" | wc -c)))"; done
+commit="tree 1${nl_}parent 2${nl_}parent 3${nl_}author A <a@b> 1 +0000${nl_}${nl_}parent 4"
+commit_field got "$commit" parent; is "commit_field, two" "$got" "2${nl_}3"
+commit_field got "$commit" author; is "commit_field" "$got" "A <a@b> 1 +0000"
+commit_field got "$commit" gpgsig; is "commit_field, none" "$got" ""
+
+lap "the files and the commits"
+
+fault() {  # <name> <what is expected> <the recipe, printf's words>
+  local bytes
+  printf "$3" > "$AT/recipe"; size_of bytes "$AT/recipe"; file_start text "$AT/recipe" 1048577
+  recipe_fault got "$text" "$bytes"; is "recipe_fault, $1" "$got" "$2"
+}
+fault "plain" "" 'FROM scratch\nRUN a\tb\n'
+fault "CR LF" "" '# caf\303\251\r\nFROM scratch\r\n'
+fault "CR LF, a word parted beyond ASCII after a comment" beyond '# a comment\r\nFROM\302\240r.example/evil:1\r\n'
+fault "CR LF, a later comment beyond ASCII" "" 'FROM scratch\r\n# caf\303\251\r\nRUN true\r\n'
+fault "a word parted beyond ASCII" beyond 'FROM scratch\nFROM\302\205r.example/evil:1\n'
+fault "a byte order mark" mark '\357\273\277FROM scratch\n'
+fault "a NUL" control 'FROM scratch\n\000FROM r.example/evil:1\n'
+fault "a CR within a line" control 'FROM scratch\rFROM r.example/evil:1\n'
+fault "two CR" control 'FROM scratch\r\r\n'
+fault "a vertical tab" control 'FROM\vr.example/evil:1\n'
+fault "a DEL" control 'FROM scratch\n\177\n'
+
+fault "a control byte on a later line than one beyond ASCII" control 'FROM scratch\302\240\n\001\n'
+fault "a tab in a line beyond ASCII" "" 'FROM scratch\n#\tcaf\303\251\n\tRUN a\n'
+lap "the recipes' bytes"
+# (The largest recipe of an ordinary kind, and one whose every line ends in CR LF: read at once, whatever the bash.)
+for end in '' "$cr_"; do
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do for j in 0 1 2 3 4 5 6 7 8 9; do for k in 0 1 2 3 4 5 6 7 8 9; do
+    echo "# a comment line of the recipe's, $i.$j.$k${tab_}${e_}$end"
+  done; done; done > "$AT/recipe"
+  size_of bytes "$AT/recipe"; file_start text "$AT/recipe" 1048577
+  recipe_fault got "$text" "$bytes"; is "recipe_fault, a long one" "$got" ""
+done
+lap "two recipes of 1,200 lines"
+
+held() { said=$(dockerfile_held "$AT/recipe" 2>&1; echo passed); said="${said##*"$nl_"}"; }  # (a refusal is a stop: of that shell)
+digest=$(printf 'b%.0s' 1 2 3 4 5 6 7 8); digest="$digest$digest$digest$digest$digest$digest$digest$digest"
+printf 'FROM r.example/x@sha256:%s AS Base\r\nRUN <<EOF\r\necho hi\r\nEOF\r\nFROM base\r\nCOPY --from=Base /a \\\r\n  /b\r\n' "$digest" > "$AT/recipe"; held; is "dockerfile_held" "$said" passed
+for recipe in 'FROM r.example/evil:1' 'FROM scratch\nCOPY --from=r.example/evil:1 /a /b' 'FROM scratch\nRUN --mount=type=bind,from=r.example/evil:1 ls' \
+  '# syntax=example/front\nFROM scratch' 'FROM scratch\nRUN --mount=type=ca\\\nche ls' 'FROM scratch\nRUN echo \\\n  FROM r.example/evil:1'; do
+  printf "$recipe\n" > "$AT/recipe"; held; case "$said" in "stopped: "*) ;; *) echo "dockerfile_held, $recipe: $said" ;; esac
+done
+
+lap "the recipes held"
+
+# No room for a temporary file: what guards reads nothing then, and refuses. (A system whose shell cannot be bound so leaves
+# these out: Windows'. A bash before 5.1 gives every here-string by a file, a later one those longer than a pipe alone.)
+if [ "${BASH_VERSINFO[0]}" -ge 5 ]; then wide=70000 long=200000; else wide=300 long=3000; fi
+long=$(head -c "$long" /dev/zero | tr '\0' x | fold -w 99 | sed 's/^/#/')
+recipe="FROM scratch${nl_}FROM${nbsp_}r.example/evil:1$nl_$long$nl_"
+commit="tree 1${nl_}parent 2$nl_$nl_$long"
+bytes=$(printf '%s' "$recipe" | wc -c); bytes=$((bytes))
+recipe_fault got "$recipe" "$bytes"; is "with room, recipe_fault" "$got" beyond
+commit_field got "$commit" parent; is "with room, commit_field" "$got" 2
+no_room() { trap '' XFSZ; ulimit -f 0 2> /dev/null; }
+if (no_room); then
+  ( no_room; recipe_fault got "$recipe" "$bytes" 2> /dev/null; is "with no room, recipe_fault" "$got" beyond )
+  ( no_room; commit_field got "$commit" parent 2> /dev/null; is "with no room, commit_field" "$got" "$nl_" )
+  echo "no room: tried"
+fi
+lap "no room, the first two"
+blanks=$(printf "%${wide}s" "") letters=$(head -c "$wide" /dev/zero | tr '\0' a)
+for recipe in "FROM r.example/evil:1$blanks" "COPY --from=r.example/evil:1$blanks /a /b" "RUN --mount=type=bind,from=r.example/evil:1,target=/$letters ls"; do
+  printf 'FROM scratch\n%s\n' "$recipe" > "$AT/recipe"
+  held; case "$said" in "stopped: "*"is neither"*) ;; *) echo "with room, ${recipe:0:30}: $said" ;; esac
+  (no_room) || continue
+  said=$(no_room; dockerfile_held "$AT/recipe" 2> /dev/null; echo passed)
+  case "$said" in "stopped: "*"no room for a temporary file"*) ;; *) echo "with no room, ${recipe:0:30}: $said" ;; esac
+done
+
+lap "no room, the words"
+
+# A place of this machine not had is no earlier one's; a folder resolved from a session's folder that is gone.
+( SYSTEM=windows HIVE_HOST="" HIVE_REAL=/h PLAIN_BELOW=x got=C:/earlier
+  cygpath() { return 1; }
+  no "hosted, a place not had" hosted got /h/now; is "hosted, a place not had" "$got" "" )
+mkdir "$AT/left" "$AT/there" && ln -s there "$AT/link" && cd "$AT/left" && { rmdir "$AT/left" 2> /dev/null || true; }
+real_of got "$AT/link"; is "real_of, from a folder gone" "$got" "$AT/there"
+no "real_of, from a folder gone, no folder" real_of got "$AT/none"
+cd "$AT"; real_of got link; is "real_of" "$got $PWD" "$AT/there $AT"
+echo done
+'''
+
+    def test_the_launchers_own_readings_say_the_same_under_this_systems_bash(self):
+        launcher = (REGISTRY / "tools/hive/local.sh").read_text(encoding="utf-8")
+        taken = []
+        for name in self.FUNCTIONS:
+            found = re.findall(rf"^{name}\(\) \{{(?:.*\}}(?:  #.*)?\n|.*\n(?:(?!\}}).*\n)*\}}\n)", launcher, re.M)
+            self.assertEqual(len(found), 1, name)
+            taken.append(found[0])
+        taken += re.findall(r"^PINNED_RE=.*\n|^DOCKERFILE_STAGES=.*\n", launcher, re.M)
+        stops = "set -u\ndie() { echo \"stopped: $1\"; exit 2; }\ndie_word() { die \"$1\"; }\n"
+        with tempfile.TemporaryDirectory() as folder:
+            folder = os.path.realpath(folder)
+            script = os.path.join(folder, "words.sh")
+            with open(script, "w", encoding="utf-8", newline="\n") as out:
+                out.write(stops + "".join(taken) + self.CASES)
+            os.mkdir(os.path.join(folder, "at"))
+            shell = "/bin/bash" if sys.platform == "darwin" else "bash"  # (macOS: its own 3.2, never one installed since)
+            try:
+                done = subprocess.run([shell, script, os.path.join(folder, "at")], capture_output=True, timeout=600, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired as late:
+                self.fail(f"not ended in {late.timeout} seconds: {(late.stdout or b'').decode('utf-8', 'replace')}\n{(late.stderr or b'').decode('utf-8', 'replace')}")
+            said = done.stdout.decode("utf-8", "replace").splitlines()
+            tried = [] if sys.platform in ("cygwin", "msys") else ["no room: tried"]
+            self.assertEqual([line for line in said if line != "no room: tried" or tried], [*tried, "done"], done.stderr.decode("utf-8", "replace")[-2000:])
+
+
 @unittest.skipUnless(shutil.which("jq"), "jq is not installed here; GitHub's runners have it, and run these tests")
 class TestTheFacts(unittest.TestCase):
     """tools/hive/facts.sh (docs/roles/overseer.md): a project's figures on one page, from what GitHub and the ledger dated.
@@ -56051,7 +56197,7 @@ class TestTheShards(unittest.TestCase):
         classes = [sorted(name for job in jobs for name in job) for jobs in held.values()]
         self.assertEqual(classes[0], classes[1], "the same classes on the two systems")
         self.assertEqual(classes[0], sorted(set(classes[0])), "each once")
-        self.assertEqual(len(classes[0]), 16, "a class more or less is written here too")
+        self.assertEqual(len(classes[0]), 17, "a class more or less is written here too")
         self.assertLessEqual(set(classes[0]), set(test_classes()))
 
     def test_main_runs_again_only_the_jobs_whose_images_are_not_kept_for_a_commit_a_pull_request_passed(self):

@@ -613,7 +613,7 @@ jobs:
             part: ", part 2"
             classes: >-
               TestTheControllerTick TestThePublishStep TestTheRoles TestTheRolesUnderCodex TestTheControllerTool TestTheSettings TestTheTickAsksWithGh
-              TestTheControllerStep TestTheRevert TestTheBound TestThePreflight TestTheFacts
+              TestTheControllerStep TestTheRevert TestTheBound TestThePreflight TestTheFacts TestTheLaunchersWords
           # (Windows starts programs much more slowly: 10,000 seconds or so, in two jobs of 24 and 31 minutes; three share them now. One
           # machine of GitHub's may be twice as fast as the next: the same class took 2,077 seconds in one run and 3,628 in another.)
           - os: windows-latest
@@ -627,7 +627,7 @@ jobs:
             part: ", part 2"
             classes: >-
               TestTheLaunch TestThePublishStep TestTheSettings TestTheTickAsksWithGh TestTheRevert TestThePreflight TestTheBound
-              TestTheControllerTable TestTheFacts
+              TestTheControllerTable TestTheFacts TestTheLaunchersWords
           - os: windows-latest
             shell: C:\msys64\usr\bin\bash.exe --login -eo pipefail {0}
             jobs: "4"

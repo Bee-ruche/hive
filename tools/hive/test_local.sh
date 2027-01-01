@@ -507,7 +507,7 @@ case "$role" in
   names) [ -z "${STUB_NAMES_REFUSE:-}" ] || { echo "hive: the project's tip holds two names…" >&2; exit 2; }; echo "NAMES-HELD 3" ;;
   tool)
     outbox=$(source_of /hive/outbox)
-    if [ -n "${STUB_HANDOVER:-}" ]; then cp -P "$STUB_HANDOVER"/* "$outbox"/ 2>/dev/null; fi
+    if [ -n "${STUB_HANDOVER:-}" ]; then cp -RP "$STUB_HANDOVER"/. "$outbox"/ 2>/dev/null; fi
     # (What the tool finds in the clone, at the paths the case names: STUB_TOOL_SEES, separated by spaces.)
     if [ -n "${STUB_TOOL_SEES:-}" ]; then
       work=$(source_of /work); : > "$S/tool-saw"
@@ -949,12 +949,26 @@ mkdir -p "$HOME/.hive/sweep-deep" && echo x > "$HOME/.hive/sweep-deep/.build.dee
 touch -d "2 days ago" "$HOME/.hive/.build.old1" "$HOME/.hive/.dockerfile.old2" "$HOME/.hive/.other.old" "$T/sweep-elsewhere/target" \
   "$HOME/.hive/sweep-deep/.build.deep"
 ln -s "$T/sweep-elsewhere/target" "$HOME/.hive/.build.link" && touch -h -d "2 days ago" "$HOME/.hive/.build.link"
+touch "$HOME/.hive/.old-removed"
+launch hive next --project Bee-ruche/toy --login alice
+check "a killed launcher's temporaries looked for once an hour: nothing looked for again within it" eval '[ -e "$HOME/.hive/.build.old1" ]'
+touch -d "61 minutes ago" "$HOME/.hive/.old-removed"
 launch hive next --project Bee-ruche/toy --login alice
 check "a killed launcher's build temporaries a day old removed at start; a fresh one, a link and other files left" eval \
   '[ ! -e "$HOME/.hive/.build.old1" ] && [ ! -e "$HOME/.hive/.dockerfile.old2" ] && [ -f "$HOME/.hive/.build.fresh" ] \
    && [ -f "$HOME/.hive/.other.old" ] && [ -L "$HOME/.hive/.build.link" ] && [ "$(cat "$T/sweep-elsewhere/target")" = kept ] \
    && [ -f "$HOME/.hive/sweep-deep/.build.deep" ]'
 rm -rf "$HOME/.hive/.build.fresh" "$HOME/.hive/.other.old" "$HOME/.hive/.build.link" "$HOME/.hive/sweep-deep"
+echo x > "$HOME/.hive/.build.old1" && touch -d "2 days ago" "$HOME/.hive/.build.old1" && touch -d "30 days" "$HOME/.hive/.old-removed"
+launch hive next --project Bee-ruche/toy --login alice
+check "the hour's mark dated in the future (a clock set back since): looked for all the same, the mark of today again" eval \
+  '[ ! -e "$HOME/.hive/.build.old1" ] && [ -z "$(find "$HOME/.hive/.old-removed" -newermt "1 hour")" ]'
+echo x > "$HOME/.hive/.build.old1" && touch -d "2 days ago" "$HOME/.hive/.build.old1"
+rm "$HOME/.hive/.old-removed" && ln -s "$T/sweep-elsewhere/target" "$HOME/.hive/.old-removed" && touch -h -d "2 days ago" "$HOME/.hive/.old-removed"
+launch hive next --project Bee-ruche/toy --login alice
+check "the hour's mark a link: looked for, and nothing written through it" eval \
+  '[ ! -e "$HOME/.hive/.build.old1" ] && [ "$(cat "$T/sweep-elsewhere/target")" = kept ]'
+rm "$HOME/.hive/.old-removed"
 rm -f "$STUB_DIR/built"
 launch hive next --project Bee-ruche/toy --login alice
 check "the image built from the protocol's commit, tagged by its Dockerfile's blob id, its whole output kept aside" \
@@ -2577,6 +2591,10 @@ bad "a key it does not know" "echo 'fork x' >> handover.txt" "the hand-over's fi
 bad "a key twice" "echo 'action ready' >> handover.txt" "the hand-over's file says action twice"
 bad "a CR" "sed -i 's/\$/\r/' handover.txt" "the hand-over's file holds a byte the tool does not write"
 bad "a NUL" "printf 'x\0\n' >> handover.txt" "the hand-over's file holds a byte the tool does not write"
+bad "a NUL after its last line" "printf '\0' >> handover.txt" "the hand-over's file holds a byte the tool does not write"
+bad "a byte beyond ASCII" "printf 'task \303\251\n' >> handover.txt" "the hand-over's file holds a byte the tool does not write"
+bad "a tab" "printf 'task\tx\n' >> handover.txt" "the hand-over's file holds a byte the tool does not write"
+bad "an empty file" ": > handover.txt" "the hand-over's file does not end its last line"
 bad "a file longer than the tool writes" "head -c 1100 /dev/zero | tr '\0' x >> handover.txt; echo >> handover.txt" "the hand-over's file is longer than the tool writes"
 bad "no end to its last line" "printf %s \"\$(cat handover.txt)\" > handover.txt" "the hand-over's file does not end its last line"
 bad "another version" "sed -i 's/^hive-handover 1/hive-handover 2/' handover.txt" "the hand-over's file is not of the version"
@@ -2587,6 +2605,8 @@ bad "a line of more" "echo 'task toy-0001' >> handover.txt" "the hand-over's tas
 bad "no bundle" "rm handover.bundle" "the hand-over holds no bundle"
 bad "a bundle without its file" "rm handover.txt" "the tool said it handed over, and its slot holds no hand-over's file"
 bad "another file in the slot" "touch extra" "the slot holds another file than the hand-over's own"
+bad "a hidden file in the slot" "touch .extra" "the slot holds another file than the hand-over's own"
+bad "a link to nothing in the slot" "ln -s nowhere ..extra" "the slot holds another file than the hand-over's own"
 bad "the file as a link" "mv handover.txt '$T/h/real.txt' && ln -s '$T/h/real.txt' handover.txt" "the tool said it handed over, and its slot holds no hand-over's file"
 bad "a bundle git does not read" "printf 'not a bundle\n' > handover.bundle" "the hand-over's bundle is not one git reads"
 head -c 8000 /dev/urandom > "$T/noise"
@@ -3541,6 +3561,7 @@ touch -d '2 days ago' "$HOME/.hive/.out.old1" "$HOME/.hive/.user.old1" "$HOME/.h
   "$HOME/.hive/locks/+builder.old1" "$HOME/.hive/locks/Bee-ruche/.dotted" "$HOME/.hive/.within.old1" "$HOME/.hive/.ask.old1"
 # (Of a process of another account's, kill -0 says « not permitted »: 999997 as ps cannot see it, /proc mounted hidepid,
 # and 999998 as ps sees it.)
+rm -f "$HOME/.hive/.old-removed"  # (looked for once an hour)
 STUB_KILL_EPERM=999997 STUB_PS_ALIVE=999998 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
 DEAD_GATE=$(printf '%s' hive-egress-999999-1 | sha256sum | cut -c1-64)
 check "a gate a killed launcher left removed, one whose launcher runs left" eval \
@@ -3953,6 +3974,7 @@ rm -rf "$HOME/.hive/locks/Bee-ruche/toy"
   echo 'for i in $(seq 200); do [ "$(within 600 /dev/null true; echo ok)" = ok ] || exit 1; done; echo done'
 } > "$T/watchdog.sh"
 check "the watchdog: a command that ends at once, 200 times, each read back at once" eval '[ "$(timeout 60 bash "$T/watchdog.sh")" = done ]'
+# (Its readings alone, with no room for a temporary file among them: test_hive.py, TestTheLaunchersWords, on three systems.)
 reset_world
 echo "STARTED hive/work/toy-0001 at $BASE" > "$HOME/.hive/started/Bee-ruche/toy"
 mkdir -p "$CLONE/.github" && touch "$CLONE/CLAUDE.md" && ln -s /etc "$CLONE/.devcontainer"
@@ -4205,6 +4227,11 @@ DF_CASES=(
   "refused|FROM scratch\nCOPY\f--from=r.example/evil:1 /a /b\n|holds a byte of control"
   "refused|FROM scratch\rFROM r.example/evil:1\n|holds a byte of control"
   "refused|FROM scratch\n\001\n|holds a byte of control"
+  "refused|FROM scratch\n\177\n|holds a byte of control"
+  "refused|FROM scratch\n\000FROM r.example/evil:1\n|holds a byte of control"
+  "refused|FROM scratch\r\r\n|holds a byte of control"
+  "built|  # café, in a comment after blanks\r\nFROM scratch\r\nRUN make\r"
+  "refused|FROM scratch\nRUN echo é # a comment of the shell's\n|holds a character beyond ASCII outside a comment line"
   "refused|FROM\302\205r.example/evil:1\n|holds a character beyond ASCII outside a comment line"
   "refused|FROM scratch\nCOPY\302\240--from=r.example/evil:1 /a /b\n|holds a character beyond ASCII outside a comment line"
   "refused|\n{\"syntax\": \"example/front\"}\n|begins with « { »"
