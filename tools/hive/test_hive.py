@@ -23963,7 +23963,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      'sorry) printf "HOLDS one\\r\\nPASSED: 9 proof(s) hold\\n"; exit 1 ;; *) exit 6 ;; esac\n')
             committed(origin, {"README": "x"})  # (a commit of the hive that holds no proof check)
             old = git(origin, "rev-parse", "HEAD")
-            pin = committed(origin, {"tools/hive/proof_check.sh": check, "tools/judge/proof/Dockerfile": "FROM the-judge\n",
+            pin = committed(origin, {"tools/hive/proof_check.sh": check, "tools/judge/proof/Dockerfile": "FROM the-judge\n", "tools/judge/proof/gate/Gate.lean": "-- the gate « ∃ »",
                                      "tools/hive/private-proofs.sh": self.read("tools/hive/private-proofs.sh")})
             committed(origin, {"tools/hive/proof_check.sh": "exit 0  # a later check, which refuses nothing\n"})
             git(origin, "checkout", "-q", "-b", "side")
@@ -23972,7 +23972,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             subprocess.run(["git", "clone", "-q", str(origin), str(hive_clone)], env=env, check=True, capture_output=True)
             git(project, "init", "-q", "-b", "main")
             committed(project, {**{f"Proofs/{name}.lean": "sorry" for name in ("one", "two", "three")}, "bee/proof/Statements.lean": "s",
-                                "bee/proof/project.json": '{\n "memory_mb": 3000\n}\n', **caller(pin)})
+                                "bee/proof/project.json": '{\n "memory_mb": 3000,\n "statements": ["one", "two",\n  "three"]\n}\n', **caller(pin)})
             subprocess.run(["git", "clone", "-q", str(project), str(clone)], env=env, check=True, capture_output=True)
             (scratch / "bin/docker").write_text(textwrap.dedent("""\
                 #!/usr/bin/env bash
@@ -23987,6 +23987,19 @@ class TestTheArchitectsGuide(unittest.TestCase):
                 esac
                 """), encoding="utf-8")
             (scratch / "bin/docker").chmod(0o755)
+            # A stand-in lean: a module whose text says « broken » does not compile; the gate says of each statement asked what its
+            # line of the witnesses says (« <name> WRONG … »), OK where there is none, and nothing of one « unsaid » there.
+            (scratch / "bin/lean").write_text(textwrap.dedent("""\
+                #!/usr/bin/env bash
+                [ "$1" != -o ] || { ! grep -q broken "$3" || { echo "error: $3"; exit 1; }; : > "$2"; exit 0; }
+                [ -f "$LEAN_PATH/Statements.olean" ] && head -n 2 "$1" | grep -qx "import Statements" && grep -qxF -- "-- the gate « ∃ »" "$1" || exit 1
+                [ ! -f Witnesses.lean ] || { [ -f Witnesses.olean ] && grep -qx "import Witnesses" "$1" || exit 1; }
+                sed -n 's/^#eval beeGate "\\([a-z_]*\\)" `Statements.«\\1» `Witnesses.«\\1»$/\\1/p' "$1" | while read -r name; do
+                  line="$(grep -s "^$name " Witnesses.lean || echo "$name OK no hypothesis")"
+                  [ "$line" = "$name unsaid" ] || echo "BEE-GATE $line"
+                done
+                """), encoding="utf-8")
+            (scratch / "bin/lean").chmod(0o755)
 
             def checked(sha, published="main", **more):
                 (scratch / "asked").unlink(missing_ok=True)
@@ -24007,7 +24020,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             self.assertEqual(checked(good, HELD="1")[0], 0)
             # Nothing it could not read, build or run passes, whatever the image already held says.
             for more, words in (({"DOWN": "1"}, "Docker does not answer"), ({"UNBUILT": "1"}, "the judge's image could not be built"),
-                                ({"CUT": "1"}, "a proof above could not be checked")):
+                                ({"CUT": "1"}, "a proof or the gate above could not be checked")):
                 self.assertEqual((checked(good, **more)[0], checked(good, **more)[1][-1]), (2, f"CANNOT: {words}"))
             self.assertIn("NOT-CHECKED one (exit 2)", checked(good, CUT="1")[1], "a tree that did not come whole is not checked")
             for published, sha, words in (("mian", good, "no branch mian"), ("main", "f" * 40, "is not in the clone"), ("main", good[:12], "usage"),
@@ -24033,7 +24046,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
             code, said, runs = checked(good, HELD="1")
             self.assertEqual((code, said, len(runs)), (0, ["HOLDS one", "HOLDS two", passed(good)], 2))
             older = committed(clone, {"Proofs/three.lean": "for three"})
-            self.assertEqual(checked(older, HELD="1")[1][-3:], ["REFUSED three", "HOLDS two", "REFUSED: a proof above does not hold: publish nothing"])
+            self.assertEqual(checked(older, HELD="1")[1][-3:], ["REFUSED three", "HOLDS two", "REFUSED: a proof or a statement above does not hold: publish nothing"])
             committed(project, {"bee/proof/Statements.lean": "for three"})
             self.assertEqual(checked(older, HELD="1")[0], 0)
             committed(project, {"Proofs/two.lean": "another"})
@@ -24054,7 +24067,9 @@ class TestTheArchitectsGuide(unittest.TestCase):
             other = committed(clone, {"bee/proof/Statements.lean": "t", "Proofs/Odd Name.lean": "proof", "Proofs/three.lean": None})
             code, said, runs = checked(other)
             self.assertEqual((code, len(runs), sorted(line for line in said if line.startswith("OTHER"))),
-                             (3, 2, ["OTHER A Proofs/Odd\\ Name.lean", "OTHER D Proofs/three.lean", "OTHER M bee/proof/Statements.lean"]))
+                             (3, 3, ["OTHER A Proofs/Odd\\ Name.lean", "OTHER D Proofs/three.lean", "OTHER M bee/proof/Statements.lean"]))
+            self.assertEqual([line for line in said if "GATE" in line or line.startswith("  |")], ["  | 3 of 3 statement(s) OK", "GATE PASSED"])
+            self.assertIn(f" hive-proof-checker:{pin} sh -c ", runs[2])
             # (a submodule too, whatever the clone's own settings say of submodules)
             git(clone, "config", "diff.ignoreSubmodules", "all")
             git(clone, "update-index", "--add", "--cacheinfo", f"160000,{good},sub")
@@ -24062,13 +24077,42 @@ class TestTheArchitectsGuide(unittest.TestCase):
             self.assertIn("OTHER A sub", checked(git(clone, "rev-parse", "HEAD"))[1])
             git(clone, "rm", "-q", "--cached", "sub")
             code, said, _ = checked(committed(clone, {"Proofs/two.lean": "slow"}))
-            self.assertEqual((code, said[-1]), (2, "CANNOT: a proof above could not be checked"))
+            self.assertEqual((code, said[-1]), (2, "CANNOT: a proof or the gate above could not be checked"))
             self.assertIn("NOT-CHECKED two (exit 6)", said)
             code, said, _ = checked(committed(clone, {"Proofs/one.lean": "sorry\n", "Proofs/three.lean": "slow"}))
-            self.assertEqual((code, said[-1]), (1, "REFUSED: a proof above does not hold: publish nothing"))
+            self.assertEqual((code, said[-1]), (1, "REFUSED: a proof or a statement above does not hold: publish nothing"))
             self.assertIn("REFUSED one", said)
-            self.assertEqual([line for line in said if "HOLDS one" in line or "PASSED" in line], ["  | HOLDS one", "  | PASSED: 9 proof(s) hold"],
+            self.assertEqual([line for line in said if "HOLDS one" in line or "PASSED" in line], ["  | HOLDS one", "  | PASSED: 9 proof(s) hold", "GATE PASSED"],
                              "what a proof's check prints is fenced: never a line of the script's")
+            # Statements, witnesses or a manifest that come with the commit, with a proof or none, go through the judge kind's own
+            # gate (proofBee, 1 January 2027: nineteen statements of an architect's agent reached the published branch in a day, and
+            # nothing of the hive's had asked their witnesses' types). What it refuses is refused; a statement it says nothing of is not checked.
+            git(clone, "checkout", "-q", "--detach", "origin/main")
+            base, manifest = git(clone, "rev-parse", "HEAD"), '{"seconds": 60, "statements": [%s]}'
+            refused, unchecked = "REFUSED: a proof or a statement above does not hold: publish nothing", "CANNOT: a proof or the gate above could not be checked"
+            said_of = lambda *lines: [f"  | {line}" for line in lines]  # noqa: E731
+            for files, ended, last, shown in (
+                    ({"bee/proof/Witnesses.lean": "two NOTE no witness\n"}, 3, "0 proof(s) hold, and 1 other change(s)",
+                     said_of("2 of 3 statement(s) OK", "BEE-GATE two NOTE no witness") + ["GATE PASSED"]),
+                    ({"bee/proof/Witnesses.lean": "two WRONG another type\n", "Proofs/one.lean": "proof"}, 1, refused,
+                     said_of("2 of 3 statement(s) OK", "BEE-GATE two WRONG another type") + ["GATE REFUSED"]),
+                    ({"bee/proof/Witnesses.lean": "two unsaid\n"}, 2, unchecked, said_of("the gate said nothing of two") + ["GATE NOT-CHECKED (exit 2)"]),
+                    ({"bee/proof/Witnesses.lean": "broken\n"}, 1, refused,
+                     said_of("error: Witnesses.lean", "bee/proof/Witnesses.lean does not compile (exit 1)") + ["GATE REFUSED"]),
+                    ({"bee/proof/Statements.lean": "broken\n"}, 1, refused,
+                     said_of("error: Statements.lean", "bee/proof/Statements.lean does not compile (exit 1)") + ["GATE REFUSED"]),
+                    ({"bee/proof/Statements.lean": None}, 1, refused,
+                     said_of("no statement listed in bee/proof/project.json, or no bee/proof/Statements.lean") + ["GATE REFUSED"]),
+                    ({"bee/proof/project.json": manifest % '"one", "four"'}, 3, "0 proof(s) hold, and 1 other change(s)", said_of("2 of 2 statement(s) OK") + ["GATE PASSED"]),
+                    ({"bee/proof/project.json": manifest % '"one", "Odd Name"'}, 1, refused,
+                     said_of("no statement listed in bee/proof/project.json, or no bee/proof/Statements.lean") + ["GATE REFUSED"])):
+                with self.subTest(files=files):
+                    git(clone, "checkout", "-q", "--detach", base)
+                    code, said, runs = checked(committed(clone, files), HELD="1")
+                    self.assertEqual((code, [line for line in said if "GATE" in line or line.startswith("  |")]), (ended, shown), said)
+                    self.assertTrue(said[-1].startswith(last), said)
+                    self.assertEqual(len(runs), 2 if "Proofs/one.lean" in files else 1)
+            self.assertEqual(checked(git(clone, "rev-parse", "HEAD"), HELD="1", CUT="1")[1][-2:], ["GATE NOT-CHECKED (exit 2)", unchecked], "a tree that did not come whole")
 
     def test_a_session_on_a_project_already_begun_reads_where_it_stands_before_it_asks(self):
         """Simulated trials of 17 December 2026: at each restart the architect's AI started from nothing, and the person told
@@ -28244,25 +28288,42 @@ class TestTheDoctor(Base):
         # The commit taken from the caller's file by a step before it, as it runs, names no other; any other expression is not read.
         taken = reference.replace(pinned, "          ref: ${{ steps.pin.outputs.commit }}\n")
         checkout_ = re.search(r"      - uses: actions/checkout@[^\n]*\n        with:\n          repository: Bee-ruche/hive\n", taken).group(0)
-        reads = ("      - name: The commit of the hive that hive.yml runs\n        id: pin\n        run: |\n          set -euo pipefail\n"
-                 "          runs=\"$(sed -n 's|^ *uses: Bee-ruche/hive/\\.github/workflows/run\\.yml@||p' project/.github/workflows/hive.yml)\"\n"
-                 "          echo \"commit=$runs\" >> \"$GITHUB_OUTPUT\"\n")
+        reads = re.search(r"  ```yaml\n(      - name: The commit of the hive that hive\.yml runs\n.*?)  ```\n", (REGISTRY / "docs/hosting.md").read_text(encoding="utf-8"), re.S).group(1)  # (the guide's own)
+        runs, stop, gives = reads.splitlines(keepends=True)[-3:]
+        self.assertIn("\n          set -euo pipefail\n" + runs, reads)
         before = lambda step_: taken.replace(checkout_, step_ + checkout_)  # noqa: E731
+        given = lambda old, new: before(reads.replace(old, new))  # noqa: E731
         for name, content, word in (("the step before it", before(reads), "OK"),
-                                    ("its id first", before(reads.replace("      - name: The commit of the hive that hive.yml runs\n        id: pin\n", "      - id: pin\n")), "OK"),
+                                    ("its id first", given("- name: The commit of the hive that hive.yml runs\n        id: pin\n", "- id: pin\n"), "OK"),
+                                    ("its id last", given("        id: pin\n", "").replace(gives, gives + "        id: 'pin'  # read below\n"), "OK"),
                                     ("another step between", before(reads + "      - run: python3 -B tip/check.py\n"), "OK"),
+                                    ("another name, a comment, the zeros refused too", before(reads.replace("runs", "sha").replace(
+                                        '"$sha" ] ||', f'"$sha" ] && [ "$sha" != {hive.NO_COMMIT} ] ||').replace(gives.replace("runs", "sha"), "          # the pin\n" + gives.replace("runs", "sha"))), "OK"),
                                     ("the step after it", taken + reads, "CANNOT"),
-                                    ("another id", before(reads.replace("id: pin", "id: pins")), "CANNOT"),
-                                    ("another output", before(reads.replace('"commit=', '"hive_commit=')), "CANNOT"),
-                                    ("another file", before(reads.replace("hive.yml)", "other.yml)")), "CANNOT"),
-                                    ("the output in a comment", before(reads.replace('          echo "commit=', '          # echo "commit=')), "CANNOT"),
+                                    ("another id", given("id: pin", "id: pins"), "CANNOT"),
+                                    ("another output", given('"commit=', '"hive_commit='), "CANNOT"),
+                                    ("another file", given("hive.yml)", "other.yml)"), "CANNOT"),
+                                    ("the output in a comment", given('          echo "commit=', '          # echo "commit='), "CANNOT"),
+                                    # Each of these gives another commit than the caller's, or may, though the step reads the caller's file.
+                                    ("a commit written out", given('echo "commit=$runs', 'echo "commit=' + self.off_main), "CANNOT"),
+                                    ("another variable", given("commit=$runs", "commit=$old"), "CANNOT"),
+                                    ("a default", given(stop, stop + '          runs="${runs:-main}"\n'), "CANNOT"),
+                                    ("the output written twice", given(gives, gives + gives.replace("$runs", "main")), "CANNOT"),
+                                    ("the line of next.yml", given("run\\.yml@", "next\\.yml@"), "CANNOT"),
+                                    ("no stop", given(stop, ""), "CANNOT"),
+                                    ("a stop that goes on", given("exit 1; }", "true; }"), "CANNOT"),
+                                    ("a stop that asks another variable", given('[ -n "$runs" ]', '[ -n "$old" ]'), "CANNOT"),
+                                    ("a step that may not run", given("        id: pin\n", "        id: pin\n        if: github.event_name == 'push'\n"), "CANNOT"),
+                                    ("a step that runs elsewhere", given(gives, gives + "        working-directory: other\n"), "CANNOT"),
+                                    ("an id that is not the step's", given("        id: pin\n", "        env:\n          id: pin\n"), "CANNOT"),
                                     ("more than the output", before(reads).replace("outputs.commit }}", "outputs.commit || 'main' }}"), "CANNOT"),
                                     ("the step of another job", taken.replace("jobs:\n", "jobs:\n  first:\n    runs-on: ubuntu-24.04\n    steps:\n" + reads, 1), "CANNOT")):
             with self.subTest(name=name):
                 self.published_file(self.JUDGE_CHECK, content)
                 code, lines = self.doctor()
                 self.assertEqual((code, self.word(lines, "judge-check")), (0, word), lines)
-                self.assertIn("at the commit its step pin reads in the caller's file as it runs, and holds" if word == "OK" else
+                self.assertIn("at the commit its step pin reads in the caller's file as it runs, and holds what the reference holds: set -euo pipefail first in "
+                              "each step, no failure let pass, its commit the caller's own, a known failure" if word == "OK" else
                               "an expression this command does not read", self.text(lines, "judge-check"))
         self.published_file(self.CALLER, self.caller(hive.NO_COMMIT))
         self.published_file(self.JUDGE_CHECK, before(reads))

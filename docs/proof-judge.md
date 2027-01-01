@@ -305,7 +305,9 @@ The hive's cutter would then weigh it as a cut. Our proposal for a first project
     stands for them, as the founder chose for the first project);
   - OK otherwise.
   Exit code 0 when no line says WRONG, 1 when one does or the statements or the witnesses do not compile, 2 when the
-  gate could not run. `hive.py measure` runs it first; a project's own check can run it on a pull request. Its axioms
+  gate could not run. `hive.py measure` runs it first; the architect's private check (`tools/hive/private-proofs.sh`) runs its
+  program on a commit that brings statements, witnesses or a manifest over the published branch; a project's own check can
+  run it on a pull request. Its axioms
   are read as Lean's `collectAxioms` reads them, from what each module's compilation recorded: the gate guards against
   the architect's mistakes, not against a statements file written to fool it. It is not run by the hive's run: a task
   is still cut on the architect's reading.

@@ -5,18 +5,20 @@
 #
 #   bash ~/.hive/architect/tools/hive/private-proofs.sh <the project's clone> <published> <the accepted commit>
 #
-# The check is the hive's own of one proof file (tools/hive/proof_check.sh) in the proof judge's image (tools/judge/proof),
-# both of the commit of the hive the published branch's hive.yml runs, which must be one of the hive's main. Each file is
+# The check is the hive's own of one proof file (tools/hive/proof_check.sh) in the proof judge's image (tools/judge/proof).
+# Where the merge brings the statements, their witnesses or the manifest (bee/proof/), they go through the judge kind's own
+# gate too, all of them (tools/judge/proof/gate/Gate.lean; docs/proof-judge.md, point 6): a GATE line says how it ended.
+# All are of the commit of the hive the published branch's hive.yml runs, which must be one of the hive's main. Each file is
 # checked in a container of its own (the merged tree on its standard input, no network, no token, nothing of this
 # machine shown). The image is built once per pin, with the network: about 5 GB, many minutes the first time.
 #
 # It prints a line for each file the merge brings, and ends:
 #   0  PASSED: every proof holds, and the merge brings nothing but proofs (Proofs/<statement>.lean, added or changed);
-#   1  a proof is refused: publish nothing (REFUSED, and the check's last lines);
-#   2  CANNOT: something could not be read, merged, built or run, a proof could not be checked, or the merge brings no
-#      proof; nothing is said of the work, publish nothing before it can;
-#   3  each proof checked holds, and the merge brings something else too (an OTHER line each, checked by nothing here):
-#      read it before anything is published.
+#   1  a proof, a statement or a witness is refused: publish nothing (REFUSED, and the check's last lines);
+#   2  CANNOT: something could not be read, merged, built or run, a proof or the gate could not be checked, or the merge
+#      brings neither a proof nor a statement; nothing is said of the work, publish nothing before it can;
+#   3  each proof checked holds, and the merge brings something else too (an OTHER line each, checked by nothing here but
+#      the gate, which tells no statement's meaning): read it before anything is published.
 # What a proof's check printed is shown after « | »: the volunteer's text, data, never one of this script's lines.
 #
 # Needs bash (3.2 or later; Git Bash on Windows), git (2.38 or later) and Docker. It writes nothing in the clone but what
@@ -29,7 +31,7 @@ export LC_ALL=C GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 case "${OSTYPE:-}" in msys* | cygwin*) ! builtin hash docker docker.exe 2> /dev/null || [ "${BASH_CMDS[docker]}.exe" != "${BASH_CMDS[docker.exe]}" ] || builtin hash -p "${BASH_CMDS[docker.exe]}" docker ;; esac
 
 main() {
-  local clone="${1:-}" published="${2:-}" sha="${3:-}" hive tip tree caller pin checker check memory status path code name others=0 worst=0 count=0
+  local clone="${1:-}" published="${2:-}" sha="${3:-}" hive tip tree caller pin checker check memory status path code name gate gated=0 others=0 worst=0 count=0
   [ $# -eq 3 ] && [ -d "$clone" ] && [[ "$published" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$sha" =~ ^[0-9a-f]{40}$ ]] \
     || cannot "usage: private-proofs.sh <the project's clone> <published> <the accepted commit, its 40 digits>"
   hive="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || cannot "the hive's clone this script is of could not be read"
@@ -74,6 +76,7 @@ main() {
     || { said; cannot "the judge's image could not be built"; }
 
   while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+    case "$path" in bee/proof/Statements.lean | bee/proof/Witnesses.lean | bee/proof/project.json) gated=1 ;; esac
     name="${path#Proofs/}"; name="${name%.lean}"
     if [[ "$status" != [AM] || "$path" != "Proofs/$name.lean" || ! "$name" =~ ^[a-z][a-z0-9_]{0,63}$ ]]; then
       printf 'OTHER %s %q\n' "$status" "$path"
@@ -81,32 +84,87 @@ main() {
       continue
     fi
     count=$((count + 1))
-    CONTAINER="hive-private-proof-$$-$count"
-    # (In the background and waited for: bash runs a trap only between two commands, and a stop must take the container now.)
     # shellcheck disable=SC2016  # (the container's own words)
-    git -C "$clone" -c core.autocrlf=false -c core.eol=lf archive "$tree" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
-      --label hive.role=private-proof --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --security-opt no-new-privileges \
-      --user 65534:65534 --pids-limit 512 --cpus 2 --memory "${memory}m" --memory-swap "${memory}m" -e HOME=/tmp -e "NAME=$name" -e "CHECK=$check" \
-      -w /tmp "$checker" sh -c 'tree=$(mktemp -d) && cd "$tree" && tar -x || exit 2; [ -n "$CHECK" ] || exit 2; exec sh -c "$CHECK" proof-check "$NAME"' \
-      > "$SAID" 2>&1 &
-    CLIENT=$!
-    wait "$CLIENT"
-    code=$?
-    CONTAINER="" CLIENT=""
+    judged '[ -n "$CHECK" ] || exit 2; exec sh -c "$CHECK" proof-check "$NAME"' -e "NAME=$name" -e "CHECK=$check"
     case "$code" in
       0) echo "HOLDS $name" ;;
       1) said; echo "REFUSED $name"; worst=1 ;;
       *) said; echo "NOT-CHECKED $name (exit $code)"; [ "$worst" = 1 ] || worst=2 ;;
     esac
   done < "$LIST"
+  if [ "$gated" = 1 ]; then
+    # (in base64: a command's arguments may not keep the signs Lean writes, under Git Bash)
+    gate="$(git -C "$hive" show "$pin:tools/judge/proof/gate/Gate.lean" 2> /dev/null | base64 | tr -d '\n')" && [ -n "$gate" ] \
+      || cannot "the hive at $pin holds no gate for the statements $sha brings"
+    judged "$(gate_words)" -e "GATE=$gate"
+    said
+    case "$code" in
+      0) echo "GATE PASSED" ;;
+      1) echo "GATE REFUSED"; worst=1 ;;
+      *) echo "GATE NOT-CHECKED (exit $code)"; [ "$worst" = 1 ] || worst=2 ;;
+    esac
+  fi
 
-  [ "$worst" != 1 ] || { echo "REFUSED: a proof above does not hold: publish nothing"; return 1; }
-  [ "$worst" = 0 ] || cannot "a proof above could not be checked"
-  [ "$count" -gt 0 ] || cannot "$sha brings no proof over $published: there is nothing to check"
+  [ "$worst" != 1 ] || { echo "REFUSED: a proof or a statement above does not hold: publish nothing"; return 1; }
+  [ "$worst" = 0 ] || cannot "a proof or the gate above could not be checked"
+  [ "$((count + gated))" -gt 0 ] || cannot "$sha brings no proof over $published: there is nothing to check"
   [ "$others" = 0 ] || { echo "$count proof(s) hold, and $others other change(s) came with them (OTHER), checked by nothing here: read them before anything is published"; return 3; }
   echo "PASSED: $count proof(s) hold, and $sha brings nothing else over $published at $tip"
 }
 
+# One container of the judge's image: the merged tree on its standard input, and $1, its own words, run at that tree's
+# root with the variables that follow (-e …). What it printed is in SAID, and its exit code in `code`, main's own. (In the
+# background and waited for: bash runs a trap only between two commands, and a stop must take the container now.)
+judged() {
+  local words="$1"
+  shift
+  ran=$((ran + 1))
+  CONTAINER="hive-private-proof-$$-$ran"
+  # shellcheck disable=SC2016,SC2154  # (the container's own words; clone, tree, memory and checker are main's)
+  git -C "$clone" -c core.autocrlf=false -c core.eol=lf archive "$tree" < /dev/null | MSYS_NO_PATHCONV=1 docker run --pull=never --rm -i --init --name "$CONTAINER" \
+    --label hive.role=private-proof --network none --read-only --tmpfs /tmp:rw,exec,size=2g --cap-drop ALL --security-opt no-new-privileges \
+    --user 65534:65534 --pids-limit 512 --cpus 2 --memory "${memory}m" --memory-swap "${memory}m" -e HOME=/tmp "$@" \
+    -w /tmp "$checker" sh -c 'tree=$(mktemp -d) && cd "$tree" && tar -x || exit 2; [ -n "$1" ] || exit 2; exec sh -c "$1"' sh "$words" \
+    > "$SAID" 2>&1 &
+  CLIENT=$!
+  wait "$CLIENT"
+  code=$?
+  CONTAINER="" CLIENT=""
+}
+# The gate's words in its container, as tools/judge/proof.py asks it (gate, gate_program): the statements compiled, then the
+# witnesses where there are any, then the gate's program with a line for each statement of the manifest. 0: none is WRONG;
+# 1: one is, or something does not compile; 2: the gate did not say one line for each.
+gate_words() {
+  cat <<'SH'
+manifest=bee/proof/project.json work=$(mktemp -d) || exit 2
+names=$(tr -d '\n\r\t ' < "$manifest" | sed -n 's/.*"statements":\[\([a-z0-9_",]*\)\].*/\1/p' | tr -d '"' | tr ',' ' ')
+[ -n "$names" ] && [ -f bee/proof/Statements.lean ] || { echo "no statement listed in $manifest, or no bee/proof/Statements.lean"; exit 1; }
+seconds=$(sed -n 's/.*"seconds" *: *\([0-9]\{1,4\}\).*/\1/p' "$manifest" | head -n 1)
+cp bee/proof/Statements.lean "$work" || exit 2
+[ ! -f bee/proof/Witnesses.lean ] || cp bee/proof/Witnesses.lean "$work" || exit 2
+cd "$work" && printf 'import Lean\n' > Gate.lean || exit 2
+export LEAN_PATH="$work"
+for module in Statements Witnesses; do
+  [ -f "$module.lean" ] || continue
+  timeout "${seconds:-600}" lean -o "$module.olean" "$module.lean" > log 2>&1
+  ended=$?
+  [ "$ended" = 0 ] || { tail -n 7 log; echo "bee/proof/$module.lean does not compile (exit $ended)"; [ "$ended" -lt 124 ] || exit 2; exit 1; }
+  echo "import $module" >> Gate.lean
+done
+printf %s "$GATE" | base64 -d >> Gate.lean || exit 2
+echo >> Gate.lean
+for name in $names; do
+  printf '#eval beeGate "%s" `Statements.\302\253%s\302\273 `Witnesses.\302\253%s\302\273\n' "$name" "$name" "$name" >> Gate.lean
+done
+timeout "${seconds:-600}" lean Gate.lean > said 2> log || { tail -n 7 log; echo "the gate's program failed"; exit 2; }
+for name in $names; do
+  grep -Eq "^BEE-GATE $name (OK|NOTE|WRONG) " said || { echo "the gate said nothing of $name"; exit 2; }
+done
+echo "$(grep -c '^BEE-GATE [a-z0-9_]* OK ' said) of $(echo "$names" | wc -w) statement(s) OK"
+grep '^BEE-GATE [a-z0-9_]* NOTE ' said
+! grep '^BEE-GATE [a-z0-9_]* WRONG ' said
+SH
+}
 cannot() { printf 'CANNOT: %s\n' "$1"; exit 2; }
 said() { tail -n 8 "$SAID" | tr -d '\000-\010\013-\037\177' | cut -c1-400 | sed 's/^/  | /'; }
 clean() {
@@ -115,7 +173,7 @@ clean() {
   [ -z "$CONTAINER" ] || docker rm -f "$CONTAINER" > /dev/null 2>&1
   rm -f "$LIST" "$SAID"
 }
-CONTAINER="" CLIENT="" LIST="" SAID=""
+CONTAINER="" CLIENT="" LIST="" SAID="" ran=0
 trap clean EXIT
 trap 'exit 2' HUP INT TERM
 main "$@"

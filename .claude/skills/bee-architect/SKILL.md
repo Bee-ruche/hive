@@ -1934,13 +1934,14 @@ The details of each way:
   statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project: the
   statements on the branch you will push, your proofs in one more commit, on a branch you never push, and there
   `bash ~/.hive/architect/tools/hive/private-proofs.sh <that clone> <published> <the commit with your proofs>`: a `HOLDS`
-  line for each new statement, and 3, since the statements changed too. It looks at no witness: run the commands of the
-  project's own check of its statements too (the steps of its `judge-check.yml`, in the same image, with no network)
-  before you push. That check may ask more than the hive's gate: where it refuses a witness that rests on any axiom,
+  line for each new statement, `GATE PASSED` (every statement and every witness through the gate of point 6; a `NOTE` is
+  a statement whose witness is missing), and 3, since the statements changed too. Then run the commands of the project's
+  own check of its statements (the steps of its `judge-check.yml`, in the same image, with no network) before you push:
+  it may ask more than the gate. Where it refuses a witness that rests on any axiom,
   `#print axioms Witnesses.<statement>` says so first (`simp`, `omega` and a `rw` by an « if and only if » bring
   `propext`; `decide`, `cases` and a `rw` by an equality do not).
   The proofs stay out of the repository, in a folder of your own where no bee works
-  (`~/.hive/architect-proofs-<name>`): another pass may need them. A statement nobody has proved may be false, and
+  (`~/.hive/architect-proofs-<owner>__<name>`): another pass may need them. A statement nobody has proved may be false, and
   wastes every bee that tries it. What else the project says of its statements (its notes, a count in its README)
   changes in the same pull request.
 - **What the doctor raises**, run again after every change of the settings, the pin or the judge's files.

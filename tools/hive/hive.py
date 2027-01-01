@@ -12951,6 +12951,7 @@ CALLERS_SHOWN = 10  # the most callers the doctor says one line each of (it says
 HIVE_CHECKOUT = re.compile(r"""\s*repository:\s*["']?""" + HIVE_NAMED + r"""["']?\s*""")
 STEP_RUN = re.compile(r"(\s*)(-\s+)?run:\s*(.*)")
 STEP_OUTPUT = re.compile(r"\$\{\{\s*steps\.([A-Za-z_][A-Za-z0-9_-]*)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}")
+CALLER_READ = r"s|^ *uses: " + HIVE_REPOSITORY + r"/\.github/workflows/run\.yml@\([0-9a-f]\{40\}\)$|\1|p"  # (caller_read: sed's words, the whole line and nothing after the commit)
 LET_PASS = (("set +e", re.compile(r"\bset\s+\+[A-Za-z]*e")), ("|| true", re.compile(r"\|\|\s*true\b")),
             ("|| :", re.compile(r"\|\|\s*:(?=\s|;|\)|$)")), ("continue-on-error", re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(?!false\s*$)\S")))
 KNOWN_FAILURE = "bee/judge/known-failure"
@@ -15682,9 +15683,9 @@ def doctor_judge_check(out, seen):
     caller_of reads the run's) is one. The commit it checks out is the third line that names the hive's commit, beside
     the caller's run.yml and next.yml (docs/hosting.md, "Which version of the hive a project runs"): WRONG when it names
     none, the forty zeros, something else than a full commit id, or another commit than the caller's run; CANNOT for an
-    expression, but for the output of a step before it that reads the caller's own file as it runs (read_from_caller),
-    which cannot name another. Then a NOTE names what it lacks of the reference (examples/project): set -euo pipefail first in each
-    step, nothing that lets a failure pass, a step that compares its commit with the caller's, and a known failure
+    expression, but for the output of a step before it that reads the caller's own file as it runs, in the one shape that
+    can name no other commit (read_from_caller). Then a NOTE names what it lacks of the reference (examples/project): set
+    -euo pipefail first in each step, nothing that lets a failure pass, a step that compares its commit with the caller's, and a known failure
     the published branch holds. None of it is run. A project with no such workflow has a NOTE that names the reference."""
     files, unread = workflow_files(seen.repo, seen.commit)
     calls, _ = caller_of(seen.repo, seen.commit)
@@ -15745,11 +15746,12 @@ def doctor_judge_check(out, seen):
                                             "(or judges each whole, where it goes on without the answer). Take it with a newer pin")
         if whole:
             out.say("NOTE", "judge-check", f"{path} {whole}")
+        compared = "its commit the caller's own" if step else "its commit compared with the caller's"
         if not lacks and not found["newer"] and pinned and not early and not whole:
             out.say("OK", "judge-check", f"{path} checks out {HIVE_REPOSITORY} at " + (f"the commit its step {step} reads in the caller's file as it runs" if step
                                                                                        else ref + (", the commit the caller runs" if pins else ""))
-                    + ", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, its commit "
-                      "compared with the caller's, a known failure" + (", no judge for a change no judge reads" if asks else ""))
+                    + f", and holds what the reference holds: set -euo pipefail first in each step, no failure let pass, {compared}"
+                      ", a known failure" + (", no judge for a change no judge reads" if asks else ""))
     if len(checks) > CALLERS_SHOWN:
         out.say("NOTE", "judge-check", f"{len(checks) - CALLERS_SHOWN} more checkout(s) of {HIVE_REPOSITORY}, not shown here")
     judge = (seen.config or {}).get("judge")
@@ -15763,33 +15765,49 @@ def doctor_judge_check(out, seen):
 
 
 def read_from_caller(lines, index, ref, calls):
-    """The id of the step that gives the checkout at lines[index] its ref, where that ref is the output of a step before
-    it in the same job (${{ steps.<id>.outputs.<name> }}, whole) whose lines name a caller's file and write that output
-    from what they read there; None otherwise, and for anything this reading does not follow."""
+    """The id of the step that gives the checkout at lines[index] its ref, where the commit it gives can be no other than
+    the one the caller runs; None otherwise. One shape alone is read: the ref is ${{ steps.<id>.outputs.<name> }}, whole;
+    that step comes before the checkout in the same job, with a name, its id and a run, and no other key (no if:); and its
+    run is, line for line, caller_read's: the caller's run.yml line read by the one pattern, a stop where it gives nothing,
+    the output written from it. Any other line may give another commit, so nothing else is accepted."""
     asked = STEP_OUTPUT.fullmatch(ref)
     if not asked:
         return None
-    written = re.compile(r"""^(?:echo|printf) .*?["' ]""" + re.escape(asked.group(2)) + r"""=.*>> *"?\$\{?GITHUB_OUTPUT\b""")
-    dash = len(lines[index]) - len(lines[index].lstrip(" "))
-    while index >= 0 and not (lines[index].strip() and lines[index].startswith("- ", len(lines[index]) - len(lines[index].lstrip(" ")))
-                              and len(lines[index]) - len(lines[index].lstrip(" ")) < dash):
+    depth = lambda line: len(line) - len(line.lstrip(" "))  # noqa: E731
+    while index >= 0 and not re.match(r" *- ", lines[index]):
         index -= 1
     if index < 0:
         return None
-    dash, step = len(lines[index]) - len(lines[index].lstrip(" ")), []
+    dash, step = depth(lines[index]), []
     for line in reversed(lines[max(0, index - JOB_LINES_MOST):index]):
-        text, depth = without_comment(line).strip(), len(line) - len(line.lstrip(" "))
-        if not text:
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if depth < dash or depth == dash and not text.startswith("- "):
+        if depth(line) < dash or depth(line) == dash and not line.startswith("- ", dash):
             return None
-        step.append(text[2:].strip() if depth == dash else text)
-        if depth == dash:
-            if any(re.fullmatch(r"id: *([\"']?)" + re.escape(asked.group(1)) + r"\1", text) for text in step):
-                files = {call[0] for call in calls}
-                return asked.group(1) if any(path in text for text in step for path in files) and any(written.search(text) for text in step) else None
-            step = []
+        step.insert(0, line.rstrip())
+        if depth(line) > dash:
+            continue
+        step[0] = " " * dash + "  " + step[0][dash + 2:]
+        keys = [text.strip() for text in step if depth(text) == dash + 2]
+        if any(re.fullmatch(r"id: *([\"']?)" + re.escape(asked.group(1)) + r"\1(?: +#.*)?", text) for text in keys):
+            run = [at for at, text in enumerate(step) if re.fullmatch(r" {%d}run: *\|-?" % (dash + 2), text)]
+            said = [text.strip() for text in step[run[0] + 1:] if depth(text) > dash + 2] if len(run) == 1 else []
+            plain = len(keys) == len(step) - len(said) and all(re.match(r"(?:name|id|run):", text) for text in keys)
+            return asked.group(1) if plain and any(caller_read(said, call[0], asked.group(2)) for call in calls) else None
+        step = []
     return None
+
+
+def caller_read(said, path, output):
+    """Whether these lines of a step (stripped, comments left out) give `output` the commit that the caller's file at
+    `path` runs, and can give it no other: read_from_caller's one shape, as docs/hosting.md writes it out."""
+    said = said[1:] if said[:1] == ["set -euo pipefail"] else said
+    first = re.fullmatch(r"""([A-Za-z_][A-Za-z0-9_]*)="\$\(sed -n '(.*)' (?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)?""" + re.escape(path) + r"""\)\"""", said[0]) if len(said) == 3 else None
+    if not first or first.group(2) != CALLER_READ:
+        return False
+    name = first.group(1)
+    stop = r"""\[ -n "\$NAME" \](?: && \[ "\$NAME" != 0{40} \])? \|\| \{ echo "[^"$`\\]*"; exit 1; \}""".replace("NAME", name)
+    return bool(re.fullmatch(stop, said[1])) and said[2] == f'echo "{output}=${name}" >> "$GITHUB_OUTPUT"'
 
 
 # Each rule of the judge check's reading (judge_check_lacks): a text that tools/hive/hive.py holds at a commit of the hive
