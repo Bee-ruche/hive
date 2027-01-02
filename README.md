@@ -20,7 +20,7 @@ judge runs both on the same packets and compares what they print, byte for byte.
 
 ## What it has done so far
 
-Six projects of ours, as examples of what a judge can check. Figures of 2 January 2027. The
+Six projects of ours, as examples of what a judge can check. Figures of 1 January 2027. The
 [home page](https://bee-ruche.github.io/hive/) counts each project's tasks every day.
 
 | Project | The work | What the judge asks | Where it stands |
@@ -162,7 +162,7 @@ your machine, your AI provider's terms (the risk is on your own account), your g
 
 *January 2027.*
 
-- **Projects.** The eleven we keep are ours. From 16 November 2026 to 2 January 2027 their judges accepted 363 tasks and
+- **Projects.** The eleven we keep are ours. From 16 November 2026 to 1 January 2027 their judges accepted 363 tasks and
   refused 86, every one of them from the founder's own accounts; 45 more were dealt and not finished. Of the
   refusals, 82 come from two projects where each task must beat a figure. One project,
   [blackboxBee](https://github.com/Bee-ruche/blackboxBee), takes any GitHub account aged 90 days or more, with at most
