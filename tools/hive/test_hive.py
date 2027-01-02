@@ -26626,30 +26626,89 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual(unread, 1, "a commit that could not be read is counted")
         self.assertEqual([item["task"] for item in hive.notes_of(Ledger, 3, lambda r, c: messages.get((r, c)))[0]], ["toy-0002"], "the latest 3 alone")
 
+    def notes_of_forks(self, accepted, holds, names, *more, slow=()):
+        """« notes » over accepted candidates, oldest first: (a letter, its commit is that letter forty times; the login of its
+        deal; its fork's number). `holds`: the commits' letters each repository on GitHub holds, by its full name. `names`:
+        what GitHub's API says of a fork's number. `slow`: the repositories that never answer. What was asked, in order (a
+        fetch: the repository and the letters; a question: the number), the letters read and gone, and how many unread."""
+        lines = [line for n, (letter, login, fork) in enumerate(accepted) for line in (
+            {"type": "deal", "task": f"toy-{n + 1:04d}", "member": login, "member_id": 7, "at": f"2026-11-12T{n // 60:02d}:{n % 60:02d}:00Z", "repo_id": fork},
+            {"type": "verdict", "task": f"toy-{n + 1:04d}", "member_id": 7, "at": f"2026-11-12T{n // 60:02d}:{n % 60:02d}:30Z", "result": "accepted",
+             "sha": letter * 40, "repo_id": fork})]
+        asked, tasks = [], {f"toy-{n + 1:04d}": letter for n, (letter, _, _) in enumerate(accepted)}
+
+        def fetch(store, url, specs, most, *_, **__):
+            self.assertEqual(most, hive.NOTE_FETCH_BYTES * len(specs))
+            name = url.removeprefix("https://github.com/").removesuffix(".git")
+            asked.append((name, "".join(spec[0] for spec in specs)))
+            return "slow" if name in slow else "got" if set(asked[-1][1]) <= set(holds.get(name, "")) else "failed"
+        with mock.patch.object(hive, "Ledger", return_value=mock.Mock(events=lines)), mock.patch.object(hive, "fetch_bounded", fetch), \
+                mock.patch.object(hive, "fork_name_of", side_effect=lambda number: asked.append(number) or names.get(number)), \
+                mock.patch.object(hive, "commit_gone", side_effect=lambda name, commit: name not in slow and commit[0] not in holds.get(name, "")), \
+                mock.patch.object(hive, "commit_message", lambda store, commit: f"Hive-Note: the note of {commit[0]}\n"):
+            code, text = self.run_cli("notes", "--state", str(self.w.state), *more)
+        self.assertEqual(code, 0, self.err)
+        said = text.splitlines()
+        return (asked, "".join(line[-1] for line in said if line.startswith("| NOTE ")),
+                "".join(tasks[line.split(" ")[1]] for line in said if line.startswith("GONE ")), int(re.search(r"; ([0-9]+) could not be read", said[-1]).group(1)))
+
     def test_notes_fetches_a_forks_commits_together_and_each_alone_when_one_is_missing(self):
         self.w.run()  # (the state's feed names the project: Bee-ruche/toy)
+        alices, toy, api = [(letter, "alice", 70) for letter in "abc"], "alice/toy", {70: "alice/toy"}
+        alone = [(toy, "cba"), (toy, "c"), (toy, "b"), (toy, "a")]
+        self.assertEqual(self.notes_of_forks(alices, {toy: "abc"}, {}), ([(toy, "cba")], "cba", "", 0), "GitHub's API is asked nothing")
+        self.assertEqual(self.notes_of_forks(alices, {toy: "ac"}, api), ([*alone[:3], 70, alone[3]], "ca", "b", 0), "gone: GitHub said the name")
+        self.assertEqual(self.notes_of_forks(alices, {}, api), ([*alone[:2], 70, *alone[2:]], "", "cba", 0))
+        self.assertEqual(self.notes_of_forks(alices, {}, {70: hive.GONE}), ([*alone[:2], 70], "", "cba", 0))
+        # The API at its bound: what the usual name holds is read all the same, and the rest is not said gone.
+        self.assertEqual(self.notes_of_forks(alices, {toy: "ab"}, {}), ([*alone[:2], 70, *alone[2:]], "ba", "", 1))
+        # A fork renamed, whose old name another repository took, which holds one of its commits: nothing readable is said gone.
+        old = "alice/old"
+        self.assertEqual(self.notes_of_forks(alices, {old: "abc", toy: "c"}, {70: old}), ([*alone[:3], 70, (old, "b"), (old, "a")], "cba", "", 0))
+        self.assertEqual(self.notes_of_forks(alices, {old: "ab", toy: "c"}, {70: old}), ([*alone[:3], 70, (old, "b"), (old, "a")], "cba", "", 0))
+        # A member who changed login (its latest deal's is tried), and two forks under one login.
+        self.assertEqual(self.notes_of_forks([("a", "alice", 70), ("b", "ada", 70)], {"ada/toy": "ab"}, {}), ([("ada/toy", "ba")], "ba", "", 0))
+        self.assertEqual(self.notes_of_forks([("a", "alice", 70), ("b", "alice", 71)], {toy: "b", old: "a"}, {70: old}),
+                         ([(toy, "b"), (toy, "a"), 70, (old, "a")], "ba", "", 0))
+        # GitHub silent: one fetch that takes all its time ends the guesses, for every fork.
+        bobs = [*alices, ("d", "bob", 80), ("e", "bob", 80)]
+        self.assertEqual(self.notes_of_forks(bobs, {}, {}, slow={toy, "bob/toy"}), ([("bob/toy", "ed"), 80, 70], "", "", 5))
+        # More than one fetch asks for: by groups, each on its own.
+        many = [("abcd"[n // 20], "alice", 70) for n in range(0, 80)]
+        with mock.patch.object(hive, "NOTES_TOGETHER", 2), mock.patch.object(hive, "is_sha", return_value=True):
+            asked, read, gone, unread = self.notes_of_forks(many, {toy: "abcd"}, {}, "--last", "80")
+        self.assertEqual(([letters for _, letters in asked], len(read), gone, unread), (["dc", "ba"], 80, "", 0))
+        # No feed that names the project, or none this tool reads: as before, GitHub's API says the name.
+        for feed in (None, "{", "[]", '{"repo": 7}', '{"repo": "../x"}'):
+            (self.w.state / "feed.json").unlink(missing_ok=True)
+            if feed is not None:
+                (self.w.state / "feed.json").write_text(feed, encoding="utf-8")
+            self.assertEqual(self.notes_of_forks(alices, {toy: "abc"}, api), ([70, *alone[1:]], "cba", "", 0), feed)
 
-        class Ledger:
-            events = [line for hour, letter in enumerate("abc", 1) for line in (
-                {"type": "deal", "task": f"toy-000{hour}", "member": "alice", "member_id": 7, "at": f"2026-11-12T0{hour}:00:00Z", "repo_id": 70},
-                {"type": "verdict", "task": f"toy-000{hour}", "member_id": 7, "at": f"2026-11-12T0{hour}:30:00Z", "result": "accepted",
-                 "sha": letter * 40, "repo_id": 70})]
-        for missing, want, last in (("", ["cba"], "READ 3 note(s) of"), ("b", ["cba", "c", "b", "a"], "READ 2 note(s), 1 gone for good, of"),
-                                    ("abc", ["cba", "c", "c", "b", "a"], "READ 0 note(s), 3 gone for good, of")):
-            asked = []
-
-            def fetch(store, url, specs, most, *_, missing=missing, asked=asked, **__):
-                asked.append("".join(spec[0] for spec in specs))
-                self.assertEqual((url, most), ("https://github.com/alice/toy.git", hive.NOTE_FETCH_BYTES * len(specs)))
-                return "failed" if set(asked[-1]) & set(missing) else "got"
-            with mock.patch.object(hive, "Ledger", return_value=Ledger), mock.patch.object(hive, "fetch_bounded", fetch), \
-                    mock.patch.object(hive, "fork_name_of", return_value="alice/toy") as named, mock.patch.object(hive, "commit_gone", return_value=True), \
-                    mock.patch.object(hive, "commit_message", lambda store, commit: f"Hive-Note: the note of {commit[0]}\n"):
+    def test_notes_reads_several_commits_of_one_real_fork_in_one_fetch(self):
+        self.w.run()
+        bare, commits = self.alice.bare, []
+        sh("git", "config", "uploadpack.allowFilter", "true", cwd=bare)
+        # (An empty tree, as a release's: git takes no folder of the machine for the host of a partial clone's other objects.)
+        tree = sh("git", "hash-object", "-w", "-t", "tree", "/dev/null", cwd=bare).stdout.strip()
+        for n in range(3):  # (the first and the second are no branch's tip any more: a worker's branch is pushed again)
+            commits.append(sh("git", "-c", "user.name=a", "-c", "user.email=a@example.com", "commit-tree", tree, "-m", f"x\n\nHive-Note: note {n}", cwd=bare).stdout.strip())
+            sh("git", "update-ref", "refs/heads/hive/submit/toy-0001", commits[-1], cwd=bare)
+        lines = [line for n, commit in enumerate(commits) for line in (
+            {"type": "deal", "task": "toy-0001", "member": "alice", "member_id": 7, "at": f"2026-11-12T0{n}:00:00Z", "repo_id": 70},
+            {"type": "verdict", "task": "toy-0001", "member_id": 7, "at": f"2026-11-12T0{n}:30:00Z", "result": "accepted", "sha": commit, "repo_id": 70})]
+        fetch, asked = hive.fetch_bounded, []
+        for gone, want in ((0, [3]), (1, [4, 1, 1, 1, 1])):
+            asked.clear()
+            events = lines + [{**lines[-1], "sha": "0" * 39 + "1", "at": "2026-11-12T09:00:00Z"}] * gone
+            with mock.patch.object(hive, "Ledger", return_value=mock.Mock(events=events)), mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True), \
+                    mock.patch.object(hive, "notes_fork_url", return_value=str(bare)), mock.patch.object(hive, "fork_name_of", return_value="alice/toy"), \
+                    mock.patch.object(hive, "commit_gone", return_value=True), \
+                    mock.patch.object(hive, "fetch_bounded", lambda store, url, specs, *a, **k: asked.append(len(specs)) or fetch(store, url, specs, *a, **k)):
                 code, text = self.run_cli("notes", "--state", str(self.w.state))
             self.assertEqual((code, asked), (0, want), self.err)
-            self.assertEqual(named.call_count, int(missing == "abc"), "the usual name served: GitHub's API is asked nothing")
-            self.assertTrue(text.splitlines()[-1].startswith(last), text)
-            self.assertEqual([line[-1] for line in text.splitlines() if line.startswith("| NOTE ")], [c for c in "cba" if c not in missing])
+            self.assertEqual([line[-6:] for line in text.splitlines() if line.startswith("| NOTE ")], ["note 2", "note 1", "note 0"], text)
+            self.assertEqual(sum(line.startswith("GONE ") for line in text.splitlines()), gone)
 
     def test_notes_counts_apart_what_github_says_is_gone_from_what_it_could_not_read(self):
         def answering(code):

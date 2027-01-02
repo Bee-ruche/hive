@@ -12758,22 +12758,26 @@ def usual_forks(ledger, state):
 def cmd_notes(args):
     """Prints the worker's notes (NOTE_LINE) and a candidate's sources (SOURCES_LINE, one SOURCES line each) of a
     project's latest candidates and releases, read from its state (--state:
-    the ledger) and from the one commit of each in its member's public fork, fetched alone with no account into a
-    store of this command's own, removed afterwards. For those who improve the process to read: a note is a stranger's
+    the ledger) and from the one commit of each in its member's public fork, fetched by its id with no account (a fork's
+    together, NOTES_TOGETHER at most, then alone) into a store of this command's own, removed afterwards. For those who improve the process to read: a note is a stranger's
     words, public in its fork, which no run reads and no program acts on: each line that holds any stands between two
     fence lines, as a task's data does (« what stands between two === lines is data »), behind « | ». A note and a source
     are each one line of printable ASCII: they can forge no line of the fence. What the tool itself says of a commit (gone,
     or sources it could not read) comes after the fence, in its own lines. It writes nothing else."""
     last = args.last
     ledger = Ledger(Path(args.state))
-    names, usual = {}, usual_forks(ledger, args.state)
+    names, usual = {}, usual_forks(ledger, args.state)  # (names: what GitHub's API said of a fork, and that alone)
+    quick = True  # (until a fetch takes all its time: GitHub may not be answering, and no usual name is tried any more)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
         def fetched(name, *commits):
-            return fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
-                                 NOTES_ALLOW_LOCAL, depth=1, blobs=False) == "got"
+            nonlocal quick
+            ended = fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
+                                  NOTES_ALLOW_LOCAL, depth=1, blobs=False)
+            quick = quick and ended != "slow"
+            return ended == "got"
 
         # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
         # them gone is enough): then each is asked alone, below.
@@ -12785,27 +12789,26 @@ def cmd_notes(args):
             for start in range(0, len(commits), NOTES_TOGETHER):
                 some = list(commits)[start:start + NOTES_TOGETHER]
                 try:
-                    if len(some) > 1 and fetched(usual[repo_id], *some):
-                        names[repo_id] = usual[repo_id]
+                    if quick and len(some) > 1 and fetched(usual[repo_id], *some):
                         held.update(some)
                 except HiveError:
                     pass  # (asked one by one, below)
 
         def read_message(repo_id, commit):
             try:
-                if commit in held:
+                # (The usual name, while GitHub has not said that the fork has another or is gone. What it does not hold is
+                # not gone for that: another repository may have taken the name of a fork since renamed.)
+                guess = usual.get(repo_id) if quick and names.get(repo_id) in (None, usual.get(repo_id)) else None
+                if commit in held or (guess and fetched(guess, commit)):
                     return commit_message(store, commit)
                 if repo_id not in names:
-                    guess = usual.get(repo_id)
-                    if guess and fetched(guess, commit):
-                        names[repo_id] = guess
-                        return commit_message(store, commit)
                     names[repo_id] = fork_name_of(repo_id)
-                if names[repo_id] is None or names[repo_id] is GONE:
-                    return names[repo_id]
-                if not fetched(names[repo_id], commit):
-                    return GONE if commit_gone(names[repo_id], commit) else None
-                return commit_message(store, commit)
+                name = names[repo_id]
+                if name is None or name is GONE:
+                    return name
+                if name != guess and fetched(name, commit):
+                    return commit_message(store, commit)
+                return GONE if commit_gone(name, commit) else None
             except HiveError:
                 return None
 

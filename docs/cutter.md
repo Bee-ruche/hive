@@ -928,7 +928,7 @@ hive reads; it is sent nothing, and it posts nothing for anyone.
 - **Words it never reads: `hive.py notes --state <a clone of hive-state>`.** A worker may leave one line of its own
   words on a candidate or a release (`Hive-Note`, 140 characters; [protocol.md](protocol.md), "What a worker
   pushes"). No run reads it; this command reads back the notes of a project's latest candidates and releases (50 by
-  default, 200 at most) from the one commit of each in its member's public fork, fetched alone with no account, and
+  default, 200 at most) from the one commit of each in its member's public fork, fetched by its id with no account, and
   prints them under a line that says they are strangers' words: for a person improving the process to read, never for
   a program to act on, the AI cutter's included. With `--commits <file>` (commit ids, one a line), it reads instead the
   accepted candidates alone whose integrated commits the file lists, and fails rather than read fewer than they are
