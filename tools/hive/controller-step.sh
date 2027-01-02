@@ -143,8 +143,16 @@ released() {  # released COMMIT: the person read it and released it (controller.
   [ -d "$BASE.released" ] && [ ! -L "$BASE.released" ] && [ -f "$BASE.released/$1" ] && [ ! -L "$BASE.released/$1" ]
 }
 
+behind() {  # those a part leaves behind it (waiting=, docs/controller.md, "More than one check can do"): none is published before it
+  local all
+  field waiting '^[1-9][0-9]{0,5}$' || return 0
+  all="$FIELD"
+  field pending '^[1-9][0-9]{0,5}$' && [ "$all" -gt "$FIELD" ] || return 0
+  tell "$((all - FIELD)) newer acceptances wait behind that one: none is published before it."
+}
+
 held() {  # held COMMIT REASON: the reviewer said fail on it: the person reads it, and releases it or not
-  tell "$WHAT is held: the reviewer said fail ($2) on commit $1. Read the commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $1"; word told
+  tell "$WHAT is held: the reviewer said fail ($2) on commit $1. Read the commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $1"; behind; word told
 }
 
 cut_item() {  # the cut's pull request
@@ -194,7 +202,7 @@ accept_item() {
           case "${BASH_REMATCH[1]}" in
             pass) step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published ;;
             fail) held "$commit" "$reason" ;;
-            cannot) tell "$WHAT is not published: the reviewer could not judge commit $commit ($reason)."; word failed ;;
+            cannot) tell "$WHAT is not published: the reviewer could not judge commit $commit ($reason)."; behind; word failed ;;
           esac
           return
         fi
@@ -206,12 +214,12 @@ accept_item() {
         case "$WORD" in
           WAIT) ;;  # (no word: the next tick's session runs it again)
           FAILED) tell "$WHAT FAILED the private check ($WHY), and its revert could not be made: $ANSWER."; word failed ;;
-          *) tell "$WHAT FAILED the private check ($WHY) on commit $commit: $ANSWER. Merge the revert's pull request where it opened one, then cut the task again."; word told ;;
+          *) tell "$WHAT FAILED the private check ($WHY) on commit $commit: $ANSWER. Merge the revert's pull request where it opened one, then cut the task again."; behind; word told ;;
         esac
       else
-        tell "$WHAT FAILED the private check ($WHY) on commit $commit, and nothing is reverted (the orders say revert no, or older acceptances wait with it): read it, and revert what must be."; word told
+        tell "$WHAT FAILED the private check ($WHY) on commit $commit, and nothing is reverted (the orders say revert no, or older acceptances wait with it): read it, and revert what must be."; behind; word told
       fi ;;
-    cannot) tell "$WHAT is not published: the private check could not judge commit $commit ($WHY)."; prove; word told ;;
+    cannot) tell "$WHAT is not published: the private check could not judge commit $commit ($WHY)."; prove; behind; word told ;;
     *) tell "$WHAT is not published: $WHY."; word told ;;
   esac
 }
@@ -222,7 +230,16 @@ publish_item() {
   field state '^[a-z-]{1,40}$'; state="$FIELD"
   field commit "$SHA" || state=unread; commit="$FIELD"
   case "$state" in
-    ready) step publish.sh --project "$PROJECT" --sha "$commit" --merge; stepped opened published ;;
+    ready)
+      # (the tick checks it again where the published tip moved since its pass: a fail or a cannot is the person's to know,
+      # which publish.sh, holding no pass, would only call unchecked)
+      if [ "$SAME_DIGEST" = 1 ] && ! released "$commit"; then
+        checked "$commit"
+        case "$CHECK" in
+          fail|cannot) tell "$WHAT is not merged: the private check's word on commit $commit, against the published branch as it is now, is $CHECK ($WHY)."; prove; word told; return ;;
+        esac
+      fi
+      step publish.sh --project "$PROJECT" --sha "$commit" --merge; stepped opened published ;;
     no-pr)
       if released "$commit"; then step publish.sh --project "$PROJECT" --sha "$commit"; stepped opened published; return; fi
       [ "$SAME_DIGEST" = 1 ] || return 0

@@ -529,10 +529,11 @@ the oldest alone. That part is checked, reviewed and published as any other; unt
 (`WAIT accept`).
 
 - **Told to the person**: one acceptance alone past the time (its line says what gives it longer), and as many as were too many
-  already, where `due` could name no smaller part. Released (`controller.sh release`), it is named before any part, and
-  published as it is with all that waits before it.
+  already, where `due` could name no smaller part. Released (`controller.sh release`), it is named again and published as it
+  is, with all that waits before it. What waits behind a part the person is told of waits with it, and the telling says how many.
 - **A commit made by hand** on the hive's branch after a part, which changes a file the part changes (a revert of one of its
-  acceptances, say), is never left out of it: a smaller part is named, or one that holds that commit too.
+  acceptances, say), is never left out of it: a smaller part is named, or one that holds that commit too. (One made after the newest acceptance
+  is in none of them, in parts or not: it is published with the next acceptance.)
 - The watchdog and the signal run `due` with none of this: they say the newest acceptance, due as long as it waits.
 
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
@@ -781,7 +782,7 @@ for its key in the reply's last line (`failed`, where a command or a role failed
 | `tick` | any | Tell: the controller's last ticks failed, with the `.out`'s CANNOT line. |
 | `accept` | `publish=yes` | Read the `NOTE check` line of its commit. `result=released` (the person read it and released it): `publish.sh --sha <commit>` at once, no reviewer and no revert. `result=pass`: `role.sh reviewer --project <owner/name> --commit <commit>`; its `verdict=pass`: `publish.sh --sha <commit>` (which holds the commit to the gate below); its `fail`, or its `CANNOT role reviewer: this commit is held` (held at an earlier session, and asked for again): tell that the commit is held until they read it and release it, with the command written whole, for their own terminal, `bash ~/.hive/controller/hive/tools/hive/controller.sh release <owner/name> <commit>`, and the word `told`, not `failed`; its `cannot`: tell. `result=fail`: with `revert=yes` and `pending=1`, `revert.sh --project <owner/name> --sha <commit>` (below), then tell (its `WAIT`: nothing more, and no word `told`: the next tick runs it again); otherwise tell. `result=cannot`, or no `NOTE check` line (no private check in the config): tell; `reason=not-proven`: tell with the line's command, written as it is, for the person's own terminal. |
 | `accept` | `publish=no` | Tell that it waits for the person's pull request that sets `publish` yes, once the private check is proven (the line's hint says so; never `controller.sh release`, the person's for a commit a check failed or the reviewer held). |
-| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass` or `result=released`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`. Any other state: tell. |
+| `publish` | `publish=yes` | `state=no-pr`: `publish.sh --sha <commit>`, only when this tick's `NOTE check` line for that commit says `result=pass` or `result=released`; otherwise tell. `state=ready`: `publish.sh --sha <commit> --merge`, but where this tick's `NOTE check` line for that commit says `fail` or `cannot`: tell. Any other state: tell. |
 | `publish`, `sync` | `publish=no` | Tell, as for `accept`: the line's hint names the person's pull request that sets `publish` yes. |
 | `sync` | `publish=yes` | `publish.sh` (no `--sha`); its `READY`: the same with `--merge` at the next tick. `PERSON`: tell. Its `WAIT sync … state=person` is the architect's own pull request from `hive-pr/sync`, which the architect's AI merges (`routine-merge.sh`, not yours to run): nothing more (it opens none beside it). |
 | `backlog` | `cut=yes` | Few tasks left that the plan can fill (`cut=` on its line), or a plan running low. When no `cut` nor `cut-pull` item is in the `.out` (no cut's pull request open): `role.sh cutter --project <owner/name> --item backlog --records-cross <order> --regressions <order>`. Its `outcome=opened`: nothing more. `nothing`, `refused`: tell, with its codes. |

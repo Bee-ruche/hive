@@ -19383,13 +19383,6 @@ def due_key(value):
     return value
 
 
-def due_commit(value):
-    """--released: a commit the person released, as the controller's tick keeps its name."""
-    if not is_sha(value):
-        raise argparse.ArgumentTypeError("a commit, forty hexadecimal digits")
-    return value
-
-
 def due_many(value):
     """--too-many: how many acceptances one private check did not do in its time: two or more."""
     if not re.fullmatch(r"[1-9][0-9]{0,5}", value or "") or int(value) < 2:
@@ -20538,21 +20531,21 @@ def due(out, args, project, repo):
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown and commit not in back]
     # (the newest alone: its commit holds the older ones, and the private check is of that commit. But where that check did not
     # end in its time with as many as --too-many says, half as many at most: it ends, those are published, and the others
-    # follow. One the person released goes first: no check is run on it)
+    # follow. A release changes nothing of it: the same one is named again, and goes as the person released it)
     standing = [commit for _, _, commit in waiting if commit not in back]
     most = len(standing) if args.too_many is None else max(1, args.too_many // 2)
     last = pending[-1][2] if pending else None
     if pending and len(standing) > most:
-        last = next((commit for _, _, commit in reversed(pending) if commit in args.released), None)
-        if last is None and not shown & set(standing):
-            last = due_part(repo, seen.commit, published, hive_tip, standing, {commit for _, _, commit in waiting}, most)
+        last = None if shown & set(standing) else due_part(repo, seen.commit, published, hive_tip, standing, {commit for _, _, commit in waiting}, most)
     if last is not None:
         named = pending[:next(at for at, one in enumerate(pending) if one[2] == last) + 1]
         line, task, commit = named[-1]
+        brings = standing.index(commit) + 1  # (those of an open publication too: the check takes their units with the others')
         # (the oldest, where the commit brings others: what a check's self-test proves itself on, one acceptance against the
         # published branch's own tree, minutes and not hours)
         out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(named))]
-                + ([("oldest", standing[0])] if standing[0] != commit else []) + ([("waiting", len(pending))] if len(named) < len(pending) else []),
+                + ([("oldest", standing[0])] if standing[0] != commit else []) + ([("waiting", len(pending))] if len(named) < len(pending) else [])
+                + ([("brings", brings)] if brings != len(named) else []),
                 DUE_PUBLISH_NO if held_back else
                 "the private check of the hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
                 key=f"accept:{commit[:12]}")
@@ -24054,19 +24047,21 @@ def state_ledger(state):
 
 
 def tip_counted(events):
-    """What a relay judge last counted the project at, from its ledger: (the bytes, the line's instant), or None. An
-    acceptance's own total, which is the project's from then on; otherwise what the line's candidate was compared with.
-    The judge's figures alone: a task's text, written days before, names a total that later acceptances took down."""
-    counted = None
-    for event in events:
+    """What a relay project's next gain is taken from, as its ledger last says: (the bytes, the line's instant), or None.
+    An acceptance's own total, which is the project's from then on; otherwise the tip's in the last judgement whose figures
+    were kept. Never above what was recorded for the same build and data (recorded_totals): the judge holds the tip to the
+    least of them, whatever it weighs that day. The judge's figures alone: a task's text, written days before, names a
+    total that later acceptances took down."""
+    recorded = recorded_totals(events)
+    for event in reversed(events):
         report = event.get("report")
         if event.get("type") != "verdict" or not isinstance(report, dict) or instant(event.get("at")) is None:
             continue
-        names = ("total_bytes",) if event.get("result") == "accepted" else ("tip_total_bytes", "tip_measured_bytes")
-        total = next((report[name] for name in names if type(report.get(name)) is int and 0 < report[name] < 10 ** 12), None)
-        if total is not None:
-            counted = (total, event["at"])
-    return counted
+        names, key = (("total_bytes",), "weighed_from") if event.get("result") == "accepted" else (("tip_total_bytes", "tip_measured_bytes"), "tip_weighed_from")
+        totals = [report[name] for name in names if type(report.get(name)) is int and 0 < report[name] < 10 ** 12]
+        if totals:
+            return min(totals + ([recorded[report[key]]] if type(report.get(key)) is int and report[key] in recorded else [])), event["at"]
+    return None
 
 
 def member_numbers(events, login):
@@ -26674,8 +26669,6 @@ def main(argv=None):
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
     p.add_argument("--too-many", type=due_many, help="how many acceptances one private check did not do in its time: where more than half as "
                                                      "many wait, one that brings half as many at most is named due")
-    p.add_argument("--released", type=due_commit, action="append", default=[], help="a commit the person released, unchecked: with "
-                                                                                    "--too-many, named before any part (once each)")
     p.add_argument("--account", type=due_account, help="the login of the account the routine publishes as, the one its gh answers as (the "
                                                        "controller's tick gives its config's account): the runs it started are a "
                                                        "publication's checks; without it, each pull request's own author stands for it")

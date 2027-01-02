@@ -8113,8 +8113,11 @@ class TestDealing(Base):
         # in one run: the tip weighs 1000, then what alice's 900 made of it weighs 1000 too. bob's 950 takes nothing off 900
         self.assertEqual(run("12", 1000, (self.alice, "toy-0001", 900), (self.bob, "toy-0002", 950)),
                          [("alice", "accepted", None), ("bob", "refused", "goal_not_met")])
+        told = lambda: hive.tip_counted(hive.state_ledger(self.w.state)[1])[0]  # noqa: E731
+        self.assertEqual(told(), 900, "what a gain is taken from, and not the 1000 it weighs")
         # the next day, from the ledger: it weighs 990, and 950 still takes nothing off 900
         self.assertEqual(run("13", 990, (self.bob, "toy-0003", 950)), [("bob", "refused", "goal_not_met")])
+        self.assertEqual(told(), 900)
         self.assertEqual(run("14", 990, (self.alice, "toy-0002", 899)), [("alice", "accepted", None)], "below what it was counted at: progress")
         reports = [line["report"] for line in self.lines("verdict")]
         first, second = reports[0]["tip_weighed_from"], reports[0]["weighed_from"]
@@ -8131,6 +8134,11 @@ class TestDealing(Base):
         with self.at("12:05:00", "16"):
             told = [json.loads(line[2:])["tip"] for line in self.w.next("alice").splitlines() if line.startswith('| {"tip": ')]
         self.assertEqual([(said["total_bytes"], said["counted_at"]) for said in told], [(899, "2026-11-14T12:00:00Z")])
+        self.w.set_config({"judge": {**JUDGE, "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
+        with self.at("12:05:00", "16"):
+            said = self.w.next("alice")
+        self.assertIn('| {"goal": ', said)
+        self.assertNotIn('| {"tip": ', said, "another kind of project is told none")
 
     def test_the_total_told_with_a_task_is_the_judges_last(self):
         line = lambda result, at="2026-11-12T10:00:00Z", kind="verdict", **report: {"type": kind, "result": result, "at": at, "report": report}  # noqa: E731
@@ -8139,6 +8147,10 @@ class TestDealing(Base):
                                       ("an acceptance is the project from then on", [first], 900),
                                       ("a refusal says what it was compared with", [first, line("refused", total_bytes=5, tip_total_bytes=890, tip_measured_bytes=910)], 890),
                                       ("or what the tip weighed", [first, line("refused", tip_measured_bytes=880)], 880),
+                                      ("the least of them", [line("refused", tip_total_bytes=890, tip_measured_bytes=910)], 890),
+                                      ("and of what was recorded for the same build", [line("accepted", total_bytes=900, weighed_from=7), line("refused", tip_measured_bytes=990, tip_weighed_from=7)], 900),
+                                      ("for that one alone", [line("accepted", total_bytes=900, weighed_from=7), line("refused", tip_measured_bytes=990, tip_weighed_from=8)], 990),
+                                      ("whatever its key is", [line("refused", tip_measured_bytes=990, tip_weighed_from=[7])], 990),
                                       ("never the refused one's own", [first, line("refused", total_bytes=5)], 900),
                                       ("nor an acceptance measured again", [first, line("accepted", kind="rebaseline", total_bytes=950)], 900),
                                       ("nor what is no count", [first, line("accepted", total_bytes=0), line("accepted", total_bytes=True), line("accepted", total_bytes=1.5),
@@ -40789,7 +40801,7 @@ class TestWhatIsDue(Base):
 
     def wait_for(self, *commits):
         """These acceptances in the ledger, in this order, tasks 1, 2, 3…; the lines of due on them, told these arguments."""
-        self.state_branch("".join(self.verdict(f"toy-000{n}", commit) for n, commit in enumerate(commits, start=1)), {"generated_at": NOW})
+        self.state_branch("".join(self.verdict(f"toy-{n:04d}", commit) for n, commit in enumerate(commits, start=1)), {"generated_at": NOW})
 
     def named(self, *arguments):
         """What due says of acceptances and publications: [(level, item, the commit's place among `self.waiting`, pending, waiting)]."""
@@ -40812,7 +40824,6 @@ class TestWhatIsDue(Base):
         self.quiet_project()
         self.waiting = [self.accepted_commit(f"src/u{n}.c", f"int u{n};\n") for n in range(1, 6)]
         self.wait_for(*self.waiting)
-        released = lambda *at: [word for n in at for word in ("--released", self.waiting[n - 1])]  # noqa: E731
         for case, arguments, expected in (
                 ("no check out of its time", (), (5, "5", None)),
                 ("five were too many", ("--too-many", "5"), (2, "2", "5")),
@@ -40820,14 +40831,11 @@ class TestWhatIsDue(Base):
                 ("eleven: five are half of them", ("--too-many", "11"), (5, "5", None)),
                 ("nine: four at most", ("--too-many", "9"), (4, "4", "5")),
                 ("two were too many: one alone, and nothing smaller", ("--too-many", "2"), (1, None, "5")),
-                ("one released goes first, the newest of them, with all before it", ("--too-many", "2", *released(1, 3)), (3, "3", "5")),
-                ("released, and not the newest: it is not waited for", ("--too-many", "5", *released(1)), (1, None, "5")),
-                ("a release of what does not wait changes nothing", ("--too-many", "5", "--released", "f" * 40), (2, "2", "5")),
-                ("with no number, the newest is named as ever", tuple(released(1)), (5, "5", None))):
+                ("three: one too", ("--too-many", "3"), (1, None, "5"))):
             with self.subTest(case=case):
                 at, pending, waiting = expected
                 self.assertEqual(self.named(*arguments), [("DUE", "accept", at, pending or "1", waiting)])
-        for wrong in (("--too-many", "1"), ("--too-many", "0"), ("--too-many", "x"), ("--too-many", "2000000"), ("--released", "main")):
+        for wrong in (("--too-many", "1"), ("--too-many", "0"), ("--too-many", "x"), ("--too-many", "2000000")):
             with self.subTest(wrong=wrong):
                 self.assertEqual(self.due(*wrong)[0], 2)
         self.assertEqual([fields.get("oldest") for _, item, fields in self.items(self.due("--too-many", "5")[1]) if item == "accept"], [self.waiting[0]])
@@ -40835,8 +40843,8 @@ class TestWhatIsDue(Base):
         # The first two's publication open: the three others wait for it (their check would take all five again).
         sh("git", "branch", f"publish/{self.waiting[1]}", self.waiting[1], cwd=self.w.upstream)
         self.assertEqual(self.named("--too-many", "5"), [("DUE", "publish", 2, None, None), ("WAIT", "accept", None, "3", None)])
-        self.assertEqual(self.named("--too-many", "5", *released(4)), [("DUE", "publish", 2, None, None), ("DUE", "accept", 4, "2", "3")], "released: no check to wait for")
         self.assertEqual(self.named("--too-many", "25"), [("DUE", "publish", 2, None, None), ("DUE", "accept", 5, "3", None)], "and where the check ends, they do not")
+        self.assertEqual([fields.get("brings") for _, item, fields in self.items(self.due()[1]) if item == "accept"], ["5"], "its commit holds the two of the open one")
 
     def test_a_part_never_brings_back_what_a_later_commit_by_hand_took_away(self):
         """A revert made once other acceptances landed has no tree of before: due does not see it (due_taken_back), and the
@@ -40849,6 +40857,8 @@ class TestWhatIsDue(Base):
         self.wait_for(*units)
         self.assertEqual(self.named(), [("DUE", "accept", 8, "8", None)])
         self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 1, "1", "8")], "four, three and two bring u2 as it was: the first alone")
+        with mock.patch.object(hive, "due_changed", return_value=None):
+            self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 5, "5", "8")], "git cannot tell: none before it")
         self.assertEqual(self.named("--too-many", "12"), [("DUE", "accept", 6, "6", "8")], "made after it: it holds it")
         # The first taken back too: no part before that commit will do, and the first after it is named.
         self.by_hand("src/u1.c", "/* taken back */\n")
@@ -40857,8 +40867,8 @@ class TestWhatIsDue(Base):
         units.append(self.accepted_commit("src/u10.c", "int u10;\n"))
         self.wait_for(*units[:9])
         self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 9, "9", None)])
-        with mock.patch.object(hive, "due_changed", return_value=None):
-            self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 9, "9", None)], "git cannot tell: everything")
+        self.wait_for(*units)
+        self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 9, "9", "10")], "no smaller part will do: the first that will, and not the newest")
 
     def test_an_acceptance_taken_back_counts_for_none_in_a_part(self):
         self.quiet_project()
@@ -40868,6 +40878,38 @@ class TestWhatIsDue(Base):
         self.wait_for(*self.waiting)
         self.assertEqual(self.named("--too-many", "4"), [("DUE", "accept", 3, "2", "4")], "the first and the third")
         self.assertEqual(self.named("--too-many", "8"), [("DUE", "accept", 5, "4", None)], "four stand: half of eight")
+
+    def test_a_part_may_end_before_an_acceptance_taken_back_on_its_own_files(self):
+        """What came after it and went back to the very tree it left takes nothing of it away: not the acceptance, nor its revert."""
+        self.quiet_project()
+        first, second = self.accepted_commit("src/u1.c", "int u1;\n"), self.accepted_commit("src/u1.c", "int u1b;\n")
+        self.by_hand(None, None, tree=sh("git", "rev-parse", f"{first}^{{tree}}", cwd=self.w.upstream).stdout.strip())
+        self.waiting = [first, second, self.accepted_commit("src/u3.c", "int u3;\n"), self.accepted_commit("src/u4.c", "int u4;\n")]
+        self.wait_for(*self.waiting)
+        self.assertEqual(self.named("--too-many", "2"), [("DUE", "accept", 1, "1", "3")])
+
+    def test_only_what_the_part_brings_and_what_a_person_changed_are_held_together(self):
+        """The published branch's own changes are no part's, and its merge into the hive's branch no commit by hand, whatever
+        file both change."""
+        self.quiet_project()
+        units = [self.accepted_commit(f"src/u{n}.c", f"int u{n};\n") for n in range(1, 3)]
+        self.by_hand("notes.txt", "a person's note\n")
+        units += [self.accepted_commit(f"src/u{n}.c", f"int u{n};\n") for n in range(3, 5)]
+        self.waiting = units
+        self.wait_for(*units)
+        git_ = lambda *words, **more: sh("git", *words, cwd=self.w.upstream, **more).stdout.strip()  # noqa: E731
+        stable = git_("rev-parse", "refs/heads/stable")
+        blob = git_("hash-object", "-w", "--stdin", stdin="the published branch's note\n")
+        tree = git_("mktree", stdin=git_("ls-tree", stable) + f"\n100644 blob {blob}\tnotes.txt\n")
+        ahead = git_("commit-tree", tree, "-p", stable, "-m", "A cut")
+        git_("update-ref", "refs/heads/stable", ahead)
+        self.w.last_published = (None, None)
+        self.assertEqual(self.named("--too-many", "4"), [("DUE", "accept", 2, "2", "4")], "notes.txt is none of the part's")
+        tip = self.w.tip()
+        self.w.upstream_commit("src/u1.c", "int u1; /* merged */\n")
+        merge = git_("commit-tree", f"{self.w.tip()}^{{tree}}", "-p", tip, "-p", ahead, "-m", "Merge the published branch")
+        git_("update-ref", "refs/heads/main", merge)
+        self.assertEqual(self.named("--too-many", "4"), [("DUE", "accept", 2, "2", "4")], "a merge of the published branch is no commit by hand")
 
     def test_a_part_may_be_cut_before_a_commit_by_hand_that_takes_nothing_of_it_away(self):
         self.quiet_project()
@@ -45781,20 +45823,55 @@ print("{}")
         self.assertEqual(code, 10, (out, err))
         self.assertIn("--too-many 2", self.given())
         self.assertIn(f"NOTE check commit={'e' * 40} result=cannot reason=out-of-time: ", self.file("out"))
-        # One alone past its time: the person's. They read it and release it: due is told so, and that it is not the newest is nothing.
+        # One alone past its time: the person's. They read it and release it: it is named again, and goes unchecked.
         self.tick(more=self.real_due(self.waiting_line("f" * 40, 1, ["waiting", 5])))
         self.assertIn(f"NOTE check commit={'f' * 40} result=cannot reason=out-of-time: ", self.file("out"), "one alone past its time: the person's")
         self.assertEqual(many.read_text(), "2\n")
         released = self.dir / "bee-ruche__toy.released"
         released.mkdir()
         (released / ("f" * 40)).write_text("1\n")
-        (released / "x --told y").write_text("1\n")
-        (released / ("a" * 40)).symlink_to(released / ("f" * 40))
         code, out, err = self.tick(more=self.real_due(self.waiting_line("f" * 40, 1, ["waiting", 5])))
-        self.assertIn(f"--too-many 2 --released {'f' * 40}", self.given())
-        self.assertNotIn("a" * 40, self.given(), "a link is no release")
-        self.assertNotIn("x --told y", self.given())
+        self.assertIn("--too-many 2", self.given())
         self.assertIn(f"NOTE check commit={'f' * 40} result=released reason=person: ", self.file("out"))
+
+    def test_acceptances_told_of_already_go_in_parts_too(self):
+        """tcpdumpRustBee: 25 waited, told once that the check had no proof; proven since, the check of all of them would
+        have been killed each hour, the item HELD and nobody told. And an open publication's units are in the commit too."""
+        commit, many = "c" * 40, self.dir / "bee-ruche__toy.checked/too-many"
+        self.check.write_text("#!/bin/sh\nsleep 60\n")
+        self.conf(tick_timeout="10")
+        for pending, more, kept in ((5, [], "5\n"), (1, [["brings", 4]], "4\n")):
+            with self.subTest(pending=pending):
+                shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+                (self.dir / "bee-ruche__toy.args").write_text(f"--since 7 --told accept:{commit[:12]}\n")
+                code, out, err = self.tick(more=self.real_due(self.waiting_line(commit, pending, *more)))
+                self.assertEqual(code, 0, (out, err))
+                self.assertIn(f"HELD accept key=accept:{commit[:12]} ", self.file("out"))
+                self.assertEqual(many.read_text(), kept)
+        # (one alone, told: nothing smaller, and nothing kept)
+        shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+        self.tick(more=self.real_due(self.waiting_line(commit, 1)))
+        self.assertFalse(many.exists())
+
+    def test_an_acceptance_told_is_checked_again_once_where_the_digest_changed(self):
+        """The person gave the check longer, as its line asked: the digest is another, every word is forgotten, and the told
+        acceptance, the only one that waits, was never checked again."""
+        commit, runs = "c" * 40, self.tmp / "check-runs"
+        key = f"accept:{commit[:12]}"
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\necho 'FAIL units' > \"$3\"\nexit 1\n")
+        line = self.real_due(self.waiting_line(commit, 1))
+        (self.dir / "bee-ruche__toy.args").write_text(f"--since 7 --told {key}\n")
+        self.tick(more=line)
+        ran = len(runs.read_text().splitlines())
+        self.assertGreater(ran, 0)
+        self.tick(more=line)
+        self.assertEqual(len(runs.read_text().splitlines()), ran, "its word is kept: not again")
+        self.conf(tick_timeout="77")
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\necho 'PASS ok' > \"$3\"\n")
+        code, out, err = self.tick(more=line)
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"DUE accept key={key} ", self.file("out"))
+        self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
 
     def test_how_many_were_too_many_is_known_a_week_under_the_same_digest(self):
         kept = self.dir / "bee-ruche__toy.checked"
@@ -49494,9 +49571,41 @@ sys.exit(code)
                 self.assertEqual([call[0] for call in self.step(accept, publish=opened, **again)[1]], ["role"])
                 folder.unlink() if folder.is_symlink() else shutil.rmtree(folder)
 
+    def test_a_ready_publication_whose_check_now_fails_is_told_as_such(self):
+        """The published tip moved and the tick checked it again: publish.sh, holding no pass, would only say « unchecked »."""
+        ready = self.fixture("publish-ready.out")
+        note = lambda result, reason: f"NOTE check commit={self.C} result={result} reason={reason}: the private check\n"  # noqa: E731
+        merged = ("MERGED publish pr=41 commit=x: published", 0)
+        merge = [["publish", "--project", self.P, "--sha", self.C, "--merge"]]
+        for case, lines, released, calls, journal in (
+                ("no check", ready, (), merge, "publish:41:ready published"),
+                ("a pass", ready + note("pass", "ok"), (), merge, "publish:41:ready published"),
+                ("another commit's fail", ready + note("fail", "units").replace(self.C, "d" * 40), (), merge, "publish:41:ready published"),
+                ("a fail", ready + note("fail", "units"), (), [], "publish:41:ready told"),
+                ("a cannot", ready + note("cannot", "out-of-time"), (), [], "publish:41:ready told"),
+                ("a fail the person released", ready + note("fail", "units"), (self.C,), merge, "publish:41:ready published")):
+            with self.subTest(case=case):
+                self.released = released
+                code, called, words, told = self.step(lines, publish=merged)
+                self.assertEqual((code, called, words), (0, calls, journal), told)
+                self.assertEqual("against the published branch as it is now" in told, not calls, told)
+        self.released = ()
+        self.assertEqual(self.step(ready + note("fail", "units"), digest="9" * 64, publish=merged)[1], merge, "another digest's tick: publish.sh says")
+
+    def test_what_waits_behind_a_part_is_said_with_it(self):
+        line = next(line for line in self.fixture("accept-failed.out").splitlines() if line.startswith("DUE accept "))
+        self.assertIn(" pending=1", line)
+        revert = {"revert": ("OPENED revert pr=9 commit=x: the revert's pull request", 0)}
+        sentence = "newer acceptances wait behind that one: none is published before it."
+        for pending, waiting, orders, said in ((1, 9, {}, f"8 {sentence}"), (4, 9, {}, f"5 {sentence}"), (4, 4, {}, None), (4, None, {}, None), (1, 9, {"revert": "no"}, f"8 {sentence}")):
+            with self.subTest(pending=pending, waiting=waiting, orders=orders):
+                changed = line.replace(" pending=1", f" pending={pending}" + (f" waiting={waiting}" if waiting else ""))
+                told = self.step(self.fixture("accept-failed.out").replace(line, changed), orders, **revert)[3]
+                self.assertEqual([text for text in told.splitlines() if "wait behind" in text], [said] if said else [], told)
+
     def test_a_check_not_proven_is_told_with_its_command_whole(self):
         tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()
-        hint = re.search(r'not-proven" \] \|\| hint="([^"]+)"', tick).group(1).replace("$project", self.P).replace("$sha", self.C).replace("$2", "b" * 40)
+        hint = re.search(r'not-proven" \] \|\| hint="([^"]+)"', tick).group(1).replace("$project", self.P).replace("$proof", self.C).replace("$2", "b" * 40)
         line = re.sub(r"(?m)^NOTE check.*$", lambda _: f"NOTE check commit={self.C} result=cannot reason=not-proven: {hint}", self.fixture("accept.out"))
         code, calls, journal, told = self.step(line)
         self.assertEqual((code, calls, journal), (0, [], "accept:3f2a9c1d0b7e told"))
@@ -49505,7 +49614,7 @@ sys.exit(code)
         self.assertLessEqual(max(map(len, told.splitlines())), 480, "whole in what controller-run.sh keeps of a line")
         # (a check with no self-test at all: what is missing, and no command that can only fail)
         older = re.search(r'\|\| hint="(the private check was not run, and nothing can prove it: (?:[^"\\]|\\.)+)"', tick).group(1)
-        older = older.replace('\\"', '"').replace("$project", self.P).replace("$sha", self.C).replace("$2", "b" * 40)
+        older = older.replace('\\"', '"').replace("$project", self.P).replace("$proof", self.C).replace("$2", "b" * 40)
         code, calls, journal, told = self.step(line.replace(hint, older))
         self.assertEqual((code, calls, journal), (0, [], "accept:3f2a9c1d0b7e told"))
         self.assertTrue(told.splitlines()[-2].startswith("The private check does not name --self-test ("), told)
