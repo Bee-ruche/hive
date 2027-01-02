@@ -26572,6 +26572,20 @@ class TestGivingADealBack(Volunteer):
             "=== END OF DATA ===",
             "READ 1 note(s) of the latest 50 candidates and releases; 0 could not be read (no answer, or GitHub's bound on "
             "questions asked with no account: 60 an hour)"]), self.err)
+        # The fork's usual name (the member's login, the project's name) is tried first: GitHub's API is asked nothing, and one
+        # question it would not answer leaves no note unread. A fork under another name: the API says which.
+        fetch, asked, tried = hive.fetch_bounded, [], []
+        for serves, name, seen, questions in (("alice/toy", None, 1, 0), ("alice/renamed", "alice/renamed", 1, 1), ("alice/renamed", None, 0, 1)):
+            asked.clear(), tried.clear()
+            with mock.patch.object(hive, "fork_name_of", side_effect=lambda repo_id, name=name: asked.append(repo_id) or name), \
+                    mock.patch.object(hive, "notes_fork_url", side_effect=lambda name: tried.append(name) or name), \
+                    mock.patch.object(hive, "NOTES_ALLOW_LOCAL", True), \
+                    mock.patch.object(hive, "fetch_bounded", lambda store, url, *a, serves=serves, **k: fetch(store, str(self.alice.bare), *a, **k)
+                                      if url == serves else "failed"):
+                code, text = self.run_cli("notes", "--state", str(self.w.state))
+            self.assertEqual((code, f"| NOTE toy-0001 release out_of_reach at {NOW}: {note}" in text.splitlines(), len(asked), tried[0]),
+                             (0, bool(seen), questions, "alice/toy"), text)
+            self.assertIn(f"READ {seen} note(s) of the latest 50 candidates and releases; {1 - seen} could not be read", text)
         code, _ = self.release("toy-0001", dealt, "out_of_reach", "--note", " a space first")
         self.assertEqual(code, 2, "a note of another shape: nothing made")
 
@@ -26608,6 +26622,31 @@ class TestGivingADealBack(Volunteer):
                          "newest first; a release's fork is its deal's")
         self.assertEqual(unread, 1, "a commit that could not be read is counted")
         self.assertEqual([item["task"] for item in hive.notes_of(Ledger, 3, lambda r, c: messages.get((r, c)))[0]], ["toy-0002"], "the latest 3 alone")
+
+    def test_notes_fetches_a_forks_commits_together_and_each_alone_when_one_is_missing(self):
+        self.w.run()  # (the state's feed names the project: Bee-ruche/toy)
+
+        class Ledger:
+            events = [line for hour, letter in enumerate("abc", 1) for line in (
+                {"type": "deal", "task": f"toy-000{hour}", "member": "alice", "member_id": 7, "at": f"2026-11-12T0{hour}:00:00Z", "repo_id": 70},
+                {"type": "verdict", "task": f"toy-000{hour}", "member_id": 7, "at": f"2026-11-12T0{hour}:30:00Z", "result": "accepted",
+                 "sha": letter * 40, "repo_id": 70})]
+        for missing, want, last in (("", ["cba"], "READ 3 note(s) of"), ("b", ["cba", "c", "b", "a"], "READ 2 note(s), 1 gone for good, of"),
+                                    ("abc", ["cba", "c", "c", "b", "a"], "READ 0 note(s), 3 gone for good, of")):
+            asked = []
+
+            def fetch(store, url, specs, most, *_, missing=missing, asked=asked, **__):
+                asked.append("".join(spec[0] for spec in specs))
+                self.assertEqual((url, most), ("https://github.com/alice/toy.git", hive.NOTE_FETCH_BYTES * len(specs)))
+                return "failed" if set(asked[-1]) & set(missing) else "got"
+            with mock.patch.object(hive, "Ledger", return_value=Ledger), mock.patch.object(hive, "fetch_bounded", fetch), \
+                    mock.patch.object(hive, "fork_name_of", return_value="alice/toy") as named, mock.patch.object(hive, "commit_gone", return_value=True), \
+                    mock.patch.object(hive, "commit_message", lambda store, commit: f"Hive-Note: the note of {commit[0]}\n"):
+                code, text = self.run_cli("notes", "--state", str(self.w.state))
+            self.assertEqual((code, asked), (0, want), self.err)
+            self.assertEqual(named.call_count, int(missing == "abc"), "the usual name served: GitHub's API is asked nothing")
+            self.assertTrue(text.splitlines()[-1].startswith(last), text)
+            self.assertEqual([line[-1] for line in text.splitlines() if line.startswith("| NOTE ")], [c for c in "cba" if c not in missing])
 
     def test_notes_counts_apart_what_github_says_is_gone_from_what_it_could_not_read(self):
         def answering(code):

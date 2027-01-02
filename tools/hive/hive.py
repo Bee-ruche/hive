@@ -12624,6 +12624,7 @@ def cmd_health(args):
 
 NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates and releases « notes » reads, by default and at most
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
+NOTES_TOGETHER = 50  # how many commits of one fork one fetch of « notes » asks for
 NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
 GONE = object()  # (what « notes » asked for, GitHub says it does not have: final, unlike what could not be read)
@@ -12674,6 +12675,25 @@ def notes_of(ledger, last, read_message, within=None):
     `within` (a set of commit ids: --commits): the accepted candidates alone whose integrated commit (the verdict's
     « commit », on the hive's branch) it holds, each once; no release and no refused candidate. More of them than
     `last` is an error, never a list cut short: each is to be read."""
+    said, unread = [], 0
+    for e, commit, kind, how, repo_id in notes_wanted(ledger, last, within):
+        message = read_message(repo_id, commit) if repo_id is not None else None
+        if message is None:
+            unread += 1
+            continue
+        gone = message is GONE
+        note = None if gone else read_note(message)
+        sources = read_sources(message) if kind == "candidate" and not gone else []
+        odd = sources_unread(message) if kind == "candidate" and not gone else 0
+        if gone or note is not None or sources or odd:
+            said.append({"task": e.get("task") if isinstance(e.get("task"), str) and TASK_ID.match(e["task"]) else "?", "kind": kind, "how": how,
+                         "at": instant_text(e["at"]), "note": note, "sources": sources, "sources_unread": odd, "gone": gone})
+    return said, unread
+
+
+def notes_wanted(ledger, last, within=None):
+    """What notes_of reads, newest first: [(the ledger's event, the commit, "candidate" or "release", how it ended, its
+    fork's number or None)]."""
     forks = {(e.get("member_id"), e.get("at")): e.get("repo_id") for e in ledger.events if e.get("type") == "deal"}
     ended, taken = [], set()
     for e in ledger.events:
@@ -12688,24 +12708,14 @@ def notes_of(ledger, last, read_message, within=None):
                           if isinstance(e.get("reason"), str) and e["reason"] in REASONS else "refused"))
         elif e.get("type") == "expired" and is_sha(e.get("release")) and e.get("released") in RELEASES:
             ended.append((e, e["release"], "release", e["released"]))
-    said, unread = [], 0
     stamped = [item for item in ended if instant_text(item[0].get("at"))]
     if within is not None and len(stamped) > last:
         raise HiveError(f"--commits names {len(stamped)} accepted candidates, more than --last ({last}): none is read")
+    wanted = []
     for e, commit, kind, how in stamped[-last:][::-1]:
         repo_id = e.get("repo_id") if kind == "candidate" and type(e.get("repo_id")) is int else forks.get((e.get("member_id"), e.get("deal")))
-        message = read_message(repo_id, commit) if type(repo_id) is int else None
-        if message is None:
-            unread += 1
-            continue
-        gone = message is GONE
-        note = None if gone else read_note(message)
-        sources = read_sources(message) if kind == "candidate" and not gone else []
-        odd = sources_unread(message) if kind == "candidate" and not gone else 0
-        if gone or note is not None or sources or odd:
-            said.append({"task": e.get("task") if isinstance(e.get("task"), str) and TASK_ID.match(e["task"]) else "?", "kind": kind, "how": how,
-                         "at": instant_text(e["at"]), "note": note, "sources": sources, "sources_unread": odd, "gone": gone})
-    return said, unread
+        wanted.append((e, commit, kind, how, repo_id if type(repo_id) is int else None))
+    return wanted
 
 
 def notes_commits(text):
@@ -12731,6 +12741,20 @@ def notes_last(text):
     return int(text)
 
 
+def usual_forks(ledger, state):
+    """{a fork's number: its usual full name, the login the ledger last dealt it under and the project's own name (the
+    state's feed says it)}, for « notes » to try before it asks GitHub's API, whose bound with no account (60 questions an
+    hour, for everyone behind one address) left every note of a project unread for one question without an answer. A wrong
+    guess reads nothing of another's: a commit is fetched by its full id, and what comes is that commit or nothing."""
+    status, feed = read_untrusted(Path(state) / "feed.json", LEDGER_BYTES)
+    repository = feed.get("repo") if status == "ok" and isinstance(feed, dict) else None
+    if not isinstance(repository, str) or not FULL_NAME.match(repository):
+        return {}
+    name = repository.partition("/")[2]
+    return {e["repo_id"]: f"{e['member']}/{name}" for e in ledger.events
+            if e.get("type") == "deal" and type(e.get("repo_id")) is int and isinstance(e.get("member"), str) and LOGIN.match(e["member"])}
+
+
 def cmd_notes(args):
     """Prints the worker's notes (NOTE_LINE) and a candidate's sources (SOURCES_LINE, one SOURCES line each) of a
     project's latest candidates and releases, read from its state (--state:
@@ -12742,19 +12766,44 @@ def cmd_notes(args):
     or sources it could not read) comes after the fence, in its own lines. It writes nothing else."""
     last = args.last
     ledger = Ledger(Path(args.state))
-    names = {}
+    names, usual = {}, usual_forks(ledger, args.state)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
+        def fetched(name, *commits):
+            return fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
+                                 NOTES_ALLOW_LOCAL, depth=1, blobs=False) == "got"
+
+        # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
+        # them gone is enough): then each is asked alone, below.
+        held, by_fork = set(), {}
+        for _, commit, _, _, repo_id in notes_wanted(ledger, last, args.commits):
+            if repo_id in usual and is_sha(commit):
+                by_fork.setdefault(repo_id, {})[commit] = True
+        for repo_id, commits in by_fork.items():
+            for start in range(0, len(commits), NOTES_TOGETHER):
+                some = list(commits)[start:start + NOTES_TOGETHER]
+                try:
+                    if len(some) > 1 and fetched(usual[repo_id], *some):
+                        names[repo_id] = usual[repo_id]
+                        held.update(some)
+                except HiveError:
+                    pass  # (asked one by one, below)
+
         def read_message(repo_id, commit):
-            if repo_id not in names:
-                names[repo_id] = fork_name_of(repo_id)
-            if names[repo_id] is None or names[repo_id] is GONE:
-                return names[repo_id]
-            url = notes_fork_url(names[repo_id])
             try:
-                if fetch_bounded(store, url, [need_sha(commit)], NOTE_FETCH_BYTES, NOTES_ALLOW_LOCAL, depth=1, blobs=False) != "got":
+                if commit in held:
+                    return commit_message(store, commit)
+                if repo_id not in names:
+                    guess = usual.get(repo_id)
+                    if guess and fetched(guess, commit):
+                        names[repo_id] = guess
+                        return commit_message(store, commit)
+                    names[repo_id] = fork_name_of(repo_id)
+                if names[repo_id] is None or names[repo_id] is GONE:
+                    return names[repo_id]
+                if not fetched(names[repo_id], commit):
                     return GONE if commit_gone(names[repo_id], commit) else None
                 return commit_message(store, commit)
             except HiveError:
