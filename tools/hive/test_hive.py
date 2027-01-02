@@ -8134,11 +8134,59 @@ class TestDealing(Base):
         with self.at("12:05:00", "16"):
             told = [json.loads(line[2:])["tip"] for line in self.w.next("alice").splitlines() if line.startswith('| {"tip": ')]
         self.assertEqual([(said["total_bytes"], said["counted_at"]) for said in told], [(899, "2026-11-14T12:00:00Z")])
+        self.assertEqual(set(told[0]), {"total_bytes", "counted_at", "says"}, "this judge measured no seconds")
         self.w.set_config({"judge": {**JUDGE, "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
         with self.at("12:05:00", "16"):
             said = self.w.next("alice")
         self.assertIn('| {"goal": ', said)
         self.assertNotIn('| {"tip": ', said, "another kind of project is told none")
+        self.assertNotIn('| {"bounds": ', said)
+
+    def test_a_task_of_the_relay_kind_says_what_the_tip_takes_and_what_the_judge_stops_a_program_at(self):
+        """A bee of 2 January 2027 was given two limits by its task's text and could see neither what the judge stops a
+        program at nor what the tip takes there: both are told with the task, from the manifest and the ledger."""
+        goal = {"kind": "metric", "name": "gain_total_bytes", "min": 0.001, "and": [{"name": "sure_total_bytes", "min": 1}]}
+        self.w.set_config({"judge": {"kind": "relay", "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
+        manifest = self.w.published / hive.RELAY_MANIFEST
+        manifest.parent.mkdir(parents=True)
+
+        def told(content, day):
+            """The task's data as next prints it, the manifest being this (None: no such file), by the line's first key."""
+            manifest.unlink(missing_ok=True)
+            if content is not None:
+                manifest.write_text(content if isinstance(content, str) else json.dumps(content))
+            # (a task's title, so that the settings are published again, the manifest with them)
+            self.w.tasks_file.write_text(json.dumps({"id": "toy-0001", "title": f"Fewer bytes, {day}", "files": ["src/"], "goal": goal}) + "\n")
+            with self.at("12:05:00", "12"):
+                lines = [json.loads(line[2:]) for line in self.w.next("alice").splitlines() if line.startswith("| {")]
+            return {key: value for line in lines for key, value in line.items()}
+
+        self.w.tasks_file.write_text(json.dumps({"id": "toy-0001", "title": "Fewer bytes", "files": ["src/"], "goal": goal}) + "\n")
+        self.w.deal(self.alice, "toy-0001", at="2026-11-12T12:00:00Z")
+        with self.at("12:01:00", "12"):  # (the run that writes the feed the worker reads its deal in)
+            self.w.run(lambda base, candidate, task, tip, commit: {"code": 2, "report": {}})
+        bounds = {"encode_seconds": 150, "decode_seconds": 140, "memory_mb": 1800}
+        said = told({"build_seconds": 300, **bounds, "program": ["src/"]}, 1)
+        self.assertEqual({key: value for key, value in said["bounds"].items() if key != "says"}, bounds)
+        self.assertNotIn("tip", said, "nothing is counted yet")
+        for n, (case, content) in enumerate((("none", None), ("not JSON", "{"), ("not an object", "[150]"), ("no bound", {"encode_seconds": "150", "decode_seconds": True, "memory_mb": 0}),
+                                             ("too large", json.dumps(bounds) + " " * hive.RELAY_MANIFEST_BYTES), ("nested past reading", "[" * 200000))):
+            with self.subTest(case=case):
+                said = told(content, n + 2)
+                self.assertEqual((said["id"], "bounds" in said), ("toy-0001", False), "the task is told all the same")
+        self.assertEqual({key: value for key, value in told({"memory_mb": 64}, 9)["bounds"].items() if key != "says"}, {"memory_mb": 64}, "each for itself")
+
+    def test_what_the_last_acceptance_took_is_the_judges_measure_of_it(self):
+        line = lambda result, kind="verdict", **report: {"type": kind, "result": result, "report": report}  # noqa: E731
+        took = {"encode_seconds": 70.8, "decode_seconds": 71, "encode_memory_kb": 1543040, "decode_memory_kb": 1546368}
+        for case, lines, expected in (("none", [], {}), ("the last acceptance", [line("accepted", encode_seconds=9), line("accepted", total_bytes=5, **took)], took),
+                                      ("never a refused one's", [line("accepted", **took), line("refused", encode_seconds=9)], took),
+                                      ("nor one measured again", [line("accepted", **took), line("accepted", kind="rebaseline", encode_seconds=9)], took),
+                                      ("nor an older one's, where the last says none", [line("accepted", **took), line("accepted", total_bytes=5)], {}),
+                                      ("numbers alone", [line("accepted", encode_seconds="9", decode_seconds=True, encode_memory_kb=0, decode_memory_kb=float("inf"))], {}),
+                                      ("whatever the line is", [{"type": "verdict", "result": "accepted", "report": [1]}, {}], {})):
+            with self.subTest(case=case):
+                self.assertEqual(hive.relay_took(lines), expected)
 
     def test_the_total_told_with_a_task_is_the_judges_last(self):
         line = lambda result, at="2026-11-12T10:00:00Z", kind="verdict", **report: {"type": kind, "result": result, "at": at, "report": report}  # noqa: E731

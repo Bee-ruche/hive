@@ -173,7 +173,10 @@ acceptance, a refusal for the task's goal, a requirement or a proof, an acceptan
   tip is then taken as it measures, and recorded under its new key by the first judgement whose figures are kept. The
   same for a ledger's lines from before the keys, and for a project's starting tip.
 - **What a worker is told.** With a task of this kind, `next` gives the total the ledger last says for the project (`tip`, in
-  the task's data, with its instant): a figure in a task's text is of the day it was written.
+  the task's data, with its instant), and the seconds and the memory the judge measured of the last acceptance: a figure
+  in a task's text is of the day it was written. Beside it, `bounds`: the `encode_seconds`, `decode_seconds` and
+  `memory_mb` of the project's manifest, past which the judge refuses. A tighter limit, in a task's text or the charter,
+  is the project's word alone: nothing here measures a candidate against it.
 - **What it does not do.** A total recorded under one key says nothing of another: after such a change the tip is
   measured afresh. A program that weighs less on some machines is held to its lightest: a build script that compiles
   for the machine it runs on (`-march=native`) makes totals that do not compare, and has no place in a project of this
@@ -226,8 +229,10 @@ accepted within the bound stays judgeable on a machine a quarter slower. Past th
 (the processor's model, its neighbours): a tenth or two on one machine, and as much as twice from one hosted runner to
 another (below, "Two decodings at once"). A project sets its bounds far from what its tip takes, and
 tells its workers to stay under a fraction of them (the pilot: six tenths), with the tip's own figure on the hive's
-machine as the scale: `encode_seconds` and `decode_seconds` are kept on every accepted verdict's line. A candidate
-between that fraction and the bound was told the risk it takes.
+machine as the scale: `encode_seconds` and `decode_seconds` are kept on every accepted verdict's line, and told with each
+task. A candidate between that fraction and the bound was told the risk it takes. The project's own check, which a worker
+runs in the sandbox, is the place to say what a candidate takes there, its seconds and its peak memory, beside its total:
+without them a worker has no way to see a bound coming.
 
 **Memory** needs no margin for noise: a program that does the same work takes the same memory. The bound is the
 container's, so it covers what the program writes in its output folder as well (a memory file system charged to
