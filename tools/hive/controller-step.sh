@@ -126,7 +126,12 @@ checked() {  # checked COMMIT: CHECK, this tick's word of the private check on i
   CHECK="${BASH_REMATCH[1]}" WHY="${BASH_REMATCH[2]}"
 }
 
-prove() {  # a check its self-test has not proven: the command the NOTE line gives, whole and alone on its line, for the person's own terminal
+prove() {  # a check its self-test has not proven: the command the NOTE line gives, whole and alone on its line, for the person's own
+  # terminal; and one that did not end in its time: what gives it longer
+  if [ "$WHY" = out-of-time ]; then
+    tell "It did not end in its time. To give it longer, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $PROJECT tick_timeout=<seconds, 3600 at most>. Where that is not enough: docs/controller.md, \"The private check, run by the tick\""
+    return 0
+  fi
   [ "$WHY" = not-proven ] || return 0
   local command
   command="$(printf '%s\n' "$OUT" | grep -a '^NOTE check .* reason=not-proven: ' | grep -a -o -E 'bash ~/[.]hive/controller/hive/tools/hive/controller[.]sh install [A-Za-z0-9._/-]{1,140} (--private-check <the new file> )?--self-test [0-9a-f]{40} [0-9a-f]{40}' | tail -n 1)"
@@ -237,7 +242,9 @@ publish_item() {
         checked "$commit"
         case "$CHECK" in
           fail|cannot) tell "$WHAT is not merged: the private check's word on commit $commit, against the published branch as it is now, is $CHECK ($WHY)."; prove
-            tell "To have it merged as it is, read that commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $commit"; word told; return ;;
+            # (not where the tick tries again by itself, a trouble of Docker's say, or where the self-test is what it waits for)
+            [ "$CHECK" != fail ] && [ "$WHY" != out-of-time ] || tell "To have it merged as it is, read that commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $commit"
+            word told; return ;;
         esac
       fi
       step publish.sh --project "$PROJECT" --sha "$commit" --merge; stepped opened published ;;

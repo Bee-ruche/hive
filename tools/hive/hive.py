@@ -20520,8 +20520,10 @@ def due(out, args, project, repo):
                                                                                                  if level == "DUE" else "come back at the next tick")
         if held_back and level == "DUE" and what != "person":
             hint = DUE_PUBLISH_NO
-        out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint,
-                key=f"publish:{pull['number']}:{what}" if level == "DUE" else None)
+        # (while a run closes the window, or GitHub works out whether it merges, the key it has once ready, as a cut's below:
+        # told already, its check's fail say, it is held still, and not told anew after each run of the hive)
+        key = f"publish:{pull['number']}:{'ready' if level == 'WAIT' else what}" if level == "DUE" or what in ("window", "mergeable") else None
+        out.say(level, "publish", [("pr", pull["number"]), ("commit", sha), ("state", what)], hint, key=key)
     if len(opened) > DUE_SAME_MOST:
         out.say("NOTE", "publish", [("more", len(opened) - DUE_SAME_MOST)], "more publications opened after these: each comes once one of those before it is "
                 "merged, or its branch deleted")

@@ -600,7 +600,7 @@ if [ -n "$sha" ]; then
       while read -r number merged; do
         [ -n "${number:-}" ] || continue
         [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
-        [ -n "${merged:-}" ] || line PERSON publish "pr=$number commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit" 10
+        [ -n "${merged:-}" ] || line PERSON publish "pr=$number commit=$sha state=closed" "a person closed its pull request: no other is opened for this commit. To have it published, reopen it; to go on without it, delete its branch publish/<commit> too: while it stands, what waits behind it may wait" 10
       done <<EOF
 $listed
 EOF

@@ -534,7 +534,8 @@ the oldest alone. That part is checked, reviewed and published as any other; unt
 - **A commit made by hand** on the hive's branch after a part, which changes a file the part changes (a revert of one of its
   acceptances, say), is never left out of it: a smaller part is named, or one that holds that commit too. (One made after the newest acceptance
   is in none of them, in parts or not: it is published with the next acceptance. Nor does it stop a publication whose pull
-  request is open: close that one.)
+  request is open: close that one and delete its branch `publish/<commit>`, and the next one named holds it; while the branch
+  stands, what waits behind a part waits.)
 - The watchdog and the signal run `due` with none of this: they say the newest acceptance, due as long as it waits.
 
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,

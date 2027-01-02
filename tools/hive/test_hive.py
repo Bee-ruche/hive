@@ -41089,7 +41089,7 @@ class TestWhatIsDue(Base):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
                 code, lines = self.due()
                 said = [entry for entry in self.items(lines) if entry[1] == "publish"]
-                self.assertEqual(said, [(level, "publish", {**({"key": f"publish:12:{state}"} if level == "DUE" else {}), "pr": "12", "commit": commit,
+                self.assertEqual(said, [(level, "publish", {**({"key": f"publish:12:{state}"} if level == "DUE" else {"key": "publish:12:ready"} if state == "mergeable" else {}), "pr": "12", "commit": commit,
                                                             "state": state})], lines)
                 self.assertEqual(code, hive.DUE_ACT if level == "DUE" else hive.DUE_WAIT, lines)
                 self.assertFalse(self.items(lines, "CANNOT"))
@@ -41206,6 +41206,12 @@ class TestWhatIsDue(Base):
                 self.assertEqual((publish[0], publish[2]["state"]), ("DUE", "ready") if window else ("WAIT", "window"), lines)
                 self.assertEqual(self.items(lines, "WAIT")[:1], [] if window else [("WAIT", "window", {"run": "8", "job": at})])
                 self.assertEqual(code, hive.DUE_ACT if window else hive.DUE_WAIT)
+                # (told already, its check's fail say: held through the run that closes the window, and not told anew after it)
+                key = f"publish:{publish[2]['pr']}:ready"
+                self.assertEqual(publish[2]["key"], key)
+                self.assertNotIn("--told", lines[-1].replace(f"--told {key}", "") if window else lines[-1])
+                code, lines = self.due("--told", key)
+                self.assertEqual((code, lines[-1].count(f"--told {key}")), (0 if window else hive.DUE_WAIT, 1), lines)
         # (a ghost is past what a live run may take: its jobs' bounds in run.yml, and as long again waiting behind the run before it)
         bounds = re.findall(r"(?m)^    timeout-minutes: ([0-9]+)\r?$", (REGISTRY / ".github/workflows/run.yml").read_text())
         self.assertEqual(len(bounds), 4, "plan, record, judge, apply")
@@ -45867,6 +45873,14 @@ print("{}")
                     if times == 1 or not run:
                         self.assertLess(time.monotonic() - began, 9, "from the word kept: the check is not run")
                 self.assertEqual(many.exists(), not run)
+        # (what keeps that it was told cannot be written: nobody is, or each tick would wake a session for it)
+        (self.bin / "mv").write_text('#!/bin/sh\ncase "$*" in *.checked/slow-*) exit 1 ;; esac\nPATH="${PATH#*:}" exec mv "$@"\n')
+        os.chmod(self.bin / "mv", 0o755)
+        shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+        for _ in range(2):
+            (self.dir / "bee-ruche__toy.args").write_text(f"--since 7 --told accept:{commit[:12]}\n")
+            self.assertEqual(self.tick(more=line)[0], 0)
+        (self.bin / "mv").unlink()
         # (told of when it was due itself: not again)
         shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
         for told, want in (("", 10), (f" --told accept:{commit[:12]}", 0)):
@@ -49608,14 +49622,16 @@ sys.exit(code)
                 ("a pass", ready + note("pass", "ok"), (), merge, "publish:41:ready published"),
                 ("another commit's fail", ready + note("fail", "units").replace(self.C, "d" * 40), (), merge, "publish:41:ready published"),
                 ("a fail", ready + note("fail", "units"), (), [], "publish:41:ready told"),
-                ("a cannot", ready + note("cannot", "out-of-time"), (), [], "publish:41:ready told"),
+                ("out of time", ready + note("cannot", "out-of-time"), (), [], "publish:41:ready told"),
+                ("a trouble the tick tries again", ready + note("cannot", "docker-host"), (), [], "publish:41:ready told"),
                 ("a fail the person released", ready + note("fail", "units"), (self.C,), merge, "publish:41:ready published")):
             with self.subTest(case=case):
                 self.released = released
                 code, called, words, told = self.step(lines, publish=merged)
                 self.assertEqual((code, called, words), (0, calls, journal), told)
                 self.assertEqual("against the published branch as it is now" in told, not calls, told)
-                self.assertEqual(f"controller.sh release {self.P} {self.C}" in told, not calls, told)
+                self.assertEqual(f"controller.sh release {self.P} {self.C}" in told, case in ("a fail", "out of time"), told)
+                self.assertEqual(f"controller.sh install {self.P} tick_timeout=" in told, case == "out of time", told)
         self.released = ()
         self.assertEqual(self.step(ready + note("fail", "units"), digest="9" * 64, publish=merged)[1], merge, "another digest's tick: publish.sh says")
 
