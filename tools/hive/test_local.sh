@@ -755,7 +755,7 @@ candidate() {  # <task> [<member>]: the marker of a candidate on the project's c
 # A case: the launcher run from the session's folder, under timeout, its output and what it left.
 
 OUT="" ERR="" CODE=0
-SAID_TIME='^LOCAL time 20[0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z$'  # (an instant the launcher says, in UTC)
+SAID_TIME='^LOCAL time 20[0-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z, [a-z ][a-z ]*$'  # (an instant the launcher says, in UTC, and what it is of)
 launch() {  # <words…>: runs the launcher; sets OUT (without the instants it says, which no case can foresee: they are in $T/out; command sed: a case may export a sed of its own), ERR, CODE
   : > "$STUB_DIR/calls"
   (cd "${HERE:-$T/desk}" && PATH="${CASE_PATH:-$BASE_PATH}" timeout 120 bash "$LAUNCHER" "$@" < /dev/null > "$T/out" 2> "$T/err")
@@ -2107,6 +2107,9 @@ check "go: check, refresh, setup and next, in that order, their lines passed thr
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
    && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=links hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
+EARLIER="LOCAL earlier: a VERDICT or ENDED line below, if any, is of a task before this one: nothing to do about it"
+check "go, a task line's first step: an ending next says is of an earlier task, said once, just before next's lines" eval \
+  '[ "$(printf "%s\n" "$OUT" | grep -cxF "$EARLIER")" -eq 1 ] && [ "$(printf "%s\n" "$OUT" | sed -n "/^LOCAL earlier: /,\$p" | grep -cx "WAIT until later")" -eq 1 ]'
 # One run of the launcher for all of them: one gate, held to its checks once, one login asked. Checks older than GATE_SECONDS
 # serve no other command: the gate is removed, raised and checked again (here, in a copy, at each of the four).
 gates_up() { grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=egress"; }
@@ -2209,7 +2212,7 @@ printf 'hive next --project Bee-ruche/toy --login alice' > "$T/desk/hive-do.txt"
 STUB_TOOL_OUT="$(said "WAIT until later")" launch do
 check "do: the step's words printed before it runs (LOCAL do …)" eval \
   '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | head -n 1)" = "LOCAL do hive next --project Bee-ruche/toy --login alice" ]'
-check "do: then the instant, in UTC, for the times the assistant owes its owner" eval 'sed -n 2p "$T/out" | grep -q "$SAID_TIME"'
+check "do: then the instant, in UTC, for the times the assistant owes its owner" eval 'sed -n 2p "$T/out" | grep "$SAID_TIME" | grep -q ", this step begins$"'
 for bad in 'hive next --project Bee-ruche/toy\' "$(printf 'hive next\t--project Bee-ruche/toy')" 'hive next --project Bee-ruche/*' \
     'hive next --project ~/toy'; do
   printf '%s' "$bad" > "$T/desk/hive-do.txt"
@@ -2323,6 +2326,7 @@ STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" la
 steps_run() { grep "^run \|^create \|^sleep 300$" "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*\|^sleep 300$" | sed "s/hive.role=//" | grep -v "egress\|dns\|probe\|links" | tr "\n" " "; }
 check "go --wait, a clone no setup has shown the project yet: check, five minutes, then go as alone" eval \
   '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 names refresh tool tool " ] && grep -qx next "$STUB_DIR/argv.tool"'
+check "go --wait's look: a VERDICT there may be this session's own: nothing said of an earlier task" eval '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "WAIT until later" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL earlier"'
 SET_UP="$HOME/.hive/set-up/Bee-ruche/toy"
 check "go: setup ended well, said so in a mark, for this login and this clone" eval '[ "$(cat "$SET_UP")" = "SET-UP alice - $CLONE" ]'
 # (The stub tool's setup adds no « upstream »: the mark alone is not enough, a clone made again since holds none.)
@@ -2361,7 +2365,7 @@ STUB_TOOL_OUT="$(said "WAIT until later")" CASE_PATH="$T/sleepbin:$BASE_PATH" la
 check "go --wait, a clone set up before: check once, five minutes, then refresh and next alone, check's lines said after the wait's" eval \
   '[ "$CODE" -eq 0 ] && [ "$(steps_run)" = "names sleep 300 refresh tool " ] && grep -qx next "$STUB_DIR/argv.tool" && grep -A1 -x -- --tier "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx 2 \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && [ "$(printf "%s\n" "$OUT" | grep -c "^LOCAL login alice$")" -eq 1 ] \
-   && [ "$(printf "%s\n" "$OUT" | head -n 1 | cut -c 1-13)" = "LOCAL waited " ]'
+   && [ "$(printf "%s\n" "$OUT" | head -n 1 | cut -c 1-13)" = "LOCAL waited " ] && ! printf "%s\n" "$OUT" | grep -q "^LOCAL earlier"'
 STUB_NAMES_REFUSE=1 CASE_PATH="$T/sleepbin:$BASE_PATH" launch go --project Bee-ruche/toy --login alice --wait
 check "go --wait: check's stop ends it at once, with its code: no wait, no look" eval \
   '[ "$CODE" -eq 2 ] && ! ran refresh && ! ran tool && ! grep -q "^sleep 300$" "$STUB_DIR/calls" && ! printf "%s\n" "$OUT" | grep -q "^LOCAL waited"'
@@ -2748,7 +2752,7 @@ case_submit() {  # <name> <hand-over folder> <condition…>
 MARKER=$(candidate toy-0001)
 case_submit "submit: the candidate pushed, resting on the project's commit, PUSHED" "$(hand_over submit hive/submit/toy-0001 "$MARKER" "$BASE" main toy-0001)" eval \
   '[ "$CODE" -eq 0 ] && [ "$OUT" = "$(printf "PUSHED %s to alice/toy hive/submit/toy-0001\nTHEN: the hive judges it." "$MARKER")" ] && [ "$(fork_ref hive/submit/toy-0001)" = "$MARKER" ]'
-check "submit: the instant of the push, once, right after PUSHED" eval '[ "$(grep -c "^LOCAL time " "$T/out")" = 1 ] && grep -A 1 "^PUSHED " "$T/out" | tail -n 1 | grep -q "$SAID_TIME"'
+check "submit: the instant of the push, once, right after PUSHED" eval '[ "$(grep -c "^LOCAL time " "$T/out")" = 1 ] && grep -A 1 "^PUSHED " "$T/out" | tail -n 1 | grep "$SAID_TIME" | grep -q ", pushed$"'
 # One task now, one task: once the candidate is pushed (or the deal given back), no other ask, start or sandbox in the
 # session, until a new task line starts it again (go, without --wait); next stays after a submit (go --wait's look for
 # the verdict), not after a release; ready --withdraw stays.

@@ -496,7 +496,7 @@ if [ "$COMMAND" = do ]; then
   # assistant owes its owner times (when it asked, pushed, speaks again), and a clock added to this command would no longer
   # be the one command its owner allowed.
   say "LOCAL do ${words[*]}"
-  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ), this step begins"
   exec "$BASH" "${BASH_SOURCE[0]}" "${words[@]}"
 fi
 
@@ -2893,7 +2893,7 @@ push_hand_over() {  # after the tool printed HANDED-OVER: everything, or one lin
     submit|release) mkparent "$STARTED" && printf 'ENDED %s %s\n' "$WANT_ACTION" "$TASK" > "$STARTED" ;;
   esac
   [ "$WANT_ACTION" != submit ] || PUSHED_NOW=1
-  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ)"  # (the push's: a submit's comes minutes after its step began)
+  say "LOCAL time $(date -u +%Y-%m-%dT%H:%M:%SZ), pushed"  # (the push's: a submit's comes minutes after its step began)
 }
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -4552,6 +4552,9 @@ run_go() {  # go: check, clone if there is none, refresh, setup, next; as --wait
     fi
     { mkdir -p "${GO_SET_UP%/*}" && printf '%s\n' "SET-UP $LOGIN ${FORK_GIVEN:--} $CLONE" > "$GO_SET_UP"; } 2>/dev/null
   fi
+  # (next says the account's latest ending of these last minutes. A look that is not --wait's is a task line's first step,
+  # which has asked nothing yet: three bees of 2 January 2027 took the one before theirs for a worker beside them.)
+  [ -n "$GO_LOOKS" ] || say "LOCAL earlier: a VERDICT or ENDED line below, if any, is of a task before this one: nothing to do about it"
   run_step next ${given[@]+"${given[@]}"}
   exit $?
 }
