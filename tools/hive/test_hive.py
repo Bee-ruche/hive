@@ -43961,8 +43961,9 @@ def mode(name, default):
     modes = open(path).read().split()
     return modes[min(count, len(modes) - 1)] if modes else default
 published = open(os.path.join(fake, "published")).read().strip()
-if "cut-write" in script:  # (run as the container runs it, its two folders the test's)
-    import subprocess
+if "cut-write" in script:  # (run as the container runs it, its two folders the test's; the image holds GNU's timeout, which macOS lacks)
+    import shutil, subprocess
+    script = ("" if shutil.which("timeout") else 'timeout() { shift 3; "$@"; }\n') + script
     given = dict(pair.split("=", 1) for flag, pair in zip(args, args[1:]) if flag == "-e")
     ran = subprocess.run(["sh", "-c", script.replace("/tmp/in", place).replace("/tmp/out", os.path.join(fake, f"out-{count}"))], stdout=subprocess.PIPE, env={"PATH": os.environ["PATH"], **given})
     sys.stdout.buffer.write(ran.stdout)
