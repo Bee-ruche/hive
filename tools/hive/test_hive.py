@@ -24720,7 +24720,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "`hive/project.json`, `hive/controller.json` or the judge",
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
-                     "this waits, then merges at `READY` (not yours to merge: its first line alone)",
+                     "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
                      "section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",

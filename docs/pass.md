@@ -149,7 +149,7 @@ Of work accepted meanwhile, one more publication at most, before the cut.
 **Each merge is one command, in the background** (never `nohup` or `&`): `publish.sh` (a publication, the sync: it opens
 them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, then merge.
 For one of your own (`hive-pr/...`), one by one, `<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`),
-this waits, then merges at `READY` (not yours to merge: its first line alone):
+this waits, then merges at `READY` (not yours, or a script's: first line alone):
 
 ```bash
 A=$(bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30); echo "$A"
