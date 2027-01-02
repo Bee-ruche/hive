@@ -239,23 +239,24 @@ if Docker's own record of the container says the kernel ended it for its memory 
 record is also set when the host as a whole runs short of memory and its kernel ends a process of the container is
 **not established**: with the newer control groups the kernel counts, in a group's own events, every process of it
 ended for memory, whatever ran short. A host short of memory may then read as the program's (for the tip's own
-phases, one of the failures run once more). Which of the two ends a hosted runner gives is to be seen at the first
-runs there.
+phases, one of the failures run once more). Which of the two ends a hosted runner gives has not been looked at.
 
 **The data is not in the judge's memory while a decoder runs.** Before each decoding the judge lets the data go
 and keeps its length and SHA-256 alone; what comes back is held to those two. The data is read again (and held to
 its fingerprint again) for the next encodings, and to say where a wrong decoding differs. (The bytes are let go, not
 wiped: a reading of the host's memory from a container, by the processor's own faults, is suspected only, and
 would find no copy kept on purpose.) Against such a reading it protects little: the same bytes are in the host's
-file cache, since the tip's tree and the candidate's tree, written out by the base, both hold the data.
+file cache, since the tip's tree and the candidate's tree, written out by the base, both hold the data. One exception:
+where two decoders run at once (next paragraph), what the first to end gave back, the data if it is right, is read by the
+judge and let go while the other still runs.
 
 **Two decodings at once.** A judgement is mostly its seven phases, one after the other; the candidate's two decodings may
 share the machine, as neither holds anything the other lacks: each has the message, in a container and on a memory file
 system of its own, and no encoding runs beside them. They do where the judge may use four processors and the memory of
-both containers at their bound is free, with a gigabyte over (`two_fit`); elsewhere they run one after the other, as
-before. Both then go to their own end, whatever the first did, and the first one's failure is the answer before the
-second's. Of a right answer, which is the data, the judge keeps only that it was right: it is let go while the other
-decoder may still run.
+both containers at their bound is free, with a gigabyte over (`two_fit`: what the machine says, so a judge that runs its
+containers inside a limited container of its own is not seen to be limited); elsewhere they run one after the other. At
+once, both go to their own end whatever the first did. Either way the answer is the same: the first failure in their
+order, whether the decoding failed or did not give the data back.
 
 It costs a little processor time, and the bound is on that. Measured on three hosted runners (four processors, two
 cores), the pilot's tip, one phase alone and two at once:
@@ -266,11 +267,13 @@ cores), the pilot's tip, one phase alone and two at once:
 | Intel Xeon 8573C | 73 to 74 s | 74 to 75 s | 81 to 106 s |
 | Intel Xeon 8370C | 112 to 115 s | 115 to 117 s | 118 to 159 s |
 
-So two at once add up to four parts in a hundred to what a decoding is counted, and three are never run. The same table
-says what a bound must allow for: the same program takes twice as long on one hosted runner as on another.
+So two at once add up to five parts in a hundred to what a candidate's decoding is counted (the tip's own runs alone), and
+three are never run. The same table says what a bound must allow for: the same program takes twice as long on one hosted
+runner as on another.
 
 **Told to stop** (SIGTERM: the hive at the judgement's time, a cancelled run), the judge removes its own containers, by the
-label they carry, waits for both phases to give their folders back, and ends with code 2.
+label they carry, waits for the phases that run to give their folders back (40 seconds at most: the hive allows it 60), and
+ends with code 2.
 
 ## The data
 
@@ -357,7 +360,8 @@ own clock, and no call that reads any of them is let through.
 - **Determinism is tested, not enforced.** A program can still be right one time and wrong the next on purpose:
   the addresses of its memory, the bytes the kernel draws, `getrandom` (above) differ at every run, and a program
   may let them decide. Two encodings and two decodings catch a program that varies at every run; a decoder that
-  fails one time in three passes its own two decodings four times in nine. Two runs and not more: each is a pass over the
+  fails one time in three passes its own two decodings four times in nine, and two times in three if it goes by the tick
+  clock and the two run at once, reading the same time. Two runs and not more: each is a pass over the
   data, and most programs that are not a function of their input show it at once.
   A program that wavers, once it is the tip, fails one of its own phases sooner or later: see "When the tip is at
   fault", below.

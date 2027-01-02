@@ -1152,12 +1152,16 @@ class TestAStepOfTheTipsRunOnceMore(Base):
         figures, _, _ = self.judge_with({"decode": {2: {"user_s": 1.5, "maxrss_kb": 1700}, 3: {"user_s": 0.9, "maxrss_kb": 2100}}}, candidate=True, at_once=True)
         self.assertEqual((figures["decode_seconds"], figures["decode_memory_kb"]), (1.5, 2100), "the larger of the two, whichever it is")
         killed, other = {"signal": 9, "wall_s": 1.0}, "another message"
+        clock = {"signal": 9, "user_s": 0.1, "wall_s": relay.wall_of(MANIFEST["decode_seconds"])}  # (stopped by the clock, its time unused)
         for name, ends, said, alone in (
                 ("the first fails", {2: {"code": 126}}, r"^the candidate's first decoding: exit status 126", 2),
                 ("the second fails", {3: killed}, r"^the candidate's second decoding: ended by signal 9", 3),
                 ("both fail", {2: killed, 3: {"code": 3}}, r"^the candidate's first decoding: ended by signal 9", 2),
                 ("the second gives other data", {3: other}, r"^the candidate's second decoding does not give the data back", 3),
-                ("both give other data", {2: other, 3: other}, r"^the candidate's first decoding does not give the data back", 3)):
+                ("both give other data", {2: other, 3: other}, r"^the candidate's first decoding does not give the data back", 2),
+                ("the first gives other data, the second is killed", {2: other, 3: killed}, r"^the candidate's first decoding does not give the data back", 2),
+                ("the first gives other data, the machine fails the second", {2: other, 3: clock}, r"^the candidate's first decoding does not give the data back", 2),
+                ("the first is killed, the second gives other data", {2: killed, 3: other}, r"^the candidate's first decoding: ended by signal 9", 2)):
             for at_once in (False, True):
                 with self.subTest(name, at_once=at_once):
                     error, log, started = self.judge_with({"decode": ends}, candidate=True, at_once=at_once)
@@ -1166,11 +1170,11 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                     self.assertNotIn(relay.ONCE_MORE, log)
                     self.assertEqual(started, {"build": 2, "encode": 4, "decode": 3 if at_once else alone})
         # the machine's failure of the one is the judgement's, as it was: no refusal
-        clock = {"signal": 9, "user_s": 0.1, "wall_s": relay.wall_of(MANIFEST["decode_seconds"])}
-        for at_once in (False, True):
-            error, _, _ = self.judge_with({"decode": {3: clock}}, candidate=True, at_once=at_once)
-            self.assertIsInstance(error, JudgeError, error)
-            self.assertNotIsInstance(error, relay.TipFault)
+        for ends in ({3: clock}, {2: clock, 3: other}):
+            for at_once in (False, True):
+                error, _, _ = self.judge_with({"decode": ends}, candidate=True, at_once=at_once)
+                self.assertIsInstance(error, JudgeError, error)
+                self.assertNotIsInstance(error, relay.TipFault)
 
     def test_what_a_right_decoding_gave_back_is_let_go_at_once(self):
         """Another decoder may still be running when one ends: of a right answer, which is the data, only that it was
@@ -1185,7 +1189,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 
         judgement.decode = decode
         with mock.patch.object(relay, "two_fit", return_value=True) as asked:
-            ended = judgement.decodings(b"program", b"message", len(data), hashlib.sha256(data).hexdigest(), 5, Refusal, ["one", "two"])
+            ended = list(judgement.decodings(b"program", b"message", len(data), hashlib.sha256(data).hexdigest(), 5, Refusal, ["one", "two"]))
         self.assertEqual(sorted(str(wrong) for wrong, _ in ended), ["None", "b'other data'"])
         self.assertEqual(sorted(seen), [("one", str(self.root / "001-phase")), ("two", str(self.root / "002-phase"))], "a folder each, in order")
         self.assertEqual(judgement.runs, 2)
@@ -1203,39 +1207,63 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             self.assertIs(relay.two_fit(1, str(table)), False, "what cannot be read is no room")
         self.assertIs(relay.two_fit(1, str(self.root / "none")), False)
 
-    def test_a_judge_told_to_stop_ends_both_phases_before_it_goes(self):
-        """SIGTERM while two phases run at once: the judgement's containers are removed, again until each thread has ended
-        (here the second starts its own only after the first removal), and the stop goes on once both gave back their
-        folders. What the two raise then replaces nothing."""
-        removed, running, ended, late = [], [threading.Event(), threading.Event()], [], threading.Event()
-
-        def step(number):
-            if number == 1:
-                late.wait(20)  # (its container is not there yet at the first removal)
-            running[number].clear()
-            try:
-                if not running[number].wait(20):
-                    raise AssertionError("never stopped")
-                raise MachineFailure("its container is gone")
-            finally:
-                ended.append(number)
-
-        def remove():
-            removed.append(len(ended))
-            running[0].set()
-            if late.is_set():
-                running[1].set()
-            late.set()
-
+    def test_a_judge_told_to_stop_ends_its_phases_before_it_goes(self):
+        """SIGTERM while phases run at once: the judgement's containers are removed, again until every step has ended, and
+        the stop goes on only then, whichever step is the slow one to give its folder back, whether its container was
+        there at the first removal or started after it, and where the other step had ended already. (A join that the
+        handler interrupts marks its thread as ended in Python 3.12: the steps' own word is what is waited for.)"""
         before = signal.getsignal(signal.SIGTERM)
         self.addCleanup(signal.signal, signal.SIGTERM, before)
-        signal.signal(signal.SIGTERM, relay.stopped)
-        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
-        with mock.patch.object(relay, "remove_running", remove), self.assertRaises(SystemExit) as raised:
-            relay.together([lambda: step(0), lambda: step(1)])
-        self.assertEqual((raised.exception.code, sorted(ended)), (2, [0, 1]))
-        self.assertGreaterEqual(len(removed), 2, "asked again while a phase was left")
-        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN, "a second word to stop cuts nothing short")
+        for name, steps, least in (  # each step: (already ended, its container starts after the first removal, seconds it takes to tidy up)
+                ("the first is slow to tidy up", ((False, False, 1.5), (False, False, 0)), 1),
+                ("the second is", ((False, False, 0), (False, False, 1.5)), 1),
+                ("the second's container starts late", ((False, False, 0), (False, True, 0)), 2),
+                ("the first has ended", ((True, False, 0), (False, False, 0.5)), 1),
+                ("the second has", ((False, False, 0.5), (True, False, 0)), 1)):
+            with self.subTest(name):
+                removed, ended, gone, late = [], [], [threading.Event(), threading.Event()], threading.Event()
+
+                def step(number, over, starts_late, tidy):
+                    if over:
+                        return ended.append(number)
+                    if starts_late:
+                        late.wait(20)
+                        gone[number].clear()
+                    if not gone[number].wait(20):
+                        return None  # never stopped: not in `ended`
+                    time.sleep(tidy)
+                    ended.append(number)
+                    raise MachineFailure("its container is gone")
+
+                def remove(until):
+                    self.assertLess(0, until - time.monotonic())
+                    removed.append(1)
+                    for each in gone:
+                        each.set()
+                    if len(removed) == 1:
+                        threading.Timer(0.3, late.set).start()
+
+                signal.signal(signal.SIGTERM, relay.stopped)
+                threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+                with mock.patch.object(relay, "remove_running", remove), self.assertRaises(SystemExit) as raised:
+                    relay.together([lambda: step(0, *steps[0]), lambda: step(1, *steps[1])])
+                self.assertEqual((raised.exception.code, sorted(ended)), (2, [0, 1]), "no step is left behind")
+                self.assertGreaterEqual(len(removed), least, "and its container was removed")
+                self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN, "a second word to stop cuts nothing short")
+
+    def test_what_is_removed_is_the_judgements_own_containers(self):
+        asked = []
+
+        def docker(command, timeout=None, **_):
+            asked.append((command, timeout))
+            return subprocess.CompletedProcess(command, 0, "0123456789ab\nba9876543210\n", "")
+
+        with mock.patch.dict(os.environ, {"BEE_JUDGE_LABEL": "ab" * 16}), mock.patch.object(relay.subprocess, "run", docker):
+            relay.remove_running(time.monotonic() + 30)
+            relay.remove_running(time.monotonic() - 30)
+        self.assertEqual([command for command, _ in asked], [["docker", "ps", "-aq", "--filter", "label=bee.judge=" + "ab" * 16],
+                                                             ["docker", "rm", "-f", "0123456789ab", "ba9876543210"]] * 2)
+        self.assertEqual([math.ceil(timeout) for _, timeout in asked], [30, 30, 1, 1], "within the time the stop has left")
 
     def test_a_retried_encoding_is_compared_with_the_other_one(self):
         """The tip's two encodings are each a step of their own: the one run once more gives the message the other is
@@ -1561,13 +1589,14 @@ class TestTheJudgeInContainers(Base):
 
     def test_a_judge_told_to_stop_leaves_no_container_and_no_folder(self):
         """The judge itself, told to stop (SIGTERM) while the candidate's decodings run: code 2, and neither a container,
-        nor a memory file system, nor its work folder is left. Two at once where this machine has room (a hosted runner)."""
+        nor a memory file system, nor its work folder is left. Two at once where this machine has room (a hosted runner);
+        elsewhere the stop may come during a build."""
         candidate, work = write_tree(self.root / "slow", {"codec/codec.c": NEVER_DECODES}), self.root / "stopped"
         manifest = relay.check_manifest(MANIFEST)
         wanted, label = (2 if relay.two_fit(manifest["memory_mb"] + 64) else 1), "%032x" % random.getrandbits(128)
 
-        def containers():
-            listed = subprocess.run(["docker", "ps", "-q", "--filter", "label=bee.judge=" + label], capture_output=True, text=True, timeout=60)
+        def containers(which="-q"):
+            listed = subprocess.run(["docker", "ps", which, "--filter", "label=bee.judge=" + label], capture_output=True, text=True, timeout=60)
             return len(listed.stdout.split())
 
         judge = subprocess.Popen([sys.executable, "-I", relay.__file__, "--tip", str(TOY), "--candidate", str(candidate), "--workdir", str(work),
@@ -1585,7 +1614,7 @@ class TestTheJudgeInContainers(Base):
         self.assertEqual((seen, judge.poll()), (4, None), "".join(said))
         judge.terminate()
         self.assertEqual(judge.wait(60), 2, "".join(said))
-        self.assertEqual((containers(), list(work.iterdir())), (0, []), "".join(said))
+        self.assertEqual((containers("-aq"), list(work.iterdir())), (0, []), "".join(said))
         self.assertNotIn(str(work), Path("/proc/mounts").read_text())
 
     def test_a_candidate_is_the_tips_tree_but_for_the_program(self):

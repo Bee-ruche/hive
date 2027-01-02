@@ -93,6 +93,7 @@ DEPTH = 32                   # folders a candidate's tree may nest: deeper is no
 PAIR_PROCESSORS = 4          # two decodings run at once only where the judge may use this many: what was measured (docs/relay-judge.md)
 PAIR_SPARE_MB = 1024         # and only where this much memory would be left, both containers at their bound
 STOP_SECONDS = 40            # a judge told to stop waits this long for two phases' containers to be removed and their folders given back
+LOOK_SECONDS = 0.1           # between two looks at whether phases run at once have ended
 REAPER = 15                  # seconds the launcher's own clock waits, for a build, beyond the gate's (which ends the whole build)
 # Every build is given one date, a compiler's word for « now » (__DATE__, an archive's times): the one its files carry.
 BUILD_DATE = f"SOURCE_DATE_EPOCH={container.TIME}"
@@ -616,49 +617,50 @@ def two_fit(megabytes_each, meminfo="/proc/meminfo"):
     return processors >= PAIR_PROCESSORS and free >= 2 * megabytes_each + PAIR_SPARE_MB
 
 
-def remove_running():
-    """docker rm -f of every container of this judgement (its label: main gives one where the judge's caller gave none)."""
+def remove_running(until):
+    """docker rm -f of every container of this judgement (its label: main gives one where the judge's caller gave none), in
+    the time there is until `until` (a second for each call at the least)."""
+    def rest():
+        return max(1, until - time.monotonic())
+
     try:
         listed = subprocess.run(["docker", "ps", "-aq", "--filter", "label=bee.judge=" + os.environ["BEE_JUDGE_LABEL"]],
-                                capture_output=True, text=True, timeout=STOP_SECONDS)
+                                capture_output=True, text=True, timeout=rest())
         if listed.returncode == 0 and listed.stdout.split():
-            subprocess.run(["docker", "rm", "-f", *listed.stdout.split()], capture_output=True, timeout=STOP_SECONDS)
+            subprocess.run(["docker", "rm", "-f", *listed.stdout.split()], capture_output=True, timeout=rest())
     except (OSError, KeyError, subprocess.SubprocessError) as error:
         log("the judgement's containers could not be removed: " + clean(str(error), 300))
 
 
 def together(steps):
-    """Steps of one side, run at the same time, each in a thread of its own and each to its own end whatever the others do;
-    then what the first that failed raised, in the steps' order, or what each returned. A judge told to stop hears it
-    in this thread alone, which only waits: it then removes the judgement's containers, again until every step has
-    ended (one may have been about to start its own) and given its folder back, and lets the stop go on."""
-    ends = [None] * len(steps)
+    """Steps of one side, run at the same time, each in a thread of its own and each to its own end whatever the others do.
+    Returns, in the steps' order, (what the step returned, None) or (None, what it raised). A judge told to stop hears
+    it in this thread alone, which only waits: it then removes the judgement's containers, again until every step begun
+    has ended (one may have been about to start its own) and given its folder back, and lets the stop go on. A step's end
+    is its own word, never the Thread's: in Python 3.12 (Ubuntu 24.04's) a join that a signal's handler interrupts marks
+    a thread that still runs as ended."""
+    ends, begun = [None] * len(steps), 0
 
     def run(number, step):
         try:
-            ends[number] = (step(), None)
-        except BaseException as error:  # noqa: BLE001 — raised again below, in the steps' order
-            ends[number] = (None, error)
+            end = (step(), None)
+        except BaseException as error:  # noqa: BLE001 — handed to the caller, in the steps' order
+            end = (None, error)
+        ends[number] = end
 
-    threads = [threading.Thread(target=run, args=each, daemon=True) for each in enumerate(steps)]
     try:
-        for thread in threads:
-            thread.start()
-        while any(thread.is_alive() for thread in threads):
-            for thread in threads:
-                thread.join(1)
+        for each in enumerate(steps):
+            begun += 1
+            threading.Thread(target=run, args=each, daemon=True).start()
+        while None in ends:
+            time.sleep(LOOK_SECONDS)
     except BaseException:
         until = time.monotonic() + STOP_SECONDS
-        while any(thread.ident and thread.is_alive() for thread in threads) and time.monotonic() < until:
-            remove_running()
-            for thread in threads:
-                if thread.ident:
-                    thread.join(1)
+        while None in ends[:begun] and time.monotonic() < until:
+            remove_running(until)
+            time.sleep(LOOK_SECONDS)
         raise
-    for _, error in ends:
-        if error is not None:
-            raise error
-    return [returned for returned, _ in ends]
+    return ends
 
 
 class Judgement:
@@ -775,26 +777,32 @@ class Judgement:
 
     def decodings(self, program, message, size, fingerprint, cpu_most, blame, whats):
         """Decodings of one message, each named in `whats`, in containers and folders of their own: two at once where the
-        machine has room for both (two_fit), else one after the other. Returns, in their order, (None where it gave the
-        data back, else what it gave; the launcher's measurement): a right answer is the data, and is let go at once,
-        another decoder may still be running. Run at once, every one goes to its own end, and the first one's failure is
-        the answer whatever the second's is; one after the other, a failure is the answer at once."""
+        machine has room for both (two_fit), else one after the other. Gives, one by one and in their order, (None where
+        it gave the data back, else what it gave; the launcher's measurement), or raises what that decoding raised: the
+        first failure in order, of either sort, is the caller's answer, in both ways. One after the other, the next is
+        run only once the caller asks for it; at once, every one has ended before the first is given. A right answer is
+        the data: it is let go at once, another decoder may still be running."""
         def decoding(what, root=None):
             back, m = self.decode(program, message, size, cpu_most, blame, what, root)
             return (None if gives_back(back, size, fingerprint) else back), m
 
         if not two_fit(self.manifest["memory_mb"] + self.room(program, message, size + 1)):
             log("the machine has no room for two phases at once: one after the other")
-            return [decoding(what) for what in whats]
+            yield from (decoding(what) for what in whats)
+            return
         # (the folders are taken here, in order: the threads share no count)
-        return together([lambda what=what, root=self.place(): decoding(what, root) for what in whats])
+        for ended, error in together([lambda what=what, root=self.place(): decoding(what, root) for what in whats]):
+            if error is not None:
+                raise error
+            yield ended
 
 
 # ---------------------------------------------------------------- one judgement
 
 def gives_back(back, size, fingerprint):
     """True if what a decoding gave back is the data, told by its length and SHA-256 alone: while a decoder runs, the
-    judge holds no copy of the data, only those two (the bytes are let go, not wiped)."""
+    judge holds no copy of the data, only those two (the bytes are let go, not wiped), but for the time it takes to read
+    a right answer where another decoder still runs (together)."""
     return len(back) == size and hashlib.sha256(back).hexdigest() == fingerprint
 
 
@@ -881,11 +889,11 @@ def judge(args, work):
 
     STATE["step"] = 6  # R1: each decoding sees the message alone, in a container that never held the data
     whats = [f"the candidate's {run} decoding" for run in ("first", "second")]
-    decodings = judgement.decodings(program, message, size, fingerprint, decode_most, Refusal, whats)
-    for what, (wrong, _) in zip(whats, decodings):  # (no decoder runs any more: the data may be read again)
-        if wrong is not None:
+    times = []
+    for what, (wrong, m) in zip(whats, judgement.decodings(program, message, size, fingerprint, decode_most, Refusal, whats)):
+        if wrong is not None:  # (no decoder runs now, and none will: the data may be read again)
             raise Refusal(f"{what} does not give the data back: " + how_it_differs(wrong, the_data(args.tip, manifest)))
-    times = [m for _, m in decodings]
+        times.append(m)
 
     STATE["step"] = 7
     weight = len(program)
