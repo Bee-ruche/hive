@@ -12625,6 +12625,7 @@ def cmd_health(args):
 NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates and releases « notes » reads, by default and at most
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
 NOTES_TOGETHER = 50  # how many commits of one fork one fetch of « notes » asks for
+NOTES_SLOW_SECONDS = 5  # from how long on a fetch of « notes » that failed says GitHub may not be answering (a refusal takes under one)
 NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
 GONE = object()  # (what « notes » asked for, GitHub says it does not have: final, unlike what could not be read)
@@ -12767,16 +12768,17 @@ def cmd_notes(args):
     last = args.last
     ledger = Ledger(Path(args.state))
     names, usual = {}, usual_forks(ledger, args.state)  # (names: what GitHub's API said of a fork, and that alone)
-    quick = True  # (until a fetch takes all its time: GitHub may not be answering, and no usual name is tried any more)
+    quick = True  # (until a fetch fails slowly: GitHub may not be answering, and no usual name is tried any more)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
         def fetched(name, *commits):
             nonlocal quick
+            began = time.monotonic()
             ended = fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
                                   NOTES_ALLOW_LOCAL, depth=1, blobs=False)
-            quick = quick and ended != "slow"
+            quick = quick and (ended == "got" or time.monotonic() - began < NOTES_SLOW_SECONDS)
             return ended == "got"
 
         # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
@@ -24469,6 +24471,7 @@ KEPT_SAID = "never dealt to this account again (it gave them back, or they are p
 
 
 PROBES_ONLY = "the hive deals only to a member with an accepted candidate of its own on the project"  # probes, on FREE and ESTIMATE
+NO_ACCEPTANCE = "(the ledger shows none under this login)"  # (one renamed since has its own under the old: the launcher gives its number)
 
 
 def room_line(room, lag=None, probes_taken=None):
@@ -24485,8 +24488,8 @@ def room_line(room, lag=None, probes_taken=None):
             return f"the feed lists no task left to do, and the project holds {since}: your ask waits for that run"
         return "the project has no task left to do: the hive deals nothing until its cutter writes more"
     one, two, three = room["tiers"]
-    whose = {True: "this account may be dealt", False: f"{PROBES_ONLY} (this account has none yet)"}.get(probes_taken, PROBES_ONLY)
-    probes = f", and {room['probes']} probe(s), which {whose}" if room["probes"] else ""
+    whose = {True: "a kind this account may be dealt", False: f"which {PROBES_ONLY} {NO_ACCEPTANCE}"}.get(probes_taken, f"which {PROBES_ONLY}")
+    probes = f", and {room['probes']} probe(s), {whose}" if room["probes"] else ""
     return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 look free in the feed{probes}; "
             + (f"{room['kept']} more {KEPT_SAID}; " if room.get("kept") else "")
             + f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)"
@@ -24848,7 +24851,7 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=(), p
     bound = at + dt.timedelta(minutes=within)
     if not free and probes:
         if probes_taken is False and not mine and len(entries) == len(listed):
-            return "nothing", (f"{probes} probe(s) look free, which {PROBES_ONLY} (this account has none yet); no other task of tier {tier} or "
+            return "nothing", (f"{probes} probe(s) look free, which {PROBES_ONLY} {NO_ACCEPTANCE}; no other task of tier {tier} or "
                                "below is left that it may be dealt: the hive deals it none until the project's cutter writes more")
         return "unknown", f"{probes} probe(s) look free, which {PROBES_ONLY}; no other task of tier {tier} or below does"
     if not free and len(entries) != len(listed):
