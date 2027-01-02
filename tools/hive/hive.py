@@ -24009,6 +24009,22 @@ def state_ledger(state):
     return found, events
 
 
+def tip_counted(events):
+    """What a relay judge last counted the project at, from its ledger: (the bytes, the line's instant), or None. An
+    acceptance's own total, which is the project's from then on; otherwise what the line's candidate was compared with.
+    The judge's figures alone: a task's text, written days before, names a total that later acceptances took down."""
+    counted = None
+    for event in events:
+        report = event.get("report")
+        if event.get("type") != "verdict" or not isinstance(report, dict) or instant(event.get("at")) is None:
+            continue
+        names = ("total_bytes",) if event.get("result") == "accepted" else ("tip_total_bytes", "tip_measured_bytes")
+        total = next((report[name] for name in names if type(report.get(name)) is int and 0 < report[name] < 10 ** 12), None)
+        if total is not None:
+            counted = (total, event["at"])
+    return counted
+
+
 def member_numbers(events, login):
     """The account numbers the ledger's deals and verdicts give this login (compared without case, as GitHub does)."""
     login = login.casefold()
@@ -25322,6 +25338,11 @@ def cmd_next(args):
                 # feed shows (probe_in_feed): a run at an older commit takes the line for a work task, and so does this.
                 **({"kind": "probe"} if task.get("kind") == "probe" and probe_in_feed(feed, task["id"]) else {}),
                 **feed_counts(feed, task["id"]), **feed_family(feed, task["id"])}
+        if config["judge"].get("kind") == "relay":
+            counted = tip_counted(state_ledger(state)[1])
+            if counted is not None:  # (2 January 2027: a probe of 26 minutes measured against its text's total, two acceptances old)
+                data["tip"] = {"total_bytes": counted[0], "counted_at": counted[1],
+                               "says": "what the judge last counted the project at: a gain is taken from the tip as it is, whatever total the text names"}
         if judge_retired_for(feed, deal):
             # The project retired the judge this deal was dealt under (judge.retire): the current judge judges the candidate, and
             # a refusal of its costs nothing (judge_changed). A version's name, a yes, and the project's one line of why (data).

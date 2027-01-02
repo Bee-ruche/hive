@@ -8125,6 +8125,26 @@ class TestDealing(Base):
         # a judge that takes none (an older pin's) is given none
         plain = lambda base, candidate, task, tip, commit: {"code": 1, "report": {}}  # noqa: E731
         self.assertEqual(run("15", 990, (self.bob, "toy-0003", 1), judge=plain), [("bob", "refused", "judge_refused")])
+        # a task dealt after says what the project was last counted at, whatever its text says
+        self.w.deal(self.alice, "toy-0003", at="2026-11-16T12:00:00Z")
+        run("16", 990)
+        with self.at("12:05:00", "16"):
+            told = [json.loads(line[2:])["tip"] for line in self.w.next("alice").splitlines() if line.startswith('| {"tip": ')]
+        self.assertEqual([(said["total_bytes"], said["counted_at"]) for said in told], [(899, "2026-11-14T12:00:00Z")])
+
+    def test_the_total_told_with_a_task_is_the_judges_last(self):
+        line = lambda result, at="2026-11-12T10:00:00Z", kind="verdict", **report: {"type": kind, "result": result, "at": at, "report": report}  # noqa: E731
+        first = line("accepted", total_bytes=900, tip_total_bytes=1000)
+        for case, lines, expected in (("none", [], None), ("no figure", [line("refused", builds=2), {"type": "verdict"}, {"type": "deal"}], None),
+                                      ("an acceptance is the project from then on", [first], 900),
+                                      ("a refusal says what it was compared with", [first, line("refused", total_bytes=5, tip_total_bytes=890, tip_measured_bytes=910)], 890),
+                                      ("or what the tip weighed", [first, line("refused", tip_measured_bytes=880)], 880),
+                                      ("never the refused one's own", [first, line("refused", total_bytes=5)], 900),
+                                      ("nor an acceptance measured again", [first, line("accepted", kind="rebaseline", total_bytes=950)], 900),
+                                      ("nor what is no count", [first, line("accepted", total_bytes=0), line("accepted", total_bytes=True), line("accepted", total_bytes=1.5),
+                                                                line("accepted", at="now", total_bytes=3)], 900)):
+            with self.subTest(case=case):
+                self.assertEqual((hive.tip_counted(lines) or (None,))[0], expected)
 
     def test_over_many_draws_a_kept_preference_gives_a_task_its_member_could_be_dealt_anyway_and_moves_nobodys_turn(self):
         """The invariant of the dealing, held over many keys on tasks that share files, differ in tier, are closed or

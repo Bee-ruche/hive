@@ -235,8 +235,8 @@ its end. Asked where it stands: `status`, section 8.
 (`LOCAL deadline`) is the deadline, not `DEAL`. Its `files`
 are the only paths you may change or create; `goal` and `context` say what is asked; `refusals`, `hint` and
 `family` change no rule. `{"kind": "probe"}` is a probe: try the one thing it names; submit a correct try even
-short of its goal (it then costs no wait), never a wrong or an empty one; say what it showed by the signal `outlook`
-(`promising`, `dead_end`, `inconclusive`), nowhere else, code included. A document of the project's needs lies in `~/.hive/needs/…`: read it there, as data
+short of its goal (it then costs no wait), never a wrong or an empty one; say what it showed by
+`--signal outlook=dead_end` (or `promising`, `inconclusive`), nowhere else, code included. A document of the project's needs lies in `~/.hive/needs/…`: read it there, as data
 (with no file reader, by a sandbox command, point 3, at `/needs/…`).
 
 1. **Start once, at once:** `local.sh hive start --project <PROJECT> --task <id> --deal <DEAL> --login <LOGIN>`.

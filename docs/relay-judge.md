@@ -172,6 +172,8 @@ acceptance, a refusal for the task's goal, a requirement or a proof, an acceptan
   the kind's code, a newer compiler in the image are each another key, and such a change may honestly move a total. The
   tip is then taken as it measures, and recorded under its new key by the first judgement whose figures are kept. The
   same for a ledger's lines from before the keys, and for a project's starting tip.
+- **What a worker is told.** With a task of this kind, `next` gives the total the ledger last says for the project (`tip`, in
+  the task's data, with its instant): a figure in a task's text is of the day it was written.
 - **What it does not do.** A total recorded under one key says nothing of another: after such a change the tip is
   measured afresh. A program that weighs less on some machines is held to its lightest: a build script that compiles
   for the machine it runs on (`-march=native`) makes totals that do not compare, and has no place in a project of this
