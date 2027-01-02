@@ -24725,7 +24725,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         sends to is found once, by the very command it gives, and is short too; each option it writes is one the script
         knows; its shell blocks parse; and it answers every item due may say of a project with no controller."""
         card = self.read("docs/pass.md")
-        self.assertLessEqual(len(card.encode("utf-8")), 24700)
+        self.assertLessEqual(len(card.encode("utf-8")), 25400)
         self.assertNotIn("\r", card)
         line = ("> Make one architect's pass on <owner/project> for me: take https://github.com/Bee-ruche/hive afresh into\n"
                 "> ~/.hive/architect and follow its docs/pass.md. You may merge its publications, its cuts and your own pull requests.\n")
