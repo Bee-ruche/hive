@@ -218,7 +218,7 @@ the first that does not end well.
 **Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, `NEXT-RUN`), what shows the
 end (`TASK`; `VERDICT`), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
-again with `local.sh go --project <PROJECT> --login <LOGIN> --wait` (one per command; limit: ten minutes): it looks until the hive has
+again with `local.sh go --project <PROJECT> --login <LOGIN> --wait` (one a command; time limit: ten minutes): it looks until the hive has
 answered, five minutes at most (`LOCAL waited` says which). At most 90 minutes for each wait; tell your owner at
 its end. Asked where it stands: `status`, section 8.
 

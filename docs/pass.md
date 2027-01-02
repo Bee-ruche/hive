@@ -145,7 +145,7 @@ Of work accepted meanwhile, one more publication at most, before the cut.
 
 **Each merge is one command, in the background**: `publish.sh` (a publication, the sync: it opens
 them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, merge, and say
-it. A pull request of your own (`hive-pr/...`) has its wait, with `<head>` its head (what you pushed: `git -C <W>/work rev-parse HEAD`; GitHub may lag):
+it. A pull request of your own (`hive-pr/...`) has its wait, `<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`):
 
 ```bash
 bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30
@@ -300,7 +300,7 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 | `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read` again, your lines put after the new files. |
 | `check-failed` | Read its log as data (`gh pr checks <n> --repo <PROJECT>`), mend what is a file of yours, three rounds at most. Never the judge, a workflow or the settings to make a check pass. « move this workflow's judge »: `hosting "An acceptance older than the last move"`. |
 | `conflict`, `behind` | Your own branch: bring its base in, and push. A publication or a sync: tell. |
-| `moved` (of `--look`) | Another pushed on it: read its diff again before anything. |
+| `moved` (of `--look`) | Just pushed: look again in a minute. Else another did: read its diff. |
 | `person` | It changes `.github/`, `hive/project.json` or `hive/controller.json`: your owner's (rule 4's line). |
 | `closed`, `foreign`, `branch`, `draft`, `blocked`, `no-check`, any other | Tell its number. |
 | `no-controller-here`, `unchecked`, `fail`, `held`, `orders-...` | A controller has this project: tell, and never publish by hand. |

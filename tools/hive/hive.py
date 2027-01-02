@@ -12626,6 +12626,7 @@ NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates an
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
 NOTES_TOGETHER = 50  # how many commits of one fork one fetch of « notes » asks for
 NOTES_SLOW_SECONDS = 5  # from how long on a fetch of « notes » that failed says GitHub may not be answering (a refusal takes under one)
+NOTES_SLOW_MOST = 2  # how many such fetches end the tries of a fork's usual name: one may be that fork's alone
 NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
 GONE = object()  # (what « notes » asked for, GitHub says it does not have: final, unlike what could not be read)
@@ -12768,17 +12769,17 @@ def cmd_notes(args):
     last = args.last
     ledger = Ledger(Path(args.state))
     names, usual = {}, usual_forks(ledger, args.state)  # (names: what GitHub's API said of a fork, and that alone)
-    quick = True  # (until a fetch fails slowly: GitHub may not be answering, and no usual name is tried any more)
+    slow = 0  # (the fetches that failed slowly: at NOTES_SLOW_MOST GitHub may not be answering, and no usual name is tried any more)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
         def fetched(name, *commits):
-            nonlocal quick
+            nonlocal slow
             began = time.monotonic()
             ended = fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
                                   NOTES_ALLOW_LOCAL, depth=1, blobs=False)
-            quick = quick and (ended == "got" or time.monotonic() - began < NOTES_SLOW_SECONDS)
+            slow += ended not in ("got", "heavy") and time.monotonic() - began >= NOTES_SLOW_SECONDS  # (« heavy »: it did answer)
             return ended == "got"
 
         # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
@@ -12791,7 +12792,7 @@ def cmd_notes(args):
             for start in range(0, len(commits), NOTES_TOGETHER):
                 some = list(commits)[start:start + NOTES_TOGETHER]
                 try:
-                    if quick and len(some) > 1 and fetched(usual[repo_id], *some):
+                    if slow < NOTES_SLOW_MOST and len(some) > 1 and fetched(usual[repo_id], *some):
                         held.update(some)
                 except HiveError:
                     pass  # (asked one by one, below)
@@ -12800,7 +12801,7 @@ def cmd_notes(args):
             try:
                 # (The usual name, while GitHub has not said that the fork has another or is gone. What it does not hold is
                 # not gone for that: another repository may have taken the name of a fork since renamed.)
-                guess = usual.get(repo_id) if quick and names.get(repo_id) in (None, usual.get(repo_id)) else None
+                guess = usual.get(repo_id) if slow < NOTES_SLOW_MOST and names.get(repo_id) in (None, usual.get(repo_id)) else None
                 if commit in held or (guess and fetched(guess, commit)):
                     return commit_message(store, commit)
                 if repo_id not in names:

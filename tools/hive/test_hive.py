@@ -26627,10 +26627,11 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual(unread, 1, "a commit that could not be read is counted")
         self.assertEqual([item["task"] for item in hive.notes_of(Ledger, 3, lambda r, c: messages.get((r, c)))[0]], ["toy-0002"], "the latest 3 alone")
 
-    def notes_of_forks(self, accepted, holds, names, *more, slow=(), there=None):
+    def notes_of_forks(self, accepted, holds, names, *more, slow=(), late=(), heavy=(), there=None):
         """« notes » over accepted candidates, oldest first: (a letter, its commit is that letter forty times; the login of its
         deal; its fork's number). `holds`: the commits' letters each repository on GitHub holds, by its full name. `names`:
-        what GitHub's API says of a fork's number. `slow`: the repositories that never answer. `there`: the commits GitHub's API
+        what GitHub's API says of a fork's number. `slow`: the repositories that never answer; `late`: those that answer in as long;
+        `heavy`: those that send too much, in as long. `there`: the commits GitHub's API
         says each repository has, where it is not what a fetch of it gives. What was asked, in order (a
         fetch: the repository and the letters; a question: the number), the letters read and gone, and how many unread."""
         lines = [line for n, (letter, login, fork) in enumerate(accepted) for line in (
@@ -26644,7 +26645,9 @@ class TestGivingADealBack(Volunteer):
             self.assertEqual(most, hive.NOTE_FETCH_BYTES * len(specs))
             name = url.removeprefix("https://github.com/").removesuffix(".git")
             asked.append((name, "".join(spec[0] for spec in specs)))
-            clock[0] += hive.NOTES_SLOW_SECONDS if name in slow else 0.1
+            clock[0] += hive.NOTES_SLOW_SECONDS if name in (*slow, *late, *heavy) else 0.1
+            if name in heavy:
+                return "heavy"
             return ("slow" if len(specs) > 1 else "failed") if name in slow else "got" if set(asked[-1][1]) <= set(holds.get(name, "")) else "failed"
         with mock.patch.object(hive, "Ledger", return_value=mock.Mock(events=lines)), mock.patch.object(hive, "fetch_bounded", fetch), \
                 mock.patch.object(hive.time, "monotonic", lambda: clock[0]), \
@@ -26677,10 +26680,18 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual(self.notes_of_forks([("a", "alice", 70), ("b", "ada", 70)], {"ada/toy": "ab"}, {}), ([("ada/toy", "ba")], "ba", "", 0))
         self.assertEqual(self.notes_of_forks([("a", "alice", 70), ("b", "alice", 71)], {toy: "b", old: "a"}, {70: old}),
                          ([(toy, "b"), (toy, "a"), 70, (old, "a")], "ba", "", 0))
-        # GitHub silent: one fetch that takes its time and fails ends the guesses, for every fork.
+        # GitHub silent: the second fetch that takes its time and fails ends the guesses, for every fork.
         bobs = [*alices, ("d", "bob", 80), ("e", "bob", 80)]
-        self.assertEqual(self.notes_of_forks(bobs, {}, {}, slow={toy, "bob/toy"}), ([("bob/toy", "ed"), 80, 70], "", "", 5))
-        self.assertEqual(self.notes_of_forks([bobs[0], bobs[3]], {}, {}, slow={toy, "bob/toy"}), ([("bob/toy", "d"), 80, 70], "", "", 2), "failed, slowly")
+        self.assertEqual(self.notes_of_forks(bobs, {}, {}, slow={toy, "bob/toy"}), ([("bob/toy", "ed"), (toy, "cba"), 80, 70], "", "", 5))
+        three = [("a", "alice", 70), ("b", "ada", 90), ("d", "bob", 80)]
+        self.assertEqual(self.notes_of_forks(three, {toy: "a"}, {}, slow={"ada/toy", "bob/toy"}), ([("bob/toy", "d"), 80, ("ada/toy", "b"), 90, 70], "", "", 3),
+                         "failed, slowly, twice")
+        # One fork that fails slowly is that fork's own trouble; one that answers late, or sends too much, answered.
+        self.assertEqual(self.notes_of_forks(bobs, {toy: "abc"}, {}, slow={"bob/toy"}), ([("bob/toy", "ed"), (toy, "cba"), ("bob/toy", "e"), 80], "cba", "", 2))
+        answered = [("bob/toy", "d"), ("ada/toy", "b"), (toy, "a")]
+        self.assertEqual(self.notes_of_forks(three, {toy: "a", "ada/toy": "b", "bob/toy": "d"}, {}, late={toy, "ada/toy", "bob/toy"}), (answered, "dba", "", 0))
+        self.assertEqual(self.notes_of_forks(three, {toy: "a"}, {}, heavy={"ada/toy", "bob/toy"}),
+                         ([answered[0], 80, answered[1], 90, answered[2]], "a", "", 2))
         # More than one fetch asks for: by groups, each on its own.
         many = [("abcd"[n // 20], "alice", 70) for n in range(0, 80)]
         with mock.patch.object(hive, "NOTES_TOGETHER", 2), mock.patch.object(hive, "is_sha", return_value=True):
