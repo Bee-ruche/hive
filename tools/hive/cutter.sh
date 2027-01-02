@@ -424,9 +424,10 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
     esac
   fi
   if printf '%s\n' "$said" | grep -q '^REFUSED '; then
-    # (a plan written apart: how many lines it adds is no matter, and all else is)
-    if [ -n "${gate_spared:-}" ] && ! printf '%s\n' "$said" | grep '^REFUSED ' | grep -q -v -E "$gate_spared"; then return 0; fi
-    printf '%s\n' "$said" | grep '^REFUSED ' | tr -c '\n -~' '?'
+    # (a plan written apart: how many lines it adds is no matter, and all else is; what is spared is not said either)
+    said="$(printf '%s\n' "$said" | grep '^REFUSED ' | { if [ -n "${gate_spared:-}" ]; then grep -v -E "$gate_spared" || true; else cat; fi; })"
+    [ -n "$said" ] || return 0
+    printf '%s\n' "$said" | tr -c '\n -~' '?'
     line REFUSED "" "the gate refuses the proposal: mend the lines it names${gate_hint:-}" 1
   fi
   got="$(printf '%s\n' "$said" | grep -c -E '^CHECKED ' || true)"
@@ -547,7 +548,7 @@ tar -c -f - -C /tmp/out . | head -c '"$STREAM_BYTES"
   mv "$work/written" "$notes/written" || line CANNOT "" "$notes/written could not be written" 2
   tr -c '\n -~' '?' < "$work/said.txt"
   if [ -n "$apart" ]; then  # (the plan's lines held once, beside the tasks they may name; then the tasks alone, as they will be published)
-    gate_spared='^REFUSED [0-9]+ lines are added to the backlog: '
+    gate_spared='^REFUSED ([0-9]+ lines are added to the backlog: |[a-z0-9-]+: a new id is at most [0-9]+ above the highest )'  # (how many, and the ids so many lines take)
     gate "$work/plan.out"
     gate_spared=""
     rm -f "$work/in/backlog.jsonl"

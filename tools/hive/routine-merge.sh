@@ -19,7 +19,7 @@
 #     commit the published branch holds (GitHub's compare): it brings nothing the published branch lacks, whatever paths;
 #   - backlog: from hive-pr/backlog into the published branch, its one file hive/backlog.jsonl (no other, no rename, a
 #     plain file), each commit authored and committed by that account (as GitHub links them), none a merge; each of its
-#     lines a task with an id, and none it adds under an id a published task holds already (a cut took it since);
+#     lines a task with an id of its own, and none it adds under an id a published task holds already (a cut took it since);
 #   - repair: from hive-pr/<word> into the published branch while hive/project.json there says "paused": true and the
 #     launch is not over (no pull request into the published branch from launch.sh's hive-pr/unpause or from a publication
 #     ever merged: a pause the person sets later on a running project is theirs); no change, its case aside, of the judge
@@ -296,8 +296,9 @@ launch_not_over() {
 
 # ids_at VAR REF NAME: the ids of the tasks hive/NAME lists at REF, one a line (« ? » for a line that is none; empty for no such
 # file). Read as a blob: GitHub's contents give no text past a megabyte
-IDS_JQ='.content | gsub("\n"; "") | @base64d | split("\n")[] | select(test("[^ \t\r]")) | (fromjson? // {})
-  | if type == "object" and (.id | type) == "string" and (.id | test("^[a-z0-9-]{1,80}$")) then .id else "?" end'
+# (split and join, for gsub takes half a minute there)
+IDS_JQ='.content | split("\n") | join("") | @base64d | split("\n")[] | select(test("[^ \t\r]")) | (fromjson? // {})
+  | if type == "object" and (.id | type) == "string" and (.id | length <= 80 and test("^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}$")) then .id else "?" end'
 ids_at() {
   local blob_
   asked blob_ contents "repos/$project/contents/hive?ref=$2" "[.[] | select(.name == \"$3\") | .sha] | first // \"none\""
@@ -329,9 +330,13 @@ case "$kind" in
     ids_at plan_ids "$head" backlog.jsonl; ids_at plan_was "$published" backlog.jsonl; ids_at task_ids "$published" tasks.jsonl
     ! printf '%s\n' "$plan_ids" | grep -q -x '?' || refused "pr=$number" "a line of hive/backlog.jsonl at that head is no task with an id"
     printf '%s\n' "$plan_was" > "$scratch/was"; printf '%s\n' "$task_ids" > "$scratch/tasks"; printf '%s\n' "$plan_ids" > "$scratch/plan"
+    named='NR <= 20 { printf "%s%s", (NR > 1 ? " " : ""), $0 } END { if (NR > 20) printf " and %d more", NR - 20 }'
+    again="close this pull request, and write its new lines again on a new reading (cutter.sh read, then write): drafts with no id, or a word where another line names it"
+    twice_="$(grep . "$scratch/plan" | sort | uniq -d | awk "$named")"
+    [ -z "$twice_" ] || refused "pr=$number" "$twice_: an id listed twice in hive/backlog.jsonl at that head, which the hive would then not read: $again"
     taken_="$(awk 'FILENAME == ARGV[1] { was[$0]; next } FILENAME == ARGV[2] { task[$0]; next } $0 != "" && ($0 in task) && !($0 in was)' \
-      "$scratch/was" "$scratch/tasks" "$scratch/plan" | head -n 5 | tr '\n' ' ')"
-    [ -z "$taken_" ] || refused "pr=$number" "${taken_% }: an id a published task has taken since the plan was written, so that the hive would never publish that line: give each such line the next free id, and push again"
+      "$scratch/was" "$scratch/tasks" "$scratch/plan" | awk "$named")"
+    [ -z "$taken_" ] || refused "pr=$number" "$taken_: an id a published task has taken since the plan was written, so that the hive would never publish that line: $again"
     commits_mine ;;
   repair)
     [ "$p_ref" != hive-pr/sync ] && [ "$p_ref" != hive-pr/backlog ] || refused "pr=$number" "$(shown "$p_ref") is the way of another kind"

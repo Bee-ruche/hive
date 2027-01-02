@@ -1015,7 +1015,7 @@ of small letters is given its id too, and the `needs` and `parent` of the others
 apart, and only a call that ends with `PASSED cut` leaves files to publish. A plan longer than one cut takes, or with no cut due, is written in the
 same call with `--apart`: the gate holds its lines all the same, whatever their number, `publish` then takes the tasks alone,
 and the plan stays in `written/backlog.jsonl` for a pull request of its own, merged before the next cut: one written later would be given the same ids
-(`routine-merge.sh` refuses a plan's new line whose id a published task holds). `write` is the architect's: a controller's session and its cutter are refused it. A trusted account's cut duty still runs on Linux.
+(`routine-merge.sh` refuses a plan's new line whose id a published task holds, or that is listed twice: that pull request is closed, and its lines written again). `write` is the architect's: a controller's session and its cutter are refused it. A trusted account's cut duty still runs on Linux.
 
 Or on a trusted account's side: an account the project trusts with `cut` cuts during the duties the hive deals it
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of

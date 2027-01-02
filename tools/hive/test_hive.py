@@ -21627,6 +21627,13 @@ class TestTheCutGate(unittest.TestCase):
         self.assertEqual(hive.backlog_check(self.config, {}, backlog(*range(6, 6 + changes)), self.published), [])
         self.assertTrue(any("added to the backlog" in r for r in hive.backlog_check(self.config, {}, backlog(*range(6, 7 + changes)), self.published)))
         self.assertTrue(any("a new id is at most" in r for r in hive.backlog_check(self.config, {}, backlog(most + 1), self.published)))
+        # (a plan written apart, cutter.sh write --apart: how long it is, and that alone, is spared, in these very sentences)
+        spared = re.search(r"gate_spared='(\^REFUSED [^']+)'", (REGISTRY / "tools/hive/cutter.sh").read_text(encoding="utf-8")).group(1)
+        left = lambda lines: [r for r in hive.backlog_check(self.config, {}, lines, self.published) if not re.search(spared, f"REFUSED {r}")]  # noqa: E731
+        long = backlog(*range(6, most + 10))
+        self.assertEqual(left(long), [])
+        for wrong in ({"closed": True}, {"context": "https://example.org"}):
+            self.assertEqual({r.split(":")[0] for r in left({**long, "toy-0009": {**long["toy-0009"], **wrong}})}, {"toy-0009"}, wrong)
         self.assertEqual(hive.planned_count({"toy-0006": line(6)}, backlog(6, 7, 8)), 2)
 
 
@@ -24754,7 +24761,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
                      "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
                      "section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
-                     "« a published task has taken »: new ids for those lines, pushed again", "a `hive-pr/backlog` before a cut", "no `PASSED cut`: publish nothing",
+                     "an id taken or listed twice, as it says", "a `hive-pr/backlog` before a cut", "an open `hive-pr/backlog` holds the cut: merged or closed first",
+                     "a script's bare name stands for `bash ~/.hive/architect/tools/hive/<it>`", "no `PASSED cut`: publish nothing",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
@@ -43990,6 +43998,7 @@ if said == "refuse":
     sys.exit(0)
 if said.startswith("many") and digest("backlog.jsonl"):  # (a plan of more lines than one cut takes: refused for that, alone or not; the tasks alone pass)
     print("REFUSED 12 lines are added to the backlog: 10 at most in one cut (cutter.changes)")
+    print("REFUSED toy-0026: a new id is at most 20 above the highest the tasks file and the backlog publish")
     if said == "many-and-more":
         print("REFUSED toy-0009: a reason of its own")
     print("== 1")
@@ -44162,6 +44171,8 @@ sys.exit(int(mode("code", "0")))
             before = len(list(self.tmp.glob("in-*")))
             code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=None)
             self.assertEqual((code, said.splitlines()[-1].split(" ")[0], "toy-0009: a reason" in said), (code_, last, code_ == 1), said)
+            self.assertNotIn("lines are added to the backlog", said, "what is spared is not said")
+            self.assertNotIn("toy-0026", said)
             self.assertEqual(len(list(self.tmp.glob("in-*"))), before + (3 if code_ == 0 else 2))
         (self.tmp / "gate").unlink()
         self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=16)[0], 0)
@@ -57728,12 +57739,15 @@ sys.exit(4)
         lines would read as published already, and never be. A line the published plan holds is no matter (a cut published it), nor
         is an id that only looks alike; a line that is no task is said."""
         line = lambda number, title: json.dumps({"id": f"toy-{number:04d}", "title": title, "files": ["a.c"]}) + "\n"  # noqa: E731
-        tasks, plan = line(1, "one") + line(7, "café") + line(8, "eight"), line(7, "café") + "\n"
+        tasks, plan = line(1, "one") + line(7, "café") + line(8, "eight") + "".join(line(number, "x") for number in range(20, 43)), line(7, "café") + "\n"
         for case, was, now, says in (
                 ("new ids", plan, plan + line(9, "nine") + line(10, "ten"), None), ("no plan published yet", None, line(9, "nine"), None),
                 ("a published line kept", plan, plan, None), ("a blank line, and CR LF", plan, plan + "  \r\n" + line(9, "nine").replace("\n", "\r\n"), None),
                 ("one taken", plan, plan + line(8, "another"), "toy-0008: an id a published task has taken"),
                 ("two taken, no plan published yet", None, line(1, "a") + line(8, "b") + line(9, "c"), "toy-0001 toy-0008: an id a published task has taken"),
+                ("more than twenty", plan, plan + "".join(line(number, "x") for number in range(20, 43)), " toy-0039 and 3 more: an id a published task has taken"),
+                ("one listed twice", plan, plan + line(9, "a") + line(9, "b"), "toy-0009: an id listed twice in hive/backlog.jsonl at that head"),
+                ("an id of three digits", plan, plan + '{"id": "toy-012"}\n', "is no task with an id"),
                 ("no JSON", plan, plan + "{\n", "is no task with an id"), ("no id", plan, plan + "[1]\n", "is no task with an id"), ("an id that is none", plan, plan + '{"id": "a b"}\n', "is no task with an id")):
             with self.subTest(case=case):
                 self.setUp()
