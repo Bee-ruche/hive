@@ -360,6 +360,17 @@ STATUS_GOES_JQ="[.statuses[] | select(.state == \"pending\" and .created_at != n
 ENDED_JQ="[([.check_runs[] | select(.conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) | not)] | length), ([.check_runs[] | select(.completed_at != null) | select(($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
 STATUS_ENDED_JQ="[([.statuses[] | select(.state == \"failure\" or .state == \"error\")] | length), ([.statuses[] | select(.state == \"success\" and .updated_at != null) | select(($now - (.updated_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
 
+# A commit's checks, and its statuses, where GitHub says « blocked », in one reading each: how many go (since less than six
+# hours, or not begun), how many failed (the last of each name: one that failed or was cancelled, then ran again, is the new
+# one's word), and how many passed less than ten minutes ago.
+BLOCKED_JQ="def ok: .conclusion as \$end | [\"success\", \"neutral\", \"skipped\"] | index(\$end) != null;
+  [.check_runs | ([.[] | select(.status != \"completed\") | select(.started_at == null or ($now - (.started_at | fromdateiso8601)) < 21600)] | length),
+   ([group_by(.name)[] | max_by(.completed_at // \"\") | select(.status == \"completed\" and (ok | not))] | length),
+   ([.[] | select(.status == \"completed\" and .completed_at != null and ok) | select(($now - (.completed_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+STATUS_BLOCKED_JQ="[.statuses | ([.[] | select(.state == \"pending\" and .created_at != null) | select(($now - (.created_at | fromdateiso8601)) < 21600)] | length),
+   ([.[] | select(.state == \"failure\" or .state == \"error\")] | length),
+   ([.[] | select(.state == \"success\" and .updated_at != null) | select(($now - (.updated_at | fromdateiso8601)) < 600)] | length)] | map(tostring) | join(\" \")"
+
 # window: goes on when no run of the hive's (hive.yml on the published branch) plans, records, judges or writes, read as
 # tools/hive/publish.sh reads it (a run not over after sixteen hours is a ghost; one waiting for its turn has read nothing;
 # one whose job apply is over writes nothing more); otherwise the line WAIT. A project with no such workflow yet (GitHub's 404,
@@ -397,10 +408,20 @@ mergeable() {
     true:clean|true:has_hooks) ;;
     null:*|*:unknown) line WAIT "pr=$number commit=$head state=mergeable" "GitHub has not computed whether it merges: run it again in a few minutes" 11 ;;
     *:dirty) refused "pr=$number" "it is in conflict with $p_base" ;;
-    *:unstable|*:blocked)
-      # (unstable: GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh
-      # does. blocked: a check it requires has not passed yet, failed, or never will, or another rule holds it: read alike, so that
-      # what no wait mends is said at once; a sync's head holds the hive's own runs too, whose failure says nothing of it)
+    *:blocked)  # (a check it requires has not passed yet, failed, or never will, or another rule holds it: read, so that what no wait
+      # mends is said at once. Nothing below merges. What runs is waited for first, a check that failed or was cancelled may run
+      # again beside it; a sync's head holds the hive's own runs too, whose failure says nothing of it)
+      asked ran_ checks "repos/$project/commits/$head/check-runs?per_page=100" "$BLOCKED_JQ"
+      asked told_ checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_BLOCKED_JQ"
+      [[ "$ran_ $told_" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){5}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
+      read -r goes_ red_ passed_ pends_ dark_ lit_ <<<"$ran_ $told_"
+      [ "$goes_ $pends_" = "0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+      [ "$kind" = sync ] || [ "$red_ $dark_" = "0 0" ] || refused "pr=$number" "a check failed (gh pr checks $number --repo $project says which), and a rule of $p_base holds it"
+      [ "$passed_ $lit_" = "0 0" ] \
+        || line WAIT "pr=$number commit=$head state=mergeable" "a check passed a moment ago, and GitHub's word may be the one from before: run it again in a few minutes" 11
+      [ "$p_age" = old ] || line WAIT "pr=$number commit=$head state=blocked" "its checks have not begun, or GitHub has not counted them yet: run it again in a few minutes" 11
+      refused "pr=$number" "no check runs, yet a rule of $p_base holds it (a check it requires that failed or never ran, a review): its page says which" ;;
+    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh does)
       asked red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
       asked waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
       asked runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
@@ -408,19 +429,14 @@ mergeable() {
       asked dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
       asked pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
       [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
-      if [ "$red $dark" = "0 0" ] || [ "$kind $p_merge" = "sync blocked" ]; then
+      if [ "$red $dark" = "0 0" ]; then
         [ "$waits $runs $pends" = "0 0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
         asked ended checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$ENDED_JQ"  # (asked last, after the lists)
         asked closed checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_ENDED_JQ"
         [[ "$ended $closed" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
         ! [[ "$ended $closed" =~ ^0\ [0-9]+\ 0\ [0-9]+$ ]] || [ "$ended $closed" = "0 0 0 0" ] \
           || line WAIT "pr=$number commit=$head state=mergeable" "a check ended a moment ago, and GitHub's word may be the one from before: run it again in a few minutes" 11
-        if [ "$p_merge" = blocked ]; then
-          [ "$p_age" = old ] || line WAIT "pr=$number commit=$head state=blocked" "its checks have not begun, or GitHub has not counted them yet: run it again in a few minutes" 11
-          refused "pr=$number" "no check runs, yet a rule of $p_base holds it (a check it requires that failed or never ran, a review): its page says which"
-        fi
       fi
-      [ "$p_merge" != blocked ] || refused "pr=$number" "a check failed (gh pr checks $number --repo $project says which), and $p_base requires its checks"
       refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
     *) refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
   esac

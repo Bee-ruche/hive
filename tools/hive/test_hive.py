@@ -57388,6 +57388,9 @@ if args[:3] == ["api", "--hostname", "github.com"]:
             if listed == "completed" and pull.get("ended_between") is not None:  # (ended once the lists were asked for: the second asking alone finds it)
                 runs, pull["ended_between"] = ([], [pull["ended_between"]]) if isinstance(pull["ended_between"], dict) else (pull["ended_between"], None)
             answer({"check_runs": runs}, jq)
+        if path == f"{repo}/commits/{pull['head']['sha']}/check-runs?per_page=100":
+            answer({"check_runs": [{"name": f"{status} {index}", **run, "status": status} for status, runs in pull.get("check_runs", {}).items()
+                                   for index, run in enumerate(runs)]}, jq)
         if path == f"{repo}/commits/{pull['head']['sha']}/status?per_page=100":
             pull["status_reads"] = pull.get("status_reads", 0) + 1  # (« late_statuses »: what the third asking alone finds)
             answer({"statuses": pull["late_statuses"] if pull.get("late_statuses") and pull["status_reads"] > 2 else pull.get("statuses", [])}, jq)
@@ -57829,14 +57832,22 @@ sys.exit(4)
 
     def test_blocked_what_no_wait_mends_is_said_at_once(self):
         """GitHub says « blocked » of a check that has not passed yet, of one that failed, and of a rule no check lifts: waited for
-        alike, a check that failed at the start would be asked about for as long as --wait gives. The checks are read, as on
-        « unstable »; a sync's head holds the hive's own runs too, so that one that failed there decides nothing alone."""
+        alike, a check that failed at the start would be asked about for as long as --wait gives. The checks are read: what runs is
+        waited for first; a sync's head holds the hive's own runs too, so that one that failed there decides nothing alone."""
         ago = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds))  # noqa: E731
         goes, passed, failed = {"conclusion": None, "started_at": ago(60)}, {"conclusion": "success", "completed_at": ago(900)}, {"conclusion": "failure", "completed_at": ago(900)}
         for case, runs, statuses, changed, wait, why in (
                 ("a check runs", {"in_progress": [goes], "completed": [passed]}, [], 900, "checks", ""), ("one waits its turn", {"queued": [goes]}, [], 900, "checks", ""),
+                ("one waits, with no time begun", {"queued": [{"started_at": None}]}, [], 900, "checks", ""), ("one waits for another to end", {"pending": [{"started_at": None}]}, [], 900, "checks", ""),
+                ("one that never ended, begun seven hours ago", {"in_progress": [{"started_at": ago(25200)}]}, [], 900, "", "a rule of main holds it"),
+                ("a status is pending", {}, [{"state": "pending", "created_at": ago(60)}], 900, "checks", ""),
+                ("a status passed a minute ago", {}, [{"state": "success", "updated_at": ago(60)}], 900, "mergeable", ""),
                 ("none began, pushed a minute ago", {}, [], 60, "blocked", ""), ("one passed a minute ago", {"completed": [{**passed, "completed_at": ago(60)}]}, [], 900, "mergeable", ""),
-                ("one failed", {"completed": [passed, failed]}, [], 60, "", "a check failed"), ("one failed beside one that runs", {"in_progress": [goes], "completed": [failed]}, [], 60, "", "a check failed"),
+                ("one failed", {"completed": [passed, failed]}, [], 60, "", "a check failed"), ("one failed beside one that runs", {"in_progress": [goes], "completed": [failed]}, [], 900, "checks", ""),
+                ("one failed, another passed a minute ago", {"completed": [failed, {**passed, "completed_at": ago(60)}]}, [], 900, "", "a check failed"),
+                ("one was cancelled, and passed a minute ago as it ran again", {"completed": [{**failed, "conclusion": "cancelled", "name": "judge"}, {**passed, "name": "judge", "completed_at": ago(60)}]},
+                 [], 900, "mergeable", ""),
+                ("one passed, and failed as it ran again", {"completed": [{**passed, "name": "judge"}, {**failed, "name": "judge", "completed_at": ago(60)}]}, [], 900, "", "a check failed"),
                 ("a status failed", {"completed": [passed]}, [{"state": "failure"}], 60, "", "a check failed"),
                 ("all passed, and a rule holds it", {"completed": [passed]}, [], 900, "", "a rule of main holds it"), ("none ever ran", {}, [], 900, "", "a rule of main holds it")):
             for kind, number, head in (("backlog", "8", self.B), ("repair", "9", self.B), ("sync", "7", self.A)):
@@ -57847,8 +57858,8 @@ sys.exit(4)
                         self.change(each, check_runs=runs, statuses=statuses)
                     code, said = self.run_it(self.P, kind, number, head)
                     waits, reason = wait, why
-                    if kind == "sync" and why == "a check failed":  # (what runs beside it is waited for; then the rule is named)
-                        waits, reason = "checks" if "in_progress" in runs else "blocked", ""
+                    if kind == "sync" and why == "a check failed":  # (one that just passed beside it, or a head just pushed, is waited for; else the rule is named)
+                        waits, reason = {"one failed, another passed a minute ago": "mergeable"}.get(case, "blocked" if changed < 600 else ""), "a rule of main holds it"
                     if waits:
                         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT {kind} pr={number} commit={head} state={waits}"), said)
                     else:
