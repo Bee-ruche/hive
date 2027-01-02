@@ -528,8 +528,9 @@ both commits written in (a controller installed before this rule, with a yes kep
 a check that does not name `--self-test`, older than the skeleton's or written by hand, is first given one, as
 `tools/hive/private-check.sh` has, in another file: its line says so, and its command names that file too, `--private-check <the new file>`).
 `publish.sh` reads the same record: a pass kept in `.checked/` is taken only where the record names the bytes the tick
-ran (its copy `.seen/check`), or the commit was released by the person; otherwise `REFUSED publish … state=not-proven`. `publish` is `yes` by default, so this record, which `controller.sh install` writes once the person's
-self-test held, is what stands before any publication alone; the record is a file of this machine, a guard against
+ran (its copy `.seen/check`), or the commit was released by the person; otherwise `REFUSED publish … state=not-proven`. `publish` is `yes` by default, so this record, which the
+check writes itself once the self-test the person had `controller.sh install` run has held (`proven()` in the skeleton; a check
+written by hand does the same, or `install` says NOT DONE), is what stands before any publication alone; the record is a file of this machine, a guard against
 error, not a proof the person typed anything.
 
 The command is run as `<check> <commit> <published> <word file>`: the accepted commit, the published branch's tip the

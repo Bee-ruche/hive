@@ -653,7 +653,11 @@ case "$command" in
         ( cd "$fresh_" && env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_CONFIG_DIR bash "$shown" --self-test "$st_commit" "$st_published" < /dev/null )
         held_=$?
         chmod -R u+rwX "$fresh_" 2> /dev/null; rm -rf "$fresh_" 2> /dev/null
-        if [ "$held_" = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"
+        record="$( { [ ! -f "$base.check-proven" ] || [ -L "$base.check-proven" ] || head -c 400 "$base.check-proven"; } | head -n 1)"
+        if [ "$held_" = 0 ] && [[ ! "$record" =~ ^proven\ at=[0-9TZ:-]{20}\ check=$sum\ commit=[0-9a-f]{40}\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]]; then
+          # (the check writes its record itself; one written by hand may end well and write none: the tick would then still run none)
+          proved="NOT DONE: it ended well, but left no record of these bytes in $base.check-proven: its --self-test writes that line itself, as proven() in tools/hive/private-check.sh does; have it do so, then run this command again" proven_done=0
+        elif [ "$held_" = 0 ]; then proved="DONE: held, PASS ok on ${st_commit:0:12} and FAIL unit-differs on a copy one digit wrong"
         else proved="NOT DONE: it did not hold (its lines above): once the check is mended, run this command again" proven_done=0; fi
       else
         proved="NOT DONE: not proven for these bytes: run this command again with --self-test <the accepted commit> <the published tip>" proven_done=0
@@ -800,6 +804,8 @@ case "$command" in
     if [ -f "$base.check-proven" ] && [ ! -L "$base.check-proven" ]; then proven="$(head -c 400 "$base.check-proven" | head -n 1)"; fi
     if [ -z "$check" ]; then
       echo "No private check is named in the config: nothing is published alone."
+    elif [ ! -f "$check" ] || [ ! -r "$check" ]; then
+      echo "Your private check, $check, is not there or cannot be read: nothing is published alone. Put it back, or give another and prove it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the file> --self-test <an accepted commit> <the published tip>."
     elif no_self_test "$check" && [[ ! "$proven" =~ \ check=$(file_sha256 "$check" 2>/dev/null)\  ]]; then
       echo "Your private check is NOT PROVEN on this machine, and cannot be: $NO_SELF_TEST. Then give that file and prove it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the new file> --self-test <an accepted commit> <the published tip>. Until then nothing is published alone."
     elif [[ "$proven" =~ ^proven\ at=([0-9TZ:-]{20})\ check=([0-9a-f]{64})\ commit=([0-9a-f]{40})\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]]; then

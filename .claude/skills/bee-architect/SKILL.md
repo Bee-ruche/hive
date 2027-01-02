@@ -2285,7 +2285,7 @@ install it.
    passed as soon as the check is proven, and nothing before. The tick runs no check whose self-test has not held for
    those very bytes (`NOTE check … result=cannot reason=not-proven`: `docs/controller.md`, "Only a proven check speaks"),
    so until `install`'s self-test held, every acceptance is told to the person and none is published; say so when the
-   first acceptance comes before the check is proven. The tick's `NOTE check … reason=not-proven` line gives, whole, the command
+   first acceptance comes before the check is proven. The tick's `NOTE check … reason=not-proven` line, and `controller.sh show` once it was told, give, whole, the command
    that proves it (`controller.sh install <owner/name> --self-test <commit> <published tip>`, both written in), for a
    controller installed before this rule too: give it to the person as it is, for their own terminal; where the check does not
    name `--self-test` (older than the skeleton's, or written by hand), the line says so: give it one first, as `tools/hive/private-check.sh` has, in another file, whose path you write in the command. Publishing alone stays one of the person's three acts: whenever

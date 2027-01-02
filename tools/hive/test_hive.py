@@ -24636,7 +24636,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "never end your turn to ask whether to wait", "Speak to them in the language they write in.",
                      "`<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`)",
                      "Just pushed: look again in a minute. Else another did: it is your owner's.",
-                     "change nothing but what your owner asks by name (a pull request of your own)"):
+                     "change nothing but what your owner asks by name (a pull request of your own)",
+                     "`bash ~/.hive/controller/hive/tools/hive/controller.sh show <PROJECT>` (it only reads)"):
             self.assertIn(rule, card)
         self.assertNotIn("merge.sh --yes", card)
 
@@ -52145,6 +52146,16 @@ echo "self-test: held: PASS ok on the accepted commit, FAIL unit-differs on a co
         code, out, err = self.tool("install", self.P)
         self.assertEqual(code, 1, (out, err))
         self.assertIn("the self-test: NOT DONE: not proven for these bytes: run this command again with --self-test", out)
+        # (a self-test written by hand that ends well and records nothing: never said done, or the tick would ask for it again and again)
+        check.write_text("#!/bin/sh\n# --self-test\necho 'self-test: held'\n")
+        code, out, err = self.tool(*argv)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: it ended well, but left no record of these bytes in", out)
+        check.write_text("#!/bin/sh\nexit 0\n")
+        code, out, err = self.tool("install", self.P)
+        self.assertEqual(code, 1, (out, err))
+        self.assertIn("the self-test: NOT DONE: it does not name --self-test (", out)
+        check.write_text(self.SELF_TEST + "# changed\n")
         # (in WSL: the entry says so)
         code, out, err = self.tool("install", self.P, more={"WSL_DISTRO_NAME": "Ubuntu"})
         self.assertRegex(self.installed()[0][0], r"^\*/30 \* \* \* \* HIVE_IN_WSL=yes bash ")
@@ -52525,6 +52536,8 @@ function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
         record.write_text(line(hashlib.sha256(self.check.read_bytes()).hexdigest()))
         out = self.tool("show", self.P)[1]
         self.assertIn(f"Your private check is PROVEN: its self-test gave PASS on {'c' * 12} and FAIL on a copy one digit wrong", out)
+        self.assertNotIn("--self-test", self.check.read_text(), "proven by its record, whatever it names")
+        self.check.write_text("#!/bin/sh\n# <this file> --self-test <an accepted commit> <published>\nexit 0\n")
         record.write_text(line("0" * 64))
         self.assertIn("Your private check's self-test record (2026-12-16T22:00:00Z) is of other bytes than the check", self.tool("show", self.P)[1])
         record.write_text("proven at=yesterday\n")

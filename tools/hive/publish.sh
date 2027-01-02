@@ -528,7 +528,7 @@ proven_check() {  # proven_check COMMIT: returns when the self-test's record nam
   fi
   [ ! -f "$base.check-proven" ] || [ -L "$base.check-proven" ] || IFS= read -r record_ < "$base.check-proven"
   [[ "$bytes_" =~ ^[0-9a-f]{64}$ && "$record_" =~ ^proven\ at=[0-9TZ:-]{20}\ check=$bytes_\ commit=[0-9a-f]{40}\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]] \
-    || line REFUSED publish "commit=$1 state=not-proven" "$why_: nothing is published alone until the person proves it (controller.sh install <owner/name> --self-test <a commit the check passes> <the published tip>)" 2
+    || line REFUSED publish "commit=$1 state=not-proven" "$why_: nothing is published alone until the person proves it (controller.sh install <owner/name> --self-test <a commit the check passes> <the published tip>; controller.sh show says it whole)" 2
 }
 
 released() {  # released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link, as the

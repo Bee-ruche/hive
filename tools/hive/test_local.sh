@@ -3773,6 +3773,36 @@ check "stopped (TERM) while a killed launcher's gate is removed, beside the chec
 stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
 check "stopped (TERM) while Docker's containers are listed, beside the checks: nothing left, nothing said" eval \
   '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+# (The stop that comes as within has started a command and not named it yet, a few milliseconds that a loaded machine alone
+# showed, 2 January 2027: the command ran on, 30 seconds here, up to its time on a volunteer's machine. Copies that stand
+# two seconds at each of its two places.)
+sed 's|^  pid=\$!$|  command -p sleep 2; pid=$!|' "$LAUNCHER" > "$T/local-gap-1.sh"
+sed 's|^  if \[ -n "${WITHIN_RUN:-}" \] && { printf |  command -p sleep 2; if [ -n "${WITHIN_RUN:-}" ] \&\& { printf |' "$LAUNCHER" > "$T/local-gap-2.sh"
+check "two copies that stand where within has not named its command yet" eval \
+  '[ "$(grep -c "^  command -p sleep 2; pid=" "$T/local-gap-1.sh") $(grep -c "^  command -p sleep 2; if " "$T/local-gap-2.sh")" = "1 1" ] && bash -n "$T/local-gap-1.sh" && bash -n "$T/local-gap-2.sh"'
+for gap in 1 2; do
+  LAUNCHER="$T/local-gap-$gap.sh"
+  stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
+  check "stopped (TERM) before a command within is named (place $gap), in a shell the launcher waits for: nothing left, nothing said" eval \
+    '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
+  # (The same in the launcher's own shell: its two functions alone, its trap as leave has it. And one whose launcher has begun
+  # to leave, its folder still there: it stops its own command.)
+  { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN=""; sleep 0.01 & wait'
+    sed -n -e '/^WITHIN_DOZE=/p' -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
+    printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last="${!:-0}"; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
+      'within 30 /dev/null sh -c "echo \$\$ > \"$2\"; exec sleep 30"; exit'; } > "$T/within-alone.sh"
+  rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"
+  bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err" & pid=$!
+  for i in $(seq 50); do [ ! -s "$T/within-pid" ] || break; sleep 0.1; done
+  kill "$pid"; wait "$pid" 2>/dev/null; CODE=$?
+  check "and in its own shell (place $gap): the command and its watchdog stopped" eval \
+    '[ "$CODE" -eq 143 ] && [ -s "$T/within-pid" ] && none_sleeping 30 && [ ! -s "$T/err" ] && [ ! -e "$T/within-run" ]'
+done
+rm -f "$T/within-pid"; mkdir "$T/within-run"; : > "$T/within-run/.left"; started=$(date +%s)
+bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err"; CODE=$?
+check "a command started as the launcher leaves, its folder still there: stopped by the shell that started it" eval \
+  '[ "$CODE" -eq 143 ] && none_sleeping 30 && [ $(( $(date +%s) - started )) -lt 10 ]'
+rm -rf "$T/within-run" "$T/within-pid" "$T/within-alone.sh"
 LAUNCHER="$full_launcher"
 anew
 # (A note written anew as its folder is removed, by a within whose command the stop had just ended: once in fifty stops of
@@ -3783,7 +3813,7 @@ notes_written_anew() {  # <removals that find a note written anew>: the folder i
   OUT=$(
     eval "$(sed -n '/^within_stop() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
     rm() { echo x >> "$T/removals"; command rm "$@"; [ "$(wc -l < "$T/removals")" -gt "$often" ] || { mkdir -p "$folder"; : > "$folder/1"; echo "rm: cannot remove '$folder': Directory not empty" >&2; return 1; }; }
-    often="$1" WITHIN_RUN="$folder"; within_stop 2>&1; echo "run=$WITHIN_RUN"
+    often="$1" WITHIN_RUN="$folder" WITHIN_BEGAN=""; within_stop 2>&1; echo "run=$WITHIN_RUN"
   )
   [ "$OUT" = "run=" ] && [ "$(wc -l < "$T/removals")" -eq "$2" ]
 }
