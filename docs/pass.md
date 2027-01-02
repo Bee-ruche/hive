@@ -79,7 +79,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    message lets you: a publication, by `publish.sh` alone; a cut, by `cutter.sh` alone, never where the charter asks a
    person to read each cut; a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by
    section 4's command. Else your owner merges: show the
-   diff, give each head's first twelve digits, and this line for their own terminal:
+   diff, each head's first twelve digits, and this line for their own terminal:
    `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> ...]`. A change of the judge (rule 3) waits until
    no accepted work does: its private check would stop.
 5. **Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.** Every change is a
@@ -128,7 +128,7 @@ the current judge finds worse: win it back by a task (`cutter "**What an older j
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is yours to change
 by a pull request, tell the rest, and a CANNOT where it names something to do. **Sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
 
-Minutes each (no file until then). Nothing due and no cut: section 8.
+Minutes each; no file until then. Nothing due and no cut: section 8.
 
 ## 4. The order of a pass
 
@@ -149,11 +149,11 @@ Of work accepted meanwhile, one more publication at most, before the cut.
 **Each merge is one command, in the background** (never `nohup` or `&`): `publish.sh` (a publication, the sync: it opens
 them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, then merge.
 For one of your own (`hive-pr/...`), one by one, `<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`),
-this waits, then merges at `READY` (not yours to merge: without `&& gh ...`):
+this waits, then merges at `READY` (not yours to merge: its first line alone):
 
 ```bash
-bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30 | awk '1;/^READY /{r=1}END{exit !r}' \
-  && gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>
+A=$(bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30); echo "$A"
+case "$A" in READY*) gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head> ;; esac
 ```
 
 Each `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work on meanwhile; never end your turn to ask whether to wait.
@@ -175,7 +175,7 @@ Each `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work
 | `pin` | Tell once. Prepare it only if they ask. | `S "**A newer hive**"` |
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
-| `HELD` | Told: one line in the report. | |
+| `HELD` | Told already: one line in the report. | |
 | `NOTE asked` | Nothing. | |
 | `WAIT window` | A run works: read, check, write; merge later. | |
 
@@ -286,9 +286,9 @@ git add hive/backlog.jsonl; git commit --quiet -m "The backlog's next lines"; gi
 gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title "The backlog's next lines" --body-file <W>/body.txt)
 ```
 
-section 4's wait, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`. One refusal alone you
-may answer, where your owner lets you merge your own: « its commits are not signed ... other accounts may push »: the `gh`
-line of section 4. Any other: your owner's `merge.sh` line.
+section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`. One refusal alone you
+may answer, where your owner lets you merge your own: « its commits are not signed ... other accounts may push »: section 4's
+command. Any other: your owner's `merge.sh` line.
 
 **A proof project's new lines** need new statements first, each proved by you aside: `S "**For a proof project**"`.
 

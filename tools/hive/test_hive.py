@@ -24678,12 +24678,19 @@ class TestTheArchitectsGuide(unittest.TestCase):
         self.assertIn("hive.py cut --project \"$PROJECT\" --repo /tmp/repo --state /tmp/state --plan /tmp/plan.jsonl", taken)
         # The wait and the merge of a pull request of its own are one command: what the wait says is shown, and the merge
         # runs at READY alone.
-        waits = re.search(r"(?m)^bash \S+/publish\.sh --project <PROJECT> --look <n> --sha <head> --wait 30 \| (awk '[^']+') \\\n  && (gh pr merge [^\n]+)$", card)
-        self.assertEqual(waits.group(2), "gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>")
-        for line_, merged in ((f"READY look pr=12 commit={'5' * 40} base=main: merge it now", True), (f"WAIT look pr=12 commit={'5' * 40} state=window: a run works", False),
-                              (f"PERSON look pr=12 commit={'5' * 40} state=moved: READY once", False), ("DONE look pr=12: merged", False), ("", False)):
-            ran = subprocess.run(["bash", "-c", f"printf '%s\\n' \"$1\" | {waits.group(1)} && echo MERGED", "card", line_], capture_output=True, text=True)
-            self.assertEqual((ran.stdout.splitlines(), ran.stderr), ([line_] + ["MERGED"] * merged, ""))
+        waits, = [block for block in blocks if "--look" in block]
+        for said, filled in (("<PROJECT>", "Bee-ruche/toy"), ("<n>", "12"), ("<head>", "5" * 40), ("bash ~/.hive/architect/tools/hive/publish.sh", "publish")):
+            self.assertIn(said, waits)
+            waits = waits.replace(said, filled)
+        self.assertEqual(waits.count("\n"), 2)
+        stands = "publish() { echo \"asked $*\" >&2; printf '%s\\n' \"$SAID\"; return \"$CODE\"; }\ngh() { echo \"gh $*\"; }\n"
+        merge = f"gh pr merge 12 --repo Bee-ruche/toy --merge --delete-branch --match-head-commit {'5' * 40}"
+        for line_, code, merged in ((f"READY look pr=12 commit={'5' * 40} base=main: merge it now", 10, True), (f"WAIT look pr=12 commit={'5' * 40} state=window: a run works", 11, False),
+                                    (f"PERSON look pr=12 commit={'5' * 40} state=moved: READY once", 10, False), ("DONE look pr=12: merged", 0, False), ("", 4, False)):
+            for whole in (True, False):  # (its first line alone, where the merge is not theirs or is a script's: it says the same, and merges nothing)
+                ran = subprocess.run(["bash", "-c", stands + (waits if whole else waits.split("\n")[0])], env={**os.environ, "SAID": line_, "CODE": str(code)}, capture_output=True, text=True)
+                self.assertEqual((ran.returncode, ran.stdout.splitlines()), (0, [line_] + [merge] * (merged and whole)))
+                self.assertEqual(ran.stderr, f"asked --project Bee-ruche/toy --look 12 --sha {'5' * 40} --wait 30\n")
         # Each option written after a script's name is one the script reads.
         asked = {}
         for script, rest in re.findall(r"\b(due-tick|publish|cutter|routine-merge|private-proofs)\.sh\b([^`\n;|]*)", card):
@@ -24713,7 +24720,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "`hive/project.json`, `hive/controller.json` or the judge",
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
-                     "this waits, then merges at `READY` (not yours to merge: without `&& gh ...`)",
+                     "this waits, then merges at `READY` (not yours to merge: its first line alone)",
+                     "section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
@@ -42394,13 +42402,14 @@ sys.exit(done.returncode)
             self.assertEqual(re.findall(r"(?<![0-9])exit 5\b", (self.SCRIPT.parent / script).read_text()), ["exit 5"], script)
         ended = subprocess.Popen(["true"])
         ended.wait()
-        listed = [line.split() for line in sh("ps", "-A", "-o", "pid=,uid=", cwd=REGISTRY, check=False).stdout.splitlines()] if shutil.which("ps") else []
-        others = [pid for pid, uid in (words for words in listed if len(words) == 2) if int(pid) > 1 and int(uid) != os.geteuid()] if os.geteuid() else []
-        as_ = {"user": 65534} if not os.geteuid() and sys.platform == "linux" else {}  # (root may signal any process: run as another then, root's own asked about)
-        for waits, code in ((str(os.getpid()) if not as_ else "", 0), (str(ended.pid), 5), *((other, 0) for other in ([str(os.getpid())] if as_ else others[-1:]))):
-            with self.subTest(waits=waits, as_=as_):
-                ran = subprocess.run([shutil.which("bash"), "-c", f"{line_[2:]}\necho on"], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HIVE_WAITING": waits},
-                                     capture_output=True, text=True, timeout=60, **as_)
+        # (another account's, as bash says it of one, by a stand-in for its own kill: on any machine; and, where the tests run as root on Linux, for good)
+        says = "kill() { echo \"kill: ($2) - $SAYS\" >&2; return 1; }\n"
+        cases = [("", str(os.getpid()), 0, {}), ("", "1", 0, {}), ("", str(ended.pid), 5, {}), (says, "Operation not permitted", 0, {}), (says, "No such process", 5, {}),
+                 (says, "anything else", 5, {})] + [("", str(os.getpid()), 0, {"user": 65534})] * (not os.geteuid() and sys.platform == "linux")
+        for before, waits, code, as_ in cases:
+            with self.subTest(before=before, waits=waits, as_=as_):
+                env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HIVE_WAITING": "77777" if before else waits, "SAYS": waits}
+                ran = subprocess.run([shutil.which("bash"), "-c", f"{before}{line_[2:]}\necho on"], env=env, capture_output=True, text=True, timeout=60, **as_)
                 self.assertEqual((ran.returncode, ran.stdout.strip(), ran.stderr), (code, "on" if code == 0 else "", ""))
 
     @staticmethod
