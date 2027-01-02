@@ -251,7 +251,7 @@ bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --messag
 ```bash
 { printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' <B>
   awk '/^PLAN=/{p=1;next} p&&/^```$/{exit} p' ~/.hive/architect/docs/architect.md; } > <W>/dry.sh
-bash <W>/dry.sh 2>&1 | grep -v 'reads no address' | grep -E '^(==|MISSING|WRONG|CANNOT|REFUSED|hive:|the gate|NOTE +(backlog|goals))|"(added|because|id|left)"|ended|: stop' | cut -c1-400
+bash <W>/dry.sh 2>&1 | grep -v 'reads no address' | grep -E '^(==|MISSING|WRONG|CANNOT|REFUSED|hive:|the gate|NOTE +(backlog|goals))|"(added|because|id|left)"|er ended|: stop' | cut -c1-400
 ```
 
 **On its own**, `<W>/body.txt` saying why: a line of the published plan changed or taken out (a cut may not: `cutter "**Changing the plan.**"`;
