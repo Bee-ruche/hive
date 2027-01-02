@@ -269,7 +269,7 @@ may answer: an id taken, said twice or missing, as it says; and, where your owne
 command. Others: your owner's `merge.sh` line.
 
 **A proof project's new lines** need new statements first, each proved by you aside: `S "**For a proof project**"`.
-The judge refuses some syntax (the allowed: `tools/judge/proof/allowed-kinds.txt`): `∀ x, x ∈ l → P` and not `∀ x ∈ l, P`, `Bool.not b` and not `!b`, `Bool.xor a b` and not `a ^^ b`, no `clear`, no `conv`.
+The judge refuses some syntax (the allowed: `tools/judge/proof/allowed-kinds.txt`): `∀ x, x ∈ l → P` and not `∀ x ∈ l, P` (`<` too; `∃` with `∧`), `Bool.not b` and not `!b`, `Bool.xor a b` and not `a ^^ b`, no `clear`, no `conv`.
 
 ## 7. What the scripts answer
 
