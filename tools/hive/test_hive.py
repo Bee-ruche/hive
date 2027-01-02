@@ -24753,7 +24753,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
                      "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
-                     "section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
+                     "section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
@@ -57443,11 +57443,11 @@ sys.exit(4)
         state["pulls"][str(number)].update(fields)
         self.github(state)
 
-    def run_it(self, *argv, more=None):
+    def run_it(self, *argv, more=None, script=REGISTRY / "tools/hive/routine-merge.sh"):
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.tmp), "FAKE": str(self.tmp), "HIVE_MERGE_PAUSE": "0",
                **(more or {})}
-        ran = subprocess.run([shutil.which("bash"), str(REGISTRY / "tools/hive/routine-merge.sh"), *argv], env=env, capture_output=True, text=True,
-                             timeout=120, stdin=subprocess.DEVNULL)
+        ran = subprocess.run([shutil.which("bash"), str(script), *argv], env=env, capture_output=True, text=True,
+                             timeout=300, stdin=subprocess.DEVNULL)
         return ran.returncode, ran.stdout.strip() + (f"\n(stderr: {ran.stderr})" if ran.stderr else "")
 
     def merges(self):
@@ -57810,6 +57810,7 @@ sys.exit(4)
     def test_it_waits_for_github_and_a_head_moved_at_the_last_read_is_never_merged(self):
         self.change(9, mergeable=None, mergeable_state="unknown")
         self.assertEqual(self.run_it(self.P, "repair", "9", self.B)[0], 11)
+        self.change(8, check_runs={})  # (pull requests 8 and 9 stand at one commit here, whose checks GitHub's stand-in reads of the first)
         self.change(9, mergeable=True, mergeable_state="blocked")
         code, said = self.run_it(self.P, "repair", "9", self.B)
         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT repair pr=9 commit={self.B} state=blocked"))
@@ -57820,10 +57821,44 @@ sys.exit(4)
         self.assertIn("it changed while it was read", said)
         # (clean at the first reading, blocked at the last: GitHub's word read again, and nothing merged)
         self.setUp()
+        self.change(8, check_runs={})
         self.change(9, edits_at_read=[2, {"mergeable_state": "blocked"}])
         code, said = self.run_it(self.P, "repair", "9", self.B)
         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT repair pr=9 commit={self.B} state=blocked"), said)
         self.assertEqual(self.merges(), [])
+
+    def test_blocked_what_no_wait_mends_is_said_at_once(self):
+        """GitHub says « blocked » of a check that has not passed yet, of one that failed, and of a rule no check lifts: waited for
+        alike, a check that failed at the start would be asked about for as long as --wait gives. The checks are read, as on
+        « unstable »; a sync's head holds the hive's own runs too, so that one that failed there decides nothing alone."""
+        ago = lambda seconds: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds))  # noqa: E731
+        goes, passed, failed = {"conclusion": None, "started_at": ago(60)}, {"conclusion": "success", "completed_at": ago(900)}, {"conclusion": "failure", "completed_at": ago(900)}
+        for case, runs, statuses, changed, wait, why in (
+                ("a check runs", {"in_progress": [goes], "completed": [passed]}, [], 900, "checks", ""), ("one waits its turn", {"queued": [goes]}, [], 900, "checks", ""),
+                ("none began, pushed a minute ago", {}, [], 60, "blocked", ""), ("one passed a minute ago", {"completed": [{**passed, "completed_at": ago(60)}]}, [], 900, "mergeable", ""),
+                ("one failed", {"completed": [passed, failed]}, [], 60, "", "a check failed"), ("one failed beside one that runs", {"in_progress": [goes], "completed": [failed]}, [], 60, "", "a check failed"),
+                ("a status failed", {"completed": [passed]}, [{"state": "failure"}], 60, "", "a check failed"),
+                ("all passed, and a rule holds it", {"completed": [passed]}, [], 900, "", "a rule of main holds it"), ("none ever ran", {}, [], 900, "", "a rule of main holds it")):
+            for kind, number, head in (("backlog", "8", self.B), ("repair", "9", self.B), ("sync", "7", self.A)):
+                with self.subTest(case=case, kind=kind):
+                    self.setUp()
+                    self.change(number, mergeable_state="blocked", updated_at=ago(changed))
+                    for each in ("7", "8", "9"):  # (8 and 9 stand at one commit)
+                        self.change(each, check_runs=runs, statuses=statuses)
+                    code, said = self.run_it(self.P, kind, number, head)
+                    waits, reason = wait, why
+                    if kind == "sync" and why == "a check failed":  # (what runs beside it is waited for; then the rule is named)
+                        waits, reason = "checks" if "in_progress" in runs else "blocked", ""
+                    if waits:
+                        self.assertEqual((code, said.split(":")[0]), (11, f"WAIT {kind} pr={number} commit={head} state={waits}"), said)
+                    else:
+                        self.assertEqual((code, said.split(" ")[0]), (2, "REFUSED"), said)
+                        self.assertIn(reason.replace("main", "hive") if kind == "sync" else reason, said)
+                    self.assertEqual(self.merges(), [])
+        self.setUp()
+        self.change("7", mergeable_state="blocked", check_runs={"completed": [failed]}, updated_at=ago(900))
+        code, said = self.run_it(self.P, "sync", "7", self.A, "--wait", "10")
+        self.assertEqual((code, "a rule of hive holds it (a check it requires that failed" in said), (2, True), said)
 
     def test_with_wait_it_is_run_again_until_it_merges_or_its_minutes_end(self):
         """A run of the hive that began between the look and the merge had an architect's AI begin again (2 January 2027): with
@@ -57845,8 +57880,17 @@ sys.exit(4)
         merged = self.merges()
         (self.tmp / "slept").unlink()
         self.github(working)
-        code, said = self.run_it(self.P, "backlog", "8", self.B, "--wait", "2")
-        self.assertEqual((code, said.split(":")[0], slept()), (11, f"WAIT backlog pr=8 commit={self.B} state=window", ["45"] * 3), "one line, the last")
+        code, said = self.run_it(self.P, "backlog", "8", self.B, "--wait", "3")
+        self.assertEqual((code, said.split(":")[0], slept()), (11, f"WAIT backlog pr=8 commit={self.B} state=window", ["45"] * 4), "one line, the last")
+        # (a machine that slept meanwhile, its lid closed: no call is made hours late. The same line in the three scripts that wait)
+        late = '    [ "$SECONDS" -lt $((wait_ * 60 + 120)) ] || break  # (this machine slept meanwhile: no call made hours late)\n'
+        texts = {name: (REGISTRY / "tools/hive" / name).read_text() for name in ("publish.sh", "cutter.sh", "routine-merge.sh")}
+        self.assertEqual({name: text.count("    sleep 45; slept=$((slept + 45))\n" + late) for name, text in texts.items()}, dict.fromkeys(texts, 1))
+        (self.tmp / "slept").unlink()
+        woke = self.tmp / "woke.sh"
+        woke.write_text(texts["routine-merge.sh"].replace("wait_ * 60 + 120", "-1"))
+        code, said = self.run_it(self.P, "backlog", "8", self.B, "--wait", "3", script=woke)
+        self.assertEqual((code, said.split(":")[0], slept()), (11, f"WAIT backlog pr=8 commit={self.B} state=window", ["45"]), "the last line said, and no call more")
         # (what is no WAIT is not asked again: a refusal, a head that moved)
         (self.tmp / "slept").unlink()
         code, said = self.run_it(self.P, "backlog", "8", self.A, "--wait", "10")

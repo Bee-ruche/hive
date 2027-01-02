@@ -78,6 +78,7 @@ if [ $# -eq 6 ]; then
     [ -n "$said" ] || line CANNOT "pr=$number commit=$head" "a call ended with no word (exit code $code): $again_" 2
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
+    [ "$SECONDS" -lt $((wait_ * 60 + 120)) ] || break  # (this machine slept meanwhile: no call made hours late)
   done
   printf '%s\n' "$said"
   exit "$code"
@@ -131,16 +132,20 @@ read -r hive paused <<<"$settings"
 branchy "${hive:-}" && [ "$hive" != "$published" ] && [[ "${paused:-}" =~ ^(true|false)$ ]] \
   || line CANNOT "pr=$number" "hive/project.json on $published names no hive's branch of a shape this script reads" 2
 
-# The pull request, as GitHub holds it now: its fields, each without a space.
+now="$(date -u +%s)"
+[[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT "pr=$number" "the date of this machine does not give the time" 2
+# The pull request, as GitHub holds it now: its fields, each without a space (the last: « young », changed less than ten
+# minutes ago, a push of its head included: its checks may not be on GitHub yet).
 PULL_JQ='[.state, (.draft | tostring), (.merged | tostring), ((.head.repo.full_name // "-") | ascii_downcase), .head.sha, .head.ref, .base.ref,
-  ((.user.login // "-") | ascii_downcase), (.commits | tostring), (.changed_files | tostring), (.mergeable | tostring), (.mergeable_state // "unknown")]
+  ((.user.login // "-") | ascii_downcase), (.commits | tostring), (.changed_files | tostring), (.mergeable | tostring), (.mergeable_state // "unknown"),
+  (if .updated_at != null and (('"$now"' - (.updated_at | fromdateiso8601)) > 600) then "old" else "young" end)]
   | map(tostring) | join(" ")'
 pull() {
   local said_
   asked said_ pull "repos/$project/pulls/$number" "$PULL_JQ"
-  read -r p_state p_draft p_merged p_from p_head p_ref p_base p_by p_commits p_files p_mergeable p_merge <<<"$said_"
+  read -r p_state p_draft p_merged p_from p_head p_ref p_base p_by p_commits p_files p_mergeable p_merge p_age <<<"$said_"
   [[ "${p_state:-}" =~ ^(open|closed)$ && "${p_draft:-}" =~ ^(true|false)$ && "${p_merged:-}" =~ ^(true|false)$ && "${p_head:-}" =~ ^[0-9a-f]{40}$
-     && "${p_commits:-}" =~ ^[0-9]{1,6}$ && "${p_files:-}" =~ ^[0-9]{1,6}$ && "${p_mergeable:-}" =~ ^(true|false|null)$ && "${p_merge:-}" =~ ^[a-z_]{1,20}$ ]] \
+     && "${p_commits:-}" =~ ^[0-9]{1,6}$ && "${p_files:-}" =~ ^[0-9]{1,6}$ && "${p_mergeable:-}" =~ ^(true|false|null)$ && "${p_merge:-}" =~ ^[a-z_]{1,20}$ && "${p_age:-}" =~ ^(old|young)$ ]] \
     && branchy "${p_ref:-}" && branchy "${p_base:-}" || unread CANNOT "pr=$number" "GitHub's answer on the pull request is of a shape this script does not read" 2
 }
 pull
@@ -343,8 +348,6 @@ case "$kind" in
 esac
 
 # The checks of a commit, as a state « unstable » has them read: how many failed, and how many go since less than six hours.
-now="$(date -u +%s)"
-[[ "$now" =~ ^[0-9]{9,11}$ ]] || line CANNOT "pr=$number" "the date of this machine does not give the time" 2
 RED_JQ='[.check_runs[] | select(.conclusion as $end | ["success", "neutral", "skipped"] | index($end) | not)] | length | tostring'
 GOES_JQ="[.check_runs[] | select(.started_at != null) | select(($now - (.started_at | fromdateiso8601)) < 21600)] | length | tostring"
 # The statuses of a commit, which GitHub counts in that word as its checks, read alike: how many failed (failure, error), and
@@ -393,9 +396,11 @@ mergeable() {
   case "$p_mergeable:$p_merge" in
     true:clean|true:has_hooks) ;;
     null:*|*:unknown) line WAIT "pr=$number commit=$head state=mergeable" "GitHub has not computed whether it merges: run it again in a few minutes" 11 ;;
-    *:blocked) line WAIT "pr=$number commit=$head state=blocked" "a check it requires has not passed yet, or a rule holds it: wait for its checks (gh pr checks $number --repo $project --watch), then run it again" 11 ;;
     *:dirty) refused "pr=$number" "it is in conflict with $p_base" ;;
-    *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh does)
+    *:unstable|*:blocked)
+      # (unstable: GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh
+      # does. blocked: a check it requires has not passed yet, failed, or never will, or another rule holds it: read alike, so that
+      # what no wait mends is said at once; a sync's head holds the hive's own runs too, whose failure says nothing of it)
       asked red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
       asked waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
       asked runs checks "repos/$project/commits/$head/check-runs?status=in_progress&per_page=100" "$GOES_JQ"
@@ -403,14 +408,19 @@ mergeable() {
       asked dark checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_RED_JQ"
       asked pends checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_GOES_JQ"
       [[ "$red $waits $runs $dark $pends" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){4}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
-      if [ "$red $dark" = "0 0" ]; then
+      if [ "$red $dark" = "0 0" ] || [ "$kind $p_merge" = "sync blocked" ]; then
         [ "$waits $runs $pends" = "0 0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
         asked ended checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$ENDED_JQ"  # (asked last, after the lists)
         asked closed checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_ENDED_JQ"
         [[ "$ended $closed" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){3}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
         ! [[ "$ended $closed" =~ ^0\ [0-9]+\ 0\ [0-9]+$ ]] || [ "$ended $closed" = "0 0 0 0" ] \
           || line WAIT "pr=$number commit=$head state=mergeable" "a check ended a moment ago, and GitHub's word may be the one from before: run it again in a few minutes" 11
+        if [ "$p_merge" = blocked ]; then
+          [ "$p_age" = old ] || line WAIT "pr=$number commit=$head state=blocked" "its checks have not begun, or GitHub has not counted them yet: run it again in a few minutes" 11
+          refused "pr=$number" "no check runs, yet a rule of $p_base holds it (a check it requires that failed or never ran, a review): its page says which"
+        fi
       fi
+      [ "$p_merge" != blocked ] || refused "pr=$number" "a check failed (gh pr checks $number --repo $project says which), and $p_base requires its checks"
       refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
     *) refused "pr=$number" "GitHub says it is $p_merge: not clean" ;;
   esac

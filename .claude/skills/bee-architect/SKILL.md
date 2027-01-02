@@ -554,7 +554,8 @@ pin.
   `<published>` lacks); one step a call, never waiting. The controller does the same at its ticks, where it runs. During
   a launch, where `launch.sh` says the two diverged, push `hive-pr/sync` at `<published>`'s tip and open its pull
   request, then merge it yourself: `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> sync <n> <its head>`
-  (`--wait 30` after it, as after the two below: it waits for the checks and until no run writes, then merges).
+  (`--wait 30` after it, as after the two below: it waits for the checks its base requires and until no run writes, then
+  merges; where no rule requires one yet, `publish.sh --look` first, as above).
 - **The backlog's next lines**: a pull request from `hive-pr/backlog` that changes `hive/backlog.jsonl` alone, its
   commits yours (made with the person's git identity, which GitHub links to their account), checked first (`hive doctor
   --plan`): `routine-merge.sh <PROJECT> backlog <n> <its head>`. The tasks themselves go by the cutter

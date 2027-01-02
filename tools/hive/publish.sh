@@ -125,6 +125,7 @@ if [ -n "$wait_" ]; then
     case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; *" state=person: "*) break ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
+    [ "$SECONDS" -lt $((wait_ * 60 + 120)) ] || break  # (this machine slept meanwhile: no call made hours late)
   done
   [ "$said" = "$opened" ] || printf '%s\n' "$said"
   exit "$code"

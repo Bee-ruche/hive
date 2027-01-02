@@ -155,6 +155,7 @@ if [ -n "$wait_" ]; then
     [ -n "$said" ] || line CANNOT "" "a call ended with no word (exit code $code): $again_" 2
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
+    [ "$SECONDS" -lt $((wait_ * 60 + 120)) ] || break  # (this machine slept meanwhile: no call made hours late)
   done
   printf '%s\n' "$said"
   exit "$code"
