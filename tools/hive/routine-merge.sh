@@ -328,15 +328,16 @@ case "$kind" in
     [ "$type_" = file ] || refused "pr=$number" "hive/backlog.jsonl at that head is not a plain file ($(shown "$type_"))"
     # (a plan written before a cut took its ids: the hive would read each such line as published, and never publish it)
     ids_at plan_ids "$head" backlog.jsonl; ids_at plan_was "$published" backlog.jsonl; ids_at task_ids "$published" tasks.jsonl
-    ! printf '%s\n' "$plan_ids" | grep -q -x '?' || refused "pr=$number" "a line of hive/backlog.jsonl at that head is no task with an id"
+    # (said without refused's ending: merge.sh looks at no id, and the person is not sent there)
+    again="nobody merges it. Close it (gh pr close $number --repo $project --delete-branch), and write its new lines again on a new reading (cutter.sh read, then write; they are in hive/backlog.jsonl at $head): drafts with no id, or with a word, the same in the needs and parent that name them"
+    ! printf '%s\n' "$plan_ids" | grep -q -x '?' || line REFUSED "pr=$number" "a line of hive/backlog.jsonl at that head is no task with an id, which the hive would then not read: $again" 2
     printf '%s\n' "$plan_was" > "$scratch/was"; printf '%s\n' "$task_ids" > "$scratch/tasks"; printf '%s\n' "$plan_ids" > "$scratch/plan"
     named='NR <= 20 { printf "%s%s", (NR > 1 ? " " : ""), $0 } END { if (NR > 20) printf " and %d more", NR - 20 }'
-    again="close this pull request, and write its new lines again on a new reading (cutter.sh read, then write): drafts with no id, or a word where another line names it"
     twice_="$(grep . "$scratch/plan" | sort | uniq -d | awk "$named")"
-    [ -z "$twice_" ] || refused "pr=$number" "$twice_: an id listed twice in hive/backlog.jsonl at that head, which the hive would then not read: $again"
+    [ -z "$twice_" ] || line REFUSED "pr=$number" "$twice_: an id listed twice in hive/backlog.jsonl at that head, which the hive would then not read: $again" 2
     taken_="$(awk 'FILENAME == ARGV[1] { was[$0]; next } FILENAME == ARGV[2] { task[$0]; next } $0 != "" && ($0 in task) && !($0 in was)' \
       "$scratch/was" "$scratch/tasks" "$scratch/plan" | awk "$named")"
-    [ -z "$taken_" ] || refused "pr=$number" "$taken_: an id a published task has taken since the plan was written, so that the hive would never publish that line: $again"
+    [ -z "$taken_" ] || line REFUSED "pr=$number" "$taken_: an id a published task has taken since the plan was written, so that the hive would never publish that line: $again" 2
     commits_mine ;;
   repair)
     [ "$p_ref" != hive-pr/sync ] && [ "$p_ref" != hive-pr/backlog ] || refused "pr=$number" "$(shown "$p_ref") is the way of another kind"

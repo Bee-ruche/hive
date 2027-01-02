@@ -265,7 +265,7 @@ gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title 
 ```
 
 section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`. Two refusals you
-may answer: an id taken or listed twice, as it says; and, where your owner lets you merge your own, « its commits are not signed ... other accounts may push », by section 4's
+may answer: an id taken, said twice or missing, as it says; and, where your owner lets you merge your own, « its commits are not signed ... other accounts may push », by section 4's
 command. Others: your owner's `merge.sh` line.
 
 **A proof project's new lines** need new statements first, each proved by you aside: `S "**For a proof project**"`.

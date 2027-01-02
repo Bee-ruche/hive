@@ -402,7 +402,8 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   local out="$1" said ending got told
   tool "$CHECK" "$out" "$notes/gate.err" "FAILING=$failing"
   [ "$code" = 0 ] || line CANNOT "" "the container ended with $code (what it said: $notes/gate.err)" 2
-  said="$(grep -a -E '^(PASSED|CHECKED|REFUSED) ' "$out" | head -n 200)"
+  # (a plan written apart, gate_spared: how many lines it adds is no matter, and all else is; what is spared is not said either)
+  said="$(grep -a -E '^(PASSED|CHECKED|REFUSED) ' "$out" | grep -a -v -E "${gate_spared:-^\$}" | head -n 200)"
   ending="$(grep -a -E '^== [0-9]{1,3}$' "$out" | tail -n 1)"
   [ -n "$ending" ] || line CANNOT "" "the gate did not end (what the container said: $notes/gate.err)" 2
   # (the tool's own error line, « hive: <its sentence> », printable and bounded by it: a proposal that does not read is the
@@ -424,12 +425,10 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
     esac
   fi
   if printf '%s\n' "$said" | grep -q '^REFUSED '; then
-    # (a plan written apart: how many lines it adds is no matter, and all else is; what is spared is not said either)
-    said="$(printf '%s\n' "$said" | grep '^REFUSED ' | { if [ -n "${gate_spared:-}" ]; then grep -v -E "$gate_spared" || true; else cat; fi; })"
-    [ -n "$said" ] || return 0
-    printf '%s\n' "$said" | tr -c '\n -~' '?'
+    printf '%s\n' "$said" | grep '^REFUSED ' | tr -c '\n -~' '?'
     line REFUSED "" "the gate refuses the proposal: mend the lines it names${gate_hint:-}" 1
   fi
+  if [ -n "${gate_spared:-}" ] && grep -q -a '^REFUSED ' "$out"; then return 0; fi  # (each of its refusals was spared)
   got="$(printf '%s\n' "$said" | grep -c -E '^CHECKED ' || true)"
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
     || line CANNOT "" "the gate neither passed nor refused the proposal (what the container said: $notes/gate.err)" 2

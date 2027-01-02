@@ -24761,7 +24761,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
                      "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
                      "section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
-                     "an id taken or listed twice, as it says", "a `hive-pr/backlog` before a cut", "an open `hive-pr/backlog` holds the cut: merged or closed first",
+                     "an id taken, said twice or missing, as it says", "a `hive-pr/backlog` before a cut", "an open `hive-pr/backlog` holds the cut: merged or closed first",
                      "a script's bare name stands for `bash ~/.hive/architect/tools/hive/<it>`", "no `PASSED cut`: publish nothing",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
@@ -43998,7 +43998,8 @@ if said == "refuse":
     sys.exit(0)
 if said.startswith("many") and digest("backlog.jsonl"):  # (a plan of more lines than one cut takes: refused for that, alone or not; the tasks alone pass)
     print("REFUSED 12 lines are added to the backlog: 10 at most in one cut (cutter.changes)")
-    print("REFUSED toy-0026: a new id is at most 20 above the highest the tasks file and the backlog publish")
+    for number in range(26, 260):  # (more than the script keeps of the gate's lines)
+        print(f"REFUSED toy-{number:04d}: a new id is at most 20 above the highest the tasks file and the backlog publish")
     if said == "many-and-more":
         print("REFUSED toy-0009: a reason of its own")
     print("== 1")
@@ -57759,6 +57760,8 @@ sys.exit(4)
                     self.assertEqual((code, self.merges()), (0, ["8"]), said)
                 else:
                     self.assertEqual((code, says in said, self.merges()), (2, True, []), said)
+                    self.assertIn(f"nobody merges it. Close it (gh pr close 8 --repo {self.P} --delete-branch), and write its new lines again", said)
+                    self.assertNotIn("merge.sh", said, "which looks at no id: the person is not sent there")
 
     def test_a_sync_and_the_backlog_wait_while_a_run_of_the_hive_works(self):
         """A merge into the published branch, or the hive's, while a run plans, records, judges or writes throws its answers
