@@ -24667,6 +24667,14 @@ class TestTheArchitectsGuide(unittest.TestCase):
                                capture_output=True, text=True, encoding="utf-8").stdout
         self.assertTrue(taken.startswith("(\nunset GIT_DIR") and taken.endswith(")\n"), taken[-200:])
         self.assertIn("hive.py cut --project \"$PROJECT\" --repo /tmp/repo --state /tmp/state --plan /tmp/plan.jsonl", taken)
+        # The wait and the merge of a pull request of its own are one command: what the wait says is shown, and the merge
+        # runs at READY alone.
+        waits = re.search(r"(?m)^bash \S+/publish\.sh --project <PROJECT> --look <n> --sha <head> --wait 30 \| (awk '[^']+') \\\n  && (gh pr merge [^\n]+)$", card)
+        self.assertEqual(waits.group(2), "gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>")
+        for line_, merged in ((f"READY look pr=12 commit={'5' * 40} base=main: merge it now", True), (f"WAIT look pr=12 commit={'5' * 40} state=window: a run works", False),
+                              (f"PERSON look pr=12 commit={'5' * 40} state=moved: READY once", False), ("DONE look pr=12: merged", False), ("", False)):
+            ran = subprocess.run(["bash", "-c", f"printf '%s\\n' \"$1\" | {waits.group(1)} && echo MERGED", "card", line_], capture_output=True, text=True)
+            self.assertEqual((ran.stdout.splitlines(), ran.stderr), ([line_] + ["MERGED"] * merged, ""))
         # Each option written after a script's name is one the script reads.
         asked = {}
         for script, rest in re.findall(r"\b(due-tick|publish|cutter|routine-merge|private-proofs)\.sh\b([^`\n;|]*)", card):
@@ -24695,7 +24703,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "GitHub's settings, inviting, opening the project, the orders, a new pin, and any pull request that changes `.github/`, "
                      "`hive/project.json`, `hive/controller.json` or the judge",
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
-                     "`gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>`",
+                     "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
+                     "this waits, then merges at `READY` (not yours to merge: without `&& gh ...`)",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",

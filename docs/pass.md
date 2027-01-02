@@ -77,8 +77,8 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.
 4. **What you merge.** With no word needed: the sync and the backlog's lines, by their scripts. Where your owner's own
    message lets you: a publication, by `publish.sh` alone; a cut, by `cutter.sh` alone, never where the charter asks a
-   person to read each cut; a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read:
-   `gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>`. Else your owner merges: show the
+   person to read each cut; a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by
+   section 4's command. Else your owner merges: show the
    diff, give each head's first twelve digits, and this line for their own terminal:
    `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> ...]`. A change of the judge (rule 3) waits until
    no accepted work does: its private check would stop.
@@ -87,7 +87,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    « Bypassed rule violations », stop, push nothing more, and tell your owner. You approve no review of your own.
 6. **No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.
 7. **No merge while a run of the hive plans, records, judges or writes**: it throws the run's answers away. The
-   scripts look; for a merge by `gh`, you look first (section 4).
+   scripts look, and section 4's command.
 8. **One at a time**: one session on a project, one tick, one cut's pull request. Stop no container you did not start,
    and keep to the CPUs, memory and containers your owner gave: `due-tick.sh` and `cutter.sh` take
    `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time, a private check up to two.
@@ -133,7 +133,7 @@ Minutes each (no file until then). Nothing due and no cut: section 8.
 ## 4. The order of a pass
 
 1. The private check of the commit of due's `accept` line, and the reading (section 5).
-2. The publication, in the background. Meanwhile, write the tasks and the plan (section 6: an early `read` gives their
+2. The publication. Meanwhile, write the tasks and the plan (section 6: an early `read` gives their
    shapes; it is made again at step 4).
 3. Its `MERGED`, or `DONE`.
 4. **Only then** the cut, from its `read` on: a cut read before `<published>` moved is closed, and made again.
@@ -146,22 +146,23 @@ their pull request (after a cut that names none of them), the sync, the lines th
 or fails holds nothing else back.
 Of work accepted meanwhile, one more publication at most, before the cut.
 
-**Each merge is one command, in the background**: `publish.sh` (a publication, the sync: it opens
-them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, merge, and say
-it. A pull request of your own (`hive-pr/...`) has its wait, `<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`):
+**Each merge is one command, in the background** (never `nohup` or `&`): `publish.sh` (a publication, the sync: it opens
+them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, then merge.
+For one of your own (`hive-pr/...`), one by one, `<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`),
+this waits, then merges at `READY` (not yours to merge: without `&& gh ...`):
 
 ```bash
-bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30
+bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30 | awk '1;/^READY /{r=1}END{exit !r}' \
+  && gh pr merge <n> --repo <PROJECT> --merge --delete-branch --match-head-commit <head>
 ```
 
-It merges nothing: at `READY`, merge now, one by one. Each `WAIT`: run it
-again, twice at most, then report; `PERSON`: section 7. Work on meanwhile; never end your turn to ask whether to wait.
+Each `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work on meanwhile; never end your turn to ask whether to wait.
 
 **What each line of due asks.** « Tell »: one sentence in your report, then `--told` (section 8).
 
 | Line | What to do | More |
 | --- | --- | --- |
-| `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
+| `accept` | Section 5 on its `commit=` (it holds the `pending=` ones), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
 | `publish` | `no-pr`, `ready`: the same line. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
 | `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, in the cut where one is due, else on their own. No unit of a `reference` judge left: new ones change the judge, its manifest and its programs (`reference-judge "## What the project"`). All waits on a pull request of your owner's: tell. Nothing worth writing: tell, and propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `cutter "**From what**"` |
@@ -174,7 +175,7 @@ again, twice at most, then report; `PERSON`: section 7. Work on meanwhile; never
 | `pin` | Tell once. Prepare it only if they ask. | `S "**A newer hive**"` |
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
-| `HELD` | Told already: one line in the report. | |
+| `HELD` | Told: one line in the report. | |
 | `NOTE asked` | Nothing. | |
 | `WAIT window` | A run works: read, check, write; merge later. | |
 
@@ -220,11 +221,11 @@ commands: `S "**Reading accepted work before"`), write its subject as a new task
 ## 6. The cut and the plan
 
 You have read candidates' code, a cutter never does: a task or a plan line takes nothing from
-that code nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Looking whether an idea is there takes nothing.)
+that code nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Looking whether an idea is there is fine.)
 
 ```bash
 bash ~/.hive/architect/tools/hive/cutter.sh read --project <PROJECT>
-R=~/.hive/cutter/<owner>__<name>/read     # (lower case)
+R=~/.hive/cutter/<owner>__<name>/read  # (lower case)
 cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
 ```
 
@@ -261,11 +262,11 @@ toy-0044 (backlog): the next step, once toy-0043 is done
 
 ```bash
 # (each with --backlog <W>/backlog.jsonl too, where you changed the plan)
-bash ~/.hive/architect/tools/hive/cutter.sh check --project <PROJECT> --proposal <W>/proposal.jsonl     # REFUSED: mend the line it names, twice at most
-bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --proposal <W>/proposal.jsonl --message <W>/message.txt     # OPENED cut pr=<n> commit=<head>
+bash ~/.hive/architect/tools/hive/cutter.sh check --project <PROJECT> --proposal <W>/proposal.jsonl  # REFUSED: mend the line named, twice at most
+bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --proposal <W>/proposal.jsonl --message <W>/message.txt  # OPENED cut pr=<n> commit=<head>
 ```
 
-then, in the background, its merge (section 4, `cut-pull`).
+then its merge (section 4, `cut-pull`).
 
 **A plan is tried before it lands**, by the guide's block, once the statements it names are synced (until then it answers `files`; `enough_open` only waits for room):
 
@@ -285,9 +286,9 @@ git add hive/backlog.jsonl; git commit --quiet -m "The backlog's next lines"; gi
 gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title "The backlog's next lines" --body-file <W>/body.txt)
 ```
 
-the wait of section 4, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`. One refusal alone you
+section 4's wait, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`. One refusal alone you
 may answer, where your owner lets you merge your own: « its commits are not signed ... other accounts may push »: the `gh`
-line of rule 4. Any other: your owner's `merge.sh` line.
+line of section 4. Any other: your owner's `merge.sh` line.
 
 **A proof project's new lines** need new statements first, each proved by you aside: `S "**For a proof project**"`.
 
