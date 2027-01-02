@@ -3659,11 +3659,11 @@ STUB_FAILS=context STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee
 check "a docker that knows no contexts: DOCKER_HOST alone names its daemon, and the command goes on" eval '[ "$CODE" -eq 0 ] && ran tool && quiet_after'
 anew
 STUB_NO_NETWORK=1 STUB_TOOL_OUT="$(said "WAIT")" launch hive next --project Bee-ruche/toy --login alice
+# (What goes on it then, the names' probe and the gate, are begun side by side: in either order.)
 check "no network yet: made with no route out, then looked at before anything is put on it" eval \
-  '[ "$CODE" -eq 0 ] && ran tool && quiet_after && [ "$(grep -n "^network \|^run .*--network hive-inner \|^network connect " "$STUB_DIR/calls" | cut -d: -f2- | cut -d" " -f1-3 | head -n 4)" = "network inspect -f
+  '[ "$CODE" -eq 0 ] && ran tool && quiet_after && [ "$(grep -n "^network \|^run .*--network hive-inner \|^network connect " "$STUB_DIR/calls" | cut -d: -f2- | cut -d" " -f1-3 | head -n 3)" = "network inspect -f
 network create --internal
-network inspect -f
-run --rm --init" ]'
+network inspect -f" ]'
 # The names another container answers to on that network: its own, those given it there, those Docker 25 and later adds;
 # on an older Docker, which refuses that last question, or when one of them is gone meanwhile, each asked by itself. One
 # that is on other networks alone is no matter.
