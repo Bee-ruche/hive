@@ -8895,8 +8895,8 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"WAIT until {INSTANT}: your last deal ended without an accepted candidate; the hive deals you nothing before then",
     rf"WAIT: your ask of {INSTANT} is pushed and the hive has not answered it yet",
     r"FREE: the project has no task left to do: the hive deals nothing until its cutter writes more",
-    r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 look free in the feed(, and [0-9]+ probe\(s\) for members with an "
-    r"acceptance)?; ([1-9][0-9]* more never dealt to this account again \(it gave them back, or they are probes it answered or let run out\); )?"
+    r"FREE: [0-9]+ task\(s\) of tier 1, [0-9]+ of tier 2 and [0-9]+ of tier 3 look free in the feed(, and [0-9]+ probe\(s\), which (this account "
+    r"may be dealt|the hive deals only to a member with an accepted candidate of its own on the project( \(this account has none yet\))?))?; ([1-9][0-9]* more never dealt to this account again \(it gave them back, or they are probes it answered or let run out\); )?"
     r"[0-9]+ held by members; [0-9]+ left to do in all \(a member is dealt its own tier and below\)"
     r"(; and [1-9][0-9]* task\(s\) published since the hive's last run read the tasks( \(at [0-9a-f]{40}\))?, which its next run deals)?",
     r"FREE: (the feed lists no task left to do, and the project holds )?[1-9][0-9]* task\(s\) published since the hive's last run read the tasks"
@@ -8923,8 +8923,11 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, or "
     r"after a push where its hive looks for one, which cannot be told here",
     r"ESTIMATE unknown: the feed lists more tasks than this tool weighs",
-    r"ESTIMATE unknown: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an acceptance of its own on the project; "
-    r"no other task of tier [123] or below does",
+    r"ESTIMATE unknown: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an accepted candidate of its own on the "
+    r"project; no other task of tier [123] or below does",
+    r"ESTIMATE nothing: [1-9][0-9]* probe\(s\) look free, which the hive deals only to a member with an accepted candidate of its own on the "
+    r"project \(this account has none yet\); no other task of tier [123] or below is left that it may be dealt: the hive deals it none until the "
+    r"project's cutter writes more",
     r"ESTIMATE unknown: no task of tier [123] or below looks free, but the feed lists task\(s\) this tool does not read",
     # Weighed against the waits the ledger measured (measured_estimate), and what the estimate rests on (next --within).
     r"ESTIMATE unlikely: at least two thirds of the [1-9][0-9]* member\(s\) whose ask was dealt in the last 7 days waited [0-9]+ minutes or more "
@@ -39185,8 +39188,13 @@ class TestPracticesAtTheDeal(unittest.TestCase):
                           self.entry("toy-0008", tier=1, files=["src/"]), self.entry("toy-0009", "dealt", 3, ["src/x.c"])]}
         room = hive.feed_room(feed)
         self.assertEqual(room, {"tiers": [1, 0, 1], "probes": 1, "held": 2, "left": 7})
-        self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed, and 1 probe(s) for members "
-                                               "with an acceptance; 2 held by members; 7 left to do in all (a member is dealt its own tier and below)")
+        self.assertEqual(hive.room_line(room), "1 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed, and 1 probe(s), which "
+                                               "the hive deals only to a member with an accepted candidate of its own on the project; 2 held by "
+                                               "members; 7 left to do in all (a member is dealt its own tier and below)")
+        self.assertIn(" and 1 probe(s), which this account may be dealt; 2 held", hive.room_line(room, None, True))
+        self.assertIn(" on the project (this account has none yet); 2 held", hive.room_line(room, None, False))
+        probes = {"tasks": [self.entry("toy-0001", files=["a.c"], kind="probe"), self.entry("toy-0002", tier=3, files=["b.c"], kind="probe")]}
+        self.assertEqual([hive.feed_room(probes, tier=tier)["probes"] for tier in (1, 2, 3)], [1, 1, 2], "of the worker's tier and below")
         kept = hive.feed_room(feed, {"toy-0001", "toy-0003", "toy-0005", "toy-0006"})  # (toy-0003 is not free, toy-0006 is done: neither is counted)
         self.assertEqual(kept, {"kept": 2, "tiers": [0, 0, 1], "probes": 0, "held": 2, "left": 7})
         self.assertEqual(hive.room_line(kept), "0 task(s) of tier 1, 0 of tier 2 and 1 of tier 3 look free in the feed; 2 more never dealt to this "
@@ -39292,11 +39300,11 @@ class TestTheEstimate(unittest.TestCase):
     def feed(*entries, written="2026-11-12T11:55:00Z", deals=None):
         return {"generated_at": written, "tasks": list(entries), "deals": deals or {}}
 
-    def said(self, feed, tasks=None, cadence=CHAIN, tier=3, within=90, grace=1, kept=()):
+    def said(self, feed, tasks=None, cadence=CHAIN, tier=3, within=90, grace=1, kept=(), probes=None):
         """(form, sentence), the line held to the tool's own list; the tasks published are the feed's unless given."""
         if tasks is None:
             tasks = {e["id"]: {"id": e["id"], "tier": e["tier"], **({"kind": e["kind"]} if "kind" in e else {})} for e in feed["tasks"] if isinstance(e, dict)}
-        form, why = hive.estimate(feed, tasks, "0" * 40, cadence, tier, within, grace, kept)
+        form, why = hive.estimate(feed, tasks, "0" * 40, cadence, tier, within, grace, kept, probes)
         self.assertTrue(any(known.match(f"ESTIMATE {form}: {why}") for known in WORKER_LINES), f"ESTIMATE {form}: {why}")
         return form, why
 
@@ -39465,12 +39473,39 @@ class TestTheEstimate(unittest.TestCase):
                                                    "cutter writes more"))
         self.assertEqual(self.said(done, tier=2)[0], "likely within 30 minutes", "a tier the worker takes")
 
+    def test_a_probe_counts_for_a_member_with_an_acceptance_and_for_no_other(self):
+        """squeeze, 2 January 2027: two probes free and nothing else, and a member with four acceptances was told « unknown »,
+        then dealt one within a minute. A newcomer was told the same, and would have waited for what cannot come."""
+        probes = self.feed(self.entry("toy-0001", "done"), self.entry("toy-0002", files=["b.c"], kind="probe"), self.entry("toy-0003", tier=2, files=["c.c"], kind="probe"))
+        self.assertEqual([self.said(probes, probes=taken)[0] for taken in (True, None, False)], ["likely within 30 minutes", "unknown", "nothing"])
+        self.assertTrue(self.said(probes, probes=True)[1].startswith("2 task(s) of tier 3 or below look free,"))
+        self.assertTrue(self.said(probes, probes=True, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "one is of tier 2")
+        self.assertEqual(self.said(probes, probes=True, kept={"toy-0002", "toy-0003"})[0], "nothing", "answered already, both")
+        self.assertEqual(self.said(probes, probes=False)[1], "2 probe(s) look free, which the hive deals only to a member with an accepted candidate of "
+                         "its own on the project (this account has none yet); no other task of tier 3 or below is left that it may be dealt: the hive "
+                         "deals it none until the project's cutter writes more")
+        held = {"x": {"task": "toy-0004", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": False}}
+        busy = {**probes, "tasks": probes["tasks"] + [self.entry("toy-0004", "dealt", files=["d.c"])], "deals": held}
+        self.assertEqual([self.said(busy, probes=taken)[0] for taken in (True, None, False)], ["likely within 30 minutes", "unknown", "unknown"],
+                         "a held task may come free for a newcomer")
+        odd = {**probes, "tasks": probes["tasks"] + ["x"]}
+        self.assertEqual(self.said(odd, probes=False)[0], "unknown", "a task this tool does not read may be one it may be dealt")
+        done = self.feed(self.entry("toy-0001", "done"))
+        published = {"toy-0001": {"id": "toy-0001"}, "toy-0005": {"id": "toy-0005", "kind": "probe"}}
+        self.assertEqual([self.said(done, published, probes=taken)[0] for taken in (True, None, False)], ["likely within 30 minutes", "unknown", "nothing"])
+        # Who has an acceptance: the account's number where the launcher gives it, else the numbers of its login's lines.
+        lines = [{"type": "verdict", "member": "Alice", "member_id": 7, "result": "accepted"}, {"type": "verdict", "member": "bob", "member_id": 8, "result": "refused"}]
+        for status, events, login, account, want in (("ok", lines, "alice", None, True), ("ok", lines, "bob", None, False), ("ok", lines, "carol", None, False),
+                                                     ("ok", lines, "renamed", 7, True), ("ok", lines, "alice", 9, False), ("absent", [], "alice", 7, False),
+                                                     ("large", [], "alice", 7, None), ("unreadable", [], "alice", 7, None), (None, [], "alice", 7, None)):
+            self.assertIs(hive.takes_probes(status, events, login, account), want, (status, login, account))
+
     def test_what_this_tool_cannot_tell_is_never_nothing(self):
-        """A probe goes only to a member with an acceptance of its own on the project, which this tool cannot tell: one
+        """A probe goes only to a member with an acceptance of its own on the project: where the ledger was not read, one
         that looks free makes « unknown » what would be « nothing ». So does a task of the feed this tool does not read."""
         probe = self.feed(self.entry("toy-0001", "done"), self.entry("toy-0002", tier=2, files=["b.c"]), self.entry("toy-0003", files=["c.c"], kind="probe"))
-        self.assertEqual(self.said(probe, tier=1), ("unknown", "1 probe(s) look free, which the hive deals only to a member with an acceptance of "
-                                                    "its own on the project; no other task of tier 1 or below does"))
+        self.assertEqual(self.said(probe, tier=1), ("unknown", "1 probe(s) look free, which the hive deals only to a member with an accepted "
+                                                    "candidate of its own on the project; no other task of tier 1 or below does"))
         held = {"x": {"task": "toy-0001", "at": "2026-11-12T11:00:00Z", "until": "2026-11-12T14:00:00Z", "candidate": False}}
         busy = self.feed(self.entry("toy-0001", "dealt", files=["a.c"]), self.entry("toy-0002", files=["a.c"]), deals=held)
         self.assertEqual(self.said({**busy, "tasks": busy["tasks"] + [self.entry("toy-0003", files=["c.c"], kind="probe")]})[0], "unknown",

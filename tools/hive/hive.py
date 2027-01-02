@@ -24411,10 +24411,24 @@ def never_again(events, login, account, tasks):
     return set().union(*(ledger.kept_from(number, tasks) for number in {event["member_id"] for event in ledger.events})) & set(tasks)
 
 
-def feed_room(feed, kept=()):
+def takes_probes(status, events, login, account):
+    """Whether the hive deals probes to this account (its number, `account`, where the caller gave it; else the numbers the
+    ledger gives its login): a probe goes only to a member with an accepted candidate of its own on the project
+    (Ledger.accepted_members, as the plan reads it). True or False as the state's ledger says (`status` and `events`:
+    state_ledger); None where it was not read. A worker trusted with probes was told « unknown » before two free ones it
+    was dealt within a minute (squeeze, 2 January 2027); a newcomer, told the same, would wait for what cannot come."""
+    if status not in ("ok", "absent"):
+        return None
+    numbers = {account} if account is not None else member_numbers(events, login)
+    return any(event.get("type") == "verdict" and event.get("result") == "accepted" and type(event.get("member_id")) is int
+               and event["member_id"] in numbers for event in events)
+
+
+def feed_room(feed, kept=(), tier=3):
     """What the feed says a member could be dealt now (docs/practices.md, P07): the open tasks no held task shares a
-    path with (they look free; the deal also weighs a member's day, its history and the project's pace), by tier, probes apart (a probe is dealt to members with an acceptance alone); the tasks others hold; and
-    the tasks left to do (open or dealt). `kept`: the tasks this account is never dealt again (never_again): counted
+    path with (they look free; the deal also weighs a member's day, its history and the project's pace), by tier, probes
+    apart, those of `tier` and below (a probe is dealt to members with an acceptance alone: takes_probes); the tasks others
+    hold; and the tasks left to do (open or dealt). `kept`: the tasks this account is never dealt again (never_again): counted
     apart (« kept », only where it is not zero), never among those that look free. Numbers alone; None where the feed
     lists no task this tool reads."""
     tasks = feed_tasks(feed)
@@ -24427,7 +24441,7 @@ def feed_room(feed, kept=()):
     free = [task_id for task_id in free if task_id not in kept]
     return {**({"kept": barred} if barred else {}),
             "tiers": [sum(1 for task_id in free if tasks[task_id]["tier"] == tier and not tasks[task_id]["probe"]) for tier in (1, 2, 3)],
-            "probes": sum(1 for task_id in free if tasks[task_id]["probe"]),
+            "probes": sum(1 for task_id in free if tasks[task_id]["probe"] and tasks[task_id]["tier"] <= tier),
             "held": sum(1 for entry in tasks.values() if entry["status"] == "dealt"),
             "left": sum(1 for entry in tasks.values() if entry["status"] in ("open", "dealt"))}
 
@@ -24451,11 +24465,14 @@ def feed_lag(feed, tasks, commit):
 KEPT_SAID = "never dealt to this account again (it gave them back, or they are probes it answered or let run out)"  # never_again, on FREE and ESTIMATE
 
 
-def room_line(room, lag=None):
+PROBES_ONLY = "the hive deals only to a member with an accepted candidate of its own on the project"  # probes, on FREE and ESTIMATE
+
+
+def room_line(room, lag=None, probes_taken=None):
     """What follows « FREE: » on the line next prints while a member holds no task: what can be dealt now, as the
     feed it just read says (feed_room). The tool's own words around numbers. With `lag` (feed_lag), the tasks the
     project published since the run that wrote the feed read them are said beside it, and never « no task left »: the
-    next run deals them."""
+    next run deals them. `probes_taken`: whether this account may be dealt the probes (takes_probes), or None."""
     since = None if lag is None else (f"{lag['fresh']} task(s) published since the hive's last run read the tasks"
                                       + (f" (at {lag['read']})" if lag["read"] else "") + ", which its next run deals")
     if room is None:
@@ -24465,7 +24482,8 @@ def room_line(room, lag=None):
             return f"the feed lists no task left to do, and the project holds {since}: your ask waits for that run"
         return "the project has no task left to do: the hive deals nothing until its cutter writes more"
     one, two, three = room["tiers"]
-    probes = f", and {room['probes']} probe(s) for members with an acceptance" if room["probes"] else ""
+    whose = {True: "this account may be dealt", False: f"{PROBES_ONLY} (this account has none yet)"}.get(probes_taken, PROBES_ONLY)
+    probes = f", and {room['probes']} probe(s), which {whose}" if room["probes"] else ""
     return (f"{one} task(s) of tier 1, {two} of tier 2 and {three} of tier 3 look free in the feed{probes}; "
             + (f"{room['kept']} more {KEPT_SAID}; " if room.get("kept") else "")
             + f"{room['held']} held by members; {room['left']} left to do in all (a member is dealt its own tier and below)"
@@ -24782,7 +24800,7 @@ HOME_PAGE = f"https://{HIVE_REPOSITORY.partition('/')[0].lower()}.github.io/{HIV
 ELSEWHERE = f"the hive's home page, {HOME_PAGE}, lists the projects open now, each with its own line to paste"
 
 
-def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=()):
+def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=(), probes_taken=None):
     """What an ask made now may bring within `within` minutes, the bound of a worker that waits with its user (the
     guide's « One task now »), as next --within says it on its ESTIMATE line: (form, sentence), the form « likely within
     <n> minutes », « unknown », « nothing » or « nothing before <instant> ». From the feed as next read it (numbers,
@@ -24801,8 +24819,9 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=()):
     made now cannot be dealt within the bound: no task left of a tier the worker takes (published since the feed
     included), or none free before the first deal held ends; « nothing before » names that instant. Free tasks are
     those the feed says look free of a tier the worker takes, and those published since the feed, which the next run
-    deals; a probe goes only to a member with an acceptance of its own, which this tool cannot tell: a probe that looks
-    free, or a task of the feed this tool does not read, makes « unknown » what would be « nothing ». The tasks the hive
+    deals; a probe goes only to a member with an acceptance of its own (`probes_taken`: takes_probes): it counts as any
+    task for such a member, as none for another, and where the ledger was not read (None) a probe that looks free makes
+    « unknown » what would be « nothing ». So does a task of the feed this tool does not read. The tasks the hive
     never deals to this account again (`kept`: never_again) are none of those it may be dealt: « nothing » where no other
     is left. It sees neither the other members' asks, nor the worker's day, nor the tasks it held in vain, which the deal weighs: « likely » is
     no promise. Numbers, instants and the tool's own words: no text of the feed."""
@@ -24810,12 +24829,14 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=()):
     entries = feed["tasks"] if isinstance(feed.get("tasks"), list) else []
     known = {entry["id"] for entry in entries if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
     since = [task for task_id, task in tasks.items() if task_id not in known and not task.get("closed")]
-    fresh = sum(1 for task in since if task.get("kind") != "probe" and max(1, int(task.get("tier", 1))) <= tier)
-    room = feed_room(feed, kept)
+    since = [task for task in since if max(1, int(task.get("tier", 1))) <= tier]
+    fresh = sum(1 for task in since if probes_taken or task.get("kind") != "probe")
+    room = feed_room(feed, kept, tier)
     if room is None and listed:
         return "unknown", "the feed lists more tasks than this tool weighs"
-    free = (sum(room["tiers"][:tier]) if room else 0) + fresh
-    lasting = [task_id for task_id, entry in listed.items() if entry["tier"] <= tier and not entry["probe"] and entry["status"] in ("open", "dealt")]
+    free = (sum(room["tiers"][:tier]) + (room["probes"] if probes_taken else 0) if room else 0) + fresh
+    lasting = [task_id for task_id, entry in listed.items() if entry["tier"] <= tier and (probes_taken or not entry["probe"])
+               and entry["status"] in ("open", "dealt")]
     mine = fresh + sum(1 for task_id in lasting if task_id not in kept)
     probes = (room["probes"] if room else 0) + sum(1 for task in since if task.get("kind") == "probe")
     held = [deal for deal in (feed["deals"].values() if isinstance(feed.get("deals"), dict) else ()) if isinstance(deal, dict)]
@@ -24823,8 +24844,10 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=()):
     ends = sorted(until + dt.timedelta(hours=grace_hours) for until in (instant(deal.get("until")) for deal in held) if until)
     bound = at + dt.timedelta(minutes=within)
     if not free and probes:
-        return "unknown", (f"{probes} probe(s) look free, which the hive deals only to a member with an acceptance of its own on the "
-                           f"project; no other task of tier {tier} or below does")
+        if probes_taken is False and not mine and len(entries) == len(listed):
+            return "nothing", (f"{probes} probe(s) look free, which {PROBES_ONLY} (this account has none yet); no other task of tier {tier} or "
+                               "below is left that it may be dealt: the hive deals it none until the project's cutter writes more")
+        return "unknown", f"{probes} probe(s) look free, which {PROBES_ONLY}; no other task of tier {tier} or below does"
     if not free and len(entries) != len(listed):
         return "unknown", f"no task of tier {tier} or below looks free, but the feed lists task(s) this tool does not read"
     if not mine and lasting:
@@ -25142,7 +25165,8 @@ def cmd_next(args):
         covered = None if wait or young or level != "unknown" or untold else base_full(feed, args.login)
         asked = None if wait or young or covered is not None else waiting_ask(clone, fork, args.login, state)
         since = asked if asked is None or now() - asked < dt.timedelta(hours=ASK_PATIENCE_HOURS) else ask_patience_from(state, args.login, asked, config)
-        events = state_ledger(state)[1] if within is not None or asked is not None else []  # (read once, for what follows)
+        status, events = state_ledger(state) if within is not None or asked is not None else (None, [])  # (read once, for what follows)
+        probes_taken = takes_probes(status, events, args.login, getattr(args, "account", None))
         if within is not None and asked is None:
             # (The newest alone. One further from now than the bound, by this machine's clock, is not what this worker waited
             # for; a ledger this tool cannot read says nothing here: the guide then sends to status, which says it.)
@@ -25180,10 +25204,10 @@ def cmd_next(args):
                 cadence = caller_cadence(clone, commit, config["published"])
                 measured, read = state_delays(state)
                 kept = never_again(events, args.login, getattr(args, "account", None), tasks)
-                form, why = measured_estimate(*estimate(feed, tasks, commit, cadence, tier, within, config["grace_hours"], kept), measured, within)
+                form, why = measured_estimate(*estimate(feed, tasks, commit, cadence, tier, within, config["grace_hours"], kept, probes_taken), measured, within)
                 print(f"ESTIMATE {form}: {why}")
                 print(f"NEXT-RUN {run_line(feed, cadence)}")
-                room = room_line(feed_room(feed, kept), feed_lag(feed, tasks, commit))
+                room = room_line(feed_room(feed, kept), feed_lag(feed, tasks, commit), probes_taken)
                 if room:
                     print(f"FREE: {room}")
                 places = places_line(feed)
@@ -25201,7 +25225,8 @@ def cmd_next(args):
             # While an ask waits, what can be dealt now, as the feed just read says (docs/practices.md, P07): numbers
             # alone, asking nothing. Tasks the project published since the run that wrote the feed (a cut merged while it
             # went) are said beside them, never « no task left »: the next run deals them (feed_lag).
-            room = room_line(feed_room(feed, never_again(events, args.login, getattr(args, "account", None), tasks)), feed_lag(feed, tasks, commit))
+            room = room_line(feed_room(feed, never_again(events, args.login, getattr(args, "account", None), tasks)), feed_lag(feed, tasks, commit),
+                             probes_taken)
             if room:
                 print(f"FREE: {room}")
             if within is not None:
