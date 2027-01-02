@@ -83,14 +83,14 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
    `bash ~/.hive/architect/tools/hive/merge.sh <PROJECT> <n> [<m> ...]`. A change of the judge (rule 3) waits until
    no accepted work does: its private check would stop.
 5. **Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.** Every change is a
-   pull request, from a branch `hive-pr/<one short word>` (new, or named below), no other. At a line
-   « Bypassed rule violations », stop, push nothing more, and tell your owner. You approve no review of your own.
+   pull request, from a branch `hive-pr/<one short word>` (new, or named below). At a line
+   « Bypassed rule violations », stop, push nothing more, and tell. You approve no review of your own.
 6. **No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.
 7. **No merge while a run of the hive plans, records, judges or writes**: it throws the run's answers away. The
    scripts look, and section 4's command.
 8. **One at a time**: one session on a project, one tick, one cut's pull request. Stop no container you did not start,
    and keep to the CPUs, memory and containers your owner gave: `due-tick.sh` and `cutter.sh` take
-   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time, a private check up to two.
+   `--cpus 1 --memory 1500m` (no less memory); each script here runs one container at a time (`publish.sh` none; a cut's merge one at `READY`), a private check two: alone.
 9. **A refusal is final.** Never the same thing another way: say what refused, and stop there. A command that fails
    is said as it failed.
 10. **No secret** in a file, a commit, a task or a message: no token, no key, no password, no person's e-mail address. Private cases stay out
@@ -99,7 +99,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
     write no `CLAUDE.md`, `AGENTS.md` or `.claude/` in the project; use no tool that reaches your owner's mail,
     files or other projects.
 12. **Where the card does not answer**, take the most conservative path, note the gap for your report, and go on. Ask
-    your owner only where no such path exists. Speak to them in the language they write in.
+    only where no such path exists. Speak to them in the language they write in.
 
 ## 3. Look
 
@@ -199,19 +199,19 @@ and the charter's own cases (3) with it where it holds some:
 
 1. A proof project: `bash ~/.hive/architect/tools/hive/private-proofs.sh <W>/work <published> <commit>`. 0, `PASSED`:
    publish. 3: read each `OTHER` file it names, then publish. 1, `REFUSED`: publish nothing, and tell. 2, `CANNOT`: it says
-   nothing of the work; mend what it names. The first run at a pin builds a 5 GB image.
+   nothing of the work; mend what it names. A pin's first run builds a 5 GB image.
 2. A check written for this project, `~/.hive/controller/<owner>__<name>.check` (lower case):
    `bash <that file> <commit> <published's tip> ~/.hive/controller/<owner>__<name>.word; echo $?`: passed only with 0 and
    the word `PASS ok`.
 3. The charter's own procedure: `grep -n -i -E 'priv|held' <W>/work/hive/charter.md`. Its private cases are on your
    owner's machine: the charter or the last report says where. Not found: ask, and
    publish nothing meanwhile.
-4. None: write it once, for the next pass too: `S "**Write that check once"`, and its recipe by kind,
+4. None: write it, for the next pass too: `S "**Write that check once"`, and its recipe by kind,
    `controller "**A recipe for each kind"`. What it must try: `reference`, fresh draws of your own against the reference, more than the judge draws;
    `common`, the commit against the original where there is one, else against `<published>`, on inputs the judge does not
    draw, invalid ones first; `relay`, files the judge does not hold, sent and rebuilt, byte for byte; a project of records, the figure
    computed again, exactly, from the accepted file, then the cases it also beats (`S "**A result that beats other"`). `tests`:
-   no recipe is written yet: with none of the charter's, tell, and publish nothing.
+   no recipe is written yet: with none of the charter's, tell, publish nothing.
 
 **Passed**: section 4's `accept` line.
 

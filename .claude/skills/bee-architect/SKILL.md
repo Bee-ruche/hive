@@ -1941,10 +1941,10 @@ The details of each way:
   `bash ~/.hive/architect/tools/hive/private-proofs.sh <that clone> <published> <the commit with your proofs>`: a `HOLDS`
   line for each new statement, `GATE PASSED` (every statement and every witness through the gate of point 6; a `NOTE` is
   a statement whose witness is missing), and 3, since the statements changed too. Then run the commands of the project's
-  own check of its statements (the steps of its `judge-check.yml`, in the same image, with no network) before you push:
-  it may ask more than the gate. Where it refuses a witness that rests on any axiom,
-  `#print axioms Witnesses.<statement>` says so first (`simp`, `omega` and a `rw` by an « if and only if » bring
-  `propext`; `decide`, `cases` and a `rw` by an equality do not).
+  own check of its statements (the steps of its `judge-check.yml`, with no network, in the image `private-proofs.sh` has
+  just built: `docker image ls hive-proof-checker`, the tag is the pin's) before you push: it may
+  ask more than the gate. Where it refuses a witness that rests on any axiom, `#print axioms Witnesses.<statement>` says
+  so first (`simp`, `omega` and a `rw` by an « if and only if » bring `propext`; `decide`, `cases` and a `rw` by an equality do not).
   The proofs stay out of the repository, in a folder of your own where no bee works
   (`~/.hive/architect-proofs-<owner>__<name>`): another pass may need them. A statement nobody has proved may be false, and
   wastes every bee that tries it. What else the project says of its statements (its notes, a count in its README)
