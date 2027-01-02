@@ -25559,10 +25559,10 @@ def cmd_next(args):
             bounds = relay_bounds(clone, commit)
             if bounds:  # (the same day: a bee that could tell neither what the judge refuses past, nor what the tip takes there)
                 data["bounds"] = {**bounds, "says": "what the judge refuses a candidate past, as the published branch gives it (the judge reads "
-                                                    f"{RELAY_MANIFEST} at the tip of the branch the hive writes, or as it stood at your deal): seconds of "
+                                                    f"{RELAY_MANIFEST} on the branch the hive writes, as it stood at your deal): seconds of "
                                                     "processor time on its own machine, where the same program may take twice what it takes on another; "
                                                     "memory of the whole container, what the program writes included. A limit the text names beside these "
-                                                    "is the project's"}
+                                                    "is the project's own ask: hold to it, the judge does not measure it"}
         if judge_retired_for(feed, deal):
             # The project retired the judge this deal was dealt under (judge.retire): the current judge judges the candidate, and
             # a refusal of its costs nothing (judge_changed). A version's name, a yes, and the project's one line of why (data).
