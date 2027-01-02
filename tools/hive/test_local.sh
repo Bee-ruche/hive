@@ -2107,9 +2107,14 @@ check "go: check, refresh, setup and next, in that order, their lines passed thr
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
    && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=links hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'
-EARLIER="LOCAL earlier: a VERDICT or ENDED line below, if any, is of a task before this one: nothing to do about it"
+EARLIER="LOCAL earlier: a VERDICT or ENDED line below is of an earlier task: nothing to do about it, unless this session pushed that commit or held that task: it is then your answer"
 check "go, a task line's first step: an ending next says is of an earlier task, said once, just before next's lines" eval \
   '[ "$(printf "%s\n" "$OUT" | grep -cxF "$EARLIER")" -eq 1 ] && [ "$(printf "%s\n" "$OUT" | sed -n "/^LOCAL earlier: /,\$p" | grep -cx "WAIT until later")" -eq 1 ]'
+ENDING="VERDICT toy-0001 accepted at 2027-01-02T17:53:25Z, candidate $(printf 'a%.0s' $(seq 40)), model claude-opus-5-5"
+STUB_TOOL_OUT="$(said "$ENDING" "ASK: nothing is dealt to this account")" launch go --project Bee-ruche/toy --login alice
+check "go, a first step after a task: its ending passed through whole, below the line that says whose it may be" eval \
+  '[ "$CODE" -eq 0 ] && [ "$(printf "%s\n" "$OUT" | grep -xF -e "$EARLIER" -e "$ENDING" | tail -n 2)" = "$EARLIER
+$ENDING" ]'
 # One run of the launcher for all of them: one gate, held to its checks once, one login asked. Checks older than GATE_SECONDS
 # serve no other command: the gate is removed, raised and checked again (here, in a copy, at each of the four).
 gates_up() { grep "^run " "$STUB_DIR/calls" | grep -c "hive.role=egress"; }

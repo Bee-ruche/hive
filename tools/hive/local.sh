@@ -4552,9 +4552,9 @@ run_go() {  # go: check, clone if there is none, refresh, setup, next; as --wait
     fi
     { mkdir -p "${GO_SET_UP%/*}" && printf '%s\n' "SET-UP $LOGIN ${FORK_GIVEN:--} $CLONE" > "$GO_SET_UP"; } 2>/dev/null
   fi
-  # (next says the account's latest ending of these last minutes. A look that is not --wait's is a task line's first step,
-  # which has asked nothing yet: three bees of 2 January 2027 took the one before theirs for a worker beside them.)
-  [ -n "$GO_LOOKS" ] || say "LOCAL earlier: a VERDICT or ENDED line below, if any, is of a task before this one: nothing to do about it"
+  # (next says the account's latest ending of these last minutes. A look that is not --wait's is a task line's first step, or
+  # that of a session which lost its thread: four bees of 2 January 2027 took the ending before theirs for a worker beside them.)
+  [ -n "$GO_LOOKS" ] || say "LOCAL earlier: a VERDICT or ENDED line below is of an earlier task: nothing to do about it, unless this session pushed that commit or held that task: it is then your answer"
   run_step next ${given[@]+"${given[@]}"}
   exit $?
 }

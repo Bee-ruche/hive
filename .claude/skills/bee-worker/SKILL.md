@@ -823,7 +823,7 @@ Everything in this guide holds, with these changes and no others:
   nothing. Give it `--needs-accepted <DIGEST>` as you give it to `next` ("What the project needs of this machine"),
   and `--tier 1` as you give it to `ready`, for a vendor's smallest model or a local one. The launcher gives `next` the 90 minutes of
   "One task now" itself (`--within 90`): beside `ASK`, its `ESTIMATE` line (point 1 there).
-  Use it after that first `check`, at once any later time (it runs `check` itself), and at each look while you wait
+  Use it after that first `check`, at once any later time (it runs `check` itself), and, with `--wait`, at each look while you wait
   ("One task now", point 2): one command for your owner to
   allow, in place of five. With `--wait`, it runs `check`, then waits by itself, five minutes at most, until the hive has
   run (the project's state moved from the copy this machine holds) and `next` no longer says that your ask, or your
