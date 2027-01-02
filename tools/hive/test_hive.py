@@ -44665,8 +44665,16 @@ sys.exit(int(mode("code", "0")))
     def test_stopped_it_stops_its_container_and_gives_its_lock_back_even_killed_meanwhile(self):
         """Run by the controller's session itself (merge), it is in the session's process group: TERM to all of it, KILL a
         second later, which is sooner than a slow machine starts docker twice. What it stops it stops from a process group
-        of its own: the container, then the lock, which left behind would hold the project's cuts for two hours."""
+        of its own: the container, then the lock, which left behind would hold the project's cuts for two hours. A Docker that
+        hangs then is held to its bound (60 rounds of a twentieth of a second here), and with no container yet (the image's
+        first build), the lock goes back the same way."""
         self.world()
+        (self.bin / "head").write_text(f'#!/bin/sh\n[ ! -e "$FAKE/slow" ] || {shutil.which("sleep")} 1.5\nexec {shutil.which("head")} "$@"\n')  # (give_back's)
+        os.chmod(self.bin / "head", 0o755)
+        def end_plug_in():
+            with contextlib.suppress(OSError, ValueError):
+                os.kill(int((self.tmp / "plug-in").read_text()), signal.SIGKILL)
+        self.addCleanup(end_plug_in)
         cutter, log = self.home / ".hive/cutter/bee-ruche__toy", self.tmp / "docker.log"
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SLEEP": "60"}
         def until(test, within=30):
@@ -44674,17 +44682,18 @@ sys.exit(int(mode("code", "0")))
             while not test() and time.monotonic() < deadline:
                 time.sleep(0.1)
             return test()
-        for how in (signal.SIGTERM, signal.SIGHUP, "killed"):
-            with self.subTest(how=how):
-                log.unlink(missing_ok=True)
-                (self.tmp / "slow").unlink(missing_ok=True)
+        hung = {"kill": {"FAKE_HANG": "kill"}, "build": {"FAKE_HANG": "build", "FAKE_NO_IMAGE": "1"}}
+        for how, hangs in ((signal.SIGTERM, None), (signal.SIGHUP, None), ("killed", None), ("killed", "kill"), ("killed", "build")):
+            with self.subTest(how=how, hangs=hangs):
+                for name in ("docker.log", "slow", "plug-in"):
+                    (self.tmp / name).unlink(missing_ok=True)
                 ran = subprocess.Popen([shutil.which("bash"), str(self.hive / "tools/hive/cutter.sh"), "check", "--project", self.P, "--proposal", str(self.proposal)],
-                                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                       env={**env, **hung.get(hangs, {})}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 self.addCleanup(ran.wait)
-                self.assertTrue(until(lambda: self.docker_runs()), "the container started")
+                self.assertTrue(until(lambda: (self.tmp / "plug-in").exists() if hangs == "build" else self.docker_runs()), "the container, or the build, started")
                 self.assertTrue((cutter / "lock/owner").is_file())
-                name = self.docker_runs()[-1]
-                name = name[name.index("--name") + 1]
+                name = None if hangs == "build" else self.docker_runs()[-1]
+                name = name and name[name.index("--name") + 1]
                 if how == "killed":
                     (self.tmp / "slow").touch()
                 with contextlib.suppress(ProcessLookupError):  # (MSYS2 says so too where one of the group ended meanwhile)
@@ -44696,8 +44705,11 @@ sys.exit(int(mode("code", "0")))
                 self.assertTrue(until(lambda: not (cutter / "lock").exists()), "its lock given back")
                 calls = [json.loads(line) for line in log.read_text().splitlines()]
                 did = ["did"] if how == "killed" else []
-                self.assertIn([*did, "kill", name], calls)
-                self.assertIn([*did, "rm", "-f", name], calls)
+                if name:
+                    self.assertIn([*did, "kill", name], calls)
+                    self.assertIn([*did, "rm", "-f", name], calls)
+                else:
+                    self.assertEqual([call for call in calls if "kill" in call or "rm" in call], [], "no container of its own to stop")
                 self.assertTrue(until(lambda: not [n for n in os.listdir(cutter) if n.startswith(".work")]), "its files removed")
                 self.assertIn(ran.wait(30), (4, -signal.SIGKILL) if how == "killed" else (4,))
 

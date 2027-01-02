@@ -252,16 +252,19 @@ still_ours() {
 printf '%s\n' "$token" > "$lock/owner" || { rm -rf "$lock"; line CANNOT "" "$lock could not be written" 2; }
 work="$(mktemp -d "$notes/.work.XXXXXX")" || { give_back; line CANNOT "" "no room for this call's files in $notes" 2; }
 trap 'rm -rf "$work"; give_back 2>/dev/null' EXIT
-stopped() {  # stopped NAME: this call sent TERM, INT or HUP while its container NAME runs. The container stopped, then the
-  # call's files and its lock, in a process group of its own, so that it is done even if this call is killed meanwhile: a
-  # session's KILL comes a second after its TERM, and a slow machine takes longer than that to start docker twice
+stop_it() { bounded_group "$DOCKER_SECONDS" "$docker" kill "$1"; bounded_group "$DOCKER_SECONDS" "$docker" rm -f "$1"; }  # stop_it NAME
+stopped() {  # stopped NAME: this call sent TERM, INT or HUP, its container NAME running (or none: ""). The container
+  # stopped, a Docker that hangs no longer than its bound, then the call's files and its lock taken away, in a process group
+  # of its own, so that it is done even if this call is killed meanwhile: a session's KILL comes a second after its TERM,
+  # and a slow machine takes longer than that to start docker twice
   trap '' TERM INT HUP
   set -m
-  { "$docker" kill "$1"; "$docker" rm -f "$1"; rm -rf "$work"; give_back; } < /dev/null > /dev/null 2>&1 &
+  { [ -z "$1" ] || stop_it "$1"; rm -rf "$work"; give_back; } < /dev/null > /dev/null 2>&1 &
   set +m
   wait "$!"
   exit 4
 }
+trap 'stopped ""' TERM INT HUP
 
 digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256sum, or shasum on macOS)
   local said
@@ -329,14 +332,13 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
     elapsed=$((elapsed + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
-    "$docker" kill "$name" > /dev/null 2>&1
-    "$docker" rm -f "$name" > /dev/null 2>&1
+    stop_it "$name" < /dev/null > /dev/null 2>&1
     kill "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     line CANNOT "" "the container ran out of its $seconds seconds and was killed" 4
   fi
   wait "$pid"; code=$?
-  trap - TERM INT HUP
+  trap 'stopped ""' TERM INT HUP
   case "$code" in
     13) line CANNOT "" "a clone in the container failed (what it said: $err)" 3 ;;
     14) line CANNOT "" "a step in the container ran out of its time" 4 ;;

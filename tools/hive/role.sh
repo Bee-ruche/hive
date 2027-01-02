@@ -246,7 +246,7 @@ stop_them() {  # stop_them GROUP CONTAINER: the container killed by its name at 
   [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1 &
   if [ -n "$1" ]; then
     while kill -0 -- "-$1" 2> /dev/null && [ "$n_" -lt 20 ]; do sleep 1; n_=$((n_ + 1)); done
-    kill_group "$1"
+    ! kill -0 -- "-$1" 2> /dev/null || kill_group "$1"  # (ended by itself: its number may be another program's by now)
   fi
   wait
 }
