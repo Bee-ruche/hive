@@ -33,8 +33,8 @@ The rules (docs/relay-judge.md):
       other of the candidate's; a candidate's tree is the tip's everywhere but under the manifest's program paths, and
       a build is given those paths and the tip's skeleton, never the data;
   R3  the figure repeats: the tip and the candidate each encode twice, in containers of their own, and each one's two
-      messages are the same bytes; the tip decodes once and the candidate twice (at once where the machine has room for
-      two), and each decoding is the data;
+      messages are the same bytes; the tip decodes once and the candidate twice, and each decoding is the data. The two
+      encodings of one side, and the candidate's two decodings, run at once where the machine has room for two;
   R4  a phase is one process, which is native code and is taken for no more: once the gate has opened its two files
       it can read and write the descriptors it holds, use its own memory, and end; every other system call is refused
       before it is carried out (gate.c). Its processor time and its memory are bounded from outside it;
@@ -90,8 +90,9 @@ FETCH_SECONDS = 600          # the image step's one download
 DATA_SECONDS = 60            # counted in a judgement's worst case for the host's own reading and comparing of the data
 LAUNCHER_SECONDS = 60        # the launcher's and the gate's own build: two small files of C
 DEPTH = 32                   # folders a candidate's tree may nest: deeper is no tree the judge reads
-PAIR_PROCESSORS = 4          # two decodings run at once only where the judge may use this many: what was measured (docs/relay-judge.md)
+PAIR_PROCESSORS = 4          # two phases of one side run at once only where the judge may use this many: what was measured (docs/relay-judge.md)
 PAIR_SPARE_MB = 1024         # and only where this much memory would be left, both containers at their bound
+PAIR_APART = 5               # seconds between their starts: two that read the time in seconds do not read the same
 STOP_SECONDS = 40            # a judge told to stop waits this long for two phases' containers to be removed and their folders given back
 LOOK_SECONDS = 0.1           # between two looks at whether phases run at once have ended
 REAPER = 15                  # seconds the launcher's own clock waits, for a build, beyond the gate's (which ends the whole build)
@@ -155,8 +156,14 @@ def once_more(step):
     try:
         return step()
     except Wavered as first:
-        log(f"{ONCE_MORE}: {clean(str(first), 400)}")
-        STATE["tip_retried"] = STATE.get("tip_retried", 0) + 1
+        said = str(first)
+    return again(step, said)
+
+
+def again(step, said):
+    """The second run of a step of the tip's whose first failed as `said` (once_more)."""
+    log(f"{ONCE_MORE}: {clean(said, 400)}")
+    STATE["tip_retried"] = STATE.get("tip_retried", 0) + 1
     try:
         return step()
     except Wavered as second:
@@ -632,12 +639,12 @@ def remove_running(until):
         log("the judgement's containers could not be removed: " + clean(str(error), 300))
 
 
-def together(steps):
-    """Steps of one side, run at the same time, each in a thread of its own and each to its own end whatever the others do.
-    Returns, in the steps' order, (what the step returned, None) or (None, what it raised). A judge told to stop hears
-    it in this thread alone, which only waits: it then removes the judgement's containers, again until every step begun
-    has ended (one may have been about to start its own) and given its folder back, and lets the stop go on. A step's end
-    is its own word, never the Thread's: in Python 3.12 (Ubuntu 24.04's) a join that a signal's handler interrupts marks
+def together(steps, apart=0):
+    """Steps of one side, run at the same time, each in a thread of its own and each to its own end whatever the others do;
+    each is begun `apart` seconds after the one before. Returns, in the steps' order, (what the step returned, None) or
+    (None, what it raised). A judge told to stop hears it in this thread alone, which only waits: it then begins no other
+    step, removes the judgement's containers, again until every step begun has ended (one may have been about to start its
+    own) and given its folder back, and lets the stop go on. A step's end is its own word, never the Thread's: in Python 3.12 (Ubuntu 24.04's) a join that a signal's handler interrupts marks
     a thread that still runs as ended."""
     ends, begun = [None] * len(steps), 0
 
@@ -649,10 +656,12 @@ def together(steps):
         ends[number] = end
 
     try:
-        for each in enumerate(steps):
+        for number, step in enumerate(steps):
+            if number:
+                time.sleep(apart)
             begun += 1  # (counted first: a stop heard while it starts waits for it)
             try:
-                threading.Thread(target=run, args=each, daemon=True).start()
+                threading.Thread(target=run, args=(number, step), daemon=True).start()
             except Exception:  # (no thread: no word of it will come)
                 begun -= 1
                 raise
@@ -773,33 +782,48 @@ class Judgement:
         """The megabytes of a phase's memory file system."""
         return megabytes(most + len(given) + len(program) + sum(len(binary) for binary in self.launcher.values()))
 
-    def encode(self, program, data, cpu_most, blame, what):
-        return self.phase(program, "encode", data, len(data) + MESSAGE_ROOM, self.manifest["encode_seconds"], cpu_most, blame, what)
+    def encode(self, program, data, cpu_most, blame, what, root=None):
+        return self.phase(program, "encode", data, len(data) + MESSAGE_ROOM, self.manifest["encode_seconds"], cpu_most, blame, what, root)
 
     def decode(self, program, message, size, cpu_most, blame, what, root=None):
         """The data a program gives back for a message: no more than `size` bytes and one are ever read of it."""
         return self.phase(program, "decode", message, size + 1, self.manifest["decode_seconds"], cpu_most, blame, what, root)
 
+    def at_once(self, megabytes_each, runs):
+        """Phases of one side (`runs`: functions of the folder each is given), in containers and folders of their own: at
+        once where the machine has room for both (two_fit), begun PAIR_APART seconds one after the other; else one after the
+        other. Gives what each returned, one by one and in their order, or raises what it raised: the first failure in order
+        is the caller's answer, in both ways. One after the other, the next is run only once the caller asks for it; at once,
+        every one has ended before the first is given. One of the tip's that wavered is run once more, alone (once_more); a
+        candidate's never wavers (undecided)."""
+        if not two_fit(megabytes_each):
+            log("the machine has no room for two phases at once: one after the other")
+            yield from (once_more(run) for run in runs)
+            return
+        # (the folders are taken here, in order: the threads share no count)
+        for run, (ended, error) in zip(runs, together([lambda run=run, root=self.place(): run(root) for run in runs], PAIR_APART)):
+            if isinstance(error, Wavered):
+                error.__traceback__ = None  # (its frames hold what the phase was given, an encoding's data: not kept with it)
+                ended = again(run, str(error))
+            elif error is not None:
+                raise error
+            yield ended
+
+    def encodings(self, program, data, cpu_most, blame, whats):
+        """Encodings of the data, each named in `whats` (at_once): of each, the message and the launcher's measurement."""
+        return self.at_once(self.manifest["memory_mb"] + self.room(program, data, len(data) + MESSAGE_ROOM),
+                            [lambda root=None, what=what: self.encode(program, data, cpu_most, blame, what, root) for what in whats])
+
     def decodings(self, program, message, size, fingerprint, cpu_most, blame, whats):
-        """Decodings of one message, each named in `whats`, in containers and folders of their own: two at once where the
-        machine has room for both (two_fit), else one after the other. Gives, one by one and in their order, (None where
-        it gave the data back, else what it gave; the launcher's measurement), or raises what that decoding raised: the
-        first failure in order, of either sort, is the caller's answer, in both ways. One after the other, the next is
-        run only once the caller asks for it; at once, every one has ended before the first is given. A right answer is
-        the data: it is let go at once, another decoder may still be running."""
-        def decoding(what, root=None):
+        """Decodings of one message, each named in `whats` (at_once): of each, None where it gave the data back, else what it
+        gave; and the launcher's measurement. A right answer is the data: it is let go at once, another decoder may still
+        be running."""
+        def decoding(what, root):
             back, m = self.decode(program, message, size, cpu_most, blame, what, root)
             return (None if gives_back(back, size, fingerprint) else back), m
 
-        if not two_fit(self.manifest["memory_mb"] + self.room(program, message, size + 1)):
-            log("the machine has no room for two phases at once: one after the other")
-            yield from (decoding(what) for what in whats)
-            return
-        # (the folders are taken here, in order: the threads share no count)
-        for ended, error in together([lambda what=what, root=self.place(): decoding(what, root) for what in whats]):
-            if error is not None:
-                raise error
-            yield ended
+        return self.at_once(self.manifest["memory_mb"] + self.room(program, message, size + 1),
+                            [lambda root=None, what=what: decoding(what, root) for what in whats])
 
 
 # ---------------------------------------------------------------- one judgement
@@ -855,12 +879,12 @@ def judge(args, work):
     # charges no candidate).
     STATE["step"] = 4  # the tip's own figure, measured in this judgement as the candidate's is
     encode_most, decode_most = manifest["encode_seconds"], manifest["decode_seconds"]
-    tip_message, tip_time = once_more(lambda: judgement.encode(tip_program, data, tip_bound(encode_most), TipFault, "the tip's first encoding"))
-    again, tip_again = once_more(lambda: judgement.encode(tip_program, data, tip_bound(encode_most), TipFault, "the tip's second encoding"))
-    if again != tip_message:  # R3 holds for the tip too: a tip whose figure moved would hand the next candidate a gain it did not make
-        raise TipFault(f"the tip's own two encodings of the data are not the same bytes ({len(tip_message)} and {len(again)} bytes): "
+    (tip_message, tip_time), (other, tip_again) = judgement.encodings(
+        tip_program, data, tip_bound(encode_most), TipFault, ["the tip's first encoding", "the tip's second encoding"])  # (at_once runs one once more)
+    if other != tip_message:  # R3 holds for the tip too: a tip whose figure moved would hand the next candidate a gain it did not make
+        raise TipFault(f"the tip's own two encodings of the data are not the same bytes ({len(tip_message)} and {len(other)} bytes): "
                          "the project's program does not repeat, and nothing can be measured against it")
-    del again
+    del other
     size, fingerprint = len(data), hashlib.sha256(data).hexdigest()
     del data  # (no copy of the data in the judge while a decoder runs: its length and fingerprint only)
     # The tip decodes once, in every judgement: a tip whose decoder stopped working (another compiler, another machine)
@@ -884,13 +908,13 @@ def judge(args, work):
     STATE["step"] = 5  # the candidate's build (the tip's skeleton, its program, not the data); then R3: the same data twice
     program, key = built(files, "candidate-sources", Refusal, "the candidate's build")
     data = the_data(args.tip, manifest)  # (read again, and held to its fingerprint again)
-    message, first = judgement.encode(program, data, encode_most, Refusal, "the candidate's first encoding")
-    again, second = judgement.encode(program, data, encode_most, Refusal, "the candidate's second encoding")
+    (message, first), (other, second) = judgement.encodings(program, data, encode_most, Refusal,
+                                                            ["the candidate's first encoding", "the candidate's second encoding"])
     del data
-    if again != message:
-        raise Refusal(f"the candidate's two encodings of the same data are not the same bytes ({len(message)} and {len(again)} bytes): "
+    if other != message:
+        raise Refusal(f"the candidate's two encodings of the same data are not the same bytes ({len(message)} and {len(other)} bytes): "
                       "a figure that changes from one run to the next is no figure")
-    del again
+    del other
 
     STATE["step"] = 6  # R1: each decoding sees the message alone, in a container that never held the data
     whats = [f"the candidate's {run} decoding" for run in ("first", "second")]

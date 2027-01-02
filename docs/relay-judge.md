@@ -71,7 +71,8 @@ Nothing of the tip and nothing of the candidate runs on the judge's machine itse
    everywhere but under the `program` paths; a build is given those paths and the tip's skeleton, never the data.
 3. **The figure repeats.** The tip and the candidate each encode the data twice, in containers of their own; each
    one's two messages must be the same bytes. The tip decodes its message once and the candidate twice; each
-   decoding must be the data. A candidate whose message changes (bytes the kernel draws, the clock, an address) is
+   decoding must be the data. Two encodings of one side, or the candidate's two decodings, may run at once (below, "Two
+   phases of one side at once"). A candidate whose message changes (bytes the kernel draws, the clock, an address) is
    refused; a tip whose message changes is a failure to judge, on the tip's side (below, "When the tip is at
    fault"). Two runs do not prove that a thousand would agree: they make a figure that
    moves fail loudly, soon (below).
@@ -115,15 +116,16 @@ For the tip's tree and the candidate's tree, written out by the base:
    and weight. The data is read and held to the manifest's fingerprint.
 3. **The tip's build.** The hive's launcher and the kind's gate (two small files of C, linked statically); then the
    tip's program, in a container of the manifest's image that holds the tip's skeleton and the tip's program.
-4. **The tip's figure.** The tip's program encodes the data twice and decodes once (rules 1 and 3). Its total is
+4. **The tip's figure.** The tip's program encodes the data twice, the two at once where the machine has room for both
+   (below, "Two phases of one side at once"), and decodes once (rules 1 and 3). Its total is
    measured in this judgement, as the candidate's is, and held to what was recorded of it (rule 5). **The tip
    against itself** (`--tip-itself`) stops here, answered 0, with its total as measured. Nothing of the candidate's has
    been built or run yet (below, "When the tip is at fault"). A step of the tip's (its build, one of its phases) that
    fails in a way its bytes do not decide is run once more before the tip is said to be at fault.
 5. **The candidate's build**, as the tip's, with the candidate's program; then **the candidate encodes, twice**
-   (rule 3).
-6. **The candidate decodes, twice** (rule 1), the two at once where the machine has room for both (below, "Two decodings
-   at once"); each result is read no further than the data's length plus one byte.
+   (rule 3), the two at once as the tip's.
+6. **The candidate decodes, twice** (rule 1), the two at once as the encodings; each
+   result is read no further than the data's length plus one byte.
 7. **The figures.**
 
 The verdict:
@@ -230,7 +232,7 @@ accepted within the bound stays judgeable on a machine a quarter slower. Past th
 
 **What a project tells its workers.** Processor time varies between machines and between runs of one machine
 (the processor's model, its neighbours): a tenth or two on one machine, and as much as twice from one hosted runner to
-another (below, "Two decodings at once"). A project sets its bounds far from what its tip takes, and
+another (below, "Two phases of one side at once"). A project sets its bounds far from what its tip takes, and
 tells its workers to stay under a fraction of them (the pilot: six tenths), with the tip's own figure on the hive's
 machine as the scale: `encode_seconds` and `decode_seconds` are kept on every accepted verdict's line, and told with each
 task (where `judge.metrics` lists them). A candidate between that fraction and the bound was told the risk it takes. The project's own check, which a worker
@@ -258,13 +260,19 @@ file cache, since the tip's tree and the candidate's tree, written out by the ba
 where two decoders run at once (next paragraph), a right answer, which is the data, is read by the judge and let go while
 the other may still run.
 
-**Two decodings at once.** A judgement is mostly its seven phases, one after the other; the candidate's two decodings may
-share the machine, as neither holds anything the other lacks: each has the message, in a container and on a memory file
-system of its own, and no encoding runs beside them. They do where the judge may use four processors and the memory of
-both containers at their bound is free, with a gigabyte over (`two_fit`: what the machine says, so a judge that runs its
-containers inside a limited container of its own is not seen to be limited); elsewhere they run one after the other. At
-once, both go to their own end whatever the first did. Either way the answer is the same: the first failure in their
-order, whether the decoding failed or did not give the data back.
+**Two phases of one side at once.** A judgement is mostly its seven phases. The tip's two encodings share the machine, then
+the candidate's two, then the candidate's two decodings: of such a pair, neither holds anything the other lacks (each has
+the data, or each the message, in a container and on a memory file system of its own). No other two ever run together:
+never the tip beside the candidate, never an encoding beside a decoding; the tip's one decoding runs alone. They do so
+where the judge may use four processors and the memory of both containers at their bound is free, with a gigabyte over
+(`two_fit`: what the machine says, so a judge that runs its containers inside a limited container of its own is not seen
+to be limited); elsewhere they run one after the other. At once, both go to their own end whatever the first did. Either
+way the answer is the same: the first failure in their order, whether a phase failed or a decoding did not give the data
+back. One of the tip's that fails in a way its bytes do not decide is run once more when both have ended, alone.
+
+The second starts five seconds after the first (`PAIR_APART`), so that two that read the time in seconds do not read the
+same one. What the pair no longer shows, and two runs a whole phase apart did, is a program that follows the clock in
+steps much longer than that: below, "Determinism is tested, not enforced".
 
 It costs a little processor time, and the bound is on that. Measured on three hosted runners (four processors, two
 cores), the pilot's tip, one phase alone and two at once:
@@ -275,8 +283,8 @@ cores), the pilot's tip, one phase alone and two at once:
 | Intel Xeon 8573C | 73 to 74 s | 74 to 75 s | 81 to 106 s |
 | Intel Xeon 8370C | 112 to 115 s | 115 to 117 s | 118 to 159 s |
 
-So two at once add up to five parts in a hundred to what a candidate's decoding is counted (the tip's own runs alone), and
-three are never run. The same table says what a bound must allow for: the same program takes twice as long on one hosted
+So two at once add up to five parts in a hundred to the processor time a phase is counted (the tip's decoding alone is
+counted without it), and three are never run. The same table says what a bound must allow for: the same program takes twice as long on one hosted
 runner as on another.
 
 **Told to stop** (SIGTERM: the hive at the judgement's time, a cancelled run), the judge removes its own containers, by the
@@ -368,8 +376,10 @@ own clock, and no call that reads any of them is let through.
 - **Determinism is tested, not enforced.** A program can still be right one time and wrong the next on purpose:
   the addresses of its memory, the bytes the kernel draws, `getrandom` (above) differ at every run, and a program
   may let them decide. Two encodings and two decodings catch a program that varies at every run; a decoder that
-  fails one time in three passes its own two decodings four times in nine, and two times in three if it goes by the tick
-  clock and the two run at once, reading the same time. Two runs and not more: each is a pass over the
+  fails one time in three passes its own two decodings four times in nine. Two that run at once read almost the same tick
+  clock: what follows it in steps of a minute or more is the same in both eleven times in twelve at the least, so a message
+  that changes with the minute mostly passes, and a decoder that fails in one minute of three passes its two decodings about
+  two times in three. Two runs and not more: each is a pass over the
   data, and most programs that are not a function of their input show it at once.
   A program that wavers, once it is the tip, fails one of its own phases sooner or later: see "When the tip is at
   fault", below.

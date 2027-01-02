@@ -11,6 +11,7 @@ The hostile programs below are texts of C written here, built and run ONLY in th
 
 import ast
 import contextlib
+import gc
 import hashlib
 import inspect
 import io
@@ -29,6 +30,7 @@ import textwrap
 import threading
 import time
 import unittest
+import weakref
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -212,6 +214,10 @@ DRAWS = program(encode="size_t k = store(in, n, out, cap - 8); const void *drawn
 CLOCK = program(encode="size_t k = store(in, n, out, cap - 8); struct timespec t; if (k == (size_t)-1) return k; "
                 "if (clock_gettime(CLOCK_REALTIME, &t)) return (size_t)-1; memcpy(out + k, &t.tv_nsec, 8); return k + 8;",
                 decode="return n < 8 ? (size_t)-1 : store(in, n - 8, out, cap);")
+# The same, in whole seconds, from the tick clock: what two encodings begun at the same moment would both read.
+SECONDS = program(encode="size_t k = store(in, n, out, cap - 8); struct timespec t; if (k == (size_t)-1) return k; "
+                  "if (clock_gettime(CLOCK_REALTIME_COARSE, &t)) return (size_t)-1; memcpy(out + k, &t.tv_sec, 8); return k + 8;",
+                  decode="return n < 8 ? (size_t)-1 : store(in, n - 8, out, cap);")
 ADDRESS = program(encode="size_t k = store(in, n, out, cap - 8); void *here = &k; if (k == (size_t)-1) return k; memcpy(out + k, &here, 8); return k + 8;",
                   decode="return n < 8 ? (size_t)-1 : store(in, n - 8, out, cap);")
 THREAD = "static void *work(void *nothing) { return nothing; }\n"
@@ -965,7 +971,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             else:
                 pair.append(folders["/in"])
                 both.wait()
-                number = started[step] + 1 + sorted(pair).index(folders["/in"])
+                number = started[step] + 1 + sorted(pair[-2:]).index(folders["/in"])
                 if counted.wait() == 0:
                     started[step] += 2
                 both.wait()
@@ -1007,7 +1013,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
         with mock.patch.object(relay.container.Docker, "launch", launch), mock.patch.object(relay.container, "mount_point", mount_point), \
                 mock.patch.object(relay, "image_of", return_value="sha256:" + "0" * 64), \
                 mock.patch.object(relay, "bare_image", return_value="sha256:" + "1" * 64), \
-                mock.patch.object(relay, "two_fit", return_value=at_once), \
+                mock.patch.object(relay, "two_fit", return_value=at_once), mock.patch.object(relay, "PAIR_APART", 0), \
                 mock.patch.object(relay, "launcher_of", return_value=({"chrono": b"launcher", "gate": b"gate"}, ["gcc 1"])), contextlib.redirect_stderr(said):
             try:
                 result = relay.judge(args, str(work))
@@ -1180,6 +1186,91 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                 self.assertIsInstance(error, JudgeError, error)
                 self.assertNotIsInstance(error, relay.TipFault)
 
+    def test_two_encodings_of_one_side_run_at_once_where_the_machine_has_room(self):
+        """The tip's two, then the candidate's two: the figures and the answers of one after the other. What the tip's bytes
+        do not decide is run once more when both have ended, alone; a candidate's encoding never is."""
+        figures, _, _ = self.judge_with({"encode": {1: {"user_s": 0.9}, 4: {"user_s": 1.1, "maxrss_kb": 1700}}}, candidate=True, at_once=True)
+        self.assertEqual((figures["encode_seconds"], figures["encode_memory_kb"]), (1.1, 1700), "the candidate's, the larger of its two")
+        killed, other, status = {"signal": 9, "wall_s": 1.0}, "another message", {"code": 3}
+        differ = r"^the tip's own two encodings of the data are not the same bytes"
+        for name, ends, said, retried, alone, both in (  # alone, both: the encodings started one after the other, and at once
+                ("none fails", {}, None, 0, 4, 4),
+                ("the tip's first wavers", {1: killed}, None, 1, 5, 5),
+                ("the tip's second wavers", {2: "memory"}, None, 1, 5, 5),
+                ("the tip's second wavers twice", {2: killed, 3: killed}, r"^the tip's second encoding: ended by signal 9.*run twice", 1, 3, 3),
+                ("the tip's second run of it gives another message", {2: killed, 3: other}, differ, 1, 3, 3),
+                ("the tip's two differ", {2: other}, differ, 0, 2, 2),
+                ("the tip's first fails for good, its second wavers", {1: status, 2: killed}, r"^the tip's first encoding: exit status 3$", 0, 1, 2),
+                ("the candidate's first is killed", {3: killed}, r"^the candidate's first encoding: ended by signal 9", 0, 3, 4),
+                ("the candidate's second is", {4: "memory"}, r"^the candidate's second encoding: .*for its memory", 0, 4, 4),
+                ("the candidate's both are", {3: status, 4: killed}, r"^the candidate's first encoding: exit status 3$", 0, 3, 4),
+                ("the candidate's two differ", {4: other}, r"^the candidate's two encodings of the same data are not the same bytes", 0, 4, 4)):
+            for at_once in (False, True):
+                with self.subTest(name, at_once=at_once):
+                    result, log, started = self.judge_with({"encode": ends}, candidate=True, at_once=at_once)
+                    if said is None:
+                        self.assertEqual(result["total_bytes"], result["tip_total_bytes"], result)
+                        self.assertEqual(result["runs"], sum(started.values()) - started["build"], "every phase started is counted")
+                    else:
+                        self.assertIs(type(result), Refusal if "candidate" in name else relay.TipFault, result)
+                        self.assertRegex(str(result), said)
+                    self.assertEqual((started["encode"], relay.STATE["tip_retried"], log.count(relay.ONCE_MORE)), (both if at_once else alone, retried, retried))
+        # both of the tip's waver: each is run once more, after the other (the first's second run is the third encoding)
+        for ends, said in (({1: killed, 2: killed}, None), ({1: killed, 2: killed, 4: other}, differ), ({1: killed, 2: killed, 3: killed}, r"first encoding.*run twice")):
+            result, _, started = self.judge_with({"encode": ends}, at_once=True)
+            if said is None:
+                self.assertEqual((result["tip_retried"], started), (2, {"build": 1, "encode": 4, "decode": 1}))
+            else:
+                self.assertIs(type(result), relay.TipFault, result)
+                self.assertRegex(str(result), said)
+
+    def test_two_phases_at_once_are_begun_some_seconds_apart(self):
+        """So that two that read the time in seconds do not read the same one; and a judge told to stop in between begins no
+        other."""
+        self.assertGreaterEqual(relay.PAIR_APART, 3)
+        judgement, asked = object.__new__(relay.Judgement), []
+        judgement.place = lambda: "a folder"
+        with mock.patch.object(relay, "two_fit", return_value=True), \
+                mock.patch.object(relay, "together", lambda steps, apart: asked.append(apart) or [(step(), None) for step in steps]):
+            self.assertEqual(list(judgement.at_once(64, [lambda root: root, lambda root: 2])), ["a folder", 2])
+        self.assertEqual(asked, [relay.PAIR_APART])
+        judgement.manifest, judgement.launcher, judgement.encode = {"memory_mb": 64}, {}, lambda *_: "ended"
+        with mock.patch.object(relay, "two_fit", return_value=False) as fits, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(list(judgement.encodings(b"program", bytes(3 << 20), 5, Refusal, ["one", "two"])), ["ended"] * 2)
+        self.assertGreaterEqual(fits.call_args.args[0], 64 + 3 + 3 + 1, "the memory bound, the data, and a message of its length and a megabyte")
+        began = []
+        relay.together([lambda: began.append(time.monotonic())] * 2, 0.5)
+        self.assertGreaterEqual(began[1] - began[0], 0.45)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, relay.stopped))
+        gone, begun = threading.Event(), []
+        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        with mock.patch.object(relay, "remove_running", lambda until: gone.set()), self.assertRaises(SystemExit):
+            relay.together([lambda: begun.append(1) or gone.wait(20), lambda: begun.append(2)], 20)
+        self.assertEqual((begun, gone.is_set()), ([1], True))
+
+    def test_a_wavered_encoding_keeps_no_hold_on_the_data(self):
+        """The judge holds no copy of the data while a decoder runs: what one of the tip's that is run once more raised the
+        first time lets go of what it was given."""
+        class Data:
+            pass
+
+        judgement, data, answers = object.__new__(relay.Judgement), Data(), [relay.Wavered("killed"), "the message"]
+        judgement.place = lambda: "a folder"
+        held = weakref.ref(data)
+
+        def encoding(root=None, given=data):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        gc.disable()
+        self.addCleanup(gc.enable)
+        with mock.patch.object(relay, "two_fit", return_value=True), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(list(judgement.at_once(64, [encoding])), ["the message"])
+        del data, encoding
+        self.assertIsNone(held())
+
     def test_what_a_right_decoding_gave_back_is_let_go_at_once(self):
         """Another decoder may still be running when one ends: of a right answer, which is the data, only that it was
         right is kept."""
@@ -1339,7 +1430,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
     def test_a_wavered_never_leaves_once_more(self):
         """Wavered is once_more's own: a step that wavers twice ends as TipFault, never as Wavered; what is not
         Wavered goes through at once, the step run once; and every step the judgement blames on the tip is run
-        inside once_more."""
+        inside once_more, or is the pair of encodings, which at_once runs so."""
         calls = []
 
         def step(*answers):
@@ -1365,24 +1456,30 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                 self.assertIs(raised.exception, error)
                 self.assertEqual(len(calls), 1, "not run again")
         self.assertEqual(relay.STATE["tip_retried"], 2)
-        # every call in judge() that names TipFault is the body of a lambda that once_more is given
+        # every call in judge() that names TipFault is the body of a lambda that once_more is given, or the tip's encodings
         tree = ast.parse(textwrap.dedent(inspect.getsource(relay.judge)))
         wrapped = {id(node) for call in ast.walk(tree) if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "once_more"
                    for lam in call.args if isinstance(lam, ast.Lambda) for node in ast.walk(lam.body)}
         blamed = [call for call in ast.walk(tree) if isinstance(call, ast.Call) and any(getattr(arg, "id", None) == "TipFault" for arg in call.args)]
-        self.assertGreaterEqual(len(blamed), 4, "the tip's build, its two encodings and its decoding")
-        self.assertTrue(all(id(call) in wrapped for call in blamed), [ast.unparse(call) for call in blamed if id(call) not in wrapped])
+        self.assertEqual(len(blamed), 3, "the tip's build, its two encodings and its decoding")
+        self.assertEqual([ast.unparse(call.func) for call in blamed if id(call) not in wrapped], ["judgement.encodings"])
 
 
 @unittest.skipUnless(CONTAINERS, "the whole judge: BEE_JUDGE_INTEGRATION=1 and Docker")
 class TestTheJudgeInContainers(Base):
-    """The whole judge, in containers, on the toy project: honest programs, then hostile ones."""
+    """The whole judge, in containers, on the toy project: honest programs, then hostile ones. Two phases at once are begun
+    together here (QUICK: the judge's own file, that number aside), which spares each judgement fifteen seconds; where the
+    seconds between them matter, a test runs the file itself (`apart`)."""
 
-    def judge(self, candidate=None, tip=None, files=None, budget=3600, recorded=()):
+    QUICK = ("import sys\npath = sys.argv[1]\nsys.argv = sys.argv[1:]\ntext = open(path, encoding='utf-8').read()\n"
+             "if text.count('\\nPAIR_APART = 5 ') != 1:\n    sys.exit('relay.py no longer holds the line the tests change')\n"
+             "exec(compile(text.replace('\\nPAIR_APART = 5 ', '\\nPAIR_APART = 0 '), path, 'exec'), {'__name__': '__main__', '__file__': path})\n")
+
+    def judge(self, candidate=None, tip=None, files=None, budget=3600, recorded=(), apart=False):
         """(exit status, the report, what the judge said) of one judgement, run as the base runs it."""
         self.count = getattr(self, "count", 0) + 1
         out = self.root / f"report-{self.count}.json"
-        command = [sys.executable, "-B", str(HERE / "relay.py"), "--tip", str(tip or self.tip), "--budget", str(budget), "--json", str(out),
+        command = [sys.executable, "-B", *(() if apart else ("-c", self.QUICK)), str(HERE / "relay.py"), "--tip", str(tip or self.tip), "--budget", str(budget), "--json", str(out),
                    "--workdir", str(self.root / "work")]
         for path in files or ["codec/"]:
             command += ["--task-file", path]
@@ -1442,6 +1539,7 @@ class TestTheJudgeInContainers(Base):
             return launch(docker, command, mounts, **options)
 
         with contextlib.ExitStack() as doors:
+            doors.enter_context(mock.patch.object(relay, "PAIR_APART", 0))
             doors.enter_context(mock.patch.object(relay.Judgement, "sees", given))
             doors.enter_context(mock.patch.object(relay.container.Docker, "launch", recorded))
             if gate is not None:
@@ -1721,11 +1819,12 @@ class TestTheJudgeInContainers(Base):
     def test_a_figure_that_changes_from_one_run_to_the_next_is_no_figure(self):
         """R3. Right at each run, and never the same message: bytes the kernel draws for each process, an address the
         system draws. Neither needs a call, and Docker's own filter does not let the gate switch addresses off: two
-        runs catch them. (The clock, the third, the gate takes away: test_a_phase_has_no_clock.)"""
+        runs catch them, and the tick clock in seconds (the finer ones the gate takes away: test_a_phase_has_a_tick_clock_and_no_finer_one)."""
         said = rf"two encodings of the same data are not the same bytes \({len(DATA) + 8} and {len(DATA) + 8} bytes\)"
         self.refused(DRAWS, said)
         if Path("/proc/sys/kernel/randomize_va_space").read_text().strip() != "0":
             self.refused(ADDRESS, said)
+        self.refused(SECONDS, said, apart=True)  # (the tick clock, which the gate leaves: two encodings at once are begun some seconds apart)
 
     def test_a_phase_has_its_time_its_memory_and_one_process(self):
         """R4. Past its processor time, past its memory, a second process, a thread, the network: the candidate's doing."""
