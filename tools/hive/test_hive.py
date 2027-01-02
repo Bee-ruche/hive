@@ -45841,8 +45841,8 @@ print("{}")
     def test_acceptances_told_of_already_go_in_parts_too(self):
         """tcpdumpRustBee: 25 waited, told once that the check had no proof; proven since, the check of all of them would
         have been killed each hour, the item HELD and nobody told. And an open publication's units are in the commit too."""
-        commit, many = "c" * 40, self.dir / "bee-ruche__toy.checked/too-many"
-        self.check.write_text("#!/bin/sh\nsleep 60\n")
+        commit, many, runs = "c" * 40, self.dir / "bee-ruche__toy.checked/too-many", self.tmp / "check-runs"
+        self.check.write_text(f"#!/bin/sh\necho run >> {runs}\nsleep 60\n")
         self.conf(tick_timeout="10")
         for pending, more, kept in ((5, [], "5\n"), (1, [["brings", 4]], "4\n")):
             with self.subTest(pending=pending):
@@ -45863,13 +45863,12 @@ print("{}")
                     if times == 2 and run:  # (its hour over: tried again, out of its time again, and told of already)
                         for kept in (self.dir / "bee-ruche__toy.checked").glob(f"{commit}-*"):
                             os.utime(kept, (time.time() - 3700,) * 2)
-                    began = time.monotonic()
+                    ran = len(runs.read_text().splitlines())
                     code, out, err = self.tick(more=line)
                     self.assertEqual(code, want, (times, out, err))
                     self.assertEqual(f"NOTE check commit={commit} result=cannot reason=out-of-time: " in self.file("out"), want == 10)
                     self.assertIn(f"{'DUE' if want else 'HELD'} accept key=accept:{commit[:12]} ", self.file("out"))
-                    if times == 1 or not run:
-                        self.assertLess(time.monotonic() - began, 9, "from the word kept: the check is not run")
+                    self.assertEqual(len(runs.read_text().splitlines()) - ran, int(run and times != 1), "from the word kept: the check is not run")
                 self.assertEqual(many.exists(), not run)
         # (what keeps that it was told cannot be written: nobody is, or each tick would wake a session for it)
         (self.bin / "mv").write_text('#!/bin/sh\ncase "$*" in *.checked/slow-*) exit 1 ;; esac\nPATH="${PATH#*:}" exec mv "$@"\n')
