@@ -19384,10 +19384,17 @@ def due_key(value):
 
 
 def due_commit(value):
-    """--too-long: an accepted commit, as a DUE accept line names it."""
+    """--released: a commit the person released, as the controller's tick keeps its name."""
     if not is_sha(value):
         raise argparse.ArgumentTypeError("a commit, forty hexadecimal digits")
     return value
+
+
+def due_many(value):
+    """--too-many: how many acceptances one private check did not do in its time: two or more."""
+    if not re.fullmatch(r"[1-9][0-9]{0,5}", value or "") or int(value) < 2:
+        raise argparse.ArgumentTypeError("a whole number, 2 or more")
+    return int(value)
 
 
 def due_account(value):
@@ -19768,14 +19775,47 @@ def due_pull_state(out, project, pr, head, protected, window, asked, use_gh, at,
     return "DUE", {"dirty": "conflict", "behind": "behind", "blocked": "blocked", "unstable": "check-failed", "draft": "draft"}.get(merge, "blocked")
 
 
+def due_changed(repo, range_):
+    """The paths a range of commits changes (git diff --name-only), as a set, or None when the clone cannot tell."""
+    listed = git_raw(repo, "diff", "--name-only", "-z", "--no-renames", range_, "--")
+    return {name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name} if listed.returncode == 0 else None
+
+
 def due_touches(repo, base, head):
     """True when the change from base's history to head (what a pull request from head to base would merge: git diff
     base...head) touches a file a person merges (DUE_PERSON_PATHS); None when the clone cannot tell."""
-    listed = git_raw(repo, "diff", "--name-only", "-z", "--no-renames", f"{need_sha(base)}...{need_sha(head)}", "--")
+    names = due_changed(repo, f"{need_sha(base)}...{need_sha(head)}")
+    return None if names is None else any(name.startswith(DUE_PERSON_PATHS[0]) or name in DUE_PERSON_PATHS[1:] for name in names)
+
+
+def due_part(repo, published, known, tip, standing, accepted, most):
+    """The acceptance to check and publish first where those that stand (`standing`, oldest first) are more than one check
+    can do: the newest that brings `most` of them at most, and that no later commit of the hive's branch made by hand went
+    back on. Publishing an acceptance brings the branch as it was there: a file a person mended or took back after it
+    would be published as it was before. A commit by hand is one of the branch's own line (first parents) that is no
+    acceptance (`accepted`) and no merge of the published branch (`known`, its commits), and that changes a file the part
+    changes; one that put back the very tree the branch had at the part or since takes nothing of the part away. Where none
+    of `most` will do, the first that will among the newer ones, and the newest of all where none does or git cannot tell:
+    it brings everything, as with no part."""
+    listed = git_raw(repo, "log", "--first-parent", "--format=%H %T %P", need_sha(tip), f"^{need_sha(published)}", "--", timeout=120)
     if listed.returncode != 0:
-        return None
-    names = [name.decode("utf-8", "replace") for name in listed.stdout.split(b"\0") if name]
-    return any(name.startswith(DUE_PERSON_PATHS[0]) or name in DUE_PERSON_PATHS[1:] for name in names)
+        return standing[-1]
+    chain = [line.split() for line in listed.stdout.decode("ascii", "replace").splitlines()][::-1]
+    place = {fields[0]: index for index, fields in enumerate(chain)}
+    by_hand = {index: due_changed(repo, f"{need_sha(fields[2])}..{need_sha(fields[0])}") if len(fields) > 2 else None
+               for index, fields in enumerate(chain) if fields[0] not in accepted and not any(parent in known for parent in fields[3:])}
+    for commit in standing[:most][::-1] + standing[most:-1]:
+        start = place.get(commit)
+        if start is None:
+            continue
+        later = [names for index, names in by_hand.items()
+                 if index > start and chain[index][1] not in {chain[at][1] for at in range(start, index)}]
+        if not later:
+            return commit
+        brought = due_changed(repo, f"{need_sha(published)}...{need_sha(commit)}")
+        if brought is not None and all(names is not None and not names & brought for names in later):
+            return commit
+    return standing[-1]
 
 
 def due_rev_set(repo, *revisions):
@@ -20496,19 +20536,23 @@ def due(out, args, project, repo):
         out.say("NOTE", "reverted", [("tasks", len(back)), ("commit", next(commit for _, _, commit in reversed(waiting) if commit in back))],
                 "accepted, then taken back on the hive's branch: nothing of it to publish; its subject is a new task's, if none has it yet")
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown and commit not in back]
-    # (the newest alone: its commit holds the older ones, and the private check is of that commit. But where that check, of a
-    # commit --too-long names, did not end in its time, one that brings half as many at most: it ends, those are published,
-    # and the others follow; the oldest alone when even two are too many)
+    # (the newest alone: its commit holds the older ones, and the private check is of that commit. But where that check did not
+    # end in its time with as many as --too-many says, half as many at most: it ends, those are published, and the others
+    # follow. One the person released goes first: no check is run on it)
     standing = [commit for _, _, commit in waiting if commit not in back]
-    slow = next((at for at, commit in enumerate(standing) if commit in args.too_long), None)
-    few = standing if slow is None else standing[:max(1, (slow + 1) // 2)]
-    named = [one for one in pending if one[2] in few]
-    if named:
+    most = len(standing) if args.too_many is None else max(1, args.too_many // 2)
+    last = pending[-1][2] if pending else None
+    if pending and len(standing) > most:
+        last = next((commit for _, _, commit in reversed(pending) if commit in args.released), None)
+        if last is None and not shown & set(standing):
+            last = due_part(repo, seen.commit, published, hive_tip, standing, {commit for _, _, commit in waiting}, most)
+    if last is not None:
+        named = pending[:next(at for at, one in enumerate(pending) if one[2] == last) + 1]
         line, task, commit = named[-1]
-        # (its parent, where it brings more than itself: what a check's self-test holds it against, to prove on that one alone)
-        parent = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1", check=False).stdout.strip() if len(named) > 1 else ""
+        # (the oldest, where the commit brings others: what a check's self-test proves itself on, one acceptance against the
+        # published branch's own tree, minutes and not hours)
         out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(named))]
-                + ([("parent", parent)] if is_sha(parent) else []) + ([("waiting", len(pending))] if len(named) < len(pending) else []),
+                + ([("oldest", standing[0])] if standing[0] != commit else []) + ([("waiting", len(pending))] if len(named) < len(pending) else []),
                 DUE_PUBLISH_NO if held_back else
                 "the private check of the hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
                 key=f"accept:{commit[:12]}")
@@ -26628,9 +26672,10 @@ def main(argv=None):
                                                         "no account, and nothing with --offline), the day's report, a new measure every 10 acceptances")
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
-    p.add_argument("--too-long", type=due_commit, action="append", default=[], help="an accepted commit whose private check, against the "
-                                                                                    "published branch as it is, did not end in its time: one that "
-                                                                                    "brings half as many acceptances at most is named due instead")
+    p.add_argument("--too-many", type=due_many, help="how many acceptances one private check did not do in its time: where more than half as "
+                                                     "many wait, one that brings half as many at most is named due")
+    p.add_argument("--released", type=due_commit, action="append", default=[], help="a commit the person released, unchecked: with "
+                                                                                    "--too-many, named before any part (once each)")
     p.add_argument("--account", type=due_account, help="the login of the account the routine publishes as, the one its gh answers as (the "
                                                        "controller's tick gives its config's account): the runs it started are a "
                                                        "publication's checks; without it, each pull request's own author stands for it")

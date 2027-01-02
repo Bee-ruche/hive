@@ -506,7 +506,8 @@ the judge, the goals, invitations, and the merge of any change of `.github/`.
 
 The private check is a command of the person's machine, outside the repository, covered by the digest: the config's
 `private_check`. When `publish` is `yes` and due names an `accept` item, or a `publish` item `state=no-pr` (a branch
-`publish/<sha>` without its pull request: `publish.sh --sha` opens it only on a pass), the tick itself runs the very
+`publish/<sha>` without its pull request: `publish.sh --sha` opens it only on a pass) or `state=ready` (its pull request is
+merged on a pass against the published tip as it is, which may have moved since), the tick itself runs the very
 bytes the digest holds (its copy of that tick) on that commit (the newest accepted one, or the publication's),
 `<check> <commit> <published> <word file>`, with none of the controller's credentials in its environment, killed with
 its process group past `tick_timeout` (and then every container labelled `hive-check-of=<owner>__<name>` removed), and
@@ -521,19 +522,25 @@ names: the same line, by the tick too, then says `result=released reason=person`
 
 **More than one check can do.** The check is of the newest acceptance waiting, and takes the units of all those before it, one
 after another, in a tick's time at most. When it does not end in it (`cannot out-of-time`) and several wait, nobody is
-told: the line reads `WAIT accept … reason=out-of-time`, and the next tick gives `due` that commit (`--too-long`), which
-names one that brings half as many at most, `waiting=` saying how many wait in all; out of its time again, half of those,
-down to the oldest alone. That part is checked, reviewed and published as any other; until its publication is merged the
-others wait (`WAIT accept`), and against the published branch's new tip the newest is named again. One acceptance alone
-past the time is the person's: its line says what gives it longer. A commit of these the person released is published as
-it is, with all before it, and nothing is halved.
+told: the line reads `WAIT accept … reason=out-of-time`, and the tick keeps how many they were, a week, under this digest (a
+longer `tick_timeout` is another). The next ticks give `due` that number (`--too-many`), and where more than half of it wait, it
+names one that brings half of it at most, `waiting=` saying how many wait in all; out of its time again, half of those, down to
+the oldest alone. That part is checked, reviewed and published as any other; until its publication is merged the others wait
+(`WAIT accept`).
+
+- **Told to the person**: one acceptance alone past the time (its line says what gives it longer), and as many as were too many
+  already, where `due` could name no smaller part. Released (`controller.sh release`), it is named before any part, and
+  published as it is with all that waits before it.
+- **A commit made by hand** on the hive's branch after a part, which changes a file the part changes (a revert of one of its
+  acceptances, say), is never left out of it: a smaller part is named, or one that holds that commit too.
+- The watchdog and the signal run `due` with none of this: they say the newest acceptance, due as long as it waits.
 
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
 `<owner>__<name>.check-proven` ("Its self-test, and its record", below): where it does not name these very bytes (no
 self-test held, or the check changed since), the check is not run and its word is `cannot not-proven`, kept an hour as
 any `cannot`. Its line says so and gives, whole, what the person types to prove it:
 `bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --self-test <that commit> <the published tip>`,
-both commits written in, the second that commit's own parent where others wait with it, so that the proof is of one acceptance (a controller installed before this rule, with a yes kept and no record, gets the same line;
+both commits written in, the first the oldest that waits where several do, so that the proof is of one acceptance (a controller installed before this rule, with a yes kept and no record, gets the same line;
 a check that does not name `--self-test`, older than the skeleton's or written by hand, is first given one, as
 `tools/hive/private-check.sh` has, in another file: its line says so, and its command names that file too, `--private-check <the new file>`).
 `publish.sh` reads the same record: a pass kept in `.checked/` is taken only where the record names the bytes the tick
@@ -628,7 +635,7 @@ machine that writes both the check and its record.
   Desktop. A unit built several ways and drawn several times is one call of each kind, the builds and the draws side by
   side inside it (31 December 2026: a stall had left 18 units waiting, at 5 minutes and nine calls a unit). Where it does
   not end in that time, the next tick takes the older half of what waits, and the rest follows ("More than one check can
-  do", below). And few
+  do", above). And few
   small files read from `/work` and `/base`, folders of the machine's: on Docker Desktop each file costs a trip to it (one
   build of that unit: 11 seconds from `/work`, 4 from a copy in `/tmp`). What both trees hold alike (`SAME_PATHS`) can go
   in as one archive.

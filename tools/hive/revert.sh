@@ -3,8 +3,8 @@
 #
 #   revert.sh --project <owner/name> --sha <commit>
 #
-# <commit> is the acceptance the tick's own NOTE check line says failed, the hive's branch's tip and its only acceptance
-# not yet published (pending=1). The revert is made with git's plumbing alone, in a bare clone of this script's own
+# <commit> is the acceptance the tick's own NOTE check line says failed, the hive's branch's tip and the only acceptance
+# its publication would bring (pending=1; where others wait after it, waiting=, the branch moved past it: PERSON). The revert is made with git's plumbing alone, in a bare clone of this script's own
 # (~/.hive/controller/<owner>__<name>.revert.git): its tree is the commit's first parent's, its one parent the commit
 # itself, its message fixed (« Revert <12>: the private check failed »), nothing checked out, no filter, hook or merge
 # run, no word of the commit's own printed or copied. Then the branch revert/<commit> pushed with gh's own credential

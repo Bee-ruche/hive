@@ -379,7 +379,7 @@ on Linux, as the doctor, from a fresh clone of `Bee-ruche/hive` (its `origin/mai
 on a fresh full clone of the project (its branches `hive-state`, the hive's own and `publish/<sha>` come with it):
 
 ```bash
-python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily] [--account <login>]
+python3 tools/hive/hive.py due --project <owner/name> --repo <a fresh full clone> [--since <n>] [--told <key>]... [--gh | --offline | --answers <folder>] [--daily] [--account <login>] [--too-many <n> [--released <commit>]...]
 ```
 
 `--account` names the account the routine publishes as, the one its `gh` answers as (the controller's tick gives its
@@ -387,6 +387,11 @@ config's account): the pull requests it opened are the routine's own, another ac
 the person's to look at (`state=foreign`), and the runs it started are a publication's checks. Without it, each pull
 request's own author stands for it, and `publish.sh`, which asks as that account, holds its own pull requests to it
 before any merge: a `ready` line's hint then says that its author is not checked there, and promises no merge.
+
+The acceptances that wait are one line, `DUE accept`, of the newest: its commit holds the others (`pending=`, how many; `oldest=`,
+the first of them). With `--too-many`, the number of them one private check did not do in its time, it is one that brings half
+as many at most where more wait (`waiting=`, how many in all), or one of the `--released` first; and `WAIT accept` while such a
+part's publication is open ([controller.md](controller.md), "More than one check can do").
 
 With `--daily` (the controller's tick, once a day: [controller.md](controller.md)), it adds the doctor's MISSING and WRONG
 (`DUE doctor`, its whole reading with `--network`), the day's report (`DUE report`) and, every ten acceptances, a new
