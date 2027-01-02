@@ -40756,7 +40756,7 @@ class TestWhatIsDue(Base):
                 code, lines = self.due(*since)
                 self.assertEqual(code, hive.DUE_ACT, lines)
                 self.assertEqual(self.items(lines, "DUE"), [("DUE", "accept", {"key": f"accept:{second[:12]}", "task": "toy-0002", "commit": second, "line": "2",
-                                                                            "pending": "2"})],
+                                                                            "pending": "2", "parent": first})],
                                  "a lost or a later note loses no acceptance; the newest alone, which holds the older")
                 self.assertEqual(lines[-1], "NEXT --since 2")
         self.publish_on_stable(second)
@@ -40766,6 +40766,40 @@ class TestWhatIsDue(Base):
         self.assertEqual(self.items(lines, "DUE")[0][2]["commit"], sh("git", "rev-parse", "refs/heads/stable", cwd=self.w.upstream).stdout.strip())
         self.synced()
         self.assertEqual(self.due("--since", "2")[0], 0, "published and brought back: nothing due")
+
+    def parent(self, commit):
+        return sh("git", "rev-parse", f"{commit}^1", cwd=self.w.upstream).stdout.strip()
+
+    def test_acceptances_whose_check_did_not_end_in_its_time_are_named_half_as_many_at_most(self):
+        """tcpdumpRustBee, 2 January 2027: 25 acceptances waited for one private check, which takes their units one after
+        another in an hour at most; twelve more, and it would have been killed at every tick, for ever."""
+        self.quiet_project()
+        commits = [self.accepted_commit(content=f"int f0(void) {{ return {n}; }}\n") for n in range(1, 6)]
+        self.state_branch("".join(self.verdict(f"toy-000{n}", commit) for n, commit in enumerate(commits, start=1)), {"generated_at": NOW})
+
+        def accept(at, **more):
+            parent = {"parent": self.parent(commits[at])} if at else {}
+            return ("DUE", "accept", {"key": f"accept:{commits[at][:12]}", "task": f"toy-000{at + 1}", "commit": commits[at], "line": str(at + 1),
+                                      "pending": str(at + 1), **parent, **more})
+        named = lambda lines: [one for one in self.items(lines) if one[1] in ("accept", "publish")]  # noqa: E731  (five done: a plan to write is due too)
+        cases = (("no check out of its time", (), accept(4)),
+                 ("the five together", (4,), accept(1, waiting="5")),
+                 ("then the two", (4, 1), accept(0, waiting="5")),
+                 ("whatever the order they are given in", (1, 4), accept(0, waiting="5")),
+                 ("one alone: nothing smaller", (4, 1, 0), accept(0, waiting="5")),
+                 ("four, one accepted since", (3,), accept(1, waiting="5")))
+        for case, slow, expected in cases:
+            with self.subTest(case=case):
+                code, lines = self.due(*(word for at in slow for word in ("--too-long", commits[at])))
+                self.assertEqual((code, named(lines)), (hive.DUE_ACT, [expected]))
+        self.assertEqual(named(self.due("--too-long", "f" * 40)[1]), [accept(4)], "a commit that does not wait changes nothing")
+        self.assertEqual(self.due("--too-long", "main")[0], 2, "a commit alone")
+        # The first two's publication open: the three others wait for it (their check would take all five again).
+        sh("git", "branch", f"publish/{commits[1]}", commits[1], cwd=self.w.upstream)
+        code, lines = self.due("--too-long", commits[4])
+        self.assertEqual([one[:2] for one in named(lines)], [("DUE", "publish"), ("WAIT", "accept")])
+        self.assertEqual(named(lines)[1][2], {"pending": "3"})
+        self.assertEqual([one[:2] for one in named(self.due()[1])], [("DUE", "publish"), ("DUE", "accept")], "and where the check ends, they do not")
 
     def test_an_acceptance_the_branch_took_back_is_no_longer_due(self):
         """lieroBee, 31 December 2026: its architect reverted an acceptance its private check refused, and due still
@@ -40781,7 +40815,7 @@ class TestWhatIsDue(Base):
             sh("git", "update-ref", "refs/heads/main", revert, cwd=self.w.upstream)
 
         accept = lambda commit, task, line, pending: [("DUE", "accept", {"key": f"accept:{commit[:12]}", "task": task, "commit": commit, "line": str(line),  # noqa: E731
-                                                                         "pending": str(pending)})]
+                                                                         "pending": str(pending), "parent": self.parent(commit)})]
         self.assertEqual(self.items(self.due()[1], "DUE"), accept(third, "toy-0003", 3, 3))
         take_back(third)
         code, lines = self.due()
@@ -45632,6 +45666,66 @@ print("{}")
         said = next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
         self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=out-of-time: the private check did not end in this tick's 10 seconds"), said)
         self.assertIn(f"controller.sh install {self.P} tick_timeout=<seconds, 3600 at most>", said)
+
+    def test_several_acceptances_whose_check_does_not_end_wait_for_nobody_and_go_in_parts(self):
+        """The private check takes every unit the waiting acceptances change, one after another: past its time, the whole was
+        tried again each hour for ever, and the person told. The next tick's due is given the commit (--too-long) and names an
+        older one; no session is woken for it, and nobody is told."""
+        commit, kept = "c" * 40, self.dir / "bee-ruche__toy.checked"
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 5], ["parent", "b" * 40]], "the private check",
+                  f"accept:{commit[:12]}"]
+        self.check.write_text("#!/bin/sh\nsleep 60\n")
+        self.conf(tick_timeout="10")
+        code, out, err = self.tick(more=self.real_due(accept))
+        self.assertEqual(code, 11, (out, err))
+        self.assertIn(f"WAIT accept commit={commit} pending=5 reason=out-of-time: the private check of these together did not end in 10 seconds", self.file("out"))
+        self.assertNotRegex(self.file("out"), "(?m)^(DUE|HELD|NOTE check)")
+        given = lambda: (self.tmp / "due.log").read_text().splitlines()[-1]  # noqa: E731
+        self.assertNotIn("--too-long", given(), "the first time, nothing was known")
+        self.check.write_text(self.check.read_text())  # (the same bytes: the same digest, and the word kept)
+        older = "d" * 40
+        code, out, err = self.tick(more={"FAKE_ACCEPT": older, "FAKE_NO_BACKLOG": "1"})  # (as due names one alone: pending=1)
+        self.assertIn(f"--too-long {commit}", given())
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"NOTE check commit={older} result=cannot reason=out-of-time: ", self.file("out"), "one alone past its time: the person's")
+        self.tick(more={"FAKE_NO_BACKLOG": "1"})
+        self.assertIn(f"--too-long {commit} --too-long {older}", given())
+        # Not where the person released one of them, nor against another published tip, nor with publish no, nor of a link.
+        (self.dir / "bee-ruche__toy.released").mkdir()
+        (self.dir / f"bee-ruche__toy.released/{commit}").write_text("1\n")
+        self.tick(more={"FAKE_NO_BACKLOG": "1"})
+        self.assertNotIn("--too-long", given(), "released: it goes with all that waits before it")
+        shutil.rmtree(self.dir / "bee-ruche__toy.released")
+        self.tick(more={"FAKE_NO_BACKLOG": "1", "FAKE_ORDERS": json.dumps({"publish": "no"})})
+        self.assertNotIn("--too-long", given(), "publish no: nothing is checked")
+        for name in (commit, older):
+            (kept / f"{name}-{'1' * 12}").rename(kept / f"{name}-{'2' * 12}")
+        self.tick(more={"FAKE_NO_BACKLOG": "1"})
+        self.assertNotIn("--too-long", given(), "the published branch moved: fewer wait")
+
+    def test_something_else_due_wakes_the_session_while_the_acceptances_go_in_parts(self):
+        commit = "c" * 40
+        self.check.write_text("#!/bin/sh\nsleep 60\n")
+        self.conf(tick_timeout="10")
+        code, out, err = self.tick(more={"FAKE_ACCEPT2": commit})  # (pending=2, and the fixture's backlog line)
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn("DUE backlog ", self.file("out"))
+        self.assertIn(f"WAIT accept commit={commit} pending=2 reason=out-of-time: ", self.file("out"))
+
+    def test_the_proof_asked_for_is_of_one_acceptance_however_many_wait(self):
+        """(tcpdumpRustBee, 2 January 2027: against the published tip, the self-test would have run 25 units, hours.)"""
+        commit, parent = "c" * 40, "b" * 40
+        accept = ["DUE", "accept", [["task", "toy-0007"], ["commit", commit], ["line", 11], ["pending", 25], ["parent", parent]], "the private check",
+                  f"accept:{commit[:12]}"]
+        self.check.write_text("#!/bin/sh\n# <this file> --self-test <an accepted commit> <published>\nexit 0\n")
+        self.prove = False
+        try:
+            (self.dir / "bee-ruche__toy.check-proven").unlink(missing_ok=True)
+            code, out, err = self.tick(more=self.real_due(accept))
+        finally:
+            self.prove = True
+        self.assertEqual(code, 10, (out, err))
+        self.assertIn(f"controller.sh install {self.P} --self-test {commit} {parent} ", self.file("out"))
 
     def real_due(self, *lines):
         """due's own lines and exit code (hive.DueOut, given the told keys of the tick's arguments): [level, item, fields, hint, key]."""

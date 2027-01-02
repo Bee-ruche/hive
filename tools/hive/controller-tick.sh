@@ -241,6 +241,7 @@ mkdir /tmp/answers'
   orders_read || { tidy; code=2; return; }
   orders_untell
   if [ "$PAUSED" = yes ]; then tidy; code=0; return; fi
+  [ "$PUBLISH" != yes ] || extra="$extra$(too_long)"
   asked=0 round=0 code_due=2
   while [ "$code" = 0 ]; do
     round=$((round + 1))
@@ -452,6 +453,23 @@ held_cannot() {  # held_cannot COMMIT PUBLISHED: 0 when the newest word kept for
   [ "$newest" != "$base.checked/$1-${2:0:12}" ] || [ -n "$(find "$newest" -maxdepth 0 -mmin +60 2>/dev/null)" ]
 }
 
+too_long() {  # too_long: « --too-long <commit> », for due, for each acceptance whose private check did not end in its time, under
+  # this digest and against the published tip the orders name: due then names one that brings half as many at most, and what
+  # waits goes in parts (a check out of its time says nothing of any part, and a tick would try the whole again for ever).
+  # None where the person released one of them: it goes as it is, unchecked, with all that waits before it
+  local tip file said="" count=0
+  tip="$(head -n 1 "$TICK_WORK/orders.said" | grep -o -E 'published=[0-9a-f]{40}' | cut -d= -f2)"
+  [ -n "$tip" ] && [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] || return 0
+  for file in "$base.checked/"*"-${tip:0:12}"; do
+    [[ "${file##*/}" =~ ^[0-9a-f]{40}-[0-9a-f]{12}$ ]] && [ -f "$file" ] && [ ! -L "$file" ] && [ "$(head -n 1 "$file")" = "cannot out-of-time" ] || continue
+    file="${file##*/}"; file="${file%-*}"
+    ! is_released "$file" || return 0
+    said="$said --too-long $file" count=$((count + 1))
+    [ "$count" -lt 16 ] || break
+  done
+  printf '%s' "$said"
+}
+
 is_released() {  # is_released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link)
   [ -d "$base.released" ] && [ ! -L "$base.released" ] && [ -f "$base.released/$1" ] && [ ! -L "$base.released/$1" ]
 }
@@ -461,7 +479,7 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   # pass kept is not run again), a HELD one only when held_cannot says so, and named DUE again, in .out, when its word is
   # no longer cannot (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again. A commit the
   # person released has no check run, nor needs one in the config: its DUE line has a NOTE check line that says released.
-  local line="$1" level key short sha said
+  local line="$1" level key short sha said against="$2"
   if [[ "$line" =~ ^(DUE|HELD)\ accept\ key=(accept:([0-9a-f]{12}))\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] \
      || [[ "$line" =~ ^(DUE|HELD)\ publish\ key=(publish:([0-9a-f]{12}))\ commit=([0-9a-f]{40})\ state=no-pr(:|$) ]]; then
     level="${BASH_REMATCH[1]}" key="${BASH_REMATCH[2]}" short="${BASH_REMATCH[3]}" sha="${BASH_REMATCH[4]}"
@@ -495,13 +513,28 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
       pass\ *) rm -f "$base.check-failed/$sha" ;;
     esac
   fi
+  # (several acceptances at once, more than the check could do in its time: nobody has anything to do, the next tick takes
+  # the older half of them, too_long; the session is woken for what else is due alone)
+  if [ "$level" = DUE ] && [ "$CHECKED" = "cannot out-of-time" ] && [[ "$line" =~ \ pending=([0-9]{1,9})(:|\ ) ]] && [ "${BASH_REMATCH[1]}" -gt 1 ]; then
+    while IFS= read -r said || [ -n "$said" ]; do
+      if [ "$said" = "$line" ]; then
+        printf 'WAIT accept commit=%s pending=%s reason=out-of-time: %s\n' "$sha" "${BASH_REMATCH[1]}" \
+          "the private check of these together did not end in $seconds seconds (tick_timeout): the next tick takes the older half of them, then the others"
+        line=""
+      else printf '%s\n' "$said"; fi
+    done < "$TICK_WORK/out" > "$TICK_WORK/out.parted" && mv -f "$TICK_WORK/out.parted" "$TICK_WORK/out"
+    grep -a -q '^DUE ' "$TICK_WORK/out" || code=11
+    return 0
+  fi
+  # (the self-test holds it against its own parent where others wait with it: on that acceptance alone, minutes and not hours)
+  [[ ! "$line" =~ \ parent=([0-9a-f]{40})(:|\ ) ]] || against="${BASH_REMATCH[1]}"
   # (not proven: the check was not run, and what the person types to prove it, written whole, for the session to give them
   # as it is: install's own self-test, or a check copied from a skeleton older than the self-test copied again first)
   local hint="the private check of that commit, run by the tick"
-  [ "$CHECKED" != "cannot not-proven" ] || hint="the private check was not run: its self-test has not proven these very bytes on this machine (a controller installed before the proof, or a check changed since). Nothing is published alone until the person runs, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test $sha $2 (a commit the check passes; its self-test writes the proof). A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in"
+  [ "$CHECKED" != "cannot not-proven" ] || hint="the private check was not run: its self-test has not proven these very bytes on this machine (a controller installed before the proof, or a check changed since). Nothing is published alone until the person runs, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test $sha $against (a commit the check passes; its self-test writes the proof). A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in"
   # (that older check: the command above ends in an error on it, and was told again each hour for two days, 31 December 2026)
   [ "$CHECKED" != "cannot not-proven" ] || grep -a -q -e '--self-test' "$TICK_WORK/check" 2>/dev/null \
-    || hint="the private check was not run, and nothing can prove it: it does not name --self-test (older than the hive's skeleton, or written by hand). Nothing is published alone until it has one, as tools/hive/private-check.sh has, in another file (an AI assistant can write it, docs/controller.md, \"The private check, run by the tick\"), and the person gives and proves that file, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the new file> --self-test $sha $2"
+    || hint="the private check was not run, and nothing can prove it: it does not name --self-test (older than the hive's skeleton, or written by hand). Nothing is published alone until it has one, as tools/hive/private-check.sh has, in another file (an AI assistant can write it, docs/controller.md, \"The private check, run by the tick\"), and the person gives and proves that file, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the new file> --self-test $sha $against"
   [ "$CHECKED" != "cannot out-of-time" ] || hint="the private check did not end in this tick's $seconds seconds (tick_timeout) and was killed; it takes the units these acceptances change one after another, so a next tick would most likely end the same. The person, in their own terminal, gives it longer: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project tick_timeout=<seconds, 3600 at most>, which puts its new digest in cron's entry or in Git Bash's scheduled task too (another schedule, the AI's own, launchd, a Windows task that wakes WSL: set in place of install, and the digest it prints put there); where that is not enough, a check_unit of fewer container calls (docs/controller.md, \"The private check, run by the tick\")"
   [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: %s\n' "$sha" "${CHECKED%% *}" "${CHECKED#* }" "$hint" >> "$TICK_WORK/out"
 }
@@ -1141,7 +1174,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 # END address
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot is_released check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot too_long is_released check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

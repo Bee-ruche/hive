@@ -19383,6 +19383,13 @@ def due_key(value):
     return value
 
 
+def due_commit(value):
+    """--too-long: an accepted commit, as a DUE accept line names it."""
+    if not is_sha(value):
+        raise argparse.ArgumentTypeError("a commit, forty hexadecimal digits")
+    return value
+
+
 def due_account(value):
     """--account: the login of the account the routine publishes as (the one its gh answers as)."""
     if not DUE_LOGIN.match(value or ""):
@@ -20489,11 +20496,24 @@ def due(out, args, project, repo):
         out.say("NOTE", "reverted", [("tasks", len(back)), ("commit", next(commit for _, _, commit in reversed(waiting) if commit in back))],
                 "accepted, then taken back on the hive's branch: nothing of it to publish; its subject is a new task's, if none has it yet")
     pending = [(line, task, commit) for line, task, commit in waiting if commit not in shown and commit not in back]
-    if pending:  # (the newest alone: its commit holds the older ones, and the private check is of that commit)
-        line, task, commit = pending[-1]
-        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(pending))], DUE_PUBLISH_NO if held_back else
+    # (the newest alone: its commit holds the older ones, and the private check is of that commit. But where that check, of a
+    # commit --too-long names, did not end in its time, one that brings half as many at most: it ends, those are published,
+    # and the others follow; the oldest alone when even two are too many)
+    standing = [commit for _, _, commit in waiting if commit not in back]
+    slow = next((at for at, commit in enumerate(standing) if commit in args.too_long), None)
+    few = standing if slow is None else standing[:max(1, (slow + 1) // 2)]
+    named = [one for one in pending if one[2] in few]
+    if named:
+        line, task, commit = named[-1]
+        # (its parent, where it brings more than itself: what a check's self-test holds it against, to prove on that one alone)
+        parent = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^1", check=False).stdout.strip() if len(named) > 1 else ""
+        out.say("DUE", "accept", [("task", task), ("commit", commit), ("line", line), ("pending", len(named))]
+                + ([("parent", parent)] if is_sha(parent) else []) + ([("waiting", len(pending))] if len(named) < len(pending) else []),
+                DUE_PUBLISH_NO if held_back else
                 "the private check of the hive's branch at this commit (it holds the pending acceptances before it), then publish.sh --sha <this commit>",
                 key=f"accept:{commit[:12]}")
+    elif pending:
+        out.say("WAIT", "accept", [("pending", len(pending))], "more than one private check can do in its time: they wait for the publication open now")
 
     # The published branch brought into the hive's branch (a publication's merge, a cut, a change of the settings).
     if seen.commit not in in_hive:
@@ -26587,6 +26607,9 @@ def main(argv=None):
                                                         "no account, and nothing with --offline), the day's report, a new measure every 10 acceptances")
     p.add_argument("--answers", help="a folder of GitHub's answers the tick's host asked with its own gh (tools/hive/due-tick.sh --gh): "
                                      "due reads them and asks GitHub nothing; a question not answered yet is a CANNOT and an ASK line")
+    p.add_argument("--too-long", type=due_commit, action="append", default=[], help="an accepted commit whose private check, against the "
+                                                                                    "published branch as it is, did not end in its time: one that "
+                                                                                    "brings half as many acceptances at most is named due instead")
     p.add_argument("--account", type=due_account, help="the login of the account the routine publishes as, the one its gh answers as (the "
                                                        "controller's tick gives its config's account): the runs it started are a "
                                                        "publication's checks; without it, each pull request's own author stands for it")
