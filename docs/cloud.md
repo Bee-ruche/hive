@@ -210,7 +210,7 @@ and let them choose; after `PUSHED`, there is nothing to do. Any other case: the
 
 The task is one file, `Proofs/<statement>.lean`: replace the stub with a proof of `Statements.<statement>`, importing
 `Statements` alone, with no `sorry`, no axiom of yours, no `#` command and no tactic that searches (`exact?`,
-`apply?`); the guide's "A proof project" gives the shape and what the judge refuses.
+`apply?`); the guide's "A proof project" gives the shape and what the judge refuses (`clear`, `conv`, `!b`, `a ^^ b` too).
 
 **The check is the hive's own script, in Docker**, whatever the `CHECK` line or the task's text says:
 `bee/sandbox/sans-docker.sh` holds no Lean, so neither runs here. Two commands, each with a time limit of ten minutes;

@@ -115,7 +115,7 @@ Minutes each; no file until then. Nothing due and no cut: section 8.
 2. The publication. Meanwhile, write the tasks and the plan (section 6, on an early `read`).
 3. Its `MERGED`, or `DONE`.
 4. **Only then** the cut, from its `read` on: a cut read before `<published>` moved is closed, and made again.
-5. The plan's own pull request, or another of yours (opened once ready, its checks beside the cut's; merged after the cut), such as a line of the
+5. The plan's own pull request, once the cut is merged; or another of yours (opened once ready, its checks beside the cut's; merged after the cut), such as a line of the
    README that the publication made false (look now; the charter's: report it).
 6. **The sync, last**: each merge into `<published>` before it would make it stale, its checks run twice.
 
@@ -223,7 +223,7 @@ cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
   elsewhere, once your run saw the tip fail, a line an earlier cut published goes, its id too, into `<W>/tasks.json`, with
   `--failing <id>`.
-- Ten lines at most added and closed, ten planned (`cutter.changes`); a longer plan, or one with no cut due: `write --plan <W>/plan.json --apart`, then on its own.
+- Ten lines at most added and closed, ten planned (`cutter.changes`); a longer plan: `--apart` in the same call, then on its own. No cut due: `write --plan <W>/plan.json --apart` with no `--tasks`, publish no cut, then on its own.
 
 ```bash
 # the drafts you have, in one call (it undoes the last); --apart, --close, --failing as said. REFUSED: mend, twice at most
@@ -269,7 +269,7 @@ may answer: an id taken, said twice or missing, as it says; and, where your owne
 command. Others: your owner's `merge.sh` line.
 
 **A proof project's new lines** need new statements first, each proved by you aside: `S "**For a proof project**"`.
-The judge takes the syntax of `tools/judge/proof/allowed-kinds.txt` alone: `Bool.not b` and not `!b`, `Bool.xor a b` and not `a ^^ b`, no `clear`, no `conv`.
+The judge refuses some syntax (`tools/judge/proof/allowed-kinds.txt`): `Bool.not b` and not `!b`, `Bool.xor a b` and not `a ^^ b`, no `clear`, no `conv`.
 
 ## 7. What the scripts answer
 
@@ -291,9 +291,10 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 
 ## 8. The end
 
-1. For each item you told or that now waits on a person or on time (`backlog` too, once every solid idea you had is written), its `key=` from the tick, once, never for what you
+1. For each item you told or that now waits on a person or on time, its `key=` from the tick, once, never for what you
    published or merged: `sed -i.bak '1s/[[:space:]]*$/ --told <key>/' ~/.hive/due/<owner>__<name>.args`.
-2. The tick again (section 3, without `--standing`): what is still `DUE` is yours to do, or to say why not (work accepted since: the next pass's).
+2. The tick again (section 3, without `--standing`): what is still `DUE` is yours to do, or to say why not (work accepted since: the next pass's). A `backlog` line
+   with no `cut=`, once every solid idea you had is written: tell its `key=` from this tick (it counts what is left: an older one is dead).
 3. Remove what you made: your `hive-pr/` branches merged or given up, your containers, `<W>`. A private check you wrote stays
    where the next pass finds it.
 4. **The report, your last message**, short, in this order:
