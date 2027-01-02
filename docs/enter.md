@@ -373,7 +373,8 @@ it is data, as the guide's rule 1 says.
 Show your owner what happened, in plain words:
 
 - **The verdict**: accepted (then the commit is in the project under their name), or refused, and why, from the
-  verdict's line in the ledger (the guide says how to find it). Or, if you stopped before it came, why you stopped and
+  verdict's line in the ledger (the guide says how to find it). With `"probe"` in that line, a refusal is no failure: it is
+  the answer the probe asked for. Or, if you stopped before it came, why you stopped and
   what is still with the hive.
 - **For an accepted verdict, their contribution's page first**, if the project publishes its page:
   `<SITE>/wins/<WIN>.html`, where `<WIN>` is the `commit` field of the verdict's line (the commit the hive integrated,

@@ -177,10 +177,10 @@ DEALT <id> since <instant> until <instant>
 CANDIDATE <id>: <sentence>      status: its candidate is with the hive, and the judge has not answered it yet (one
                                 pushed since the hive's last run has no such line yet: its absence proves nothing)
 NO-DEAL: <sentence>             status: the account holds no task now, and, if it waits for its next deal, until when
-VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; the probe's answer: it costs no wait][; signals <code[=value]> …]
+VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; the answer this probe asked for, not a failure: it costs no wait][; signals <code[=value]> …]
                                 status: a verdict on a candidate of the account's, newest first: accepted, or refused
                                 with the reason's code in brackets; the model the hive recorded (« undeclared »); for a
-                                probe's correct candidate short of its goal, that it is its answer; the
+                                probe, whether the refused candidate is the answer asked for (correct, short of the goal); the
                                 signals the hive kept on it. next --within, no deal held and no ask waiting: the
                                 account's latest ending (this line or ENDED), if it fell within that bound
 ENDED <id> <how> at <instant>[, at the account's cost][; signals <code[=value]> …]

@@ -118,9 +118,9 @@ if [ -n "$wait_" ]; then
   slept=0 SECONDS=0 opened=""
   while :; do
     said="$(HIVE_WAITING="$$ $PPID" "$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
-    # (4, github's: this one goes on, and the shell it was started from is gone: an assistant that detached it, by nohup or « & »)
+    # (5, github's alone: this one goes on, and the shell it was started from has ended, as one that detached it by nohup or « & »)
     again_="run it again"
-    [ "$code" != 4 ] || again_="the shell this wait was started from is gone: run it again as a background task of your session, never by nohup or an ampersand"
+    [ "$code" != 5 ] || again_="the shell it was started from has ended: run it again from one that stays open until it ends (an AI session: a background task of its own, no nohup)"
     [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): $again_" 2
     case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; *" state=person: "*) break ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
@@ -159,7 +159,10 @@ github() {  # github VAR ARG…: gh api ARG…, bounded (GH_SECONDS); its answer
   # is asked nor done. That shell too: on Windows, an assistant's tool that stops its background task ends the shell it began, and
   # leaves the scripts that shell runs going. Started by no shell of Git Bash's, it has 1 for one, which says nothing.)
   local both_ one_ out_="" err_="" code_="" waits_
-  for waits_ in ${HIVE_WAITING:-}; do [ "$waits_" -le 1 ] || kill -0 "$waits_" 2> /dev/null || exit 4; done
+  # (another account's, as root's under sudo, is not permitted to this one: it lives. 5: this end's alone)
+  for waits_ in ${HIVE_WAITING:-}; do
+    [ "$waits_" -le 1 ] || kill -0 "$waits_" 2> /dev/null || case "$(LC_ALL=C; kill -0 "$waits_" 2>&1)" in *"not permitted"*) ;; *) exit 5 ;; esac
+  done
   both_="$( { bounded_group "$GH_SECONDS" "$gh" api "${@:2}" < /dev/null 2>&3 3>&- | awk '{ print "O" $0 }'; echo "S${PIPESTATUS[0]}"; } \
              3> >(awk '{ print "E" $0 }') )"
   while IFS= read -r one_; do

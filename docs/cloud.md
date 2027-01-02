@@ -245,7 +245,7 @@ means.
 
 `hive status --project <PROJECT> --login <LOGIN> --state ~/.hive/state/<PROJECT>`, after STATE, prints the account's
 verdicts, newest first: `VERDICT <id> accepted` or `refused`, with the reason's code (its sentence: `REASONS`, in the
-protocol's hive.py) and the candidate's commit. Its line in the ledger:
+protocol's hive.py) and the candidate's commit; « the answer this probe asked for » is no failure: say so. Its line in the ledger:
 `grep -n -F '"sha":"<COMMIT>"' ~/.hive/state/<PROJECT>/ledger.jsonl | grep -F '"type":"verdict"'`; its address is
 `https://github.com/<PROJECT>/blob/hive-state/ledger.jsonl#L<n>`, `<n>` its line's number. Accepted: that line's
 `commit`, if 40 hex `<WIN>`, names the contribution's page, `<SITE>/wins/<WIN>.html`, `<SITE>`:

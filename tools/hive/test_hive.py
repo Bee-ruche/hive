@@ -8912,7 +8912,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
     rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|the user wants one beyond those done or asked for), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
-    rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; the probe's answer: it costs no wait)?(; signals [a-z_=. 0-9-]+)?",
+    rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; the answer this probe asked for, not a failure: it costs no wait)?(; signals [a-z_=. 0-9-]+)?",
     rf"ENDED [a-z0-9-]+ (ran out|given back \([a-z_]+\)) at {INSTANT}(, at the account's cost)?(; signals [a-z_=. 0-9-]+)?",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
@@ -11009,6 +11009,14 @@ class TestVolunteerSide(Volunteer):
         for login in ("alice", "bob"):
             self.assertNotIn("alice", "\n".join(status(login)).lower())
             self.assertNotIn("bob", "\n".join(status(login)).lower())
+        # A probe's answer, as the worker that waited for it reads it from next.
+        late = at + hive.dt.timedelta(minutes=5)
+        hive.Ledger(self.w.state).append([{"type": "verdict", "at": hive.iso(late), "member": "bob", "member_id": 102, "task": "toy-0002", "sha": "a" * 40,
+                                           "model": None, "result": "refused", "reason": "goal_not_met", "probe": 1, "run": "test8"}])
+        with mock.patch.object(hive, "now", lambda: late + hive.dt.timedelta(minutes=1)):
+            said = self.spoken(self.run_cli("next", "--project", "Bee-ruche/toy", "--state", self.state_root, "--login", "bob", "--within", "90")[1])
+        self.assertEqual(said[0], f"VERDICT toy-0002 refused (goal_not_met) at {hive.iso(late)}, candidate {'a' * 40}, model undeclared"
+                                  "; the answer this probe asked for, not a failure: it costs no wait")
         # Last, how long the project's asks waited for their deal, from its ledger: the project's, whoever asks.
         hive.Ledger(self.w.state).append([{"type": "deal", "at": NOW, "until": "2026-11-12T15:00:00Z", "run": "test9", "task": "toy-0003",
                                            "member": "carol", "member_id": 103, "repo_id": 1103, "asked": "2026-11-12T11:15:00Z"}])
@@ -11053,6 +11061,7 @@ class TestVolunteerSide(Volunteer):
         def status():
             code, text = self.run_cli("status", "--project", "Bee-ruche/toy", "--login", "alice", "--state", str(state))
             self.assertEqual(code, 0, self.err)
+            self.spoken("\n".join(line for line in text.splitlines() if line.startswith(("VERDICT ", "ENDED "))))  # (next prints them too)
             return text.splitlines()
         self.assertEqual(status(), [
             "STATUS Bee-ruche/toy as of 2026-11-28T10:00:00Z",
@@ -11065,9 +11074,9 @@ class TestVolunteerSide(Volunteer):
             f"ENDED toy-0002 given back (out_of_reach) at {at[3]}, at the account's cost; signals effort=lt1h", UNMEASURED])
         # A probe's correct candidate short of its goal: what it asked, said so; never a refusal for anything else, nor a ruling's.
         short = {**verdict, "at": at[8], "result": "refused", "reason": "goal_not_met", "probe": 1}
-        for more, said in (({}, "; the probe's answer: it costs no wait"), ({"signals": [{"code": "outlook", "value": "dead_end"}]},
-                           "; the probe's answer: it costs no wait; signals outlook=dead_end"), ({"probe": None}, ""), ({"probe": "1"}, ""),
-                           ({"ruling": "x"}, ""), ({"reason": "requirement_not_met"}, None), ({"reason": ["goal_not_met"]}, None)):
+        said_ = "; the answer this probe asked for, not a failure: it costs no wait"
+        for more, said in (({}, said_), ({"signals": [{"code": "outlook", "value": "dead_end"}]}, said_ + "; signals outlook=dead_end"), ({"probe": None}, ""), ({"probe": "1"}, ""), ({"ruling": "x"}, ""),
+                           ({"reason": "requirement_not_met"}, None), ({"reason": ["goal_not_met"]}, None)):
             (state / "ledger.jsonl").write_text(json.dumps({**short, **more}) + "\n")
             line = next(line for line in status() if line.startswith("VERDICT"))
             if said is None:
@@ -42369,10 +42378,30 @@ sys.exit(done.returncode)
             said = ran.communicate(timeout=60)[0]  # (its streams are open until the last of them ends)
             self.assertEqual((ran.returncode, "MERGED" in said), (-signal.SIGTERM, False), said)
             # (the shell gone alone: the wait, which goes on, says so, and how it is started)
-            self.assertEqual("(exit code 4): the shell this wait was started from is gone: run it again as a background task of your session" in said,
+            self.assertEqual("(exit code 5): the shell it was started from has ended: run it again from one that stays open until it ends" in said,
                              command is not call, said)
             written += self.writes([json.loads(entry) for entry in log.read_text().splitlines()])
         return written
+
+    def test_a_waiting_call_of_another_accounts_shell_lives(self):
+        """Under --wait, each call asks whether the one that waits and the shell it was started from still live. A process of
+        another account's (sudo's, root's) may not be signalled by this one: it lives, and the call goes on; one that ended
+        stops it, with the exit code github alone gives. cutter.sh asks it by the same lines."""
+        asks = re.compile(r"(?m)^  for waits_ in .*\n    .*\n  done$")
+        line_, = asks.findall(self.SCRIPT.read_text())
+        self.assertEqual(asks.findall((self.SCRIPT.parent / "cutter.sh").read_text()), [line_])
+        for script in ("publish.sh", "cutter.sh"):
+            self.assertEqual(re.findall(r"(?<![0-9])exit 5\b", (self.SCRIPT.parent / script).read_text()), ["exit 5"], script)
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        listed = [line.split() for line in sh("ps", "-A", "-o", "pid=,uid=", cwd=REGISTRY, check=False).stdout.splitlines()] if shutil.which("ps") else []
+        others = [pid for pid, uid in (words for words in listed if len(words) == 2) if int(pid) > 1 and int(uid) != os.geteuid()] if os.geteuid() else []
+        as_ = {"user": 65534} if not os.geteuid() and sys.platform == "linux" else {}  # (root may signal any process: run as another then, root's own asked about)
+        for waits, code in ((str(os.getpid()) if not as_ else "", 0), (str(ended.pid), 5), *((other, 0) for other in ([str(os.getpid())] if as_ else others[-1:]))):
+            with self.subTest(waits=waits, as_=as_):
+                ran = subprocess.run([shutil.which("bash"), "-c", f"{line_[2:]}\necho on"], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HIVE_WAITING": waits},
+                                     capture_output=True, text=True, timeout=60, **as_)
+                self.assertEqual((ran.returncode, ran.stdout.strip(), ran.stderr), (code, "on" if code == 0 else "", ""))
 
     @staticmethod
     def writes(asked):
