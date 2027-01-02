@@ -41089,7 +41089,7 @@ class TestWhatIsDue(Base):
                 self.answers.update({detail_path: ("ok", given), checks_path: ("ok", checks)})
                 code, lines = self.due()
                 said = [entry for entry in self.items(lines) if entry[1] == "publish"]
-                self.assertEqual(said, [(level, "publish", {**({"key": f"publish:12:{state}"} if level == "DUE" else {"key": "publish:12:ready"} if state == "mergeable" else {}), "pr": "12", "commit": commit,
+                self.assertEqual(said, [(level, "publish", {**({"key": f"publish:12:{state}"} if level == "DUE" else {}), "pr": "12", "commit": commit,
                                                             "state": state})], lines)
                 self.assertEqual(code, hive.DUE_ACT if level == "DUE" else hive.DUE_WAIT, lines)
                 self.assertFalse(self.items(lines, "CANNOT"))
@@ -41206,12 +41206,10 @@ class TestWhatIsDue(Base):
                 self.assertEqual((publish[0], publish[2]["state"]), ("DUE", "ready") if window else ("WAIT", "window"), lines)
                 self.assertEqual(self.items(lines, "WAIT")[:1], [] if window else [("WAIT", "window", {"run": "8", "job": at})])
                 self.assertEqual(code, hive.DUE_ACT if window else hive.DUE_WAIT)
-                # (told already, its check's fail say: held through the run that closes the window, and not told anew after it)
+                # (told already, or failed: forgotten by the run that closes the window, and tried again after it)
                 key = f"publish:{publish[2]['pr']}:ready"
-                self.assertEqual(publish[2]["key"], key)
-                self.assertNotIn("--told", lines[-1].replace(f"--told {key}", "") if window else lines[-1])
                 code, lines = self.due("--told", key)
-                self.assertEqual((code, lines[-1].count(f"--told {key}")), (0 if window else hive.DUE_WAIT, 1), lines)
+                self.assertEqual((code, lines[-1].count(f"--told {key}")), (0, 1) if window else (hive.DUE_WAIT, 0), lines)
         # (a ghost is past what a live run may take: its jobs' bounds in run.yml, and as long again waiting behind the run before it)
         bounds = re.findall(r"(?m)^    timeout-minutes: ([0-9]+)\r?$", (REGISTRY / ".github/workflows/run.yml").read_text())
         self.assertEqual(len(bounds), 4, "plan, record, judge, apply")
