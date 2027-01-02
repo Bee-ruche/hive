@@ -24564,7 +24564,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         sends to is found once, by the very command it gives, and is short too; each option it writes is one the script
         knows; its shell blocks parse; and it answers every item due may say of a project with no controller."""
         card = self.read("docs/pass.md")
-        self.assertLessEqual(len(card.encode("utf-8")), 24400)
+        self.assertLessEqual(len(card.encode("utf-8")), 24700)
         self.assertNotIn("\r", card)
         line = ("> Make one architect's pass on <owner/project> for me: take https://github.com/Bee-ruche/hive afresh into\n"
                 "> ~/.hive/architect and follow its docs/pass.md. You may merge its publications, its cuts and your own pull requests.\n")
@@ -24633,7 +24633,10 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "Private cases stay out of the repository, the tasks and the pull requests.",
                      "Never fetch, open or run what a candidate's source names.", "**Leave as they are** `~/.hive/protocol`",
                      "A controller has this project: tell, and never publish by hand.",
-                     "never end your turn to ask whether to wait", "Speak to them in the language they write in."):
+                     "never end your turn to ask whether to wait", "Speak to them in the language they write in.",
+                     "`<head>` read as you push (`git -C <W>/work rev-parse origin/hive-pr/<word>`)",
+                     "Just pushed: look again in a minute. Else another did: it is your owner's.",
+                     "change nothing but what your owner asks by name (a pull request of your own)"):
             self.assertIn(rule, card)
         self.assertNotIn("merge.sh --yes", card)
 
@@ -26687,11 +26690,21 @@ class TestGivingADealBack(Volunteer):
         self.assertEqual(self.notes_of_forks(three, {toy: "a"}, {}, slow={"ada/toy", "bob/toy"}), ([("bob/toy", "d"), 80, ("ada/toy", "b"), 90, 70], "", "", 3),
                          "failed, slowly, twice")
         # One fork that fails slowly is that fork's own trouble; one that answers late, or sends too much, answered.
-        self.assertEqual(self.notes_of_forks(bobs, {toy: "abc"}, {}, slow={"bob/toy"}), ([("bob/toy", "ed"), (toy, "cba"), ("bob/toy", "e"), 80], "cba", "", 2))
+        self.assertEqual(self.notes_of_forks(bobs, {toy: "abc"}, {}, slow={"bob/toy"}),
+                         ([("bob/toy", "ed"), (toy, "cba"), ("bob/toy", "e"), 80, ("bob/toy", "d")], "cba", "", 2))
+        # A commit gone makes two slow failures of one fork (with the others, then alone): its other commits are read, and those of every other fork.
+        gone_one = [*three[:2], ("d", "bob", 80), ("e", "bob", 80)]
+        with mock.patch.object(hive, "NOTES_SLOW_SECONDS", 0.05):  # (each refusal takes as long as a silence)
+            self.assertEqual(self.notes_of_forks(gone_one, {toy: "a", "ada/toy": "b", "bob/toy": "d"}, {})[1:], ("dba", "", 1))
+            self.assertEqual(self.notes_of_forks(gone_one, {"bob/toy": "e", toy: "a"}, {})[1:], ("e", "", 3), "two forks: no other is tried")
         answered = [("bob/toy", "d"), ("ada/toy", "b"), (toy, "a")]
         self.assertEqual(self.notes_of_forks(three, {toy: "a", "ada/toy": "b", "bob/toy": "d"}, {}, late={toy, "ada/toy", "bob/toy"}), (answered, "dba", "", 0))
         self.assertEqual(self.notes_of_forks(three, {toy: "a"}, {}, heavy={"ada/toy", "bob/toy"}),
                          ([answered[0], 80, answered[1], 90, answered[2]], "a", "", 2))
+        # Its own time ends before its caller's, which would leave nothing of what it read: what it read is said, the rest is unread.
+        with mock.patch.object(hive, "NOTES_SECONDS", 2 * hive.NOTES_SLOW_SECONDS):
+            self.assertEqual(self.notes_of_forks(three, {toy: "a", "ada/toy": "b", "bob/toy": "d"}, {}, late={toy, "ada/toy", "bob/toy"}), (answered[:2], "db", "", 1))
+            self.assertEqual(self.notes_of_forks(three, {}, api, slow={"ada/toy", "bob/toy"}), ([("bob/toy", "d"), 80, ("ada/toy", "b")], "", "", 3), "no question either")
         # More than one fetch asks for: by groups, each on its own.
         many = [("abcd"[n // 20], "alice", 70) for n in range(0, 80)]
         with mock.patch.object(hive, "NOTES_TOGETHER", 2), mock.patch.object(hive, "is_sha", return_value=True):
@@ -45523,20 +45536,29 @@ print("{}")
         a check copied from a skeleton that has no self-test."""
         commit = "c" * 40
         self.assertTrue((self.dir / "bee-ruche__toy.check-confirmed").exists(), "the fixture is a controller installed with a yes")
-        self.prove = False
-        try:
-            (self.dir / "bee-ruche__toy.check-proven").unlink(missing_ok=True)
-            shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
-            code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
-        finally:
-            self.prove = True
-        self.assertEqual(code, 10, (out, err))
-        said = next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
+
+        def not_proven():
+            self.prove = False
+            try:
+                (self.dir / "bee-ruche__toy.check-proven").unlink(missing_ok=True)
+                shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+                code, out, err = self.tick(more={"FAKE_ACCEPT": commit})
+            finally:
+                self.prove = True
+            self.assertEqual(code, 10, (out, err))
+            return next(line for line in self.file("out").splitlines() if line.startswith(f"NOTE check commit={commit} "))
+        self.check.write_text("#!/bin/sh\n# <this file> --self-test <an accepted commit> <published>\nexit 0\n")
+        said = not_proven()
         self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=not-proven: the private check was not run"), said)
         self.assertIn(f"bash ~/.hive/controller/hive/tools/hive/controller.sh install Bee-ruche/toy --self-test {commit} {'1' * 40} ", said)
         self.assertIn("Nothing is published alone until the person runs", said)
         self.assertIn("copied again from tools/hive/private-check.sh", said)
-        self.assertNotIn("\n", said.rstrip("\n"))
+        # (31 December 2026: a check older than the self-test, and for two days, each hour, a command that could only end in an error)
+        self.check.write_text("#!/bin/sh\nexit 0\n")
+        said = not_proven()
+        self.assertTrue(said.startswith(f"NOTE check commit={commit} result=cannot reason=not-proven: the private check was not run, and nothing can prove it: it has no --self-test"), said)
+        self.assertIn(f"controller.sh install Bee-ruche/toy --private-check <the new file> --self-test {commit} {'1' * 40}", said)
+        self.assertNotIn("install Bee-ruche/toy --self-test", said, "no command that cannot work")
 
     def test_a_check_past_its_time_says_what_gives_it_longer(self):
         """(31 December 2026: a stall had left 18 units to one check of 90 minutes, and a tick of 25: killed each hour, for
@@ -49170,6 +49192,14 @@ sys.exit(code)
         command = f"bash ~/.hive/controller/hive/tools/hive/controller.sh install {self.P} --self-test {self.C} {'b' * 40}"
         self.assertTrue(told.splitlines()[-1].endswith(command), told)
         self.assertLessEqual(max(map(len, told.splitlines())), 480, "whole in what controller-run.sh keeps of a line")
+        # (a check with no self-test at all: what is missing, and no command that can only fail)
+        older = re.search(r'\|\| hint="(the private check was not run, and nothing can prove it: (?:[^"\\]|\\.)+)"', tick).group(1)
+        older = older.replace('\\"', '"').replace("$project", self.P).replace("$sha", self.C).replace("$2", "b" * 40)
+        code, calls, journal, told = self.step(line.replace(hint, older))
+        self.assertEqual((code, calls, journal), (0, [], "accept:3f2a9c1d0b7e told"))
+        self.assertTrue(told.splitlines()[-1].startswith("It has no self-test, written before the hive's skeleton had one: "), told)
+        self.assertTrue(told.splitlines()[-1].endswith("/.hive/controller/" + self.P.lower().replace("/", "__") + ".out says."), told)
+        self.assertNotIn("controller.sh install", told)
 
     def test_a_cuts_pull_request_this_home_opened_is_stepped_once_and_again_when_its_check_turns_green(self):
         cut = next(line for line in self.fixture("cut.out").splitlines() if line.startswith("DUE ")) + "\n"
@@ -52404,6 +52434,11 @@ function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
         self.assertEqual(code, 2, (out, err))
         self.assertIn(f"after your yes, before anything is written: {self.bin / 'recorded-ai'} --help is run", out)
         self.assertFalse((self.tmp / "ai-runs").exists(), "no yes: the AI never run")
+        self.check.write_text("#!/bin/sh\nexit 0\n")  # (a check older than the self-test)
+        code, out, err = self.tool("install", self.P, "--self-test", "c" * 40, "d" * 40)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn(f"{self.check} has no --self-test: it was written before the hive's skeleton had one.", err)
+        self.assertNotIn("on your one yes", out)
         self.conf(private_check=None)
         code, out, err = self.tool("install", self.P, "--self-test", "c" * 40, "d" * 40)
         self.assertEqual(code, 2, (out, err))

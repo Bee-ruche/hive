@@ -131,6 +131,8 @@ prove() {  # a check its self-test has not proven: the command the NOTE line giv
   local command
   command="$(printf '%s\n' "$OUT" | grep -a '^NOTE check .* reason=not-proven: ' | grep -a -o -E 'bash ~/[.]hive/controller/hive/tools/hive/controller[.]sh install [A-Za-z0-9._/-]{1,140} --self-test [0-9a-f]{40} [0-9a-f]{40}' | tail -n 1)"
   [ -z "$command" ] || tell "Its self-test must prove it first, in your own terminal: $command"
+  [ -n "$command" ] || ! printf '%s\n' "$OUT" | grep -a -q '^NOTE check .* reason=not-proven: .* it has no --self-test' \
+    || tell "It has no self-test, written before the hive's skeleton had one: have your AI assistant write it again from tools/hive/private-check.sh in another file (docs/controller.md, \"The private check, run by the tick\"), then give it with --private-check and prove it with --self-test, as the NOTE check line of $BASE.out says."
 }
 
 released() {  # released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link)

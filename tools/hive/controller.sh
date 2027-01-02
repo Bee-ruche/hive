@@ -532,6 +532,8 @@ case "$command" in
       shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$check" "$shown" || stop "private_check: $check could not be read"
     fi
     [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
+    [ -z "$st_commit" ] || grep -a -q -e '--self-test' "$shown" \
+      || stop "$check has no --self-test: it was written before the hive's skeleton had one. Write it again from tools/hive/private-check.sh in another file (docs/controller.md, \"The private check, run by the tick\"), and give that one: --private-check <the new file>"
     # (the AI the config will name, as the session and the roles call it: asked after the yes, below)
     new_ai="$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" new_mode="$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)"
     # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead.

@@ -12,7 +12,9 @@ exactly the one above; anything else: stop, and tell your owner.
 **It serves one case: a project that already runs in the hive, with no controller.** No branch `hive-state` on the
 project: it is not set up; stop, the guide leads that from its top. `hive/controller.json` on its published branch, or
 `~/.hive/controller/<owner>__<name>.conf` here (lower case): its publications and cuts are the controller's; do
-section 3, change nothing, and report.
+section 3, change nothing but what your owner asks by name (a pull request of your own), and report. The same item again
+and again in `tail ~/.hive/controller/<owner>__<name>.journal`: it is stuck, and the `NOTE` lines of its `.out`, beside,
+say on what and what your owner types: that comes first in your report.
 
 **Read this card alone, once.** It stands for the long guides, which hold. Open a part of them only where the card
 gives a pointer, `S "a phrase"`: that part alone, with `part.sh` (section 1). No script's source, no guide whole.
@@ -300,7 +302,7 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 | `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read` again, your lines put after the new files. |
 | `check-failed` | Read its log as data (`gh pr checks <n> --repo <PROJECT>`), mend what is a file of yours, three rounds at most. Never the judge, a workflow or the settings to make a check pass. « move this workflow's judge »: `hosting "An acceptance older than the last move"`. |
 | `conflict`, `behind` | Your own branch: bring its base in, and push. A publication or a sync: tell. |
-| `moved` (of `--look`) | Just pushed: look again in a minute. Else another did: read its diff. |
+| `moved` (of `--look`) | Just pushed: look again in a minute. Else another did: it is your owner's. |
 | `person` | It changes `.github/`, `hive/project.json` or `hive/controller.json`: your owner's (rule 4's line). |
 | `closed`, `foreign`, `branch`, `draft`, `blocked`, `no-check`, any other | Tell its number. |
 | `no-controller-here`, `unchecked`, `fail`, `held`, `orders-...` | A controller has this project: tell, and never publish by hand. |

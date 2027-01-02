@@ -12626,7 +12626,9 @@ NOTES_LAST, NOTES_MOST = 50, 200  # how many of a project's latest candidates an
 NOTE_FETCH_BYTES = 1 << 20  # what the fetch of one commit of a fork may write
 NOTES_TOGETHER = 50  # how many commits of one fork one fetch of « notes » asks for
 NOTES_SLOW_SECONDS = 5  # from how long on a fetch of « notes » that failed says GitHub may not be answering (a refusal takes under one)
-NOTES_SLOW_MOST = 2  # how many such fetches end the tries of a fork's usual name: one may be that fork's alone
+NOTES_SLOW_MOST = 3  # how many such fetches of one fork end the tries of its usual name (a commit gone makes two: with the others, then alone)
+NOTES_SLOW_FORKS = 2  # and from how many forks, those of every other's: one may be that fork's own trouble
+NOTES_SECONDS = 300  # past it « notes » asks nothing more, and says what it read (role.sh gives it 600: killed there, it said nothing)
 NOTES_COMMITS_BYTES = 1 << 20  # --commits of « notes »: the most its file of commit ids may weigh
 NOTES_ALLOW_LOCAL = False  # (the tests' forks are folders of the machine: they set it)
 GONE = object()  # (what « notes » asked for, GitHub says it does not have: final, unlike what could not be read)
@@ -12769,18 +12771,23 @@ def cmd_notes(args):
     last = args.last
     ledger = Ledger(Path(args.state))
     names, usual = {}, usual_forks(ledger, args.state)  # (names: what GitHub's API said of a fork, and that alone)
-    slow = 0  # (the fetches that failed slowly: at NOTES_SLOW_MOST GitHub may not be answering, and no usual name is tried any more)
+    slow, end = {}, time.monotonic() + NOTES_SECONDS  # (slow: a repository's name, how many of its fetches failed slowly)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
         def fetched(name, *commits):
-            nonlocal slow
             began = time.monotonic()
+            if began >= end:
+                raise HiveError("no time left")
             ended = fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
-                                  NOTES_ALLOW_LOCAL, depth=1, blobs=False)
-            slow += ended not in ("got", "heavy") and time.monotonic() - began >= NOTES_SLOW_SECONDS  # (« heavy »: it did answer)
+                                  NOTES_ALLOW_LOCAL, depth=1, blobs=False, seconds=end - began)
+            if ended not in ("got", "heavy") and time.monotonic() - began >= NOTES_SLOW_SECONDS:  # (« heavy »: it did answer)
+                slow[name] = slow.get(name, 0) + 1
             return ended == "got"
+
+        def worth_a_try(name):  # (a usual name: until it has failed slowly too often, or GitHub may not be answering at all)
+            return len(slow) < NOTES_SLOW_FORKS and slow.get(name, 0) < NOTES_SLOW_MOST
 
         # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
         # them gone is enough): then each is asked alone, below.
@@ -12792,7 +12799,7 @@ def cmd_notes(args):
             for start in range(0, len(commits), NOTES_TOGETHER):
                 some = list(commits)[start:start + NOTES_TOGETHER]
                 try:
-                    if slow < NOTES_SLOW_MOST and len(some) > 1 and fetched(usual[repo_id], *some):
+                    if len(some) > 1 and worth_a_try(usual[repo_id]) and fetched(usual[repo_id], *some):
                         held.update(some)
                 except HiveError:
                     pass  # (asked one by one, below)
@@ -12801,17 +12808,19 @@ def cmd_notes(args):
             try:
                 # (The usual name, while GitHub has not said that the fork has another or is gone. What it does not hold is
                 # not gone for that: another repository may have taken the name of a fork since renamed.)
-                guess = usual.get(repo_id) if slow < NOTES_SLOW_MOST and names.get(repo_id) in (None, usual.get(repo_id)) else None
+                guess = usual.get(repo_id) if worth_a_try(usual.get(repo_id)) and names.get(repo_id) in (None, usual.get(repo_id)) else None
                 if commit in held or (guess and fetched(guess, commit)):
                     return commit_message(store, commit)
                 if repo_id not in names:
+                    if time.monotonic() >= end:
+                        return None
                     names[repo_id] = fork_name_of(repo_id)
                 name = names[repo_id]
                 if name is None or name is GONE:
                     return name
                 if name != guess and fetched(name, commit):
                     return commit_message(store, commit)
-                return GONE if commit_gone(name, commit) else None
+                return GONE if time.monotonic() < end and commit_gone(name, commit) else None
             except HiveError:
                 return None
 
