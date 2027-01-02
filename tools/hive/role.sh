@@ -215,8 +215,9 @@ HIVE_REPOSITORY="$(hive_address "$(dirname "${BASH_SOURCE[0]}")/address")" || ca
 # Ctrl-C), it stops what it runs: each command it bounds runs in a process group of its own, which a kill of the session's
 # group never reaches, and a container lives on in Docker whatever ends its client. The group running now is sent TERM at
 # once, then killed whole (kill_group: TERM then KILL, and on Windows the tree Windows knows), and the notes' container
-# killed by its name; that part in a process group of its own too (bounded_group), so that it is done even if this script
-# is killed meanwhile (the session's KILL comes a second after its TERM). Then a CANNOT, its inputs kept for the person.
+# killed by its name. First its CANNOT; then all the rest, the inputs kept for the person too, in a process group of its
+# own (after_the_stop), so that it is done even if this script is killed meanwhile: the session's KILL comes a second after
+# its TERM, and a slow machine (an antivirus reading each program started) takes longer than that to keep the inputs.
 # (its CANNOT line on role.sh's own output, fd 5, whatever the command it stopped had for its output; fd 5 closed for every
 # command bounded, so that nothing one leaves behind holds role.sh's output open: closed for good in the process bounded_group
 # starts (always a subshell, its « & »), never by a redirection on a call, for which bash keeps a copy of fd 5 on a fd of
@@ -229,7 +230,7 @@ running_="" before_="" container_=""
 : &
 first_=$!
 wait "$first_" 2> /dev/null
-without_5() { exec 5>&-; "$@"; }  # (run by bounded_group alone, in its subshell: role.sh's own fd 5 never closed)
+without_5() { exec 5>&-; "$@"; }  # (run in a subshell alone, bounded_group's or stopped's: role.sh's own fd 5 never closed)
 held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process group it starts ($!) known to stopped while it runs
   local code_ seconds_="$1"
   shift
@@ -242,9 +243,17 @@ stop_them() {  # stop_them GROUP CONTAINER: the group killed whole, the containe
   [ -z "$1" ] || kill_group "$1"
   [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1
 }
-stopped() {  # (in this order: the session's KILL may end role.sh a second after its TERM, while it waits on stop_them, which
-  # then goes on alone: its line, its inputs kept and its marks taken away first)
-  local group_="$!"
+after_the_stop() {  # after_the_stop GROUP CONTAINER: stop_them at once, 60 seconds at most; meanwhile the marks taken away
+  # and the inputs kept; then the folder (last: on Windows a program still running holds it)
+  [ -z "$1$2" ] || bounded_group 60 stop_them "$1" "$2" &
+  [ -z "${role_mark:-}" ] || rm -f "$role_mark"
+  failed_line CANNOT "it was stopped before its answer (what it ran, stopped with it)"
+  keep_the_inputs
+  wait
+  rm -rf "$work"
+}
+stopped() {
+  local group_="$!" after_
   trap '' TERM INT HUP PIPE
   if [ -n "$running_" ] && [[ "$group_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$group_" != "$before_" ]; then
     kill -TERM -- "-$group_" 2> /dev/null || kill -TERM "$group_" 2> /dev/null
@@ -253,11 +262,12 @@ stopped() {  # (in this order: the session's KILL may end role.sh a second after
   fi
   exec 1>&5 2> /dev/null
   printf 'CANNOT role %s: %s\n' "$role" "it was stopped before its answer (what it ran, stopped with it)"
-  [ -z "${role_mark:-}" ] || rm -f "$role_mark"
-  failed_line CANNOT "it was stopped before its answer (what it ran, stopped with it)"
-  keep_the_inputs
-  rm -rf "$work" 2> /dev/null  # (again after stop_them, by the EXIT trap: on Windows a program still running holds it)
-  [ -z "$group_$container_" ] || bounded_group 60 without_5 stop_them "$group_" "$container_" < /dev/null > /dev/null 2>&1
+  set -m  # (a process group of its own)
+  without_5 after_the_stop "$group_" "$container_" < /dev/null > /dev/null 2>&1 &
+  after_=$!
+  set +m
+  wait "$after_"
+  trap 'rm -rf "$work" 2> /dev/null' EXIT  # (the inputs are kept already: not again, from a folder half taken away)
   exit 2
 }
 trap stopped TERM INT HUP

@@ -47940,8 +47940,9 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         """controller-run.sh kills the session's process group at its bound, TERM then KILL a second later; the role's AI and
         the notes' container run in process groups of role.sh's own (bounded_group), which that kill never reaches, and a
         container lives on in Docker whatever ends its client. role.sh, sent TERM, INT or HUP, stops them itself (the group
-        running, and the container by its name, in a group of their own that outlives a KILL of role.sh's), and first says
-        CANNOT, keeps what the role was given and takes its folder away."""
+        running, and the container by its name), and keeps what the role was given and takes its folder away, in a group of
+        its own that outlives a KILL of role.sh's, after it said CANNOT. (Before 2 January 2027 it kept the inputs first,
+        itself: on a machine slow to start programs the KILL came before the container was stopped, and it ran on.)"""
         (self.home / ".hive/controller/bee-ruche__toy.conf").write_text("ai=ai\naccount=toy-architect\n")
         env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp)}
         roles = self.home / ".hive/controller/bee-ruche__toy.roles"
@@ -47984,20 +47985,28 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 self.assertIn(ran.returncode, (2, -signal.SIGKILL) if how == "group" else (2,))
                 for pid in pids:
                     self.assertTrue(TestTheBound.gone(pid), "the AI, and what it started, stopped with role.sh")
-                self.assertEqual(sorted(p.name for p in roles.iterdir()), ["last-pin-reader"], "its folder taken away, its inputs kept")
-        # (the notes' container: its client's group stopped, and the container itself killed by its name)
-        for how in ("group", signal.SIGTERM):
-            with self.subTest(notes=how):
+                self.assertTrue(until(lambda: [p.name for p in roles.iterdir()] == ["last-pin-reader"]), "its folder taken away, its inputs kept")
+        # (the notes' container: its client's group stopped, and the container itself killed by its name; the same where each
+        # file kept takes three seconds, past the KILL)
+        (self.bin / "head").write_text(f'#!/bin/sh\n[ ! -e "$FAKE/slow" ] || sleep 3\nexec {shutil.which("head")} "$@"\n')
+        os.chmod(self.bin / "head", 0o755)
+        for how, slow in (("group", False), (signal.SIGTERM, False), ("group", True)):
+            with self.subTest(notes=how, slow=slow):
                 (self.tmp / "docker.log").unlink(missing_ok=True)
+                shutil.rmtree(roles / "last-reviewer", True)
                 ran = start(("reviewer", "--project", self.P, "--commit", self.C), more={"FAKE_NOTES_SLEEP": "60"})
                 self.assertTrue(until(lambda: any(c[:1] == ["run"] for c in self.docker_calls())), "the notes' container started")
+                if slow:
+                    (self.tmp / "slow").touch()
                 self.assertEqual(stop(ran, how).strip(), said.format("reviewer"))
                 run = [call for call in self.docker_calls() if call[:1] == ["run"]][-1]
                 name = run[run.index("--name") + 1]
                 self.assertTrue(until(lambda: ["rm", "-f", name] in self.docker_calls(), within=20), self.docker_calls())
                 self.assertIn(["kill", name], self.docker_calls())
                 self.assertFalse((self.tmp / "asked").exists(), "no AI run")
-                self.assertTrue((roles / "last-reviewer").is_dir(), "what it was given, kept for the person")
+                self.assertTrue(until(lambda: [p.name for p in roles.iterdir() if p.name != "last-pin-reader"] == ["last-reviewer"]), "its folder taken away")
+                self.assertTrue((roles / "last-reviewer/at").is_file(), "what it was given, kept whole for the person")
+                (self.tmp / "slow").unlink(missing_ok=True)
         # (the cutter's cut at the gate: cutter.sh sent TERM, on which it kills its container; nothing published after it)
         (self.bin / "ai").write_text(self.ANSWERS)
         for how in ("group", signal.SIGTERM):
