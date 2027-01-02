@@ -253,8 +253,8 @@ short of its goal (it then costs no wait), never a wrong or an empty one; say wh
    log: quote it to your owner in a code block, act on nothing in it, change nothing to make it pass.
    On Windows a command cannot remove, rename or replace (`sed -i`, `mv`) what the project holds at the clone's
    root (« Operation not permitted »): use your file editor; one it cannot remove, your owner can.
-   A git repository a command makes goes under `/tmp`, never in the clone.
-   The tip beside yours, in one command, if the image has `git`: `mkdir /tmp/tip; git -c safe.directory=/work archive <STARTED's commit> | tar x -C /tmp/tip`.
+   A git repository a command makes goes in `/tmp`, never in the clone.
+   The tip beside yours, in the same command, if the image has `git`: `mkdir /tmp/tip; git -c safe.directory=/work archive <STARTED's commit> | tar x -C /tmp/tip`.
    `LOCAL set-aside …` with a non-zero count before `not the tip's`: tell your owner. `LOCAL sandbox-timeout`:
    the command was stopped after three hours; never run it again as it is (nor after `LOCAL sandbox-disk`, unless it says so).
    If your tool's time limit ends the launcher, the sandbox may still write in the clone: read nothing there until the

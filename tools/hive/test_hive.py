@@ -20778,7 +20778,7 @@ class TestTheWorkersGuide(unittest.TestCase):
         """Two bees of 2 January 2027 made the tip again by hand, to compare it with their change: the card's command takes
         it from what the launcher shows a sandbox of the clone's .git (GIT_VIEW), and from nothing else of it."""
         registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
-        command, = re.findall(r"in one command, if the image has `git`: `(mkdir /tmp/tip; git [^`]+)`", (registry / "docs/local.md").read_text(encoding="utf-8"))
+        command, = re.findall(r"in the same command, if the image has `git`: `(mkdir /tmp/tip; git [^`]+)`", (registry / "docs/local.md").read_text(encoding="utf-8"))
         shown, = re.findall(r'(?m)^GIT_VIEW="([A-Za-z -]+)"', (registry / "tools/hive/local.sh").read_text(encoding="utf-8"))
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
