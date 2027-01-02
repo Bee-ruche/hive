@@ -154,9 +154,10 @@ file checked or a sentence of its own, never a text of the feed or of the fork:
   CANDIDATE <id>: <sentence>      status: its candidate is with the hive, and the judge has not answered it yet (one
                                   pushed since the hive's last run has no such line yet: its absence proves nothing)
   NO-DEAL: <sentence>             status: the account holds no task now, and, if it waits for its next deal, until when
-  VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; signals <code[=value]> …]
+  VERDICT <id> <result> at <instant>, candidate <commit>, model <model>[; the probe's answer: it costs no wait][; signals <code[=value]> …]
                                   status: a verdict on a candidate of the account's, newest first: accepted, or refused
-                                  with the reason's code in brackets; the model the hive recorded (« undeclared »); the
+                                  with the reason's code in brackets; the model the hive recorded (« undeclared »); for a
+                                  probe's correct candidate short of its goal, that it is its answer; the
                                   signals the hive kept on it. next --within, no deal held and no ask waiting: the
                                   account's latest ending (this line or ENDED), if it fell within that bound
   ENDED <id> <how> at <instant>[, at the account's cost][; signals <code[=value]> …]
@@ -24087,7 +24088,9 @@ def ending_lines(events, login):
         if event.get("type") == "verdict" and event.get("result") in ("accepted", "refused") and is_sha(event.get("sha")):
             reason = f" ({event['reason']})" if event["result"] == "refused" and isinstance(event.get("reason"), str) and event["reason"] in REASONS else ""
             model = event["model"] if isinstance(event.get("model"), str) and MODEL.match(event["model"]) else "undeclared"
-            yield at, f"VERDICT {task} {event['result']}{reason} at {at}, candidate {event['sha']}, model {model}{said}"
+            # (A probe's correct candidate short of its goal is refused by the ledger's word alone: it is what the probe asked.)
+            answer = "; the probe's answer: it costs no wait" if reason and probe_answer(event) is not None else ""
+            yield at, f"VERDICT {task} {event['result']}{reason} at {at}, candidate {event['sha']}, model {model}{answer}{said}"
         elif event.get("type") == "expired":
             how = f"given back ({event['released']})" if isinstance(event.get("released"), str) and event["released"] in RELEASES else "ran out"
             # (« fault » true: the hive's side or the project's ended it, at no cost to the account; false: at its cost.)

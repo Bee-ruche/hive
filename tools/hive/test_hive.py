@@ -8912,7 +8912,7 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     r"already have run something from it\. Stop, and tell the user: (the project itself holds it \(its architect takes it out: the doctor's tool-files\)"
     r"|the project does not hold it \(the fork's own: the user may take it out of the fork\)|this tool could not read whether the project holds it \(its tree could not be listed here\))\.",
     rf"ASK: you hold no task\. If (this worker runs at least every [0-9]+ hours|the user wants one beyond those done or asked for), ask for one: hive\.py ready --project Bee-ruche/toy {WHOSE}{AGAIN}",
-    rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; signals [a-z_=. 0-9-]+)?",
+    rf"VERDICT [a-z0-9-]+ (accepted|refused( \([a-z_]+\))?) at {INSTANT}, candidate {COMMIT}, model [A-Za-z0-9._-]+(; the probe's answer: it costs no wait)?(; signals [a-z_=. 0-9-]+)?",
     rf"ENDED [a-z0-9-]+ (ran out|given back \([a-z_]+\)) at {INSTANT}(, at the account's cost)?(; signals [a-z_=. 0-9-]+)?",
     rf"ASK-UNANSWERED since {INSTANT}: the hive has not dealt you a task for 6 hours: stop, do not ask again in this run, tell the user",
     r"WAIT: the project is paused: the hive deals nothing and judges nothing for now",
@@ -11063,6 +11063,18 @@ class TestVolunteerSide(Volunteer):
             f"VERDICT toy-0001 refused at {at[5]}, candidate {sha}, model undeclared",
             f"VERDICT toy-0001 refused (path_outside_task) at {at[4]}, candidate {sha}, model undeclared; signals confidence=low",
             f"ENDED toy-0002 given back (out_of_reach) at {at[3]}, at the account's cost; signals effort=lt1h", UNMEASURED])
+        # A probe's correct candidate short of its goal: what it asked, said so; never a refusal for anything else, nor a ruling's.
+        short = {**verdict, "at": at[8], "result": "refused", "reason": "goal_not_met", "probe": 1}
+        for more, said in (({}, "; the probe's answer: it costs no wait"), ({"signals": [{"code": "outlook", "value": "dead_end"}]},
+                           "; the probe's answer: it costs no wait; signals outlook=dead_end"), ({"probe": None}, ""), ({"probe": "1"}, ""),
+                           ({"ruling": "x"}, ""), ({"reason": "requirement_not_met"}, None), ({"reason": ["goal_not_met"]}, None)):
+            (state / "ledger.jsonl").write_text(json.dumps({**short, **more}) + "\n")
+            line = next(line for line in status() if line.startswith("VERDICT"))
+            if said is None:
+                self.assertNotIn("answer", line)
+            else:
+                self.assertEqual(line, f"VERDICT toy-0001 refused (goal_not_met) at {at[8]}, candidate {sha}, model undeclared{said}", more)
+        (state / "ledger.jsonl").write_text("\n".join(json.dumps(line) for line in ledger) + "\n" + "[" * 100_000 + "\n{not json\n")
         (state / "feed.json").write_text(json.dumps({**feed, "deals": {}, "wait": {mark: later}}))
         self.assertEqual(status()[1], f"NO-DEAL: this account holds no task of the project now, and none is dealt to it before {later}")
         self.assertFalse([line for line in status() if line.startswith("WAIT")])
