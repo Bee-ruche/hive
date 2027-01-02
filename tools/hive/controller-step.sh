@@ -99,7 +99,7 @@ stepped() {  # stepped OPENED-WORD MERGED-WORD: what a step of publish.sh or cut
     OPENED) word "$1" ;;
     MERGED) word "$2" ;;
     CLOSED) word closed ;;
-    PERSON) tell "$WHAT waits for you: $ANSWER."; word told ;;
+    PERSON) tell "$WHAT waits for you: $ANSWER."; behind; word told ;;
     FAILED) tell "$WHAT could not go on: $ANSWER."; word failed ;;
     *) word none ;;  # (DONE, WAIT, and READY, which the next tick merges)
   esac
@@ -236,7 +236,8 @@ publish_item() {
       if [ "$SAME_DIGEST" = 1 ] && ! released "$commit"; then
         checked "$commit"
         case "$CHECK" in
-          fail|cannot) tell "$WHAT is not merged: the private check's word on commit $commit, against the published branch as it is now, is $CHECK ($WHY)."; prove; word told; return ;;
+          fail|cannot) tell "$WHAT is not merged: the private check's word on commit $commit, against the published branch as it is now, is $CHECK ($WHY)."; prove
+            tell "To have it merged as it is, read that commit, then release it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh release $PROJECT $commit"; word told; return ;;
         esac
       fi
       step publish.sh --project "$PROJECT" --sha "$commit" --merge; stepped opened published ;;

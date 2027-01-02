@@ -45848,10 +45848,30 @@ print("{}")
                 self.assertEqual(code, 0, (out, err))
                 self.assertIn(f"HELD accept key=accept:{commit[:12]} ", self.file("out"))
                 self.assertEqual(many.read_text(), kept)
-        # (one alone, told: nothing smaller, and nothing kept)
+        # named again all the same: nothing smaller is there to name, and the person is told of it, from the word kept, once
+        for pending, more, run in ((1, [["brings", 4]], False), (1, [], True)):
+            with self.subTest(pending=pending, more=more):
+                line = self.real_due(self.waiting_line(commit, pending, *more))
+                if run:  # (one alone: nothing smaller, and nothing kept)
+                    shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
+                for times, want in enumerate((10, 0, 0)):
+                    (self.dir / "bee-ruche__toy.args").write_text(f"--since 7 --told accept:{commit[:12]}\n")
+                    if times == 2 and run:  # (its hour over: tried again, out of its time again, and told of already)
+                        for kept in (self.dir / "bee-ruche__toy.checked").glob(f"{commit}-*"):
+                            os.utime(kept, (time.time() - 3700,) * 2)
+                    began = time.monotonic()
+                    code, out, err = self.tick(more=line)
+                    self.assertEqual(code, want, (times, out, err))
+                    self.assertEqual(f"NOTE check commit={commit} result=cannot reason=out-of-time: " in self.file("out"), want == 10)
+                    self.assertIn(f"{'DUE' if want else 'HELD'} accept key=accept:{commit[:12]} ", self.file("out"))
+                    if times == 1 or not run:
+                        self.assertLess(time.monotonic() - began, 9, "from the word kept: the check is not run")
+                self.assertEqual(many.exists(), not run)
+        # (told of when it was due itself: not again)
         shutil.rmtree(self.dir / "bee-ruche__toy.checked", ignore_errors=True)
-        self.tick(more=self.real_due(self.waiting_line(commit, 1)))
-        self.assertFalse(many.exists())
+        for told, want in (("", 10), (f" --told accept:{commit[:12]}", 0)):
+            (self.dir / "bee-ruche__toy.args").write_text(f"--since 7{told}\n")
+            self.assertEqual(self.tick(more=line)[0], want)
 
     def test_an_acceptance_told_is_checked_again_once_where_the_digest_changed(self):
         """The person gave the check longer, as its line asked: the digest is another, every word is forgotten, and the told
@@ -45872,6 +45892,12 @@ print("{}")
         self.assertEqual(code, 10, (out, err))
         self.assertIn(f"DUE accept key={key} ", self.file("out"))
         self.assertIn(f"NOTE check commit={commit} result=pass reason=ok: ", self.file("out"))
+        ran = len(runs.read_text().splitlines())
+        for _ in range(2):  # (told again, as the reviewer's hold is: its pass is kept, and no session is woken for it)
+            (self.dir / "bee-ruche__toy.args").write_text(f"--since 7 --told {key}\n")
+            code, out, err = self.tick(more=line)
+            self.assertEqual((code, len(runs.read_text().splitlines())), (0, ran), (out, err))
+            self.assertIn(f"HELD accept key={key} ", self.file("out"))
 
     def test_how_many_were_too_many_is_known_a_week_under_the_same_digest(self):
         kept = self.dir / "bee-ruche__toy.checked"
@@ -49589,6 +49615,7 @@ sys.exit(code)
                 code, called, words, told = self.step(lines, publish=merged)
                 self.assertEqual((code, called, words), (0, calls, journal), told)
                 self.assertEqual("against the published branch as it is now" in told, not calls, told)
+                self.assertEqual(f"controller.sh release {self.P} {self.C}" in told, not calls, told)
         self.released = ()
         self.assertEqual(self.step(ready + note("fail", "units"), digest="9" * 64, publish=merged)[1], merge, "another digest's tick: publish.sh says")
 
@@ -49602,6 +49629,16 @@ sys.exit(code)
                 changed = line.replace(" pending=1", f" pending={pending}" + (f" waiting={waiting}" if waiting else ""))
                 told = self.step(self.fixture("accept-failed.out").replace(line, changed), orders, **revert)[3]
                 self.assertEqual([text for text in told.splitlines() if "wait behind" in text], [said] if said else [], told)
+        part = self.fixture("accept.out").replace(" pending=1", " pending=4 waiting=9")
+        self.assertIn(" pending=4 waiting=9", part)
+        for case, lines, answers in (
+                ("the reviewer's hold", part, {"role_reviewer": self.reviewed("fail", "weakened-test")}),
+                ("the reviewer cannot", part, {"role_reviewer": self.reviewed("cannot", "too-large")}),
+                ("publish.sh's word", part, {"role_reviewer": self.reviewed(), "publish": ("PERSON publish pr=41 commit=x state=closed: a person closed its pull request", 10)}),
+                ("the check cannot", part.replace("result=pass reason=ok", "result=cannot reason=docker-host"), {})):
+            with self.subTest(case=case):
+                told = self.step(lines, **answers)[3]
+                self.assertEqual([text for text in told.splitlines() if "wait behind" in text], [f"5 {sentence}"], told)
 
     def test_a_check_not_proven_is_told_with_its_command_whole(self):
         tick = (REGISTRY / "tools/hive/controller-tick.sh").read_text()

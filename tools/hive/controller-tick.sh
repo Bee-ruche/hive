@@ -461,6 +461,16 @@ no_word() {  # no_word COMMIT: 0 where no word of the private check on COMMIT is
   ! ls "$base.checked/$1-"* > /dev/null 2>&1
 }
 
+slow_untold() {  # slow_untold COMMIT KEY: 0 where the newest word kept for COMMIT (under this digest) is « out-of-time » and the person was
+  # told nothing of it for KEY: told of once by another word, the item is HELD, and would be tried each hour in silence
+  local newest
+  [ -d "$base.checked" ] && [ ! -L "$base.checked" ] && [ "$(head -n 1 "$base.checked/digest" 2>/dev/null)" = "$digest" ] || return 1
+  # shellcheck disable=SC2012
+  newest="$(ls -t "$base.checked/$1-"* 2>/dev/null | head -n 1)"
+  [ -n "$newest" ] && [ -f "$newest" ] && [ ! -L "$newest" ] && [ "$(head -n 1 "$newest")" = "cannot out-of-time" ] || return 1
+  [ ! -e "$base.checked/slow-${2//:/-}" ] && [ ! -L "$base.checked/slow-${2//:/-}" ]
+}
+
 too_many() {  # too_many: how many acceptances one private check did not do in this tick's time, the least seen in a week under this
   # digest (a longer time is another one), or nothing: a number, not a commit, so that the published tip may move
   local kept="$base.checked/too-many" many
@@ -490,8 +500,8 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   # publication whose branch has no pull request (publish state=no-pr), its key the commit's own, or whose pull request is
   # ready (the published tip may have moved since its pass, and publish.sh merges on a pass against the tip alone); a DUE
   # line is checked (a pass kept is not run again), a HELD one only when held_cannot says so, where the digest changed and
-  # forgot every word of it (a longer time, say), or a ready one with no word against this tip, and named DUE again, in .out, when its word is
-  # no longer cannot (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again. A commit the
+  # forgot every word of it (a longer time, say), or a ready one with no word against this tip, and named DUE again, in .out,
+  # when its word is no longer cannot, or is the first « out-of-time » the person is told of it (the session woken: code 10). Its NOTE check line, for a DUE line or one named DUE again. A commit the
   # person released has no check run, nor needs one in the config: its DUE line has a NOTE check line that says released.
   local line="$1" level key short sha said ready=0
   if [[ "$line" =~ ^(DUE|HELD)\ accept\ key=(accept:([0-9a-f]{12}))\ task=[^\ ]+\ commit=([0-9a-f]{40})\  ]] \
@@ -510,10 +520,15 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   fi
   [ -f "$TICK_WORK/check" ] || return 0
   if [ "$level" = HELD ]; then
-    { [ "$ready" = 1 ] && [ ! -e "$base.checked/$sha-${2:0:12}" ]; } || no_word "$sha" || held_cannot "$sha" "$2" || return 0
+    { [ "$ready" = 1 ] && [ ! -e "$base.checked/$sha-${2:0:12}" ]; } || no_word "$sha" || held_cannot "$sha" "$2" || slow_untold "$sha" "$key" || return 0
     private_check "$sha" "$2" "$key"
     ! more_than_fits "$line" || return 0  # (the next tick's due names another, which nobody was told of)
-    [ -n "$CHECKED" ] && [[ ! "$CHECKED" =~ ^cannot\  ]] || return 0
+    case "$CHECKED" in
+      "") return 0 ;;
+      # (out of its time, which nobody was told of: once, and not at all where that cannot be kept, or each tick would)
+      "cannot out-of-time") slow_untold "$sha" "$key" && printf 'told\n' | put "$base.checked/slow-${key//:/-}" || return 0 ;;
+      cannot\ *) return 0 ;;
+    esac
     case " $UNTOLD " in *" $key "*) ;; *) UNTOLD="$UNTOLD${UNTOLD:+ }$key" ;; esac
     while IFS= read -r said || [ -n "$said" ]; do
       if [ "$said" = "$line" ]; then printf 'DUE%s\n' "${said#HELD}"; line=""; else printf '%s\n' "$said"; fi
@@ -558,6 +573,7 @@ check_item() {  # check_item LINE PUBLISHED: the private check of the commit of 
   [ "$CHECKED" != "cannot not-proven" ] || grep -a -q -e '--self-test' "$TICK_WORK/check" 2>/dev/null \
     || hint="the private check was not run, and nothing can prove it: it does not name --self-test (older than the hive's skeleton, or written by hand). Nothing is published alone until it has one, as tools/hive/private-check.sh has, in another file (an AI assistant can write it, docs/controller.md, \"The private check, run by the tick\"), and the person gives and proves that file, in their own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the new file> --self-test $proof $2"
   [ "$CHECKED" != "cannot out-of-time" ] || hint="the private check did not end in this tick's $seconds seconds (tick_timeout) and was killed; it takes the units these acceptances change one after another, so a next tick would most likely end the same. The person, in their own terminal, gives it longer: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project tick_timeout=<seconds, 3600 at most>, which puts its new digest in cron's entry or in Git Bash's scheduled task too (another schedule, the AI's own, launchd, a Windows task that wakes WSL: set in place of install, and the digest it prints put there); where that is not enough, a check_unit of fewer container calls (docs/controller.md, \"The private check, run by the tick\")"
+  [ "$CHECKED" != "cannot out-of-time" ] || printf 'told\n' | put "$base.checked/slow-${key//:/-}"
   [ -z "$CHECKED" ] || printf 'NOTE check commit=%s result=%s reason=%s: %s\n' "$sha" "${CHECKED%% *}" "${CHECKED#* }" "$hint" >> "$TICK_WORK/out"
 }
 
@@ -1198,7 +1214,7 @@ hive_address() {  # hive_address FILE: the hive's own repository, owner/name, re
 # END address
 
 for imported in $(builtin compgen -A function); do  # (no function of the caller's environment stands in for a program here)
-  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot no_word too_many more_than_fits is_released check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
+  case " move put_back remove refresh_lock take_lock give_lock askable sha256_of ask_github exec_bounded cleanup put run_due digest_of take_copy take_busy main entry refuse beat bounded_run bounded_group bounded tidy orders_read orders_untell private_check held_cannot no_word slow_untold too_many more_than_fits is_released check_item kill_group upto hgit clone_config_holds pins_advised hive_address " in
     *" $imported "*) ;;
     *) builtin unset -f "$imported" ;;
   esac

@@ -529,11 +529,12 @@ the oldest alone. That part is checked, reviewed and published as any other; unt
 (`WAIT accept`).
 
 - **Told to the person**: one acceptance alone past the time (its line says what gives it longer), and as many as were too many
-  already, where `due` could name no smaller part. Released (`controller.sh release`), it is named again and published as it
-  is, with all that waits before it. What waits behind a part the person is told of waits with it, and the telling says how many.
+  already, where `due` could name no smaller part; once for each, one told of for another reason before included. Released (`controller.sh release`), it is named again and published as it
+  is, with all that waits before it and nothing of what came after. What waits behind a part the person is told of waits with it, and the telling says how many.
 - **A commit made by hand** on the hive's branch after a part, which changes a file the part changes (a revert of one of its
   acceptances, say), is never left out of it: a smaller part is named, or one that holds that commit too. (One made after the newest acceptance
-  is in none of them, in parts or not: it is published with the next acceptance.)
+  is in none of them, in parts or not: it is published with the next acceptance. Nor does it stop a publication whose pull
+  request is open: close that one.)
 - The watchdog and the signal run `due` with none of this: they say the newest acceptance, due as long as it waits.
 
 **Only a proven check speaks.** Before it runs the check, the tick reads its self-test's record,
