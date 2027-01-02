@@ -15,8 +15,7 @@ project: it is not set up; stop, the guide leads that from its top. `hive/contro
 section 3, change nothing, and report.
 
 **Read this card alone, once.** It stands for the long guides, which hold. Open a part of them only where the card
-gives a pointer, `S "a phrase"`: that part alone, with `part.sh` (section 1). No script's source, no guide whole:
-your owner's quota pays for every line.
+gives a pointer, `S "a phrase"`: that part alone, with `part.sh` (section 1). No script's source, no guide whole.
 
 ## 1. Before the first step
 
@@ -97,7 +96,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
     write no `CLAUDE.md`, `AGENTS.md` or `.claude/` in the project; use no tool that reaches your owner's mail,
     files or other projects.
 12. **Where the card does not answer**, take the most conservative path, note the gap for your report, and go on. Ask
-    your owner only where no such path exists. Speak to them in the language they write in.
+    your owner only where no such path exists. Speak their language.
 
 ## 3. Look
 
@@ -126,7 +125,7 @@ the current judge finds worse: win it back by a task (`cutter "**What an older j
 WRONG lines**: `MISSING tasks` is a cut; the others name a document and an item: mend what is yours to change
 by a pull request, tell the rest, and a CANNOT where it names something to do. **Sources** published: `SOURCES` lines (no line: none, if `READ` says 0 could not be read).
 
-Minutes each, more if busy. Nothing due and no cut: section 8.
+Minutes each (its file: gone until then). Nothing due and no cut: section 8.
 
 ## 4. The order of a pass
 
@@ -162,7 +161,7 @@ meanwhile; never end your turn to ask whether to wait.
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones before it), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
 | `publish` | `no-pr`, `ready`: the same line. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
 | `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, from the charter and the tip, in the cut where one is due, else on their own. Nothing worth writing: tell, and propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, from the charter and the tip, in the cut where one is due, else on their own. All waits on a pull request of your owner's: tell. Nothing worth writing: tell, and propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `architect "Write the next lines of the backlog from"` |
 | `cut-pull` | `cutter.sh merge --project <PROJECT> --merge --wait 30`. `DONE` while this line stands: opened elsewhere; tell. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
 | `released` | Tell: your owner cuts it again or closes it. A record to beat may stay open. | |
@@ -174,7 +173,7 @@ meanwhile; never end your turn to ask whether to wait.
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
 | `HELD` | Told already: one line in the report. | |
 | `NOTE asked` | Questions put to GitHub: do nothing. | |
-| `WAIT window` | A run works: read, check and write; merge later. | |
+| `WAIT window` | A run works: read, check, write; merge later. | |
 
 ## 5. The private check, then the publication
 
