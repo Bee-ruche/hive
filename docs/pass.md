@@ -96,7 +96,7 @@ sign-in waits at a window nobody sees. In Git Bash, `MSYS_NO_PATHCONV=1` goes be
     write no `CLAUDE.md`, `AGENTS.md` or `.claude/` in the project; use no tool that reaches your owner's mail,
     files or other projects.
 12. **Where the card does not answer**, take the most conservative path, note the gap for your report, and go on. Ask
-    your owner only where no such path exists. Speak their language.
+    your owner only where no such path exists. Speak to them in the language they write in.
 
 ## 3. Look
 
@@ -145,7 +145,7 @@ Of work accepted meanwhile, one more publication at most, before the cut.
 
 **Each merge is one command, in the background**: `publish.sh` (a publication, the sync: it opens
 them) and `cutter.sh merge` (a cut) with `--merge --wait 30` wait for the checks and until no run writes, merge, and say
-it. A pull request of your own (`hive-pr/...`) has its wait, with `<head>` its head (`gh pr view <n> --repo <PROJECT> --json headRefOid --jq .headRefOid`):
+it. A pull request of your own (`hive-pr/...`) has its wait, with `<head>` its head (what you pushed: `git -C <W>/work rev-parse HEAD`; GitHub may lag):
 
 ```bash
 bash ~/.hive/architect/tools/hive/publish.sh --project <PROJECT> --look <n> --sha <head> --wait 30
@@ -172,7 +172,7 @@ meanwhile; never end your turn to ask whether to wait.
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
 | `HELD` | Told already: one line in the report. | |
-| `NOTE asked` | Questions put to GitHub: do nothing. | |
+| `NOTE asked` | Nothing to do. | |
 | `WAIT window` | A run works: read, check, write; merge later. | |
 
 ## 5. The private check, then the publication
