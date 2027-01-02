@@ -27264,6 +27264,31 @@ class TestJudgeVersions(Base):
         self.go()
         self.assertEqual(len(self.measured()), 1, "measured once")
 
+    def two_accepted_under_version_one(self):
+        for fork in (self.alice, self.bob):
+            fork.ready()
+        self.assertEqual(self.go(), [])
+        deals = [(fork, self.deal_of(fork)) for fork in (self.alice, self.bob)]
+        self.change_the_judge()
+        for fork, deal in deals:
+            fork.attempt(deal["task"], deal["at"])
+        self.assertEqual([o["result"] for o in self.go()], ["accepted"] * 2)
+        self.assertEqual(self.measured(), [])
+
+    def test_a_slow_judge_measures_one_acceptance_again_a_run(self):
+        """(squeezeBee, 2 January 2027: a judgement of seven minutes and a half, two in a row in a quiet run, and a member who
+        had asked meanwhile waited thirteen minutes for a task.)"""
+        self.two_accepted_under_version_one()
+        with mock.patch.object(hive, "EXTRAS_SECONDS", 0):
+            for count in (1, 2, 2):
+                self.go()
+                self.assertEqual(len(self.measured()), count)
+
+    def test_a_quick_judge_measures_two_in_one_run(self):
+        self.two_accepted_under_version_one()
+        self.go()
+        self.assertEqual(len(self.measured()), 2)
+
     def measured(self):
         """The ledger's lines of acceptances measured again."""
         return [e for e in self.w.load()[2].events if e["type"] == "rebaseline"]

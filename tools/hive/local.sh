@@ -288,7 +288,6 @@ sha256() {  # of a file, or of the standard input with no file
   printf '%s\n' "${sum%% *}"
 }
 
-WITHIN_DOZE='case "$sleeping" in "") ;; :*) [ ":${!:-}" = "$sleeping" ] || kill "$!" ;; *) kill "$sleeping" ;; esac 2>/dev/null; exit 0'
 within() {  # <seconds> <input file> <command…>: the command, its memory bounded where the system allows, killed past its time
   # With WITHIN_DISK, the name of a function that prints the kibibytes free on the disk the command writes to: killed too
   # once it has taken more than SANDBOX_WRITE_KB of that disk since it started, or left less than SANDBOX_FREE_KB free
@@ -296,7 +295,8 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # first (disk_past). A disk whose room cannot be read before the command runs: the command is not run, « unread »
   # written to DISK_PAST (disk_unread says so), code 125. (Stopped rather than run unwatched: what the command would
   # write could fill the volunteer's disk, which harms their machine beyond the hive's work; a stop costs one step.)
-  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark=""
+  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark="" doze
+  doze='case "$sleeping" in "") ;; :*) [ ":${!:-}" = "$sleeping" ] || kill "$!" ;; *) kill "$sleeping" ;; esac 2>/dev/null; exit 0'
   shift 2
   if [ -n "$measure" ]; then
     first=$("$measure")
@@ -310,8 +310,8 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   WITHIN_BEGAN="${WITHIN_BEGAN:+$WITHIN_BEGAN$pid }"
   # The watchdog holds none of the command's outputs (a reader of them would wait for it), and takes its sleep away with
   # it when it is stopped: its trap is set before the sleep starts, so a stop that comes at once leaves no sleep behind
-  # (one that comes as the sleep has started and has no name yet finds it in $!: WITHIN_DOZE).
-  ( sleeping=""; trap "$WITHIN_DOZE" TERM
+  # (one that comes as the sleep has started and has no name yet finds it in $!: doze).
+  ( sleeping=""; trap "$doze" TERM
     sleeping=":${!:-}"; sleep "$seconds" & sleeping=$!; wait "$sleeping"; kill "$pid" 2>/dev/null ) < /dev/null > /dev/null 2>&1 &
   dog=$!
   WITHIN_BEGAN="${WITHIN_BEGAN:+$WITHIN_BEGAN$dog }"
@@ -319,7 +319,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # stop once it ends, so past STOP_SECONDS it is killed outright. Left by a launcher killed with no trap run, it ends
   # with the command, or with its time.)
   if [ -n "$first" ]; then
-    ( sleeping=""; trap "$WITHIN_DOZE" TERM
+    ( sleeping=""; trap "$doze" TERM
       began=$SECONDS
       while kill -0 "$pid" 2>/dev/null && [ $((SECONDS - began)) -lt "$seconds" ]; do
         sleeping=":${!:-}"; sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""

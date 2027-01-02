@@ -646,6 +646,10 @@ JUDGE_ID = re.compile(r"[0-9a-f]{12}\Z")
 OLDER_JUDGES_MOST = 3  # the most older versions one run rebuilds for its candidates (older_judges); a deal under another: judge_retired
 RETIRE_MOST = 16  # the most versions a project's file retires at once (judge.retire)
 REBASELINES_PER_RUN = 2  # the most acceptances under an older version a quiet run measures again under the current judge (rebaselines_due)
+# What a run asks its judge for nobody's push (acceptances measured again, questions about the tip): a first one, then others
+# only while they have taken less than this together. A member who asks meanwhile is dealt a task by the run after: on
+# squeezeBee, whose judgement takes seven minutes and a half, two in a row had one wait thirteen minutes (2 January 2027).
+EXTRAS_SECONDS = 120
 REBASELINE_WAIT_HOURS = 24  # how long one waits for a quiet run: any run then measures it again, one a run
 REBASELINE_TRIES = 3  # the most times one judge version measures an acceptance again, a day apart, while it cannot judge it (« unknown »)
 # How long the image step gives the run's own judge's image, a try each (image_code). Made in half a minute as a rule, and once in
@@ -7372,7 +7376,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     Each candidate is judged by the judge version its deal was dealt under (Judges; `older`: older_judge, which makes an
     older version's judge, None where the step rebuilds none). After the candidates and in the time they left, the
     acceptances under an older version that are due in this run are measured again under the current judge
-    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}."""
+    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. Of these and
+    the questions, one a run where the judge is slow (EXTRAS_SECONDS)."""
     instant, plan_ = read_plan(plan_, config)
     ledger.append(settle(ledger, instant, landings(repo, plan_["tip"], ledger, instant)), write=False)
     judges = Judges(repo, config, judge, plan_, ledger, repository, older, tasks)
@@ -7392,10 +7397,20 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     verdict_of = judging(repo, judge, workdir, verdicts, config["judge"]["metrics"], deadline,
                          config["judge"].get("timeout_seconds", 3600), save, started, config["judge"]["history"], judges)
     outcomes, _ = process(repo, plan_["tip"], plan_["queue"], config, tasks, ledger, verdict_of, instant, versions=judges.versions)
-    measured = {}
+    measured, extras = {}, []
+
+    def time_for_another():  # (EXTRAS_SECONDS)
+        if not extras:
+            extras.append(time.monotonic())
+        elif time.monotonic() - extras[0] >= EXTRAS_SECONDS:
+            log("what else is asked of the judge for nobody's push waits for a later run: a member may be waiting for this one's end")
+            return False
+        return True
 
     def measure_again():
         for item in due:
+            if not time_for_another():
+                break
             task = tasks.get(item["task"]) or options_task(config, tasks) or {"id": "none-0000"}
             answer = verdict_of.about_the_baseline(item, task)
             if answer is None:
@@ -7406,6 +7421,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
 
     def ask_the_tip():
         for task in questions:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
+            if not time_for_another():
+                break
             answer = verdict_of.about_the_tip(plan_["tip"], task)
             if answer is None:
                 break  # the judging is over: what is left is asked at the next run
@@ -11449,7 +11466,8 @@ def quiet(plan_, ledger):
     """True for a run whose plan holds no candidate and in which no member holds a task: the one kind of run that asks
     about the tip and, but for one that waited a day, that measures acceptances again (rebaselines_due). No candidate's
     code runs in its judging job, and no member's candidate can come while it asks (a member who asks for a task then
-    waits for the run, its questions included: two judgements at most, and two measured again). The judging and the write
+    waits for the run, its questions included: two judgements at most, and two measured again, none begun once they have taken
+    EXTRAS_SECONDS together). The judging and the write
     step hold it to the same plan and the same ledger, once the plan's deals are recorded."""
     return not plan_.get("queue") and all(deal["state"] == "closed" for deal in ledger.deals().values())
 

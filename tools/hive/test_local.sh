@@ -3783,12 +3783,13 @@ check "two copies that stand where within has not named its command yet" eval \
 for gap in 1 2; do
   LAUNCHER="$T/local-gap-$gap.sh"
   stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
+  sleep 2  # (the shell the launcher waited for stands at that place up to two seconds after it)
   check "stopped (TERM) before a command within is named (place $gap), in a shell the launcher waits for: nothing left, nothing said" eval \
     '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
   # (The same in the launcher's own shell: its two functions alone, its trap as leave has it. And one whose launcher has begun
   # to leave, its folder still there: it stops its own command.)
   { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN=""; sleep 0.01 & wait'
-    sed -n -e '/^WITHIN_DOZE=/p' -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
+    sed -n -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
     printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last="${!:-0}"; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
       'within 30 /dev/null sh -c "echo \$\$ > \"$2\"; exec sleep 30"; exit'; } > "$T/within-alone.sh"
   rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"
