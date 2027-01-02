@@ -20,7 +20,8 @@ judge runs both on the same packets and compares what they print, byte for byte.
 
 ## What it has done so far
 
-Six projects of ours, as examples of what a judge can check. Figures of 1 January 2027. The
+Six projects of ours, as examples of what a judge can check. Figures at the end of 1 January 2027 (UTC), but where a
+line gives its own day. The
 [home page](https://bee-ruche.github.io/hive/) counts each project's tasks every day.
 
 | Project | The work | What the judge asks | Where it stands |
