@@ -1251,6 +1251,28 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                 self.assertGreaterEqual(len(removed), least, "and its container was removed")
                 self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN, "a second word to stop cuts nothing short")
 
+    def test_a_thread_that_cannot_start_is_not_waited_for(self):
+        """The machine has no thread for the second step: the first is waited for, its container removed, and the error goes
+        on (a failure to judge) as soon as it has ended."""
+        gone, ended, start = threading.Event(), [], threading.Thread.start
+
+        def first():
+            gone.wait(20)
+            time.sleep(0.3)
+            ended.append(1)
+
+        def refuse(thread):
+            if thread._args[0] == 1:
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        began = time.monotonic()
+        with mock.patch.object(relay, "remove_running", lambda until: gone.set()), mock.patch.object(threading.Thread, "start", refuse), \
+                self.assertRaisesRegex(RuntimeError, "can't start new thread"):
+            relay.together([first, lambda: None])
+        self.assertEqual(ended, [1])
+        self.assertLess(time.monotonic() - began, 10)
+
     def test_what_is_removed_is_the_judgements_own_containers(self):
         asked = []
 

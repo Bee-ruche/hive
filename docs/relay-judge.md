@@ -247,8 +247,8 @@ its fingerprint again) for the next encodings, and to say where a wrong decoding
 wiped: a reading of the host's memory from a container, by the processor's own faults, is suspected only, and
 would find no copy kept on purpose.) Against such a reading it protects little: the same bytes are in the host's
 file cache, since the tip's tree and the candidate's tree, written out by the base, both hold the data. One exception:
-where two decoders run at once (next paragraph), what the first to end gave back, the data if it is right, is read by the
-judge and let go while the other still runs.
+where two decoders run at once (next paragraph), a right answer, which is the data, is read by the judge and let go while
+the other may still run.
 
 **Two decodings at once.** A judgement is mostly its seven phases, one after the other; the candidate's two decodings may
 share the machine, as neither holds anything the other lacks: each has the message, in a container and on a memory file
@@ -272,8 +272,8 @@ three are never run. The same table says what a bound must allow for: the same p
 runner as on another.
 
 **Told to stop** (SIGTERM: the hive at the judgement's time, a cancelled run), the judge removes its own containers, by the
-label they carry, waits for the phases that run to give their folders back (40 seconds at most: the hive allows it 60), and
-ends with code 2.
+label they carry, waits for the phases that run to give their folders back (about 40 seconds at most where two run: the
+hive allows it 60), and ends with code 2.
 
 ## The data
 

@@ -650,8 +650,12 @@ def together(steps):
 
     try:
         for each in enumerate(steps):
-            begun += 1
-            threading.Thread(target=run, args=each, daemon=True).start()
+            begun += 1  # (counted first: a stop heard while it starts waits for it)
+            try:
+                threading.Thread(target=run, args=each, daemon=True).start()
+            except Exception:  # (no thread: no word of it will come)
+                begun -= 1
+                raise
         while None in ends:
             time.sleep(LOOK_SECONDS)
     except BaseException:
