@@ -20774,6 +20774,28 @@ LAUNCHER_LINES = {"HANDED-OVER", "CHECKED", "NAMES-HELD", "NEEDS-FETCHED"}  # wh
 class TestTheWorkersGuide(unittest.TestCase):
     """What the tool prints and what the worker's guide says it prints are one list."""
 
+    def test_the_card_s_command_builds_the_tip_beside_a_change(self):
+        """Two bees of 2 January 2027 made the tip again by hand, to compare it with their change: the card's command takes
+        it from what the launcher shows a sandbox of the clone's .git (GIT_VIEW), and from nothing else of it."""
+        registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
+        command, = re.findall(r"if the image has `git`: `(mkdir /tmp/tip; git [^`]+)`", (registry / "docs/local.md").read_text(encoding="utf-8"))
+        shown, = re.findall(r'(?m)^GIT_VIEW="([A-Za-z -]+)"', (registry / "tools/hive/local.sh").read_text(encoding="utf-8"))
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        work, tip = tmp / "work", tmp / "tip"
+        (work / "src").mkdir(parents=True)
+        sh("git", "init", "--quiet", cwd=work)
+        (work / "src/a.c").write_text("int tip;\n")
+        sh("git", "add", "--all", cwd=work)
+        sh("git", "commit", "--quiet", "-m", "the tip", cwd=work)
+        for entry in list((work / ".git").iterdir()):
+            if entry.name not in shown.split():
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+        (work / "src/a.c").write_text("int mine;\n")
+        ran = sh("bash", "-c", command.replace("/tmp/tip", "../tip").replace("/work", work.as_posix()), cwd=work, check=False)
+        self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+        self.assertEqual(((tip / "src/a.c").read_text(), (work / "src/a.c").read_text()), ("int tip;\n", "int mine;\n"))
+
     def test_the_tool_and_the_guide_list_the_same_lines(self):
         registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])  # set when the tests run on a copy
         guide = (registry / ".claude/skills/bee-worker/SKILL.md").read_text(encoding="utf-8")

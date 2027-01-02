@@ -150,9 +150,10 @@ The measure must count what the project wants. A rule that turns `headroom` into
 (`docs/cutter.md`, "Not yet").
 
 **P13 The tools in the sandbox.** What a task kind needs (a compiler, a SAT solver) is in the project's sandbox image
-(`bee/sandbox/Dockerfile`) or in its `needs`. A worker never installs it. Otherwise a task can be dealt to a machine
-that lacks the tool it needs. The judge's own images, for the `reference` and `relay` kinds, are the hive's; a tool
-there is a change of the hive. The local bee builds `bee/sandbox/Dockerfile` on the volunteer's machine, with network
+(`bee/sandbox/Dockerfile`) or in its `needs`, and `git` with it: the sandbox shows the clone's history read-only, from
+which a worker builds the tip beside its change, to measure both on the same input. A worker never installs a tool.
+Otherwise a task can be dealt to a machine that lacks the tool it needs. The judge's own images, for the `reference`
+and `relay` kinds, are the hive's; a tool there is a change of the hive. The local bee builds `bee/sandbox/Dockerfile` on the volunteer's machine, with network
 access, and refuses one that has a `# syntax=` or `# escape=` line, mounts a cache (`RUN --mount=type=cache`), or takes
 an image (`FROM`, `COPY --from`, a mount's `from=`) that is not `scratch`, an earlier stage, or a registry's pinned by
 its digest (`name@sha256:<64 hex>`). Only the images are pinned: an `ADD` of an address or a git repository, and

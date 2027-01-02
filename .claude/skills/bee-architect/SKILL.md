@@ -753,7 +753,8 @@ where a program built there runs, and three hours a command at most. There is no
 never write that the search runs elsewhere. The image holds what its recipe installs and nothing more (the hive's own
 tool image is another one, which no project's code sees): a recipe copied from another project holds that project's
 tools, not yours. So the recipe carries what a bee needs to do the task, not only what the check needs: a compiler
-(`gcc` and `libc6-dev` by `apt-get` on an Ubuntu base), a language's toolchain, a library, each named in the charter
+(`gcc` and `libc6-dev` by `apt-get` on an Ubuntu base), a language's toolchain, a library, and `git`, with which a bee
+builds the tip beside its change to compare the two (`docs/local.md`, section 5), each named in the charter
 (section 4, item 6, says how the recipe is written).
 
 ## 2. Choosing a judge
