@@ -11434,7 +11434,7 @@ def cut_written(listed, planned, tasks, lines, closing):
         most = max(number for _, number in held_ids) + len(tasks) + len(lines)
         for name, number in drafted:
             if number > most:
-                raise HiveError(f"{name}-{number:04d}: an id of your own is at most {held_ids[0][0]}-{min(most, 9999):04d} here: leave it out, and the next one is given")
+                raise HiveError(f"{name}-{number:04d}: an id of your own is at most {held_ids[0][0]}-{min(most, 9999):04d} here: leave it out, and the next one is given (or write a word in its place, and in the needs and parent that name it)")
     for task_id in closing:
         places = [number for number, line in enumerate(files["tasks"]) if line.strip() and json.loads(line).get("id") == task_id]
         if not places:
