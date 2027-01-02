@@ -41,7 +41,7 @@ else git clone --quiet https://github.com/Bee-ruche/hive ~/.hive/architect; fi
 git -C ~/.hive/architect rev-parse HEAD
 cat > <W>/part.sh <<'END'
 case "$1" in S) f=.claude/skills/bee-architect/SKILL.md ;; K) f=.claude/skills/bee-cutter/SKILL.md ;; *) f=docs/$1.md ;; esac
-awk -v h="$2" '!p&&index($0,h){p=1;t=/^#/;r=/^\|/;print;next} p&&(r||/^##+ /||(!t&&/^ *(- )?\*\*/)){exit} p' ~/.hive/architect/$f
+awk -v h="$2" '!p&&index($0,h)&&!index($0,"\""h){p=1;t=/^#/;r=/^\|/;print;next} p&&(r||/^##+ /||(!t&&/^ *(- )?\*\*/)){exit} p' ~/.hive/architect/$f
 END
 export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 git clone --quiet -c core.autocrlf=false https://github.com/<PROJECT> <W>/work
@@ -164,15 +164,15 @@ Each `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work
 | --- | --- | --- |
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
 | `publish` | `no-pr`, `ready`: the same line. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
-| `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: it comes from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
-| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, in the cut where one is due, else on their own. No unit of a `reference` judge left: new ones change the judge, its manifest and its programs (`reference-judge "## What the project"`). All waits on a pull request of your owner's: tell. Nothing worth writing: tell, and propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `cutter "**From what**"` |
+| `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
+| `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, in the cut where one is due, else on their own. No unit of a `reference` judge left: new ones change the judge, its manifest and its programs (`reference-judge "## What the project"`). All waits on a pull request of your owner's: tell. Nothing worth writing: tell, propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `cutter "**From what**"` |
 | `cut-pull` | `cutter.sh merge --project <PROJECT> --merge --wait 30`. `DONE` while this line stands: opened elsewhere; tell. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
-| `released` | Tell: your owner cuts it again or closes it. A record to beat may stay open. | |
+| `released` | Tell, with the plan's lines that need it: your owner cuts it again or closes it. A record may stay open. | |
 | `grace`, `judge-behind` | Tell, with what they may do. | `architect "The judge does not keep up: for"` |
-| `trouble`, `run-failed` | Read the tally and the run's log (`gh run view <id> --repo <PROJECT> --log-failed`), mend what is the project's own file, else tell. | |
+| `trouble`, `run-failed` | Read the tally and the run's log (`gh run view <id> --repo <PROJECT> --log-failed`), mend the project's own file, else tell. | |
 | `stale` | `workflow=disabled_...`: `gh workflow enable hive.yml --repo <PROJECT>`; else, once, `gh workflow run hive.yml --repo <PROJECT>`; then tell. | |
-| `pin` | Tell once. Prepare it only if they ask. | `S "**A newer hive**"` |
+| `pin` | Tell once. Prepare it only if asked. | `S "**A newer hive**"` |
 | `plan-complete` | Tell first: the pinned hive refuses that key. Your owner takes it out, or pins a newer hive. | |
 | `lost`, `bot-push`, `force-push` | Tell, first in the report. Change nothing. | |
 | `HELD` | Told already: one line in the report. | |
@@ -204,7 +204,7 @@ and the charter's own cases (3) with it where it holds some:
    `bash <that file> <commit> <published's tip> ~/.hive/controller/<owner>__<name>.word; echo $?`: passed only with 0 and
    the word `PASS ok`.
 3. The charter's own procedure: `grep -n -i -E 'priv|held' <W>/work/hive/charter.md`. Its private cases are on your
-   owner's machine: the charter or the last report says where. Not found: ask your owner, and
+   owner's machine: the charter or the last report says where. Not found: ask, and
    publish nothing meanwhile.
 4. None: write it once, for the next pass too: `S "**Write that check once"`, and its recipe by kind,
    `controller "**A recipe for each kind"`. What it must try: `reference`, fresh draws of your own against the reference, more than the judge draws;
@@ -229,7 +229,7 @@ R=~/.hive/cutter/<owner>__<name>/read  # (lower case)
 cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
 ```
 
-`$R` holds `proposal.jsonl` (the tasks file the rules would publish), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, a refused candidate's too, and how it ended), `tally.json`: search them, never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, and tell.
+`$R` holds `proposal.jsonl` (the rules' tasks file), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, a refused candidate's too, and how it ended), `tally.json`: search them, never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, and tell.
 
 - **The rules' own cut is enough** when `added` or `closed` is not empty and `short` is then 0: publish `$R/proposal.jsonl` as it is
   (less a line the tip does: out of the plan, on its own).

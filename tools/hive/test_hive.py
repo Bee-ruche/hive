@@ -24671,6 +24671,11 @@ class TestTheArchitectsGuide(unittest.TestCase):
                                    env={**os.environ, "HIVE_UNDER_TEST": str(self.REGISTRY)}).stdout
             self.assertIn(phrase, shown.split("\n")[0])
             self.assertTrue(200 < len(shown.encode("utf-8")) < 7000, (page, phrase, len(shown.encode("utf-8"))))
+        # (a part named before its own heading, as "Deals given back" is, in quotes, in the cutter's page: the part, never the line that names it)
+        shown = subprocess.run(["bash", str(tmp / "part.sh"), "cutter", "Deals given back"], capture_output=True, text=True, encoding="utf-8",
+                               env={**os.environ, "HIVE_UNDER_TEST": str(self.REGISTRY)}).stdout
+        self.assertLess(self.read("docs/cutter.md").index("Deals given back"), self.read("docs/cutter.md").index("## Deals given back"))
+        self.assertEqual(shown.split("\n")[0], "## Deals given back")
         # The dry run of a changed plan is the architect's page's block, whole, with the card's own first two lines.
         taken = subprocess.run(["awk", re.search(r"awk '(/\^PLAN=/[^']*)'", card).group(1), str(self.REGISTRY / "docs/architect.md")],
                                capture_output=True, text=True, encoding="utf-8").stdout
