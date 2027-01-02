@@ -24753,7 +24753,8 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
                      "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
-                     "section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
+                     "section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
+                     "« a published task has taken »: new ids for those lines, pushed again", "a `hive-pr/backlog` before a cut", "no `PASSED cut`: publish nothing",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
@@ -43987,6 +43988,12 @@ if said == "refuse":
     print("REFUSED toy-0009: its id is not above every id of the tasks file")
     print("== 1")
     sys.exit(0)
+if said.startswith("many") and digest("backlog.jsonl"):  # (a plan of more lines than one cut takes: refused for that, alone or not; the tasks alone pass)
+    print("REFUSED 12 lines are added to the backlog: 10 at most in one cut (cutter.changes)")
+    if said == "many-and-more":
+        print("REFUSED toy-0009: a reason of its own")
+    print("== 1")
+    sys.exit(0)
 if said in ("said", "said-published"):  # (the tool's own error line, as a test wrote it; and whether the published files read)
     print(open(os.path.join(fake, "gate-says")).read())
     if said == "said-published":
@@ -44138,7 +44145,7 @@ sys.exit(int(mode("code", "0")))
         code, said = publish()
         self.message.write_text(alone)
         self.assertEqual((code, said.splitlines()[-1].split(" ")[0], given()), (0, "OPENED", {"proposal.jsonl": tasks, "backlog.jsonl": planned}), said)
-        self.assertEqual(left(), [])
+        self.assertEqual(left(), ["backlog.jsonl"], "the tasks gone, without which publish takes nothing there")
         (notes / "pull").unlink()
         # --apart: the plan's lines for a pull request of their own, their ids after the tasks'; neither gated nor published here
         plan.write_text("".join(f'{{"title": "next {n}", "files": ["lib.c"]}}\n' for n in range(12)))
@@ -44147,6 +44154,17 @@ sys.exit(int(mode("code", "0")))
         self.assertEqual([json.loads(line)["id"] for line in (notes / "written/backlog.jsonl").read_text().splitlines()], ["toy-0004"] + [f"toy-{n:04d}" for n in range(6, 18)])
         tasks = (notes / "written/proposal.jsonl").read_bytes()
         self.assertEqual(given(), {"proposal.jsonl": tasks})
+        both = self.sent(len(list(self.tmp.glob("in-*"))) - 2)
+        self.assertEqual((both["proposal.jsonl"], both["backlog.jsonl"]), (tasks, (notes / "written/backlog.jsonl").read_bytes()), "the plan's lines held too, beside the tasks")
+        # (their number alone is spared: any other refusal is said, and the tasks are not asked of the gate alone)
+        for mode, code_, last in (("many", 0, "PASSED"), ("many-and-more", 1, "REFUSED")):
+            (self.tmp / "gate").write_text(mode)
+            before = len(list(self.tmp.glob("in-*")))
+            code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=None)
+            self.assertEqual((code, said.splitlines()[-1].split(" ")[0], "toy-0009: a reason" in said), (code_, last, code_ == 1), said)
+            self.assertEqual(len(list(self.tmp.glob("in-*"))), before + (3 if code_ == 0 else 2))
+        (self.tmp / "gate").unlink()
+        self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=16)[0], 0)
         code, said = publish()
         self.assertEqual((code, said.splitlines()[-1].split(" ")[0], given()), (0, "OPENED", {"proposal.jsonl": tasks}), said)
         self.assertEqual(left(), ["apart", "backlog.jsonl"], "the plan stays for its own pull request")
@@ -57514,7 +57532,7 @@ class TestTheRoutineMerge(unittest.TestCase):
     P = "Owner/toyBee"
     A, B, PT, HT = "a" * 40, "b" * 40, "1" * 40, "2" * 40
     GH = r'''#!/usr/bin/env python3
-import base64, hashlib, json, os, subprocess, sys
+import base64, hashlib, json, os, re, subprocess, sys
 fake = os.environ["FAKE"]
 place = os.path.join(fake, "github.json")
 state = json.load(open(place))
@@ -57579,6 +57597,15 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         answer(state.get("collaborators", [{"login": state["login"], "permissions": {"push": True, "maintain": True, "admin": True}}]), jq)
     if path == repo + "/keys?per_page=100":
         answer(state.get("keys", []), jq)
+    if path.startswith(repo + "/contents/hive?ref="):  # (the two files at the published branch, or at a pull request's head: their blobs by name)
+        held = state.get("lists", {}).get("main" if path.endswith("?ref=main") else "head", {})
+        answer([{"name": "project.json", "sha": "e" * 40}] + [{"name": name, "sha": hashlib.sha1(text.encode()).hexdigest()} for name, text in held.items()], jq)
+    if path.startswith(repo + "/git/blobs/"):
+        for held in state.get("lists", {}).values():
+            for text in held.values():
+                if hashlib.sha1(text.encode()).hexdigest() == path.rsplit("/", 1)[1]:
+                    answer({"encoding": "base64", "content": "\n".join(re.findall(".{1,60}", base64.b64encode(text.encode()).decode()))}, jq)
+        missing()
     if path.startswith(repo + "/contents/hive/backlog.jsonl?ref="):
         answer({"type": state.get("backlog_type", "file")}, jq)
     if path.startswith(repo + "/git/trees/") and path.endswith("?recursive=1"):
@@ -57695,6 +57722,29 @@ sys.exit(4)
         code, said = self.run_it(self.P, "sync", "7", self.A)
         self.assertEqual((code, said.split(":")[0]), (0, f"DONE sync pr=7 commit={self.A}"), "merged already: passed over")
         self.assertEqual(self.merges(), ["7", "8", "9"])
+
+    def test_a_plan_written_before_a_cut_took_its_ids_is_not_merged(self):
+        """A plan's pull request waits, a cut is made meanwhile, and its tasks take the ids the plan gives its lines: merged, those
+        lines would read as published already, and never be. A line the published plan holds is no matter (a cut published it), nor
+        is an id that only looks alike; a line that is no task is said."""
+        line = lambda number, title: json.dumps({"id": f"toy-{number:04d}", "title": title, "files": ["a.c"]}) + "\n"  # noqa: E731
+        tasks, plan = line(1, "one") + line(7, "café") + line(8, "eight"), line(7, "café") + "\n"
+        for case, was, now, says in (
+                ("new ids", plan, plan + line(9, "nine") + line(10, "ten"), None), ("no plan published yet", None, line(9, "nine"), None),
+                ("a published line kept", plan, plan, None), ("a blank line, and CR LF", plan, plan + "  \r\n" + line(9, "nine").replace("\n", "\r\n"), None),
+                ("one taken", plan, plan + line(8, "another"), "toy-0008: an id a published task has taken"),
+                ("two taken, no plan published yet", None, line(1, "a") + line(8, "b") + line(9, "c"), "toy-0001 toy-0008: an id a published task has taken"),
+                ("no JSON", plan, plan + "{\n", "is no task with an id"), ("no id", plan, plan + "[1]\n", "is no task with an id"), ("an id that is none", plan, plan + '{"id": "a b"}\n', "is no task with an id")):
+            with self.subTest(case=case):
+                self.setUp()
+                state = self.github()
+                state["lists"] = {"main": {"tasks.jsonl": tasks, **({"backlog.jsonl": was} if was is not None else {})}, "head": {"tasks.jsonl": line(1, "one"), "backlog.jsonl": now}}
+                self.github(state)
+                code, said = self.run_it(self.P, "backlog", "8", self.B)
+                if says is None:
+                    self.assertEqual((code, self.merges()), (0, ["8"]), said)
+                else:
+                    self.assertEqual((code, says in said, self.merges()), (2, True, []), said)
 
     def test_a_sync_and_the_backlog_wait_while_a_run_of_the_hive_works(self):
         """A merge into the published branch, or the hive's, while a run plans, records, judges or writes throws its answers

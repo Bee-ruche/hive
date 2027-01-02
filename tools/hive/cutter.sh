@@ -22,7 +22,7 @@
 #          ~/.hive/cutter/<owner>__<name>/written/ (proposal.jsonl, and backlog.jsonl with --plan), one NEW line said for each,
 #          and then through the gate, as check does. With no draft, the deterministic cut as it is. --apart: the plan goes by a
 #          pull request of its own (more lines than one cut takes, or no cut due): written beside the tasks, its ids after theirs,
-#          and neither asked of the gate nor taken by publish. Both drafts in one call: each call numbers from the last read, and
+#          held by the gate but for how many they are, and not taken by publish. Both drafts in one call: each call numbers from the last read, and
 #          takes away what the one before wrote, whatever becomes of it, as read and a publication do.
 # check:   the cutter's gate (hive.py cut-check) on the proposed tasks file (and backlog), its lines printed as it prints them.
 #          --failing <id>, once for each: the architect's own word that a new task « correct » fails at the project's tip
@@ -414,8 +414,8 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
     printf '%s\n' "$told"
     case "$told" in
-      "hive: the proposal"*) line REFUSED "" "the gate cannot read the proposal: mend it" 1 ;;  # (its lines, as tasks_of reads them)
-      "hive: the backlog"*) line REFUSED "" "the gate cannot read the proposed backlog: mend it" 1 ;;
+      "hive: the proposal"*) line REFUSED "" "the gate cannot read the proposal: mend it${gate_hint:-}" 1 ;;  # (its lines, as tasks_of reads them)
+      "hive: the backlog"*) line REFUSED "" "the gate cannot read the proposed backlog: mend it${gate_hint:-}" 1 ;;
       "hive: task "*)
         grep -a -q -x '== PUBLISHED' "$out" \
           || line REFUSED "" "a proposed task's goal or links are none the hive takes: mend the task the line above names" 1
@@ -424,6 +424,8 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
     esac
   fi
   if printf '%s\n' "$said" | grep -q '^REFUSED '; then
+    # (a plan written apart: how many lines it adds is no matter, and all else is)
+    if [ -n "${gate_spared:-}" ] && ! printf '%s\n' "$said" | grep '^REFUSED ' | grep -q -v -E "$gate_spared"; then return 0; fi
     printf '%s\n' "$said" | grep '^REFUSED ' | tr -c '\n -~' '?'
     line REFUSED "" "the gate refuses the proposal: mend the lines it names${gate_hint:-}" 1
   fi
@@ -538,16 +540,22 @@ tar -c -f - -C /tmp/out . | head -c '"$STREAM_BYTES"
   fi
   for file in proposal.jsonl ${plan:+backlog.jsonl}; do
     tar -x -O -f "$work/written.tar" "./$file" > "$work/written/$file" 2>/dev/null || line CANNOT "" "the container's answer lacks $file" 2
-    [ "$file$apart" = backlog.jsonlyes ] || cp "$work/written/$file" "$work/in/$file" || line CANNOT "" "no room for the gate's input" 2
+    cp "$work/written/$file" "$work/in/$file" || line CANNOT "" "no room for the gate's input" 2
   done
   [ -z "$apart" ] || : > "$work/written/apart" || line CANNOT "" "no room for what is written" 2
   # (left there whatever the gate says: publish asks it again)
   mv "$work/written" "$notes/written" || line CANNOT "" "$notes/written could not be written" 2
   tr -c '\n -~' '?' < "$work/said.txt"
+  if [ -n "$apart" ]; then  # (the plan's lines held once, beside the tasks they may name; then the tasks alone, as they will be published)
+    gate_spared='^REFUSED [0-9]+ lines are added to the backlog: '
+    gate "$work/plan.out"
+    gate_spared=""
+    rm -f "$work/in/backlog.jsonl"
+  fi
   gate "$work/check.out"
   held_to "$checked"
   printf '%s\n%s\n' "$passed" "$checked" | tr -c '\n -~' '?'
-  [ -z "$apart" ] || line PASSED "" "the gate passes the tasks written in $notes/written/: cutter.sh publish with --message alone publishes them; the plan, backlog.jsonl there, goes by a pull request of its own" 0
+  [ -z "$apart" ] || line PASSED "" "the gate passes the tasks written in $notes/written/: cutter.sh publish with --message alone publishes them; the plan, backlog.jsonl there, goes by a pull request of its own, before the next cut" 0
   line PASSED "" "the gate passes what is written in $notes/written/: cutter.sh publish with --message alone publishes it" 0
 fi
 
@@ -756,11 +764,9 @@ Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed the
     || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
   [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$cut" "GitHub's answer named no pull request" 2
   printf '%s %s\n' "$number" "$cut" > "$pull_file" || line CANNOT "pr=$number commit=$cut" "$pull_file could not be written" 2
-  # (what write left is published, or older than what is: taken away, but for a plan written apart, whose own pull request comes next)
-  if [ -d "$notes/written" ] && [ ! -L "$notes/written" ]; then
-    rm -f "$notes/written/proposal.jsonl"
-    [ -e "$notes/written/apart" ] || rm -f "$notes/written/backlog.jsonl"
-  fi
+  # (the tasks write left are published, or older than what is: taken away, without which publish takes nothing of that folder; a plan
+  # written apart stays there for its own pull request)
+  [ ! -d "$notes/written" ] || [ -L "$notes/written" ] || rm -f "$notes/written/proposal.jsonl"
   line OPENED "pr=$number commit=$cut" "cutter.sh merge merges it once its checks are green and no run goes" 0
 fi
 

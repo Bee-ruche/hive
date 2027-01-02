@@ -18,7 +18,8 @@
 #   - sync: from hive-pr/sync into the hive's branch (hive/project.json's "branch" on the published branch), its head a
 #     commit the published branch holds (GitHub's compare): it brings nothing the published branch lacks, whatever paths;
 #   - backlog: from hive-pr/backlog into the published branch, its one file hive/backlog.jsonl (no other, no rename, a
-#     plain file), each commit authored and committed by that account (as GitHub links them), none a merge;
+#     plain file), each commit authored and committed by that account (as GitHub links them), none a merge; each of its
+#     lines a task with an id, and none it adds under an id a published task holds already (a cut took it since);
 #   - repair: from hive-pr/<word> into the published branch while hive/project.json there says "paused": true and the
 #     launch is not over (no pull request into the published branch from launch.sh's hive-pr/unpause or from a publication
 #     ever merged: a pause the person sets later on a running project is theirs); no change, its case aside, of the judge
@@ -293,6 +294,19 @@ launch_not_over() {
   [ "$done_" = 0 ] || refused "pr=$number" "the pause was lifted once by the launch, or a publication merged: this project's pause is the person's, and so is a mend of $published"
 }
 
+# ids_at VAR REF NAME: the ids of the tasks hive/NAME lists at REF, one a line (« ? » for a line that is none; empty for no such
+# file). Read as a blob: GitHub's contents give no text past a megabyte
+IDS_JQ='.content | gsub("\n"; "") | @base64d | split("\n")[] | select(test("[^ \t\r]")) | (fromjson? // {})
+  | if type == "object" and (.id | type) == "string" and (.id | test("^[a-z0-9-]{1,80}$")) then .id else "?" end'
+ids_at() {
+  local blob_
+  asked blob_ contents "repos/$project/contents/hive?ref=$2" "[.[] | select(.name == \"$3\") | .sha] | first // \"none\""
+  printf -v "$1" '%s' ""
+  [ "$blob_" != none ] || return 0
+  [[ "$blob_" =~ ^[0-9a-f]{40}$ ]] || line CANNOT "pr=$number asked=contents" "an answer of a shape this script does not read" 2
+  asked "$1" blob "repos/$project/git/blobs/$blob_" "$IDS_JQ"
+}
+
 case "$kind" in
   sync)
     [ "$p_ref" = hive-pr/sync ] || refused "pr=$number" "a sync comes from hive-pr/sync, not $(shown "$p_ref")"
@@ -311,6 +325,13 @@ case "$kind" in
     # (a plain file at that head, no link: GitHub's contents say « file »)
     asked type_ type "repos/$project/contents/hive/backlog.jsonl?ref=$head" .type
     [ "$type_" = file ] || refused "pr=$number" "hive/backlog.jsonl at that head is not a plain file ($(shown "$type_"))"
+    # (a plan written before a cut took its ids: the hive would read each such line as published, and never publish it)
+    ids_at plan_ids "$head" backlog.jsonl; ids_at plan_was "$published" backlog.jsonl; ids_at task_ids "$published" tasks.jsonl
+    ! printf '%s\n' "$plan_ids" | grep -q -x '?' || refused "pr=$number" "a line of hive/backlog.jsonl at that head is no task with an id"
+    printf '%s\n' "$plan_was" > "$scratch/was"; printf '%s\n' "$task_ids" > "$scratch/tasks"; printf '%s\n' "$plan_ids" > "$scratch/plan"
+    taken_="$(awk 'FILENAME == ARGV[1] { was[$0]; next } FILENAME == ARGV[2] { task[$0]; next } $0 != "" && ($0 in task) && !($0 in was)' \
+      "$scratch/was" "$scratch/tasks" "$scratch/plan" | head -n 5 | tr '\n' ' ')"
+    [ -z "$taken_" ] || refused "pr=$number" "${taken_% }: an id a published task has taken since the plan was written, so that the hive would never publish that line: give each such line the next free id, and push again"
     commits_mine ;;
   repair)
     [ "$p_ref" != hive-pr/sync ] && [ "$p_ref" != hive-pr/backlog ] || refused "pr=$number" "$(shown "$p_ref") is the way of another kind"
