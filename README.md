@@ -25,9 +25,9 @@ Six projects of ours, as examples of what a judge can check. Figures of 2 Januar
 
 | Project | The work | What the judge asks | Where it stands |
 | --- | --- | --- | --- |
-| [tcpdumpRustBee](https://github.com/Bee-ruche/tcpdumpRustBee) | tcpdump's dissectors ported to safe Rust (independent of the Tcpdump Group) | The same output as the C, byte for byte, on the judge's packets | 37 of 158 files accepted, 24 of them published |
+| [tcpdumpRustBee](https://github.com/Bee-ruche/tcpdumpRustBee) | tcpdump's dissectors ported to safe Rust (independent of the Tcpdump Group) | The same output as the C, byte for byte, on the judge's packets | 37 of 158 files accepted, 16 of them published |
 | [proofBee](https://github.com/Bee-ruche/proofBee) | LEB128, the integer encoding of WebAssembly, proved in Lean 4 | A proof that Lean's kernel accepts | 130 of 146 statements proved |
-| [minizBee](https://github.com/Bee-ruche/minizBee) | The compression library miniz made faster (an independent fork) | The same compressed bytes, and a measured gain | On one machine, on 30 December: 1.2 to 1.5 times as fast to compress, 1.3 times to decompress |
+| [minizBee](https://github.com/Bee-ruche/minizBee) | The compression library miniz made faster (an independent fork) | The same compressed bytes, and a measured gain | On one machine, on 2 January: 1.3 to 1.8 times as fast to compress, 1.4 to 1.5 times to decompress |
 | [lieroBee](https://github.com/Bee-ruche/lieroBee) | Liero, a DOS game of 1998 whose source is lost, rebuilt in C | The same screens as the original, step by step | Exact on all 68,440 steps of its judge's scripts, which play a part of the game only |
 | [sphereBee](https://github.com/Bee-ruche/sphereBee) | Points on a sphere in many dimensions, as far apart as possible | Better than the best value it holds, by exact arithmetic | 7 codes accepted; the public table of records has passed them all since |
 | [blackboxBee](https://github.com/Bee-ruche/blackboxBee) | A small program, published only as a binary, rewritten in C function by function | The same answers as the binary | 46 of 69 functions given out so far. **Open to any GitHub account aged 90 days or more** |
