@@ -556,6 +556,8 @@ tar -c -f - -C /tmp/out . | head -c '"$STREAM_BYTES"
   gate "$work/check.out"
   held_to "$checked"
   printf '%s\n%s\n' "$passed" "$checked" | tr -c '\n -~' '?'
+  [ -z "$apart" ] || [ "$passed_new$passed_closed" != 00 ] \
+    || line PASSED "" "no task is new or closed: publish no cut; the plan the gate passes, $notes/written/backlog.jsonl, goes by a pull request of its own" 0
   [ -z "$apart" ] || line PASSED "" "the gate passes the tasks written in $notes/written/: cutter.sh publish with --message alone publishes them; the plan, backlog.jsonl there, goes by a pull request of its own, before the next cut" 0
   line PASSED "" "the gate passes what is written in $notes/written/: cutter.sh publish with --message alone publishes it" 0
 fi

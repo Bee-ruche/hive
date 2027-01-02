@@ -610,7 +610,7 @@ assumption. Everything above holds; these points are the kind's own.
   others: every `#` command, string literals, `macro`, `notation`, `syntax`, `elab`, `axiom`, `opaque`, `sorry`,
   `admit`, `native_decide` and `decide +native`, `unsafe`, `partial`, `private`, `export`, most `set_option`, a
   tactic's configuration with a value (`(config := …)`), the tactics that search (`exact?`, `apply?`), `clear` and `conv`,
-  and the signs `!b` and `a ^^ b` (write `Bool.not b`, `Bool.xor a b`: the same terms). An honest construct the list does not hold yet is refused too: write the proof another way, and say so
+  `∀ x ∈ l, P` (write `∀ x, x ∈ l → P`) and the signs `!b` and `a ^^ b` (write `Bool.not b`, `Bool.xor a b`): the same terms. An honest construct the list does not hold yet is refused too: write the proof another way, and say so
   in `--note`.
 - **Check it before you submit, in the sandbox.** A proof project that names no check of its own gets the hive's:
   `next` and `start` print it as the CHECK line, `| bee/sandbox/sans-docker.sh sh /hive/proof-check.sh

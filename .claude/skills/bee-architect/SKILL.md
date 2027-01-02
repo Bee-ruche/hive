@@ -1945,7 +1945,7 @@ The details of each way:
   `merge.sh` line; an agent session merges it as its brief lets it merge its own pull requests, and names the new
   statements to the person). Before that, prove each one yourself, in a throwaway clone whose origin is the project: the
   statements on the branch you will push, your proofs in one more commit, on a branch you never push, and there
-  `bash ~/.hive/architect/tools/hive/private-proofs.sh <that clone> <published> <the commit with your proofs>`: a `HOLDS`
+  `bash ~/.hive/architect/tools/hive/private-proofs.sh <that clone> <published> <the commit with your proofs, its 40 digits>`: a `HOLDS`
   line for each new statement, `GATE PASSED` (every statement and every witness through the gate of point 6; a `NOTE` is
   a statement whose witness is missing), and 3, since the statements changed too. Then run the commands of the project's
   own check of its statements (the steps of its `judge-check.yml`, with no network, in the image `private-proofs.sh` has

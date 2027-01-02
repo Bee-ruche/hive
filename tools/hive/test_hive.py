@@ -44089,7 +44089,7 @@ tasks = digest("proposal.jsonl") if said != "lie" else "b" * 64
 against = published if said != "moved" else "9" * 40
 backlog = digest("backlog.jsonl")
 planned = len([line for line in open(os.path.join(place, "backlog.jsonl"), "rb").read().split(b"\n") if line.strip()]) if backlog else 0
-print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)"
+print(f"PASSED {0 if said == 'none' else 1} new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)"
       + (f"; backlog: {planned} planned, 10 at most (cutter.changes)" if backlog else ""))
 print(f"CHECKED {tasks} against {against}" + (f"; backlog {backlog}" if backlog else ""))
 print("== 0")
@@ -44247,6 +44247,11 @@ sys.exit(int(mode("code", "0")))
             self.assertNotIn("lines are added to the backlog", said, "what is spared is not said")
             self.assertNotIn("toy-0026", said)
             self.assertEqual(len(list(self.tmp.glob("in-*"))), before + (2 if mode == "many-and-more" else 3))
+        # (a plan alone, no cut due: nothing sends to publish a cut that holds nothing)
+        (self.tmp / "gate").write_text("none")
+        code, said = self.cut("write", "--project", self.P, "--plan", str(plan), "--apart", lines=None)
+        self.assertEqual((code, said.splitlines()[-1].split(": ")[:2]), (0, ["PASSED cut", "no task is new or closed"]), said)
+        self.assertNotIn("cutter.sh publish", said)
         (self.tmp / "gate").unlink()
         self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=16)[0], 0)
         code, said = publish()
