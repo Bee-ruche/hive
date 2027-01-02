@@ -24985,7 +24985,7 @@ def estimate(feed, tasks, commit, cadence, tier, within, grace_hours, kept=(), p
                                                       "grace, unless its member delivers or gives it back first")
         return "unknown", (f"no task of tier {tier} or below looks free now; the first deal held ends at {iso(ends[0])} with the project's "
                            "grace, within the bound, unless its member delivers first")
-    looks = f"{free} task(s) of tier {tier} or below look free"
+    looks = f"{free} task(s) of tier {tier} or below look free" + (f", {probes} of them probe(s)" if probes and probes_taken else "")  # (FREE says them apart)
     due, minutes, why = run_due(feed, cadence, judging, at)
     if due is None:
         return "unknown", f"{looks}, but {why}"

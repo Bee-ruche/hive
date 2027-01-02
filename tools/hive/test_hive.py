@@ -8944,15 +8944,15 @@ WORKER_LINES = [re.compile(line + r"\Z") for line in (
     rf"held(, or is never dealt to this account again)?, and the first deal held ends at {INSTANT} with the project's grace, unless its member delivers or gives it back first",
     rf"ESTIMATE unknown: no task of tier [123] or below looks free now; the first deal held ends at {INSTANT} with the project's grace, within "
     r"the bound, unless its member delivers first",
-    r"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but (the project's workflows could not be read here: its next "
+    r"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free(, [1-9][0-9]* of them probe\(s\))?, but (the project's workflows could not be read here: its next "
     r"run cannot be foreseen|no job of the project's caller asks for its next run after each run: its runs come when GitHub's schedule or a "
     r"person starts one, which nobody can foresee|the feed names no instant of the run that wrote it: its next run cannot be foreseen|a run "
     rf"may be judging candidates: the next starts once it ends, which nobody can foresee|the project's next run was due by {INSTANT} and no "
     rf"run has written its feed since {INSTANT}: a run may be judging, or its runs have stopped)",
-    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free, and (a push starts the project's "
+    rf"ESTIMATE likely within [1-9][0-9]* minutes: [1-9][0-9]* task\(s\) of tier [123] or below look free(, [1-9][0-9]* of them probe\(s\))?, and (a push starts the project's "
     rf"next run|the project's runs come about every [1-9][0-9]* minutes): the first an ask made now can reach is due by {INSTANT}; other members may ask too, and the hive deals in "
     r"its own order",
-    rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free, but the first run an ask made now can reach is due by {INSTANT} "
+    rf"ESTIMATE unknown: [1-9][0-9]* task\(s\) of tier [123] or below look free(, [1-9][0-9]* of them probe\(s\))?, but the first run an ask made now can reach is due by {INSTANT} "
     r"\(the project's runs come about every [1-9][0-9]* minutes\), past the bound; it may start sooner, by how long the last run took, or "
     r"after a push where its hive looks for one, which cannot be told here",
     r"ESTIMATE unknown: the feed lists more tasks than this tool weighs",
@@ -24753,7 +24753,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
                      "You never run `merge.sh`, `settings.sh` or `launch.sh`, nor type or relay their yes.",
                      "a pull request whose branch `hive-pr/<word>` you pushed yourself, at the head you read, by section 4's command.",
                      "this waits, then merges at `READY` (not yours, or a script's: first line alone)",
-                     "section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`",
+                     "section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`",
                      "**Never `--admin`, a bypass, a squash, a rebase, a force-push, or a push to `<published>` or `<branch>`.**",
                      "**No publication without its private check** (section 5), and none of a commit after one that failed it, until its revert lands.",
                      "**No merge while a run of the hive plans, records, judges or writes**",
@@ -39730,8 +39730,8 @@ class TestTheEstimate(unittest.TestCase):
         then dealt one within a minute. A newcomer was told the same, and would have waited for what cannot come."""
         probes = self.feed(self.entry("toy-0001", "done"), self.entry("toy-0002", files=["b.c"], kind="probe"), self.entry("toy-0003", tier=2, files=["c.c"], kind="probe"))
         self.assertEqual([self.said(probes, probes=taken)[0] for taken in (True, None, False)], ["likely within 30 minutes", "unknown", "nothing"])
-        self.assertTrue(self.said(probes, probes=True)[1].startswith("2 task(s) of tier 3 or below look free,"))
-        self.assertTrue(self.said(probes, probes=True, tier=1)[1].startswith("1 task(s) of tier 1 or below look free,"), "one is of tier 2")
+        self.assertTrue(self.said(probes, probes=True)[1].startswith("2 task(s) of tier 3 or below look free, 2 of them probe(s), and "), "as FREE says them apart")
+        self.assertTrue(self.said(probes, probes=True, tier=1)[1].startswith("1 task(s) of tier 1 or below look free, 1 of them probe(s), and "), "one is of tier 2")
         self.assertEqual(self.said(probes, probes=True, kept={"toy-0002", "toy-0003"})[0], "nothing", "answered already, both")
         self.assertEqual(self.said(probes, probes=False)[1], "2 probe(s) look free, which the hive deals only to a member with an accepted candidate of "
                          "its own on the project (the ledger shows none under this login); no other task of tier 3 or below is left that it may be dealt: the hive "
@@ -57347,6 +57347,7 @@ if args[:3] == ["api", "--hostname", "github.com"]:
         event = path.split("&event=")[1].split("&")[0]
         state["runs_reads"] = state.get("runs_reads", 0) + 1
         seen = [] if state["runs_reads"] <= state.get("runs_after", 0) else [r for r in state["runs"] if r["event"] == event]
+        seen = [] if state["runs_reads"] > state.get("runs_until", 10 ** 6) else seen
         answer({"workflow_runs": seen}, jq)
     if path.startswith(repo + "/actions/runs/") and path.endswith("/jobs?per_page=100"):
         answer({"jobs": state["jobs"]}, jq)
@@ -57823,6 +57824,48 @@ sys.exit(4)
         code, said = self.run_it(self.P, "repair", "9", self.B)
         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT repair pr=9 commit={self.B} state=blocked"), said)
         self.assertEqual(self.merges(), [])
+
+    def test_with_wait_it_is_run_again_until_it_merges_or_its_minutes_end(self):
+        """A run of the hive that began between the look and the merge had an architect's AI begin again (2 January 2027): with
+        --wait, as publish.sh and cutter.sh have it, the call is made again while its answer is WAIT, everything read afresh,
+        and only the last line is said; one that is stopped meanwhile merges nothing."""
+        (self.bin / "sleep").write_text('#!/bin/sh\necho "$1" >> "$FAKE/slept"\n')
+        os.chmod(self.bin / "sleep", 0o755)
+        slept = lambda: (self.tmp / "slept").read_text().split() if (self.tmp / "slept").exists() else []
+        now, own = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), {"full_name": self.P}
+        run = {"id": 5, "event": "push", "status": "in_progress", "created_at": now, "run_started_at": now, "head_repository": own, "repository": own}
+        working = {**self.github(), "runs": [run], "jobs": [{"name": "hive / apply", "status": "queued"}]}
+        for kind, number, head in (("sync", "7", self.A), ("backlog", "8", self.B)):
+            with self.subTest(kind=kind):
+                (self.tmp / "slept").unlink(missing_ok=True)
+                self.github({**working, "runs_until": 6})  # (three questions a reading: two calls find the run, the third none)
+                code, said = self.run_it(self.P, kind, number, head, "--wait", "10")
+                self.assertEqual((code, said.split(":")[0]), (0, f"MERGED {kind} pr={number} commit={head}"), said)
+                self.assertEqual((slept(), self.merges()[-1:]), (["45", "45"], [number]))
+        merged = self.merges()
+        (self.tmp / "slept").unlink()
+        self.github(working)
+        code, said = self.run_it(self.P, "backlog", "8", self.B, "--wait", "2")
+        self.assertEqual((code, said.split(":")[0], slept()), (11, f"WAIT backlog pr=8 commit={self.B} state=window", ["45"] * 3), "one line, the last")
+        # (what is no WAIT is not asked again: a refusal, a head that moved)
+        (self.tmp / "slept").unlink()
+        code, said = self.run_it(self.P, "backlog", "8", self.A, "--wait", "10")
+        self.assertEqual((code, said.split(" ")[0], slept()), (2, "REFUSED", []), said)
+        # (a call whose waiting one is gone asks nothing and merges nothing; one the process 1 started, or that lives, goes on)
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.github({**working, "runs": []})
+        asked = len((self.tmp / "gh.log").read_text().splitlines())
+        self.assertEqual(self.run_it(self.P, "backlog", "8", self.B, more={"HIVE_WAITING": f"{os.getpid()} {gone.pid}"}), (5, ""))
+        self.assertEqual((len((self.tmp / "gh.log").read_text().splitlines()), self.merges()), (asked, merged), "nothing asked, nothing merged")
+        self.assertEqual(self.run_it(self.P, "backlog", "8", self.B, more={"HIVE_WAITING": f"{os.getpid()} 1"})[0], 0)
+        for argv, why in ((("--wait",), "routine-merge.sh <owner/name>"), (("--wait", "0"), "1 to 120"), (("--wait", "121"), "1 to 120"), (("--wait", "5m"), "1 to 120"),
+                          (("--wait", ""), "1 to 120"), (("--waits", "5"), "routine-merge.sh <owner/name>")):
+            with self.subTest(argv=argv):
+                code, said = self.run_it(self.P, "backlog", "8", self.B, *argv)
+                self.assertEqual((code, why in said), (2, True), said)
+        code, said = self.run_it(self.P, "backlog", "8", self.B, "--wait", "5", more={"HIVE_CONTROLLER_PROJECT": self.P})
+        self.assertEqual((code, "publish.sh and cutter.sh alone" in said), (2, True), said)
 
     def test_its_words_and_the_controllers_session(self):
         for argv, why in (((self.P, "opening", "9", self.B), "sync, backlog or repair"), ((self.P, "repair", "9"), "routine-merge.sh <owner/name>"),

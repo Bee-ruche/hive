@@ -6,6 +6,8 @@
 #   routine-merge.sh <owner/name> sync    <pull request> <head>   the published branch brought into the hive's, from hive-pr/sync
 #   routine-merge.sh <owner/name> backlog <pull request> <head>   the backlog's next lines, from hive-pr/backlog, hive/backlog.jsonl alone
 #   routine-merge.sh <owner/name> repair  <pull request> <head>   a launch's mend, while the project is still paused
+#   each with [--wait <minutes>] after them: run again every 45 seconds while the answer is WAIT, that many minutes at most
+#   (1 to 120), everything below read afresh each time; only the last line is printed, with its exit code
 #
 # <head> is the pull request's head as the AI read it and showed it to the person, forty hexadecimal digits. Each kind
 # merges only what it says it is, read on GitHub, and stops (REFUSED, nothing merged) on anything else, saying that the
@@ -38,7 +40,7 @@
 # One line on its standard output, « <WORD> <kind> name=value…: what next », and its exit code:
 #   0 MERGED (or DONE: merged already; « MERGED … read=failed » where gh merged it and reading it back failed); 2 REFUSED (the person merges it, with merge.sh) or CANNOT (gh, GitHub);
 #   11 WAIT (GitHub has not computed its mergeability yet, a check runs, or, for a sync or the backlog, a run of the hive plans,
-#   records, judges or writes, whose answers a merge would throw away: run it again in a few minutes).
+#   records, judges or writes, whose answers a merge would throw away: run it again in a few minutes, or with --wait).
 # tools/hive/test_hive.py (TestTheRoutineMerge) runs it with a stand-in for gh.
 { builtin set +x +v +a +e +u +o pipefail; builtin unset BASH_ENV ENV CDPATH; } 2>/dev/null
 builtin unset GH_HOST GH_REPO GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG DEBUG GH_PAGER GH_PATH GH_FORCE_TTY PAGER GIT_PAGER
@@ -53,14 +55,40 @@ shown() { printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?' | head -c 200; }
 bounded() { if command -v timeout > /dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }  # (macOS has no timeout)
 branchy() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/+-]{0,254}$ && ! "$1" =~ \.\. ]]; }
 
-[ $# -eq 4 ] || { kind=""; line REFUSED "" "routine-merge.sh <owner/name> sync|backlog|repair <pull request> <head>" 2; }
-project="$1" number="$3" head="$4"
+[ $# -eq 4 ] || { [ $# -eq 6 ] && [ "$5" = --wait ]; } \
+  || { kind=""; line REFUSED "" "routine-merge.sh <owner/name> sync|backlog|repair <pull request> <head> [--wait <minutes>]" 2; }
+project="$1" number="$3" head="$4" wait_=""
 [[ "$project" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$ && ! "$project" =~ \.[Gg][Ii][Tt]$ && ! "$project" =~ /\.+$ ]] \
   || { kind=""; line REFUSED "" "the project as owner/name" 2; }
 case "$kind" in sync|backlog|repair) ;; *) kind=""; line REFUSED "" "a kind of merge with no stake: sync, backlog or repair" 2 ;; esac
 [[ "$number" =~ ^[1-9][0-9]{0,8}$ ]] || line REFUSED "" "a pull request is named by its number alone" 2
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || line REFUSED "pr=$number" "its head as you read it: forty lower-case hexadecimal digits" 2
 [ -z "${HIVE_CONTROLLER_PROJECT:-}" ] || line REFUSED "pr=$number" "the controller's session merges by publish.sh and cutter.sh alone" 2
+if [ $# -eq 6 ]; then
+  wait_="$6"
+  [[ "$wait_" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$wait_" -le 120 ] || line REFUSED "pr=$number" "--wait: a number of minutes, 1 to 120" 2
+  # (each call is this script run again without --wait, as publish.sh's and cutter.sh's: one line and one exit code each, the
+  # last one said; HIVE_WAITING, this one's process and its shell's, tells it that it is waited for: waited_for)
+  slept=0 SECONDS=0
+  while :; do
+    said="$(HIVE_WAITING="$$ $PPID" "$BASH" "${BASH_SOURCE[0]}" "$project" "$kind" "$number" "$head")"; code=$?
+    # (5, waited_for's alone: this one goes on, and the shell it was started from has ended, as one that detached it by nohup or « & »)
+    again_="run it again"
+    [ "$code" != 5 ] || again_="the shell it was started from has ended: run it again from one that stays open until it ends (an AI session: a background task of its own, no nohup)"
+    [ -n "$said" ] || line CANNOT "pr=$number commit=$head" "a call ended with no word (exit code $code): $again_" 2
+    [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
+    sleep 45; slept=$((slept + 45))
+  done
+  printf '%s\n' "$said"
+  exit "$code"
+fi
+waited_for() {  # ends this call (5) where a waiting one started it, and that one, or the shell it was started from, is gone, stopped:
+  # nothing more is asked nor merged (as publish.sh's github, which says why that shell too). Never in a $(…)
+  local waits_
+  for waits_ in ${HIVE_WAITING:-}; do
+    [ "$waits_" -le 1 ] || kill -0 "$waits_" 2> /dev/null || case "$(LC_ALL=C; kill -0 "$waits_" 2>&1)" in *"not permitted"*) ;; *) exit 5 ;; esac
+  done
+}
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 
 gh="$(command -v gh 2>/dev/null)" || gh=""
@@ -81,6 +109,7 @@ unread() {
 asked() {  # asked VAR WHAT PATH JQ: GitHub's answer in VAR, or the line (never in a $(…), where its exit would end that alone):
   # GitHub refused (CANNOT) or did not answer (WAIT)
   local got__
+  [ -n "${merged_said:-}" ] || waited_for  # (once merged, what is left is to read it back and to delete its branch)
   if got__="$(api "$3" --jq "$4")"; then printf -v "$1" '%s' "$got__"; return 0; fi
   case "$(cat "$scratch/said" 2>/dev/null)" in
     *"rate limit"*|*"HTTP 429"*) unread WAIT "pr=$number asked=$2" "GitHub answers this account no more for now (its rate limit): run it again later" 11 ;;
@@ -402,6 +431,7 @@ if [ "$kind" = repair ]; then  # (the launch still not over, read once more: lau
 else
   window  # (and read again last: a run may have begun since)
 fi
+waited_for
 # (plainly, a merge commit, its title and message this script's own, of values it checked: no pull request's text reaches
 # history; never --admin, never --auto)
 bounded 180 "$gh" pr merge "$number" --repo "github.com/$project" --merge --match-head-commit "$head" \

@@ -164,7 +164,7 @@ Each `WAIT`: run it again, twice at most, then report; `PERSON`: section 7. Work
 | --- | --- | --- |
 | `accept` | Section 5 on its `commit=` (it holds the `pending=` ones), then `publish.sh --project <PROJECT> --sha <commit> --merge --wait 30`, with `--own` where its `Hive-Member:` is the account you are signed in as. | |
 | `publish` | `no-pr`, `ready`: the same line. `reverted`: `gh pr close <n> --repo <PROJECT> --delete-branch`. Another state: section 7. | |
-| `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head>`. | |
+| `sync` | Last: `publish.sh --project <PROJECT> --merge --wait 30`. `state=person`: from `hive-pr/sync`: `routine-merge.sh <PROJECT> sync <n> <head> --wait 30`. | |
 | `backlog` | `cut=`: a cut is due (section 6); at 0, `word=`: your own word; `because=`: mend those lines; or tell. No `cut=`: write the plan's next lines, in the cut where one is due, else on their own. No unit of a `reference` judge left: new ones change the judge, its manifest and its programs (`reference-judge "## What the project"`). All waits on a pull request of your owner's: tell. Nothing worth writing: tell, propose a measure on real use (`practices "## Before a project"`), then `cutter.plan_complete` if the pin knows it. | `cutter "**From what**"` |
 | `cut-pull` | `cutter.sh merge --project <PROJECT> --merge --wait 30`. `DONE` while this line stands: opened elsewhere; tell. | |
 | `stuck` | Cut it again smaller, or close it, in the cut. | `S "**A task given back"` |
@@ -241,7 +241,7 @@ cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
   of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not for the number. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
-- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way: twice `cutter.open`,
+- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way: twice `cutter.open` plus five,
   less due's `left=` and `lines=`, less each task of yours that closes none. They may ride in the cut. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
   elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
@@ -286,7 +286,7 @@ git add hive/backlog.jsonl; git commit --quiet -m "The backlog's next lines"; gi
 gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title "The backlog's next lines" --body-file <W>/body.txt)
 ```
 
-section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head>`. One refusal alone you
+section 4's first line, then `routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`. One refusal alone you
 may answer, where your owner lets you merge your own: « its commits are not signed ... other accounts may push »: section 4's
 command. Any other: your owner's `merge.sh` line.
 
