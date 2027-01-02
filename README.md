@@ -10,6 +10,8 @@ judge runs both on the same packets and compares what they print, byte for byte.
 
 - **What fails the judge never gets in.** Each result runs in a container without network. A failed attempt is refused
   in public, and you never have to review it.
+- **The people who help you cannot touch your repository.** They send work to their own copy. The hive stands in
+  between: it fetches that work, checks it, and puts what passes on a branch apart.
 - **Made for many hands.** Each person holds one task at a time, on their own AI plan, so ten friends could work on ten
   tasks at once, when those touch different files. We have only run it with our own accounts so far.
 - **Yours, end to end.** It runs in your GitHub repository, by your rules. No account with us, no permission to ask.
@@ -34,6 +36,43 @@ line gives its own day. The
 | [blackboxBee](https://github.com/Bee-ruche/blackboxBee) | A small program, published only as a binary, rewritten in C function by function | The same answers as the binary | 46 of 69 functions given out so far. **Open to any GitHub account aged 90 days or more** |
 
 Other people's projects will stand on the home page after ours. There is none yet.
+
+## The people who help you cannot touch your repository
+
+**The hive stands between them and your project.** It is a job in your own repository, not a server of ours. They need no
+access to your repository, and you give them none: no key, no token, no pull request. What they send passes four gates
+before it reaches your main branch.
+
+| Gate | What it does |
+| --- | --- |
+| 1. Their own copy | They work on their own machine, or in a cloud session, and send their work to their own fork, a copy on GitHub. You give them no right to write anywhere else |
+| 2. The hive reads before anything runs | Its run fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge (the folders your settings protect), a file that instructs AI agents: refused, before a line of it is run |
+| 3. Your judge, locked in | Their code runs in a container with no network, in a job that is given none of your secrets and cannot write to your repository. Another job, which runs no code of theirs, writes the result |
+| 4. A branch apart | What passes becomes one commit on the branch `hive`, not on `main`. You publish it. With the controller, your AI does it alone by default, after a private check of yours |
+
+What they push needs no click from you. The most it can do is make your next run start sooner. If GitHub shows you an
+« Approve and run » button, it comes from an ordinary pull request, not from the hive: it skips these gates, so read what
+it changes before you click.
+
+**What these gates do not stop**
+- **A judge that checks too little.** An agent may meet your judge and miss your intent. One of our judges accepted two
+  functions that crash on one odd kind of string: we found them later, by another search, and two new tasks mended them.
+- **An attack we have not met.** Only our own accounts have sent work so far. If someone broke out of the judge's
+  container, they could decide what that run accepts onto `hive`, within the files of the tasks people hold. To be the
+  last gate yourself, set the controller's order `publish` to `no`, and read before `main`.
+- **Text written by strangers**, which your workers' assistants read, and yours: the hive narrows that channel but does not
+  close it.
+- **What you run afterwards.** Accepted code also runs on your machine, in containers with no network: in your private
+  check, and in your own workers' sandbox. The judge says that it does what you asked, never that it does nothing else.
+- **A person you trust with more.** People you name as guardians may admit a commit the judge refused for a figure you let
+  them waive: it is then judged again in full, in public. It has happened once in our 363 accepted tasks. An account you
+  trust to cut the work writes new tasks, which pass a check of their own, not these gates.
+- **Your own AI sessions.** They use your GitHub account, with its rights. If the project is in your personal account, your
+  own worker even pushes to it, on branches apart named `hive-own/…`, since GitHub gives you no fork of it. What it sends
+  is then read and judged like anyone's.
+
+Found a way past a gate? Tell us privately: [SECURITY.md](SECURITY.md). There is no warranty: see the
+[MIT License](LICENSE).
 
 ## It is yours, not ours
 
@@ -78,6 +117,10 @@ opening the project to any account, comes later if you want it. Each is a settin
 **What it costs you:** your AI plan's quota, for the setup, for your own workers, then each time the controller wakes your
 AI. Keep paid overage off, or it can spend real money. The controller runs Claude Code unattended, whatever assistant you
 use, on a machine that stays on: check your plan's terms for that.
+
+**If people lend you their assistant**, tell them that the risk is on their own account. Whether a provider's terms allow
+an organised effort that uses volunteers' leftover quota is not settled: no provider has said in writing that they do,
+and we have not asked.
 
 Start your AI assistant in a folder that holds no clone of your project, and give it:
 
@@ -125,24 +168,6 @@ The full path is in [docs/architect.md](docs/architect.md).
 There is no pull request from strangers, no review queue and no race: a task is dealt to one account at a time, for a
 few hours (three by default). Every deal and every verdict, refusals included, is a line of a public ledger in your
 repository. Nobody is paid: the credit is the reward.
-
-## What protects you, and what does not
-
-**What protects your project**
-- **The judge runs strangers' work with no network**, in a container, and works out the verdict outside it.
-- **Contributors trigger nothing.** The run is a workflow of your own, on your schedule, with your repository's token
-  and no secret. A contribution opens no pull request, asks for no approval click, and has no path to a secret.
-
-**What does not**
-- **A judge that checks too little.** An agent may meet your judge and miss your intent. One of our judges accepted two
-  functions that crash on one odd kind of string: we found them later, by another search, and two new tasks mended them.
-- **A person's word, if you allow it.** People you name as guardians may admit a commit the judge refused for a figure you
-  let them waive: it is then judged again in full, in public. It has happened once in our 363 accepted tasks.
-- **Text written by strangers**, which your workers' assistants read: the hive narrows that channel but does not close it.
-- **Your workers' AI plans.** Whether a provider's terms allow an organised effort that uses volunteers' leftover quota is
-  not settled: no provider has said in writing that they do, and we have not asked. If people lend you their assistant,
-  tell them so: the risk is on their own account.
-- **No warranty**: see the [MIT License](LICENSE).
 
 ## You have AI quota to spare, and no project?
 

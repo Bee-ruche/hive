@@ -651,6 +651,14 @@ class TestThePage(Case):
         self.assertEqual(doors, [("I have a project", "Put it in the hive", html.escape(home.DOORS[0][2]), "#start", "Start your own project"),
                                  ("I have AI quota to spare", "Work for somebody&#x27;s project", html.escape(home.DOORS[1][2]) + f" Open today to any GitHub account aged 90 days: {any_account} of the 1.", "#projects", "See the 1 project")])
         self.assertIn("the risks are said before the projects", home.DOORS[1][2])
+        # What stands between whoever works for a project and its repository: four gates, and what they do not stop.
+        safety = text.split('<section class="band" id="safety">', 1)[1].split("</section>", 1)[0]
+        self.assertEqual(re.findall(r"<li><h3>([^<]+)</h3><p>([^<]+)</p></li>", safety), [(html.escape(a), html.escape(b)) for a, b in home.GATES])
+        self.assertEqual(len(home.GATES), 4)
+        self.assertIn(html.escape(home.SAFETY), safety)
+        self.assertIn(html.escape(home.SAFETY_LIMITS), safety, "never the gates without what they do not stop")
+        self.assertIn(f'<a href="{home.DOCS}{home.SAFETY_LINK[1]}">{home.SAFETY_LINK[0]}</a>', safety)
+        self.assertEqual(home.SAFETY_LINK[1], "README.md#" + home.SAFETY_HEAD.lower().replace(" ", "-"), "GitHub's own anchor of that heading")
         # Whose it is: what nobody else holds, and the three ties that are there by default, with how to cut them.
         yours = text.split('<section class="band" id="yours">', 1)[1].split("</section>", 1)[0]
         self.assertEqual(re.findall(r"<li><h3>([^<]+)</h3><p>([^<]+)</p></li>", yours), [(html.escape(a), html.escape(b)) for a, b in home.YOURS])
@@ -667,11 +675,14 @@ class TestThePage(Case):
         self.assertIn("the risk is on your own account", " ".join(lenders.split()), "and says whose risk it is, where it speaks to whoever lends")
         self.assertNotIn(home.ENTRY_WORDS, readme.lower(), "no line to paste for a volunteer without the whole warning beside it")
         self.assertIn(f"\n## {home.YOURS_HEAD}\n", readme)
+        gates = readme.split(f"\n## {home.SAFETY_HEAD}\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(re.findall(r"^\| ([1-9])\. ", gates, re.M), ["1", "2", "3", "4"], "the README's table has the same four gates")
+        self.assertIn("**What these gates do not stop**", gates)
         self.assertLess(text.index('id="projects"'), text.index('<p class="risk">'))
         self.assertLess(text.index('<p class="risk">'), text.index(f'<p class="banner">{html.escape(home.BANNER)}</p>'))
         self.assertLess(text.index('<p class="banner">'), text.index('<article class="card">'), "both before the first card")
-        order = [text.index(mark) for mark in ('<div class="doors">', 'id="yours"', 'id="how"', 'id="projects"', 'id="start"', 'id="faq"', "<footer>")]
-        self.assertEqual(order, sorted(order), "doors, whose it is, how it works, the projects, how to start one, the questions")
+        order = [text.index(mark) for mark in ('<div class="doors">', 'id="safety"', 'id="yours"', 'id="how"', 'id="projects"', 'id="start"', 'id="faq"', "<footer>")]
+        self.assertEqual(order, sorted(order), "doors, what stands between the workers and the project, whose it is, how it works, the projects, how to start one, the questions")
         self.assertEqual(re.findall(r'<ol class="flow">(.*?)</ol>', text, re.S)[0].count("<li>"), 4)
         projects = text.split('<section class="band" id="projects">', 1)[1].split("</section>", 1)[0]
         listed = projects.split('<div class="cards">', 1)[0]
@@ -916,7 +927,7 @@ class TestThePage(Case):
         self.assertEqual(found.sources, [], "no source, no inline style attribute")
         self.assertEqual(found.scripts, 1)
         anchors = [link for link in found.links if link.startswith("#")]  # (the page's own parts: an id of the page each)
-        self.assertEqual(sorted(set(anchors)), ["#faq", "#how", "#projects", "#start", "#yours"])
+        self.assertEqual(sorted(set(anchors)), ["#faq", "#how", "#projects", "#safety", "#start", "#yours"])
         self.assertTrue(all(f' id="{anchor[1:]}"' in text for anchor in anchors), anchors)
         others = [link for link in found.links if not link.startswith("#")]
         self.assertTrue(all(link.startswith("https://") for link in others), others)
