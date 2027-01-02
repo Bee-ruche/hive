@@ -492,9 +492,9 @@ holds no credential; nothing of this machine is shown to it but the files you pr
    stop and report it). The same folder holds the published branch's `charter.md`,
    `backlog.jsonl` and `project.json` (a file absent there is absent on the branch): read them there, not with git.
    The hive's news alone is read with this machine's own git, as above.
-2. **Write** your tasks file and backlog as "Writing tasks" and "Check" say, from the read files, in files of your own. Or write your new
-   tasks alone, as JSON objects one after another in any layout, those of the cut in one file and the plan's in another, and have both
-   files written and held to the gate: `cutter.sh write --project <PROJECT> [--tasks <file>] [--plan <file>] [--close <id>]…`. It gives
+2. **Write** your tasks file and backlog as "Writing tasks" and "Check" say, from the read files, in files of your own. Or, where no
+   controller runs you, write your new tasks alone, as JSON objects one after another in any layout, those of the cut in one file and the plan's in another, and have both
+   files written and held to the gate: `cutter.sh write --project <PROJECT> [--tasks <file>] [--plan <file>] [--close <id>]…`. Both in one call, for each call begins again from the last `read`. It gives
    each its id where you give none (`NEW <id> …`), and the form the gate takes; step 3 is then done, and step 4's `publish` takes
    `--message` alone.
 3. **Check**: `cutter.sh check --project <PROJECT> --proposal <your tasks file> [--backlog <your backlog>]`. It prints

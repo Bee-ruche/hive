@@ -41,7 +41,8 @@ shell. Four steps, for four jobs of a workflow; each carries one risk and no mor
 
 More commands on the hive's side write nothing to the project: feed (the feed and the statistics, before a
 project's first run); and, for the project's cutter (docs/cutter.md), tally (what the ledger says of each task, in
-numbers alone), cut-check (the cutter's gate, which holds a proposed task file to its rules), cut (the cutter's own
+numbers alone), cut-check (the cutter's gate, which holds a proposed task file to its rules), cut-write (the two files of a
+cut, written from an architect's drafts), cut (the cutter's own
 rules, which write the task file they propose once the gate passes it) and outline (the project's code as the cutter
 may read it: files, functions and sizes, with no comment and no string); for a project's lead and architect, doctor
 (what the project holds of what the hive needs, and what is left to decide, read from a clone of it) and measure (the tip
@@ -11375,10 +11376,14 @@ def cmd_cut(args):
                       **said, "proposal": hashlib.sha256(data).hexdigest(), **plan}, sort_keys=True, indent=1, ensure_ascii=True))
 
 
+DRAFT_NAME = re.compile(r"[a-z]{1,20}\Z")  # what a draft may call itself (cut-write): letters alone, so never an id, nor one mistyped
+
+
 def draft_tasks(data, what):
     """The tasks an architect drafted (cut-write), as a list: JSON objects one after another, or lists of them, laid out as its
     writer likes, spaces and line ends where JSON takes them, and a string that runs over several lines as well (a context's
-    paragraphs). Each key once (one_key_once). `what`: the draft, as a refusal names it."""
+    paragraphs; its line ends are LF, however they were written). Each key once (one_key_once). `what`: the draft, as a refusal
+    names it; one that holds no task is refused, as a file forgotten or the wrong one."""
     try:
         text = data.decode("utf-8-sig").replace("\r\n", "\n")
     except UnicodeDecodeError:
@@ -11398,8 +11403,12 @@ def draft_tasks(data, what):
     for number, task in enumerate(found, 1):
         if not isinstance(task, dict):
             raise HiveError(f"{what}: value {number}: not a task (a JSON object)")
-        if "id" in task and not (isinstance(task["id"], str) and TASK_ID.match(task["id"])):
-            raise HiveError(f"{what}: task {number}: an id is like project-0001; with none, it is given the next one")
+        if "id" in task and not (isinstance(task["id"], str) and (TASK_ID.match(task["id"]) or DRAFT_NAME.match(task["id"]))):
+            raise HiveError(f"{what}: task {number}: an id is like project-0001; with none, or a word of small letters for another draft to name, it is given the next one")
+        if isinstance(task.get("context"), str):
+            task["context"] = task["context"].replace("\r\n", "\n")
+    if not found:
+        raise HiveError(f"{what}: it holds no task: leave the option out, or look at the file")
     return found
 
 
@@ -11409,12 +11418,14 @@ def cut_written(listed, planned, tasks, lines, closing):
     none), the drafts (`tasks`, `lines`: draft_tasks) and the tasks to close (`closing`). What the files hold is kept byte for
     byte, a closed task's line with « closed » before its last brace; each new line goes after the last one, as the hive writes
     one (task_line), its keys in the hive's order; a draft with no id is given the next above every id of both files and of the
-    drafts. What a task may say is the gate's to hold (cut-check), never this one's."""
+    drafts, and so is one whose id is a word (DRAFT_NAME): that word, in the `needs` or as the `parent` of any of the drafts, is
+    then that id, so that the same drafts go again on a later reading. What a task may say is the gate's to hold (cut-check),
+    never this one's."""
     def held(text):
         out = text.split("\n")
         return out[:-1] if out[-1] == "" else out
     files = {"tasks": held(listed), "plan": held(planned or "")}
-    ids = [json.loads(line).get("id") for name in files for line in files[name] if line.strip()] + [task["id"] for task in tasks + lines if "id" in task]
+    ids = [json.loads(line).get("id") for name in files for line in files[name] if line.strip()] + [task["id"] for task in tasks + lines if "id" in task and not DRAFT_NAME.match(task["id"])]
     named = [(found.group(1), int(found.group(2))) for found in (re.fullmatch(r"(.+)-([0-9]{4})", str(task_id)) for task_id in ids) if found]
     for task_id in closing:
         places = [number for number, line in enumerate(files["tasks"]) if line.strip() and json.loads(line).get("id") == task_id]
@@ -11425,18 +11436,35 @@ def cut_written(listed, planned, tasks, lines, closing):
             raise HiveError(f"--close {task_id}: closed already, or said open: its line is kept as it is")
         brace = line.rfind("}")
         files["tasks"][places[-1]] = line[:brace] + ', "closed": true' + line[brace:]
-    written, highest = [], max((number for _, number in named), default=0)
-    for where, drafts in (("tasks", tasks), ("plan", lines)):
-        for task in drafts:
-            if "id" not in task:
-                if not named:
-                    raise HiveError("no line of the two files says how the project's ids begin: give the first task its id")
-                highest += 1
-                task = {"id": f"{named[0][0]}-{highest:04d}", **task}
-            order = [key for key in NEW_TASK_KEYS if key in task]
-            task = {key: task[key] for key in order + [key for key in task if key not in order]}
-            files[where].append(task_line(task))
-            written.append((task["id"], where, task))
+    written, highest, called, drafts = [], max((number for _, number in named), default=0), {}, []
+    for where, task in [("tasks", task) for task in tasks] + [("plan", task) for task in lines]:
+        name = task.get("id")
+        if name is None or DRAFT_NAME.match(name):
+            if not named:
+                raise HiveError("no line of the two files says how the project's ids begin: give the first task its id")
+            if name in called:
+                raise HiveError(f"two drafts are called {name}")
+            highest += 1
+            task = {**task, "id": f"{named[0][0]}-{highest:04d}"}
+            if name is not None:
+                called[name] = task["id"]
+        drafts.append((where, task))
+
+    def meant(other):
+        if not (isinstance(other, str) and DRAFT_NAME.match(other)):
+            return other
+        if other not in called:
+            raise HiveError(f"no draft is called {other}, which another names in its needs or as its parent")
+        return called[other]
+    for where, task in drafts:
+        if isinstance(task.get("needs"), list):
+            task = {**task, "needs": [meant(other) for other in task["needs"]]}
+        if "parent" in task:
+            task = {**task, "parent": meant(task["parent"])}
+        order = [key for key in NEW_TASK_KEYS if key in task]
+        task = {key: task[key] for key in order + [key for key in task if key not in order]}
+        files[where].append(task_line(task))
+        written.append((task["id"], where, task))
     text = {name: "".join(line + "\n" for line in listing) for name, listing in files.items()}
     return text["tasks"], text["plan"], written
 

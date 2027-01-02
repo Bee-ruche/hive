@@ -43833,15 +43833,28 @@ on two lines.\tThen \\"quoted\\".", "size":"S"}
         tasks = hive.cut_written(self.LISTED, None, hive.draft_tasks(b'{"title": "\\ud800", "files": ["a.c"]}', "it"), [], [])[0]
         self.assertIn('{"id": "toy-0008", "title": "\\ud800", "files": ["a.c"]}\n', tasks)
 
+    def test_a_draft_names_another_by_a_word_whatever_ids_they_are_given(self):
+        tasks = b'{"title": "first", "files": ["a.c"], "needs": ["base", "toy-0001"]} {"id": "base", "title": "second", "files": ["a.c"], "context": "one\\r\\ntwo"}'
+        lines = b'{"title": "third", "files": ["a.c"], "needs": ["base"], "parent": "base"}'
+        for listed, first in ((self.LISTED, 10), (self.LISTED + '{"id": "toy-0012", "title": "another\'s", "files": ["a.c"]}\n', 13)):  # (the same drafts again, on a later reading)
+            wrote, plan, written = hive.cut_written(listed, self.PLANNED, hive.draft_tasks(tasks, "it"), hive.draft_tasks(lines, "it"), [])
+            ids = [f"toy-{first + n:04d}" for n in range(3)]
+            self.assertEqual([task_id for task_id, _, _ in written], ids)
+            self.assertEqual([task.get("needs") for _, _, task in written], [[ids[1], "toy-0001"], None, [ids[1]]])
+            self.assertEqual((written[2][2]["parent"], written[1][2]["context"]), (ids[1], "one\ntwo"))
+            self.assertNotIn('"base"', wrote + plan)
+
     def test_what_does_not_read_is_said_by_its_place(self):
-        for data, said in ((b'{"title": "a"}\n{"title": "b" "files": []}', "line 2, column 15"), (b'{"title": "a", "title": "b"}', "task 1: a key said twice in one object"),
+        for data, said in ((b"", "it holds no task"), (b"[]\n", "it holds no task"), (b'{"id": "A"}', "task 1: an id is like project-0001"), (b'{"id": "toy-12"}', "task 1: an id is like project-0001"),
+                           (b'{"title": "a"}\n{"title": "b" "files": []}', "line 2, column 15"), (b'{"title": "a", "title": "b"}', "task 1: a key said twice in one object"),
                            (b'{"title": "a"}\n"b"', "value 2: not a task"), (b'{"title": "a"}, {"title": "b"}', "line 1, column 15"), (b"\xff", "not UTF-8"),
                            (b'{"id": "0012"}', "task 1: an id is like project-0001"), (b'{"id": 12}', "task 1: an id is like project-0001"), (b"[" * 100000, "the draft: task 1")):
             with self.subTest(data=data[:40]):
                 with self.assertRaises(hive.HiveError) as caught:
                     hive.draft_tasks(data, "the draft")
                 self.assertIn(said, str(caught.exception))
-        for listed, drafts, closing, said in ((self.LISTED, [], ["toy-0002"], "no task of the tasks file"), ("", [{"title": "a"}], [], "give the first task its id"),
+        for listed, drafts, closing, said in ((self.LISTED, [], ["toy-0002"], "no task of the tasks file"), (self.LISTED, [{"id": "a"}, {"id": "a"}], [], "two drafts are called a"),
+                                              (self.LISTED, [{"id": "a", "needs": ["b"]}], [], "no draft is called b"), (self.LISTED, [{"parent": "b"}], [], "no draft is called b"), ("", [{"title": "a"}], [], "give the first task its id"),
                                               (self.LISTED.replace('["a.c"]}', '["a.c"], "closed": true}'), [], ["toy-0001"], "closed already")):
             with self.subTest(said=said), self.assertRaises(hive.HiveError) as caught:
                 hive.cut_written(listed, None, drafts, [], closing)
@@ -44048,11 +44061,25 @@ sys.exit(int(mode("code", "0")))
         notes, draft, plan = self.home / ".hive/cutter/bee-ruche__toy", self.tmp / "tasks.json", self.tmp / "plan.json"
         code, said = self.cut("write", "--project", self.P)
         self.assertEqual((code, said.startswith("CANNOT cut: no "), "cutter.sh read first" in said), (2, True, True), said)
+
+        def publish(*argv, **more):
+            return self.cut("publish", "--project", self.P, "--message", str(self.message), *argv,
+                            world={f"POST repos/{self.P}/pulls": {"number": 40, "html_url": "https://github.com/Bee-ruche/toy/pull/40"}}, lines=None, quiet=False, **more)
+
+        def given():  # the gate's last input
+            return {name: data for name, data in self.sent(len(list(self.tmp.glob("in-*"))) - 1).items() if name != "run.sh"}
+
+        def left():
+            return sorted(path.name for path in (notes / "written").iterdir()) if (notes / "written").exists() else None
         code, said = self.cut("publish", "--project", self.P, "--message", str(self.message))
         self.assertEqual((code, "no files of cutter.sh write's" in said), (2, True), said)
         (notes / "read").mkdir(parents=True, exist_ok=True)
         (notes / "read/proposal.jsonl").write_text('{"id": "toy-0001"}\n')
         (notes / "read/backlog.jsonl").write_text('{"id": "toy-0004"}\n')
+        (notes / "read/codes.txt").write_text("tally 0\noutline 0\ncut 1\ndoctor 0\n")
+        code, said = self.cut("write", "--project", self.P)
+        self.assertEqual((code, "deterministic cut did not end well" in said), (2, True), said)
+        (notes / "read/codes.txt").write_text("tally 0\noutline 0\ncut 0\ndoctor 1\n")
         draft.write_text('{"files": ["lib.c"],\n "title": "new"}\n')
         plan.write_text('{"title": "next", "files": ["lib.c"]}')
         code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--close", "toy-0001", lines=5)
@@ -44063,30 +44090,69 @@ sys.exit(int(mode("code", "0")))
         tasks, planned = (notes / "written/proposal.jsonl").read_bytes(), (notes / "written/backlog.jsonl").read_bytes()
         self.assertEqual(tasks, b'{"id": "toy-0001", "closed": true}\n{"id": "toy-0005", "title": "new", "files": ["lib.c"]}\n')
         self.assertEqual(planned, b'{"id": "toy-0004"}\n{"id": "toy-0006", "title": "next", "files": ["lib.c"]}\n')
-        gated = self.sent(len(list(self.tmp.glob("in-*"))) - 1)
-        self.assertEqual({name: data for name, data in gated.items() if name != "run.sh"}, {"proposal.jsonl": tasks, "backlog.jsonl": planned}, "the gate's input: the two files alone")
+        self.assertEqual(given(), {"proposal.jsonl": tasks, "backlog.jsonl": planned}, "the gate's input: the two files alone")
         # (refused by the gate: said, and the files left there, a plan of more lines than a cut takes among them)
         (self.tmp / "gate").write_text("refuse")
         code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), lines=3)
         self.assertEqual((code, said.splitlines()[0], said.splitlines()[1].split(":")[0]), (1, "NEW toy-0005 in the tasks: context 0 characters; new", "REFUSED toy-0009"), said)
-        self.assertEqual(sorted(path.name for path in (notes / "written").iterdir()), ["proposal.jsonl"])
+        self.assertEqual(left(), ["proposal.jsonl"])
+        self.assertRegex(said.splitlines()[2], r"in your drafts \(the files written: .*/written/\); where it names a published line you did not touch, .*cutter\.sh read")
         (self.tmp / "gate").unlink()
         # (a draft that does not read: its place said, nothing written, the gate not asked)
         draft.write_text('{"title": "new"\n "files": ["lib.c"]}')
         before = len(list(self.tmp.glob("in-*")))
         code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), lines=2)
         self.assertEqual((code, said.splitlines()[0].startswith("hive: the draft of the tasks: line 2, column 2: "), said.splitlines()[1].split(":")[0]), (1, True, "REFUSED cut"), said)
-        self.assertEqual((len(list(self.tmp.glob("in-*"))), (notes / "written").exists()), (before + 1, False), said)
-        # publish, with a message alone: the files write left
+        self.assertEqual((len(list(self.tmp.glob("in-*"))), left()), (before + 1, None), said)
+        # (a write that ends before its container: what an earlier one left is gone too, and nothing of it is published)
         draft.write_text('{"title": "new", "files": ["lib.c"]}')
         self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), lines=4)[0], 0)
-        code, said = self.cut("publish", "--project", self.P, "--message", str(self.message),
-                              world={f"POST repos/{self.P}/pulls": {"number": 40, "html_url": "https://github.com/Bee-ruche/toy/pull/40"}}, lines=None, quiet=False)
-        self.assertNotIn("no files", said)
-        self.assertEqual(self.sent(len(list(self.tmp.glob("in-*"))) - 1)["proposal.jsonl"], (notes / "written/proposal.jsonl").read_bytes(), said)
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft) + ".not-there")
+        self.assertEqual((code, "not a plain file" in said, left()), (2, True, None), said)
+        code, said = publish()
+        self.assertEqual((code, "no files of cutter.sh write's" in said), (2, True), said)
+        # the architect's word goes to the gate, with the files
+        log = self.tmp / "docker.log"
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--failing", "toy-0005", lines=None)
+        self.assertIn("FAILING=toy-0005", self.docker_runs()[-1], (said, log.read_text()[-800:]))
+        # publish, with a message alone: the two files write left, which then go; a folder that is a link is not followed
+        self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), lines=5)[0], 0)
+        tasks, planned = (notes / "written/proposal.jsonl").read_bytes(), (notes / "written/backlog.jsonl").read_bytes()
+        (notes / "written").rename(self.tmp / "elsewhere")
+        (notes / "written").symlink_to(self.tmp / "elsewhere")
+        code, said = publish()
+        self.assertEqual((code, "no files of cutter.sh write's" in said), (2, True), said)
+        (notes / "written").unlink()
+        (self.tmp / "elsewhere").rename(notes / "written")
+        # (neither the controller's session nor its cutter writes, nor publishes what the architect wrote)
+        work = self.tmp / "role"
+        work.mkdir()
+        shutil.copy(self.message, work / "message.txt")
+        for more in ({"HIVE_CONTROLLER_PROJECT": self.P}, {"HIVE_ROLE_PROJECT": self.P, "HIVE_ROLE_WORK": str(work)}):
+            code, said = self.cut("write", "--project", self.P, more=more)
+            self.assertEqual((code, "takes no write: it is the architect's own" in said, left()), (2, True, ["backlog.jsonl", "proposal.jsonl"]), said)
+            code, said = self.cut("publish", "--project", self.P, "--message", str(work / "message.txt"), more=more)
+            self.assertEqual((code, "names its files (--proposal)" in said), (2, True), said)
+        alone = self.message.read_text()
+        self.message.write_text(alone.replace("0 closed", "0 closed; backlog: 2 planned"))  # (as the stand-in of the gate counts: the file's lines)
+        code, said = publish()
+        self.message.write_text(alone)
+        self.assertEqual((code, said.splitlines()[-1].split(" ")[0], given()), (0, "OPENED", {"proposal.jsonl": tasks, "backlog.jsonl": planned}), said)
+        self.assertEqual(left(), [])
+        (notes / "pull").unlink()
+        # --apart: the plan's lines for a pull request of their own, their ids after the tasks'; neither gated nor published here
+        plan.write_text("".join(f'{{"title": "next {n}", "files": ["lib.c"]}}\n' for n in range(12)))
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=16)
+        self.assertEqual((code, "goes by a pull request of its own" in said.splitlines()[-1]), (0, True), said)
+        self.assertEqual([json.loads(line)["id"] for line in (notes / "written/backlog.jsonl").read_text().splitlines()], ["toy-0004"] + [f"toy-{n:04d}" for n in range(6, 18)])
+        tasks = (notes / "written/proposal.jsonl").read_bytes()
+        self.assertEqual(given(), {"proposal.jsonl": tasks})
+        code, said = publish()
+        self.assertEqual((code, said.splitlines()[-1].split(" ")[0], given()), (0, "OPENED", {"proposal.jsonl": tasks}), said)
+        self.assertEqual(left(), ["apart", "backlog.jsonl"], "the plan stays for its own pull request")
         for argv, why in ((("write", "--proposal", str(self.proposal)), "takes no --proposal"), (("check", "--proposal", str(self.proposal), "--tasks", str(draft)), "write's alone"),
                           (("publish", "--backlog", str(plan), "--message", str(self.message)), "--backlog with --proposal alone"), (("write", "--close", "toy-1"), "--close: a task's id"),
-                          (("merge", "--close", "toy-0001"), "write's alone")):
+                          (("merge", "--close", "toy-0001"), "write's alone"), (("write", "--apart"), "give it with --plan"), (("check", "--proposal", str(self.proposal), "--apart"), "write's alone")):
             with self.subTest(argv=argv[:2]):
                 code, said = self.cut(argv[0], "--project", self.P, *argv[1:])
                 self.assertEqual((code, why in said), (2, True), said)
@@ -44152,8 +44218,10 @@ sys.exit(int(mode("code", "0")))
         (read / "charter.md").write_text("The charter.\n")
         (read / "backlog.jsonl").write_text("")
         (read / "probes.txt").write_text("yes\n")
+        (folder.parent / "written").mkdir()
         code, said = self.cut("read", "--project", self.P)
         self.assertEqual(code, 0, said)
+        self.assertFalse((folder.parent / "written").exists(), "what was written on the reading before")
         self.assertEqual(sorted(os.listdir(folder)), ["backlog.jsonl", "charter.md", "codes.txt", "cut.json", "doctor.txt", "measured.txt", "outline.jsonl", "probes.txt",
                                                       "proposal.jsonl", "tally.json"], "an empty backlog is a backlog")
         self.assertEqual(((folder / "charter.md").read_text(), (folder / "probes.txt").read_text()), ("The charter.\n", "yes\n"))

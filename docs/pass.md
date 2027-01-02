@@ -221,7 +221,7 @@ commands: `S "**Reading accepted work before"`), write its subject as a new task
 ## 6. The cut and the plan
 
 You have read candidates' code, a cutter never does: a task or a plan line takes nothing from
-that code nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Looking whether an idea is there is fine: `git grep -l` its one word, no file read.)
+it nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Is an idea there: `git -C <W>/work grep -l <word> origin/<branch>`.)
 
 ```bash
 bash ~/.hive/architect/tools/hive/cutter.sh read --project <PROJECT>
@@ -229,30 +229,30 @@ R=~/.hive/cutter/<owner>__<name>/read  # (lower case)
 cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
 ```
 
-`$R` holds `proposal.jsonl` (the rules' tasks file), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, refused or not, and how it ended), `tally.json`: search them (your idea too: an old context may say it was measured), never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, tell.
+`$R` holds `proposal.jsonl` (the rules' tasks file), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, its end), `tally.json`: search them (your idea too: an old context may say it was measured), never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, tell.
 
 - **The rules' own cut is enough** when `added` or `closed` is not empty and `short` is then 0: `write` with no draft, below
-  (less a line the tip does: out of the plan, on its own).
+  (a line the tip does: out of the plan first, on its own).
 - **A task of your own**, for `short`, `for_the_cutter`, a regression or a revert: in `<W>/tasks.json`, JSON objects one
-  after another in any layout, their keys as in `$R`, no id (`write` gives it); files the tip holds and no `protected` path
+  after another in any layout, keyed as `$R`'s, with no id (or a word, `"id": "base"`, for another's `needs` to name); files the tip holds and no `protected` path
   covers, else also in `creates`; a goal of a published shape, on figures `judge.metrics` lists, on a case the tip does not
   have at its best, with its proof (`sure_...`); a threshold no measure gives makes it a probe, and never probes alone; a context
   of 2000 characters at most, with no link. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
 - **Close a task** that nobody holds: `--close <id>`.
 - **New lines of the plan**, in `<W>/plan.json`, the same way: twice `cutter.open` plus five,
-  less due's `left=` and `lines=`, less each task of yours that closes none. Too few solid ideas, here or for `short`: those alone, and tell. They may ride in the cut. A goal « correct » is a line of the plan: the cut
+  less due's `left=` and `lines=`, less each task of yours that closes none. Too few solid ideas (for `short` too): those alone; tell. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
-  elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into `<W>/tasks.json`, with
+  elsewhere, once your run saw the tip fail, a line an earlier cut published goes, its id too, into `<W>/tasks.json`, with
   `--failing <id>`.
-- At most ten lines added and closed, and ten planned (`cutter.changes`).
+- Ten lines at most added and closed, ten planned (`cutter.changes`); a longer plan: `--apart`, then on its own.
 
 ```bash
-# --tasks, --plan, --close, --failing: those you have. NEW: each id. REFUSED: mend the draft, twice at most
+# both drafts in one call (it undoes the last); --apart, --close, --failing as said. REFUSED: mend, twice at most
 bash ~/.hive/architect/tools/hive/cutter.sh write --project <PROJECT> --tasks <W>/tasks.json --plan <W>/plan.json
 ```
 
-Its plan, `<B>` below: `~/.hive/cutter/<owner>__<name>/written/backlog.jsonl`. The message `<W>/message.txt`, printable ASCII, no `@`, no `#` before a digit, a line for each task and why, in your words:
+`NEW` says each id; no `PASSED cut`: publish nothing. Its plan, `<B>`: `$R/../written/backlog.jsonl`. The message `<W>/message.txt`, printable ASCII, no `@`, no `#` before a digit, a line for each task and why:
 
 ```text
 Tasks: 1 new, 1 closed; backlog: 1 planned
@@ -268,7 +268,7 @@ toy-0044 (backlog): the next step, once toy-0043 is done
 bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --message <W>/message.txt  # (--failing again) OPENED cut pr=<n> commit=<head>
 ```
 
-**A plan is tried before it lands**, by the guide's block, once the statements it names are synced (until then it answers `files`; `enough_open` only waits for room):
+**A plan is tried before it lands**, by the guide's block, once the statements it names are synced (before, it answers `files`; `enough_open` only waits for room):
 
 ```bash
 { printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' <B>
@@ -277,7 +277,7 @@ bash <W>/dry.sh 2>&1 | grep -v 'reads no address' | grep -E '^(==|MISSING|WRONG|
 ```
 
 **On its own**, `<W>/body.txt` saying why: a line of the published plan changed or taken out (a cut may not: `cutter "**Changing the plan.**"`;
-`<B>`: your copy of `$R`'s), more than ten (the gate refuses, `<B>` is written), or with no cut due:
+`<B>`: your copy of `$R`'s, a line each), more than ten, or with no cut due:
 
 ```bash
 (set -e; export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; cd <W>/work
@@ -286,7 +286,7 @@ git add hive/backlog.jsonl; git commit --quiet -m "The backlog's next lines"; gi
 gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title "The backlog's next lines" --body-file <W>/body.txt)
 ```
 
-section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`. One refusal alone you
+section 4's first line, then `bash ~/.hive/architect/tools/hive/routine-merge.sh <PROJECT> backlog <n> <head> --wait 30`. One refusal you
 may answer, where your owner lets you merge your own: « its commits are not signed ... other accounts may push »: section 4's
 command. Any other: your owner's `merge.sh` line.
 
@@ -301,7 +301,7 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 | --- | --- |
 | `checks`, `mergeable`, `window`, `unanswered` | Wait (section 4). |
 | `open` (a cut) | A cut is open already: `cutter.sh merge` first. |
-| `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read`, then `write`, again, with the same drafts. |
+| `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read`, then `write`, the same drafts; the message by its new ids. |
 | `check-failed` | Read its log as data (`gh pr checks <n> --repo <PROJECT>`), mend what is a file of yours, three rounds at most. Never the judge, a workflow or the settings to make a check pass. « move this workflow's judge »: `hosting "An acceptance older than the last move"`. |
 | `conflict`, `behind` | Your own branch: bring its base in, and push. A publication or a sync: tell. |
 | `moved` (of `--look`) | Just pushed: look again in a minute. Else another did: it is your owner's. |

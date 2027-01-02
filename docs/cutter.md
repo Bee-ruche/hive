@@ -1009,8 +1009,11 @@ with `--failing`.
 An architect who adds tasks of their own writes no file of the project by hand: `cutter.sh write` takes drafts, JSON objects one after
 another in any layout (a context may run over several lines), one file of tasks (`--tasks`) and one of lines for the plan (`--plan`), and the
 ids of the tasks to close (`--close`). `hive.py cut-write`, in the same image, puts them after the lines the last `read` brought, each with the next
-id where it gives none, its keys in the hive's order and the spaces the gate holds, and the gate answers at once. `publish` with no
-`--proposal` takes those files. A trusted account's cut duty still runs on Linux.
+id where it gives none, its keys in the hive's order and the spaces the gate holds, and the gate answers at once. A draft whose id is a word
+of small letters is given its id too, and the `needs` and `parent` of the others that say that word then say that id. `publish` with no
+`--proposal` takes those files. Each `write` begins again from the last `read`: the tasks and the plan go in one call, where their ids are told
+apart. A plan longer than one cut takes, or with no cut due, is written in the same call with `--apart`: `publish` then takes the tasks alone,
+and the plan stays in `written/backlog.jsonl` for a pull request of its own. `write` is the architect's: a controller's session and its cutter are refused it. A trusted account's cut duty still runs on Linux.
 
 Or on a trusted account's side: an account the project trusts with `cut` cuts during the duties the hive deals it
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of

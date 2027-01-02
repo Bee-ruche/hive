@@ -4,7 +4,7 @@
 # account (a commit, a push, a pull request), never in a container and never with a token shown to one.
 #
 #   cutter.sh read    --project <owner/name>
-#   cutter.sh write   --project <owner/name> [--tasks <draft>] [--plan <draft>] [--close <id>]… [--failing <id>]…
+#   cutter.sh write   --project <owner/name> [--tasks <draft>] [--plan <draft> [--apart]] [--close <id>]… [--failing <id>]…
 #   cutter.sh check   --project <owner/name> --proposal <file> [--backlog <file>] [--failing <id>]…
 #   cutter.sh publish --project <owner/name> [--proposal <file> [--backlog <file>]] [--failing <id>]… --message <file>
 #   cutter.sh merge   --project <owner/name> [--merge [--wait <minutes>]] [--workflow <file>]
@@ -20,7 +20,10 @@
 #          lines of the plan (--plan), JSON objects one after another in any layout, an id or none (the next one is given), and
 #          the tasks to close (hive.py cut-write, in the tool image: this machine needs no Python and no jq). They go to
 #          ~/.hive/cutter/<owner>__<name>/written/ (proposal.jsonl, and backlog.jsonl with --plan), one NEW line said for each,
-#          and then through the gate, as check does. With no draft, the deterministic cut as it is.
+#          and then through the gate, as check does. With no draft, the deterministic cut as it is. --apart: the plan goes by a
+#          pull request of its own (more lines than one cut takes, or no cut due): written beside the tasks, its ids after theirs,
+#          and neither asked of the gate nor taken by publish. Both drafts in one call: each call numbers from the last read, and
+#          takes away what the one before wrote, whatever becomes of it, as read and a publication do.
 # check:   the cutter's gate (hive.py cut-check) on the proposed tasks file (and backlog), its lines printed as it prints them.
 #          --failing <id>, once for each: the architect's own word that a new task « correct » fails at the project's tip
 #          (cut-check's --failing: a run of the judge the architect made by hand), the one way to publish such a task on a
@@ -113,7 +116,7 @@ HIVE_REPOSITORY="$(hive_address "$(case "${BASH_SOURCE[0]}" in (*/*) printf '%s'
 [ $# -ge 1 ] || refused "say what to do: cutter.sh read|write|check|publish|merge --project <owner/name> …"
 COMMAND="$1"; shift
 case "$COMMAND" in read|write|check|publish|merge) ;; *) refused "not a command of cutter.sh (read, write, check, publish, merge)" ;; esac
-project="" proposal="" backlog="" message="" tasks="" plan="" closing="" merge=0 workflow="hive.yml" failing="" wait_=""
+project="" proposal="" backlog="" message="" tasks="" plan="" closing="" apart="" merge=0 workflow="hive.yml" failing="" wait_=""
 cpus="2" memory="2g" seconds="900"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -130,6 +133,7 @@ while [ $# -gt 0 ]; do
       esac
       shift 2 ;;
     --merge) merge=1; shift ;;
+    --apart) apart=yes; shift ;;
     *) refused "a word cutter.sh $COMMAND does not read (cutter.sh read|write|check|publish|merge --project <owner/name> …)" ;;
   esac
 done
@@ -148,7 +152,13 @@ case "$COMMAND" in
     [ -n "$message" ] || refused "cutter.sh publish takes --message (and --proposal, with or without --backlog, or the files write left)"
     [ -n "$proposal" ] || [ -z "$backlog" ] || refused "cutter.sh publish takes --backlog with --proposal alone" ;;
 esac
-[ "$COMMAND" = write ] || [ -z "$tasks$plan$closing" ] || refused "--tasks, --plan and --close are write's alone"
+[ "$COMMAND" = write ] || [ -z "$tasks$plan$closing$apart" ] || refused "--tasks, --plan, --apart and --close are write's alone"
+[ -z "$apart" ] || [ -n "$plan" ] || refused "--apart says where --plan's lines go: give it with --plan"
+# (the architect's own drafts, and the files write left of them: no controller's session, nor its cutter, writes or publishes them)
+if [ -n "${HIVE_CONTROLLER_PROJECT:-}${HIVE_ROLE_PROJECT:-}" ]; then
+  [ "$COMMAND" != write ] || refused "run by the controller's session or its cutter, cutter.sh takes no write: it is the architect's own"
+  [ "$COMMAND" != publish ] || [ -n "$proposal" ] || refused "run by the controller's session or its cutter, cutter.sh publish names its files (--proposal)"
+fi
 [ "$merge" = 0 ] || [ "$COMMAND" = merge ] || refused "--merge is merge's alone"
 case "$COMMAND" in write|check|publish) ;; *) [ -z "$failing" ] || refused "--failing is write's, check's and publish's alone" ;; esac
 if [ -n "$wait_" ]; then
@@ -213,7 +223,7 @@ if [ -n "${HIVE_ROLE_PROJECT:-}" ]; then
   [ "$cpus$memory$seconds" = "22g900" ] || refused "run as the controller's cutter, cutter.sh takes no --cpus, --memory or --timeout: its defaults bound it"
   [ "$(printf '%s' "$project" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$HIVE_ROLE_PROJECT" | tr 'A-Z' 'a-z')" ] \
     || refused "run as the controller's cutter, cutter.sh takes its project alone"
-  case "$COMMAND" in read|write|merge) refused "run as the controller's cutter, cutter.sh $COMMAND is not the session's (role.sh reads; the session merges)" ;; esac
+  case "$COMMAND" in read|merge) refused "run as the controller's cutter, cutter.sh $COMMAND is not the session's (role.sh reads; the session merges)" ;; esac
   for given in "$proposal" "$backlog" "$message"; do
     [ -n "$given" ] || continue
     [ -n "${HIVE_ROLE_WORK:-}" ] && [ -f "$given" ] && [ ! -L "$given" ] || refused "run as the controller's cutter, its files are plain files of its work folder"
@@ -281,6 +291,8 @@ stopped() {  # stopped NAME: this call sent TERM, INT or HUP, its container NAME
   exit 4
 }
 trap 'stopped ""' TERM INT HUP
+# (what an earlier write left goes before anything of this one may fail: publish then finds no file, never the drafts of before)
+[ "$COMMAND" != write ] || rm -rf "$notes/written" || line CANNOT "" "$notes/written could not be taken away" 2
 
 digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256sum, or shasum on macOS)
   local said
@@ -413,7 +425,7 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   fi
   if printf '%s\n' "$said" | grep -q '^REFUSED '; then
     printf '%s\n' "$said" | grep '^REFUSED ' | tr -c '\n -~' '?'
-    line REFUSED "" "the gate refuses the proposal: mend the lines it names" 1
+    line REFUSED "" "the gate refuses the proposal: mend the lines it names${gate_hint:-}" 1
   fi
   got="$(printf '%s\n' "$said" | grep -c -E '^CHECKED ' || true)"
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
@@ -490,8 +502,11 @@ tar -c -f - -C /tmp/out "$@" tally.json measured.txt outline.jsonl cut.json prop
 fi
 
 if [ "$COMMAND" = write ]; then
+  gate_hint=" in your drafts (the files written: $notes/written/); where it names a published line you did not touch, the last read is old: cutter.sh read, then this again"
   # (the files are this machine's own, those the last read left: no clone, no state; the hive's tool at this clone's commit, sent with them)
   [ -f "$notes/read/proposal.jsonl" ] && [ ! -L "$notes/read" ] || line CANNOT "" "no $notes/read/proposal.jsonl: cutter.sh read first" 2
+  grep -q -x 'cut 0' "$notes/read/codes.txt" 2> /dev/null \
+    || line CANNOT "" "the last read's deterministic cut did not end well ($notes/read/codes.txt): there is no tasks file to write on" 2
   copy_in "$notes/read/proposal.jsonl" listed.jsonl
   [ ! -f "$notes/read/backlog.jsonl" ] || copy_in "$notes/read/backlog.jsonl" planned.jsonl
   [ -z "$tasks" ] || copy_in "$tasks" tasks.json
@@ -511,7 +526,7 @@ tar -c -f - -C /tmp/out . | head -c '"$STREAM_BYTES"
   tool "$WRITE" "$work/written.tar" "$notes/write.err" "CLOSING=$closing"
   [ "$code" = 0 ] || line CANNOT "" "the container ended with $code (what it said: $notes/write.err)" 2
   [ "$(wc -c < "$work/written.tar" | tr -d ' ')" -lt "$STREAM_BYTES" ] || line CANNOT "" "the container's answer is larger than the cutter reads" 2
-  rm -rf "$work/in" "$notes/written" && mkdir "$work/in" "$work/written" || line CANNOT "" "$notes/written could not be made again" 2
+  rm -rf "$work/in" && mkdir "$work/in" "$work/written" || line CANNOT "" "no room for the container's input" 2
   for file in code.txt said.txt; do
     tar -x -O -f "$work/written.tar" "./$file" > "$work/$file" 2>/dev/null || line CANNOT "" "the container's answer lacks $file" 2
   done
@@ -522,15 +537,17 @@ tar -c -f - -C /tmp/out . | head -c '"$STREAM_BYTES"
     line REFUSED "" "nothing is written: mend what the line above names" 1
   fi
   for file in proposal.jsonl ${plan:+backlog.jsonl}; do
-    tar -x -O -f "$work/written.tar" "./$file" > "$work/written/$file" 2>/dev/null && cp "$work/written/$file" "$work/in/$file" \
-      || line CANNOT "" "the container's answer lacks $file" 2
+    tar -x -O -f "$work/written.tar" "./$file" > "$work/written/$file" 2>/dev/null || line CANNOT "" "the container's answer lacks $file" 2
+    [ "$file$apart" = backlog.jsonlyes ] || cp "$work/written/$file" "$work/in/$file" || line CANNOT "" "no room for the gate's input" 2
   done
-  # (left there whatever the gate says: a plan of more lines than a cut takes goes by its own pull request; publish asks the gate again)
+  [ -z "$apart" ] || : > "$work/written/apart" || line CANNOT "" "no room for what is written" 2
+  # (left there whatever the gate says: publish asks it again)
   mv "$work/written" "$notes/written" || line CANNOT "" "$notes/written could not be written" 2
   tr -c '\n -~' '?' < "$work/said.txt"
   gate "$work/check.out"
   held_to "$checked"
   printf '%s\n%s\n' "$passed" "$checked" | tr -c '\n -~' '?'
+  [ -z "$apart" ] || line PASSED "" "the gate passes the tasks written in $notes/written/: cutter.sh publish with --message alone publishes them; the plan, backlog.jsonl there, goes by a pull request of its own" 0
   line PASSED "" "the gate passes what is written in $notes/written/: cutter.sh publish with --message alone publishes it" 0
 fi
 
@@ -646,7 +663,7 @@ if [ "$COMMAND" = publish ]; then
   if [ -z "$proposal" ]; then
     [ -f "$notes/written/proposal.jsonl" ] && [ ! -L "$notes/written" ] || refused "no --proposal, and no files of cutter.sh write's in $notes/written"
     proposal="$notes/written/proposal.jsonl"
-    [ ! -f "$notes/written/backlog.jsonl" ] || backlog="$notes/written/backlog.jsonl"
+    [ ! -f "$notes/written/backlog.jsonl" ] || [ -e "$notes/written/apart" ] || backlog="$notes/written/backlog.jsonl"
   fi
   copy_in "$proposal" proposal.jsonl
   [ -z "$backlog" ] || copy_in "$backlog" backlog.jsonl
@@ -739,6 +756,11 @@ Opened by tools/hive/cutter.sh: the cutter's gate (hive.py cut-check) passed the
     || line CANNOT "commit=$cut" "GitHub did not open the pull request: cutter.sh merge looks for it, or says what to do" 2
   [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT "commit=$cut" "GitHub's answer named no pull request" 2
   printf '%s %s\n' "$number" "$cut" > "$pull_file" || line CANNOT "pr=$number commit=$cut" "$pull_file could not be written" 2
+  # (what write left is published, or older than what is: taken away, but for a plan written apart, whose own pull request comes next)
+  if [ -d "$notes/written" ] && [ ! -L "$notes/written" ]; then
+    rm -f "$notes/written/proposal.jsonl"
+    [ -e "$notes/written/apart" ] || rm -f "$notes/written/backlog.jsonl"
+  fi
   line OPENED "pr=$number commit=$cut" "cutter.sh merge merges it once its checks are green and no run goes" 0
 fi
 
