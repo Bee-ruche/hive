@@ -2103,7 +2103,7 @@ rm -rf "$CLONE/many2" "$HOME/.hive/aside" "$HOME/.hive/aside-files" "$HOME/.hive
 # alone, with check's own login; it stops at the first that does not end well, with that command's code.
 STUB_TOOL_OUT="$(said "WAIT until later")" launch go --project Bee-ruche/toy
 check "go: check, refresh, setup and next, in that order, their lines passed through, check's login given to the rest" eval \
-  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && printf "%s\n" "$OUT" | grep -qx "LOCAL state $HOME/.hive/state/Bee-ruche/toy" \
+  '[ "$CODE" -eq 0 ] && printf "%s\n" "$OUT" | grep -qx "LOCAL login alice" && [ "$(printf "%s\n" "$OUT" | grep -cx "LOCAL state $HOME/.hive/state/Bee-ruche/toy")" -eq 1 ] \
    && [ "$(printf "%s\n" "$OUT" | grep -cx "WAIT until later")" -eq 2 ] && ! ran clone \
    && [ "$(grep "^run \|^create " "$STUB_DIR/calls" | grep -o "hive.role=[a-z]*" | grep -v "egress\|dns\|probe" | tr "\n" " ")" = "hive.role=names hive.role=refresh hive.role=tool hive.role=links hive.role=tool " ] \
    && grep -A1 -x -- --login "$STUB_DIR/argv.tool" | tail -n 1 | grep -qx alice && grep -qx next "$STUB_DIR/argv.tool"'

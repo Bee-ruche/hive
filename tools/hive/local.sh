@@ -4537,8 +4537,10 @@ run_go() {  # go: check, clone if there is none, refresh, setup, next; as --wait
   if [ "$GO_LOOKS" != short ]; then
     run_check
     if [ ! -f "$CLONE/.git/index" ]; then run_clone; fi
+    take_state  # (its place is said by check)
+  else
+    run_refresh
   fi
-  run_refresh
   if [ "$GO_LOOKS" != short ]; then
     run_step setup
     code=$?
