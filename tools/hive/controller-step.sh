@@ -129,10 +129,14 @@ checked() {  # checked COMMIT: CHECK, this tick's word of the private check on i
 prove() {  # a check its self-test has not proven: the command the NOTE line gives, whole and alone on its line, for the person's own terminal
   [ "$WHY" = not-proven ] || return 0
   local command
-  command="$(printf '%s\n' "$OUT" | grep -a '^NOTE check .* reason=not-proven: ' | grep -a -o -E 'bash ~/[.]hive/controller/hive/tools/hive/controller[.]sh install [A-Za-z0-9._/-]{1,140} --self-test [0-9a-f]{40} [0-9a-f]{40}' | tail -n 1)"
-  [ -z "$command" ] || tell "Its self-test must prove it first, in your own terminal: $command"
-  [ -n "$command" ] || ! printf '%s\n' "$OUT" | grep -a -q '^NOTE check .* reason=not-proven: .* it has no --self-test' \
-    || tell "It has no self-test, written before the hive's skeleton had one: have your AI assistant write it again from tools/hive/private-check.sh in another file (docs/controller.md, \"The private check, run by the tick\"), then give it with --private-check and prove it with --self-test, as the NOTE check line of $BASE.out says."
+  command="$(printf '%s\n' "$OUT" | grep -a '^NOTE check .* reason=not-proven: ' | grep -a -o -E 'bash ~/[.]hive/controller/hive/tools/hive/controller[.]sh install [A-Za-z0-9._/-]{1,140} (--private-check <the new file> )?--self-test [0-9a-f]{40} [0-9a-f]{40}' | tail -n 1)"
+  [ -n "$command" ] || return 0
+  case "$command" in
+    *" --private-check "*)  # (a check that names no self-test: this line's command alone would end in an error on it)
+      tell "The private check does not name --self-test (older than the hive's skeleton, or written by hand), so nothing can prove it: have your AI assistant give it one in another file, as tools/hive/private-check.sh has (docs/controller.md, \"The private check, run by the tick\"). Then, in your own terminal:"
+      tell "$command" ;;
+    *) tell "Its self-test must prove it first, in your own terminal: $command" ;;
+  esac
 }
 
 released() {  # released COMMIT: the person read it and released it (controller.sh release: a plain file of its name, no link)

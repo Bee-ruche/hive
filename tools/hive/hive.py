@@ -12771,23 +12771,23 @@ def cmd_notes(args):
     last = args.last
     ledger = Ledger(Path(args.state))
     names, usual = {}, usual_forks(ledger, args.state)  # (names: what GitHub's API said of a fork, and that alone)
-    slow, end = {}, time.monotonic() + NOTES_SECONDS  # (slow: a repository's name, how many of its fetches failed slowly)
+    slow, end = {}, time.monotonic() + NOTES_SECONDS  # (slow: a fork's number, how many of its fetches failed slowly)
     with tempfile.TemporaryDirectory(prefix="hive-notes-") as scratch:
         store = Path(scratch) / "store"
         git(store.parent, "init", "--quiet", "--bare", str(store))
 
-        def fetched(name, *commits):
+        def fetched(repo_id, name, *commits):
             began = time.monotonic()
             if began >= end:
                 raise HiveError("no time left")
             ended = fetch_bounded(store, notes_fork_url(name), [need_sha(commit) for commit in commits], NOTE_FETCH_BYTES * len(commits),
                                   NOTES_ALLOW_LOCAL, depth=1, blobs=False, seconds=end - began)
             if ended not in ("got", "heavy") and time.monotonic() - began >= NOTES_SLOW_SECONDS:  # (« heavy »: it did answer)
-                slow[name] = slow.get(name, 0) + 1
+                slow[repo_id] = slow.get(repo_id, 0) + 1
             return ended == "got"
 
-        def worth_a_try(name):  # (a usual name: until it has failed slowly too often, or GitHub may not be answering at all)
-            return len(slow) < NOTES_SLOW_FORKS and slow.get(name, 0) < NOTES_SLOW_MOST
+        def worth_a_try(repo_id):  # (its usual name: until it has failed slowly too often, or GitHub may not be answering at all)
+            return len(slow) < NOTES_SLOW_FORKS and slow.get(repo_id, 0) < NOTES_SLOW_MOST
 
         # A fork's commits are fetched together first (130 one by one took 56 s). Together they come, or none does (one of
         # them gone is enough): then each is asked alone, below.
@@ -12799,7 +12799,7 @@ def cmd_notes(args):
             for start in range(0, len(commits), NOTES_TOGETHER):
                 some = list(commits)[start:start + NOTES_TOGETHER]
                 try:
-                    if len(some) > 1 and worth_a_try(usual[repo_id]) and fetched(usual[repo_id], *some):
+                    if len(some) > 1 and worth_a_try(repo_id) and fetched(repo_id, usual[repo_id], *some):
                         held.update(some)
                 except HiveError:
                     pass  # (asked one by one, below)
@@ -12808,8 +12808,8 @@ def cmd_notes(args):
             try:
                 # (The usual name, while GitHub has not said that the fork has another or is gone. What it does not hold is
                 # not gone for that: another repository may have taken the name of a fork since renamed.)
-                guess = usual.get(repo_id) if worth_a_try(usual.get(repo_id)) and names.get(repo_id) in (None, usual.get(repo_id)) else None
-                if commit in held or (guess and fetched(guess, commit)):
+                guess = usual.get(repo_id) if worth_a_try(repo_id) and names.get(repo_id) in (None, usual.get(repo_id)) else None
+                if commit in held or (guess and fetched(repo_id, guess, commit)):
                     return commit_message(store, commit)
                 if repo_id not in names:
                     if time.monotonic() >= end:
@@ -12818,7 +12818,7 @@ def cmd_notes(args):
                 name = names[repo_id]
                 if name is None or name is GONE:
                     return name
-                if name != guess and fetched(name, commit):
+                if name != guess and fetched(repo_id, name, commit):
                     return commit_message(store, commit)
                 return GONE if time.monotonic() < end and commit_gone(name, commit) else None
             except HiveError:
@@ -12848,8 +12848,8 @@ def cmd_notes(args):
     # (the count of what is gone stands where a role.sh that does not know it refuses the line, as it refused what it could
     # not read; with none gone, the line is as before)
     lost = f", {gone} gone for good," if gone else ""
-    print(f"READ {len(said) - gone} note(s){lost} of {read}; {unread} could not be read (no answer, "
-          "or GitHub's bound on questions asked with no account: 60 an hour)")
+    print(f"READ {len(said) - gone} note(s){lost} of {read}; {unread} could not be read (no answer, GitHub's bound "
+          f"on questions asked with no account: 60 an hour, or the {NOTES_SECONDS} seconds this command gives itself)")
 
 
 def notes_fork_url(full_name):

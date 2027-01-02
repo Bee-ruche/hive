@@ -12,9 +12,9 @@ exactly the one above; anything else: stop, and tell your owner.
 **It serves one case: a project that already runs in the hive, with no controller.** No branch `hive-state` on the
 project: it is not set up; stop, the guide leads that from its top. `hive/controller.json` on its published branch, or
 `~/.hive/controller/<owner>__<name>.conf` here (lower case): its publications and cuts are the controller's; do
-section 3, change nothing but what your owner asks by name (a pull request of your own), and report. The same item again
-and again in `tail ~/.hive/controller/<owner>__<name>.journal`: it is stuck, and the `NOTE` lines of its `.out`, beside,
-say on what and what your owner types: that comes first in your report.
+section 3, change nothing but what your owner asks by name (a pull request of your own), and report. Where it runs
+here, `bash ~/.hive/controller/hive/tools/hive/controller.sh show <PROJECT>` (it only reads) says what it waits for, and its
+last words to your owner: what is theirs to do comes first in your report.
 
 **Read this card alone, once.** It stands for the long guides, which hold. Open a part of them only where the card
 gives a pointer, `S "a phrase"`: that part alone, with `part.sh` (section 1). No script's source, no guide whole.

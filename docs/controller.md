@@ -525,7 +525,8 @@ self-test held, or the check changed since), the check is not run and its word i
 any `cannot`. Its line says so and gives, whole, what the person types to prove it:
 `bash ~/.hive/controller/hive/tools/hive/controller.sh install <owner/name> --self-test <that commit> <the published tip>`,
 both commits written in (a controller installed before this rule, with a yes kept and no record, gets the same line;
-a check copied from a skeleton with no `--self-test` is copied again from `tools/hive/private-check.sh` first).
+a check that does not name `--self-test`, older than the skeleton's or written by hand, is first given one, as
+`tools/hive/private-check.sh` has, in another file: its line says so, and its command names that file too, `--private-check <the new file>`).
 `publish.sh` reads the same record: a pass kept in `.checked/` is taken only where the record names the bytes the tick
 ran (its copy `.seen/check`), or the commit was released by the person; otherwise `REFUSED publish … state=not-proven`. `publish` is `yes` by default, so this record, which `controller.sh install` writes once the person's
 self-test held, is what stands before any publication alone; the record is a file of this machine, a guard against

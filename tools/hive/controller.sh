@@ -275,6 +275,11 @@ entry() {
 # show_check COPY NAMED: the private check NAMED, as COPY holds the bytes read once (the bytes shown are the bytes kept),
 # shown for the person's yes: it runs on this machine. The project's part alone where the rest is the hive's skeleton
 # beside this script, byte for byte; else the whole of it.
+NO_SELF_TEST="it does not name --self-test (older than the hive's skeleton, or written by hand): have it given one in another file, as tools/hive/private-check.sh has (docs/controller.md, \"The private check, run by the tick\")"
+no_self_test() {  # no_self_test FILE: a file that does not name --self-test, which install could only run into an error
+  [ -f "$1" ] && [ -r "$1" ] && ! grep -a -q -e '--self-test' "$1"
+}
+
 show_check() {
   local lines
   if grep -q -E '^# -+ FILLED by the bootstrap' "$1" && grep -q -E '^# -+ FILLED \(end\)' "$1" && [ -f "$here/private-check.sh" ] \
@@ -532,8 +537,7 @@ case "$command" in
       shown="$(mktemp "$base.check-shown.XXXXXX")" && cp "$check" "$shown" || stop "private_check: $check could not be read"
     fi
     [ -z "$st_commit" ] || [ -n "$check" ] || stop "--self-test proves a private check, and the config names none: --private-check <file> names it"
-    [ -z "$st_commit" ] || grep -a -q -e '--self-test' "$shown" \
-      || stop "$check has no --self-test: it was written before the hive's skeleton had one. Write it again from tools/hive/private-check.sh in another file (docs/controller.md, \"The private check, run by the tick\"), and give that one: --private-check <the new file>"
+    [ -z "$st_commit" ] || ! no_self_test "$shown" || stop "$check cannot be proven: $NO_SELF_TEST, and give that one: --private-check <the new file>"
     # (the AI the config will name, as the session and the roles call it: asked after the yes, below)
     new_ai="$(grep -a -m 1 '^ai=' "$new" | cut -d= -f2-)" new_mode="$(grep -a -m 1 '^mode=' "$new" | cut -d= -f2-)"
     # (the entry install writes: cron's, of the os-scheduler mode, on Linux, WSL or macOS; elsewhere, what to do instead.
@@ -653,6 +657,7 @@ case "$command" in
         else proved="NOT DONE: it did not hold (its lines above): once the check is mended, run this command again" proven_done=0; fi
       else
         proved="NOT DONE: not proven for these bytes: run this command again with --self-test <the accepted commit> <the published tip>" proven_done=0
+        ! no_self_test "$shown" || proved="NOT DONE: $NO_SELF_TEST, then run this command again with --private-check <the new file> --self-test <the accepted commit> <the published tip>"
       fi
     fi
     echo
@@ -795,14 +800,16 @@ case "$command" in
     if [ -f "$base.check-proven" ] && [ ! -L "$base.check-proven" ]; then proven="$(head -c 400 "$base.check-proven" | head -n 1)"; fi
     if [ -z "$check" ]; then
       echo "No private check is named in the config: nothing is published alone."
+    elif no_self_test "$check" && [[ ! "$proven" =~ \ check=$(file_sha256 "$check" 2>/dev/null)\  ]]; then
+      echo "Your private check is NOT PROVEN on this machine, and cannot be: $NO_SELF_TEST. Then give that file and prove it, in your own terminal: bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --private-check <the new file> --self-test <an accepted commit> <the published tip>. Until then nothing is published alone."
     elif [[ "$proven" =~ ^proven\ at=([0-9TZ:-]{20})\ check=([0-9a-f]{64})\ commit=([0-9a-f]{40})\ published=[0-9a-f]{40}\ wrong=[0-9a-f]{40}$ ]]; then
       if [ -f "$check" ] && [ "$(file_sha256 "$check" 2>/dev/null)" = "${BASH_REMATCH[2]}" ]; then
         echo "Your private check is PROVEN: its self-test gave PASS on ${BASH_REMATCH[3]:0:12} and FAIL on a copy one digit wrong, at ${BASH_REMATCH[1]}, for the check as it is now (no need to run it again)."
       else
-        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone. A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in."
+        echo "Your private check's self-test record (${BASH_REMATCH[1]}) is of other bytes than the check the config names now: run its self-test again, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone."
       fi
     else
-      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone. A check that has no --self-test, copied from an older skeleton, is first copied again from tools/hive/private-check.sh and filled in."
+      echo "Your private check is NOT PROVEN on this machine yet: run its self-test once, in your own terminal (bash ~/.hive/controller/hive/tools/hive/controller.sh install $project --self-test <an accepted commit> <the published tip>, the line your AI gives you with both commits written in): until then nothing is published alone."
     fi
     if [ -f "$base.seen/orders" ] && grep -q -x 'publish=no' "$base.seen/orders"; then
       echo "It publishes nothing alone (publish no), and its tick runs no private check. Once the check is proven, the way to publish is a pull request that sets \"publish\": \"yes\" in hive/controller.json, which you merge (the architect's guide, section 11, step 4); controller.sh release is only for a commit a check failed or the reviewer held, which you read."
