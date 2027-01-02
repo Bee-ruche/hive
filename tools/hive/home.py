@@ -79,18 +79,38 @@ WHAT = ("La Ruche, the hive, is a set of public rules, and the code that applies
 COST = ("What it costs a volunteer: their AI assistant's quota. The hive holds no token or password of theirs and asks "
         "for no payment. (Keep your plan's paid overage off: with it on, a worker can spend real money.) What else they risk "
         "is listed in one place in the hive's guide for volunteers, docs/join.md: \"What you risk, in one place\".")
-# Three facts under the doors: (heading, what it means), each drawn with a small mark of its own.
+# Four facts under the doors: (heading, what it means), each drawn with a small mark of its own.
 FACTS = (("What fails the judge never gets in", "Each result runs in a container without network. A failed attempt is refused in public, "
                                                "and you never have to review it."),
+         ("Nobody who works for you can touch your repository", "They work in their own copy. The hive stands in between: it fetches their work, "
+                                                                "checks it, and puts what passes on a branch apart."),
          ("Made for many hands", "Each person holds one task at a time, on their own AI plan, so ten friends could work on ten tasks at once, "
                                  "when those touch different files. We have only run it with our own accounts so far."),
          ("Yours, end to end", "It runs in your GitHub repository, by your rules. No account with us, no permission to ask."))
 FACT_MARKS = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="line" cx="12" cy="12" r="10"/>'
               '<path class="line" d="M7 12.5l3 3 7-7"/></svg>',
+              '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="line" d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/></svg>',
               '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="line" cx="8" cy="8" r="3.5"/>'
               '<circle class="line" cx="17" cy="9" r="2.5"/><path class="line" d="M2 20c0-4 2.5-6 6-6s6 2 6 6M16 14.5c3.5 0 6 1.5 6 5"/></svg>',
               '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect class="line" x="4" y="10" width="16" height="11" rx="2"/>'
               '<path class="line" d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>')
+# What stands between the people who work for a project and its repository (the founder, on 2 January 2027: « insist on
+# security: the bees have no direct access to the architect's project, the hive is a buffer »). docs/protocol.md, "What the
+# hive checks before judging" and "Four jobs, each with one risk", is what each gate rests on; README.md says the same.
+SAFETY_HEAD = "Nobody who works for you can touch your repository"
+SAFETY = ("The hive stands between them and your project. They need no access to it, and you give them none: no key, no token, no pull "
+          "request. What they send passes four gates before it reaches your main branch.")
+GATES = (("Their own copy", "Each person works in their own fork, on their own machine. It is the only place they can write."),
+         ("The hive reads first", "It fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge, a file "
+                                  "that instructs AI agents: refused, before a line of it is run."),
+         ("Your judge, locked in", "Their code runs in a container with no network, in a job that is given none of your secrets and cannot write to "
+                                   "your repository."),
+         ("A branch apart", "What passes becomes one commit on a branch of its own, not on your main one. You publish it, or your AI does, by orders "
+                            "you gave it."))
+SAFETY_LIMITS = ("Two things these gates do not stop: a judge that checks too little, and an attack we have not met, since only our own accounts "
+                 "have sent work so far. To be the last gate yourself, tell your AI to publish nothing, and read before you do. Your own AI "
+                 "sessions use your account, with its rights: the gates are for everyone else.")
+SAFETY_LINK = ("What the gates do, and the whole list of what they do not", "README.md#nobody-who-works-for-you-can-touch-your-repository")
 # « It is yours, not ours »: what nobody else holds of an architect's project; then what ties it to this hive by
 # default, and how to cut it (docs/fork.md). README.md says the same, in the section of the same name.
 YOURS_HEAD = "It is yours, not ours"
@@ -468,7 +488,8 @@ def card_html(card, index, shown=None):
 
 def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0, showcase=None):
     """index.html, as text: the title, what the hive is and one task told; two doors, first for whoever has a project (to
-    "Start your own project"), then for whoever has AI quota to give (to the projects); three facts; whose it is; how it
+    "Start your own project"), then for whoever has AI quota to give (to the projects); four facts; what stands between the
+    workers and the project; whose it is; how it
     works; the projects, after what a volunteer lends, whose risk it is and the banner, with a tally of the cards' own
     figures and how a project gets listed folded above the cards, in the order ranked() gives; then "Start your own
     project", then questions before one starts. `checked`, how many projects asked to be listed; `unchecked`, how many of
@@ -482,7 +503,7 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0, showcase
              f'<meta property="og:title" content="La Ruche: {e(TITLE)}">', f'<meta property="og:description" content="{e(LEAD)}">',
              '<meta property="og:type" content="website">', f"<title>La Ruche: {e(TITLE)}</title>", f"<style>{CSS}</style>", "</head>", "<body>",
              f'<header class="top"><p class="brand">{MARK}La Ruche <small>the hive</small></p>'
-             '<nav aria-label="This page"><a href="#yours">It is yours</a><a href="#how">How it works</a><a href="#projects">Projects</a>'
+             '<nav aria-label="This page"><a href="#safety">Safety</a><a href="#yours">It is yours</a><a href="#how">How it works</a><a href="#projects">Projects</a>'
              '<a href="#start">Start a project</a><a href="#faq">Questions</a></nav></header>', "<main>",
              '<div class="hero">', f'<p class="kicker">{e(KICKER)}</p>', "<h1>" + " ".join(f"<span>{e(sentence)}</span>" for sentence in re.split(r"(?<=\.) ", TITLE)) + "</h1>", f'<p class="lead">{e(LEAD)}</p>',
              *([f'<p class="example">{e(showcase["example"])}</p>'] if showcase["example"] else []), '<div class="doors">']
@@ -496,6 +517,9 @@ def render(cards, checked, instant, not_open=NOT_OPEN_YET, unchecked=0, showcase
               *(f'<li>{mark}<span><strong>{e(heading)}</strong><span class="soft">{e(said)}</span></span></li>'
                 for mark, (heading, said) in zip(FACT_MARKS, FACTS)),
               "</ul>", *([f'<p class="proof">{e(showcase["proof"])}</p>'] if showcase["proof"] else []), "</div>",
+              '<section class="band" id="safety">', f"<h2>{e(SAFETY_HEAD)}</h2>", f'<p class="intro">{e(SAFETY)}</p>', '<ol class="flow gates">',
+              *(f"<li><h3>{e(gate)}</h3><p>{e(does)}</p></li>" for gate, does in GATES), "</ol>",
+              f'<p class="intro soft">{e(SAFETY_LIMITS)} <a href="{e(DOCS + SAFETY_LINK[1])}">{e(SAFETY_LINK[0])}</a>.</p>', "</section>",
               '<section class="band" id="yours">', f"<h2>{e(YOURS_HEAD)}</h2>", '<ul class="yours">',
               *(f"<li><h3>{e(heading)}</h3><p>{e(said)}</p></li>" for heading, said in YOURS), "</ul>",
               f'<p class="intro soft">{e(TIES)} <a href="{e(DOCS)}docs/fork.md">docs/fork.md</a>. {e(TIES_MORE)}</p>', "</section>",
