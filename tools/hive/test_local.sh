@@ -3775,11 +3775,13 @@ check "stopped (TERM) while Docker's containers are listed, beside the checks: n
   '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
 # (The stop that comes as within has started a command and not named it yet, a few milliseconds that a loaded machine alone
 # showed, 2 January 2027: the command ran on, 30 seconds here, up to its time on a volunteer's machine. Copies that stand
-# two seconds at each of its two places.)
+# two seconds at each of its two places; a third, where the watchdog's sleep has started and has no name yet.)
 sed 's|^  pid=\$!$|  command -p sleep 2; pid=$!|' "$LAUNCHER" > "$T/local-gap-1.sh"
 sed 's|^  if \[ -n "${WITHIN_RUN:-}" \] && { printf |  command -p sleep 2; if [ -n "${WITHIN_RUN:-}" ] \&\& { printf |' "$LAUNCHER" > "$T/local-gap-2.sh"
-check "two copies that stand where within has not named its command yet" eval \
-  '[ "$(grep -c "^  command -p sleep 2; pid=" "$T/local-gap-1.sh") $(grep -c "^  command -p sleep 2; if " "$T/local-gap-2.sh")" = "1 1" ] && bash -n "$T/local-gap-1.sh" && bash -n "$T/local-gap-2.sh"'
+sed 's|sleep "$seconds" & sleeping=|sleep "$seconds" \& command -p sleep 0.5; sleeping=|' "$LAUNCHER" > "$T/local-gap-3.sh"
+check "three copies that stand where within has started what it has not named yet" eval \
+  '[ "$(grep -c "^  command -p sleep 2; pid=" "$T/local-gap-1.sh") $(grep -c "^  command -p sleep 2; if " "$T/local-gap-2.sh") $(grep -c "& command -p sleep 0.5; sleeping=" "$T/local-gap-3.sh")" = "1 1 1" ] \
+   && bash -n "$T/local-gap-1.sh" && bash -n "$T/local-gap-2.sh" && bash -n "$T/local-gap-3.sh"'
 for gap in 1 2; do
   LAUNCHER="$T/local-gap-$gap.sh"
   stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
@@ -3790,19 +3792,41 @@ for gap in 1 2; do
   # to leave, its folder still there: it stops its own command.)
   { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN=""; sleep 0.01 & wait'
     sed -n -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
-    printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last="${!:-0}"; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
+    printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last=$!; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
       'within 30 /dev/null sh -c "echo \$\$ > \"$2\"; exec sleep 30"; exit'; } > "$T/within-alone.sh"
   rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"
   bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err" & pid=$!
   for i in $(seq 50); do [ ! -s "$T/within-pid" ] || break; sleep 0.1; done
   kill "$pid"; wait "$pid" 2>/dev/null; CODE=$?
   check "and in its own shell (place $gap): the command and its watchdog stopped" eval \
-    '[ "$CODE" -eq 143 ] && [ -s "$T/within-pid" ] && none_sleeping 30 && [ ! -s "$T/err" ] && [ ! -e "$T/within-run" ]'
+    '[ "$CODE" -eq 143 ] && [ -s "$T/within-pid" ] && none_sleeping 30 && [ ! -s "$T/err" ] && [ ! -e "$T/within-run" ] && [ ! -e "$T/within-run.left" ]'
 done
+check "the launcher's own way out takes the last job's number first, and gives it to within_stop" eval \
+  '[ "$(sed -n "/^leave() {/,/^}/p" "$full_launcher" | grep -o -e "printf -v last .%d. .\$!." -e "^  beside_stop" -e "^  within_stop .\$last." | tr -s " \n" "  ")" = "printf -v last '"'"'%d'"'"' \"\$!\" beside_stop within_stop \"\$last\" " ]'
+# (A watchdog stopped as its sleep has just started, in a shell with an EXIT trap as the launcher's: one in eight of these sleeps
+# stayed, its TERM swallowed, or sent to no number yet.)
+for kept in "$T/local-gap-3.sh:3" "$full_launcher:100"; do
+  { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN="" WITHIN_RUN=""; trap : EXIT'
+    sed -n '/^within() {/,/^}/p' "${kept%:*}"
+    printf '%s\n' 'for i in $(seq "$1"); do within 31 /dev/null true; done'; } > "$T/within-often.sh"
+  bash "$T/within-often.sh" "${kept#*:}" 2> "$T/err"
+  check "${kept#*:} commands that end at once (${kept##*/}): none of their watchdogs' sleeps left" eval 'none_sleeping 31 && [ ! -s "$T/err" ]'
+done
+rm -f "$T/within-often.sh"
 rm -f "$T/within-pid"; mkdir "$T/within-run"; : > "$T/within-run/.left"; started=$(date +%s)
 bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err"; CODE=$?
 check "a command started as the launcher leaves, its folder still there: stopped by the shell that started it" eval \
   '[ "$CODE" -eq 143 ] && none_sleeping 30 && [ $(( $(date +%s) - started )) -lt 10 ]'
+# (The folder that cannot be moved, one of its files held open on Windows: .left says what its absence would.)
+unmoved_says_so() {
+  local WITHIN_RUN="$T/within-run" WITHIN_BEGAN=""
+  mkdir -p "$WITHIN_RUN"
+  eval "$(sed -n '/^within_stop() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
+  mv() { return 1; }
+  rm() { [ -e "$T/within-run/.left" ] && echo said; command rm "$@"; }
+  [ "$(within_stop 2>&1)" = said ] && [ ! -e "$T/within-run" ]
+}
+check "a folder that cannot be moved away: said in it, before it is read" eval '( unmoved_says_so )'
 rm -rf "$T/within-run" "$T/within-pid" "$T/within-alone.sh"
 LAUNCHER="$full_launcher"
 anew
@@ -3813,15 +3837,15 @@ notes_written_anew() {  # <removals that find a note written anew>: the folder i
   mkdir -p "$folder"; echo "0 0 0" > "$folder/1"; : > "$T/removals"
   OUT=$(
     eval "$(sed -n '/^within_stop() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
-    rm() { echo x >> "$T/removals"; command rm "$@"; [ "$(wc -l < "$T/removals")" -gt "$often" ] || { mkdir -p "$folder"; : > "$folder/1"; echo "rm: cannot remove '$folder': Directory not empty" >&2; return 1; }; }
+    rm() { echo x >> "$T/removals"; command rm "$@"; [ "$(wc -l < "$T/removals")" -gt "$often" ] || { mkdir -p "$2"; : > "$2/1"; echo "rm: cannot remove '$2': Directory not empty" >&2; return 1; }; }
     often="$1" WITHIN_RUN="$folder" WITHIN_BEGAN=""; within_stop 2>&1; echo "run=$WITHIN_RUN"
   )
   [ "$OUT" = "run=" ] && [ "$(wc -l < "$T/removals")" -eq "$2" ]
 }
 check "a stopped command's note written anew as the launcher leaves: its folder removed again, nothing said" eval \
-  'notes_written_anew 0 1 && [ ! -e "$T/within-run" ] && notes_written_anew 2 3 && [ ! -e "$T/within-run" ]'
-check "and where it is there each time: five removals, and the launcher leaves" eval 'notes_written_anew 9 5 && [ -e "$T/within-run" ]'
-rm -rf "$T/within-run" "$T/removals"
+  'notes_written_anew 0 1 && [ -z "$(ls -d "$T/within-run"* 2>/dev/null)" ] && notes_written_anew 2 3 && [ -z "$(ls -d "$T/within-run"* 2>/dev/null)" ]'
+check "and where it is there each time: five removals, and the launcher leaves" eval 'notes_written_anew 9 5 && [ ! -e "$T/within-run" ] && [ -e "$T/within-run.left" ]'
+rm -rf "$T/within-run.left" "$T/removals"
 # (The text in lower case, by bash alone, as tr has it: every byte but NUL, and names of any script.)
 lowered_as_tr() {
   local text got

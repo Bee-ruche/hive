@@ -126,6 +126,8 @@ if [ -n "$wait_" ]; then
   [ "$said" = "$opened" ] || printf '%s\n' "$said"
   exit "$code"
 fi
+next_="call again at the next tick"  # (what an opened pull request asks of whoever called; under --wait, nothing: this call goes on)
+[ -z "${HIVE_WAITING:-}" ] || next_="this call waits for it"
 owner="${project%%/*}"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 # Run by the controller's session (controller-run.sh exports HIVE_CONTROLLER_PROJECT, which the session's rules let it
@@ -626,7 +628,7 @@ EOF
       body="Publication of the hive's branch ($hive) at $sha, after the architect's private check of that commit (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at that commit once its checks are green and no run of the hive goes; a change of .github/, hive/project.json or hive/controller.json is merged by a person."
       [ "$own" = 0 ] || body="$body The architect is also the member whose work this publishes (the owner as its own bee): the architect's own read and private check stood for a stranger's."
       open_pull number publish "publish/$sha" "$published" "$sha" "Publish the hive's branch at ${sha:0:12}" "$body"
-      line OPENED publish "pr=$number commit=$sha" "call again at the next tick: it merges once the checks are green" 0 ;;
+      line OPENED publish "pr=$number commit=$sha" "$next_: it merges once the checks are green" 0 ;;
   esac
 fi
 
@@ -659,7 +661,7 @@ $guided
 EOF
   body="The published branch ($published) brought into the hive's branch ($hive), as every commit of it is (docs/architect.md, \"Working alone\"). Opened by tools/hive/publish.sh, which merges it plainly at the published branch's very commit once it is mergeable and no run of the hive goes: it carries nothing the published branch does not hold."
   open_pull number sync "$published" "$hive" "$published_tip" "Bring $published into $hive" "$body"
-  line OPENED sync "pr=$number commit=$published_tip" "call again at the next tick: it merges once the checks are green" 0
+  line OPENED sync "pr=$number commit=$published_tip" "$next_: it merges once the checks are green" 0
 fi
 [[ "$pull" =~ ^[1-9][0-9]{0,9}$ ]] || line CANNOT github "asked=pulls" "an answer of a shape this script does not read" 2
 ask head pull "repos/$project/pulls/$pull" .head.sha

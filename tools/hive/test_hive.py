@@ -42667,6 +42667,8 @@ sys.exit(done.returncode)
                 code, said, asked = self.publish(state, "--project", self.P, "--sha", self.S, "--merge", "--wait", "10", lines=lines)
                 self.assertEqual((code, [line.split(" commit=")[0] for line in said.splitlines()]),
                                  (0, [f"OPENED publish pr={number}", f"MERGED publish pr={number}"][-lines:]), said)
+                self.assertEqual("this call waits for it: it merges once the checks are green" in said, lines == 2, said)
+                self.assertNotIn("call again", said)
                 self.assertEqual([path for method, path, _ in self.writes(asked) if method == "PUT"], [f"repos/{self.P}/pulls/{number}/merge"])
                 self.assertEqual(sum(method == "POST" and path.endswith("/pulls") for method, path, _ in self.writes(asked)), lines - 1)
         code, said, asked = self.publish(self.world(**{**self.open_pull(), **judging, listed_: [self.pull()]}), "--project", self.P, "--sha", self.S, "--merge", "--wait", "1")
@@ -52486,6 +52488,10 @@ function Set-ScheduledTask($TaskPath, $TaskName, $Action) {
         self.assertIn("Your private check is NOT PROVEN on this machine, and cannot be: it does not name --self-test", out)
         self.assertIn(f"controller.sh install {self.P} --private-check <the new file> --self-test <an accepted commit> <the published tip>", out)
         self.assertNotIn("on your one yes", out)
+        self.check.unlink()
+        code, out, err = self.tool("show", self.P)
+        self.assertEqual(code, 0, (out, err))
+        self.assertIn(f"Your private check, {self.check}, is not there or cannot be read: nothing is published alone.", out)
         self.conf(private_check=None)
         code, out, err = self.tool("install", self.P, "--self-test", "c" * 40, "d" * 40)
         self.assertEqual(code, 2, (out, err))
@@ -55933,13 +55939,17 @@ class TestTheLaunchersWords(unittest.TestCase):
     refuses where bash has no room for the temporary file it gives a loop, or a read, its text by, at times."""
 
     FUNCTIONS = ("lower", "lowered", "same_word", "line_after", "file_start", "real_of", "hosted", "size_of", "under_ci", "recipe_fault", "from_held",
-                 "dockerfile_held", "plain_lines", "commit_field", "shown_in", "words_cost")
+                 "dockerfile_held", "plain_lines", "commit_field", "shown_in", "words_cost", "within", "within_stop")
     CASES = r'''
 is() { [ "$2" = "$3" ] || printf '%s: %q, not %q\n' "$1" "$2" "$3"; }
 yes() { local what="$1"; shift; "$@" || echo "$what: no"; }
 no() { local what="$1"; shift; ! "$@" || echo "$what: yes"; }
 e_=$'\303\251' nbsp_=$'\302\240' nl_=$'\n' cr_=$'\r' tab_=$'\t'
-AT="$1"
+AT="$1" GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN="" WITHIN_RUN="$1/run"
+if [ "${2:-}" = stopped ]; then  # (this script once more, in a shell of its own: stopped below as it waits for a command under within)
+  mkdir "$WITHIN_RUN"; trap 'set +u; printf -v last %d "$!"; set -u; trap : INT TERM HUP; within_stop "$last"' EXIT
+  within 40 /dev/null sh -c 'echo $$ > "$1"; exec sleep 40' - "$AT/pid"; exit
+fi
 lap() { echo "$1: $SECONDS s" >&2; [ "$SECONDS" -lt 60 ] || echo "$1 took $SECONDS seconds"; SECONDS=0; }  # (an older bash's own way may take hours where a later one's takes none)
 
 lowered got "AbC-Z é{[@"; is "lowered" "$got" "abc-z é{[@"
@@ -56044,6 +56054,21 @@ mkdir "$AT/left" "$AT/there" && ln -s there "$AT/link" && cd "$AT/left" && { rmd
 real_of got "$AT/link"; is "real_of, from a folder gone" "$got" "$AT/there"
 no "real_of, from a folder gone, no folder" real_of got "$AT/none"
 cd "$AT"; real_of got link; is "real_of" "$got $PWD" "$AT/there $AT"
+
+lap "the places"
+
+# A command under the launcher's clock: its own code, its time, and a stop of the shell that waits for it.
+mkdir "$WITHIN_RUN"
+within 40 /dev/null sh -c 'exit 7'; is "within, the command's code" "$?" 7
+within 1 /dev/null sleep 40; is "within, past its time" "$? $((SECONDS < 20))" "143 1"
+WITHIN_RUN=""; within 40 /dev/null sh -c 'exit 8'; is "within, with no folder" "$?" 8
+WITHIN_RUN="$AT/run"; within_stop; no "within_stop, its folder" test -e "$AT/run"; no "within_stop, its folder moved" test -e "$AT/run.left"
+"$BASH" "$0" "$AT" stopped & stopped=$!
+for i in $(seq 200); do [ ! -s "$AT/pid" ] || break; sleep 0.1; done
+kill "$stopped"; wait "$stopped"; is "within, its shell stopped" "$?" 143
+pid=$(cat "$AT/pid"); for i in $(seq 50); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+no "within, its shell stopped: the command" kill -0 "$pid" 2> /dev/null; no "within, its shell stopped: the folder" test -e "$AT/run"
+lap "the clock"
 echo done
 '''
 

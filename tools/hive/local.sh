@@ -295,16 +295,20 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # first (disk_past). A disk whose room cannot be read before the command runs: the command is not run, « unread »
   # written to DISK_PAST (disk_unread says so), code 125. (Stopped rather than run unwatched: what the command would
   # write could fill the volunteer's disk, which harms their machine beyond the hive's work; a stop costs one step.)
-  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark="" doze
-  doze='case "$sleeping" in "") ;; :*) [ ":${!:-}" = "$sleeping" ] || kill "$!" ;; *) kill "$sleeping" ;; esac 2>/dev/null; exit 0'
+  local seconds="$1" input="$2" pid dog code guard="" first="" measure="${WITHIN_DISK:-}" WITHIN_DISK="" i=0 mark="" last doze
+  # (A watchdog's trap. Its sleep is killed outright: one just forked swallows a TERM, its shell's own handler still there, then
+  # sleeps its whole time, and a sleep has nothing to put away. On Windows a kill too is lost now and then while a program
+  # starts: that sleep stays its time and does nothing, where asking until it is gone would cost each command 70 ms.)
+  doze='case "$sleeping" in ":$!") sleeping="" ;; :*) sleeping=$! ;; esac; [ -z "$sleeping" ] || kill -9 "$sleeping" 2>/dev/null; exit 0'
   shift 2
   if [ -n "$measure" ]; then
     first=$("$measure")
     [[ $first =~ ^[0-9]+$ ]] || { printf 'unread\n' > "$DISK_PAST"; return 125; }
   fi
   # (A stop that comes before they are named there, below: in this very shell, within_stop takes them from WITHIN_BEGAN,
-  # « <the last job before> » then each as it starts; in a shell that waits for this one, its .left says so.)
-  [ -z "${WITHIN_RUN:-}" ] || WITHIN_BEGAN="${!:-0} "
+  # « <the last job before, 0 for none> » then each as it starts; in a shell that waits for this one, the folder gone from
+  # its place says so. Never « $! » in braces with a default: bash 3.2, macOS's, may read an indirect expansion.)
+  if [ -n "${WITHIN_RUN:-}" ]; then set +u; printf -v last '%d' "$!"; set -u; WITHIN_BEGAN="$last "; fi
   ( [ -z "$GIT_MEMORY_KB" ] || ulimit -v "$GIT_MEMORY_KB" 2>/dev/null; exec "$@" ) < "$input" &
   pid=$!
   WITHIN_BEGAN="${WITHIN_BEGAN:+$WITHIN_BEGAN$pid }"
@@ -312,7 +316,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # it when it is stopped: its trap is set before the sleep starts, so a stop that comes at once leaves no sleep behind
   # (one that comes as the sleep has started and has no name yet finds it in $!: doze).
   ( sleeping=""; trap "$doze" TERM
-    sleeping=":${!:-}"; sleep "$seconds" & sleeping=$!; wait "$sleeping"; kill "$pid" 2>/dev/null ) < /dev/null > /dev/null 2>&1 &
+    sleeping=":$!"; sleep "$seconds" & sleeping=$!; wait "$sleeping"; kill "$pid" 2>/dev/null ) < /dev/null > /dev/null 2>&1 &
   dog=$!
   WITHIN_BEGAN="${WITHIN_BEGAN:+$WITHIN_BEGAN$dog }"
   # (The disk's watcher, as the watchdog; stopped as stop_disk_watch stops the sandbox's: a look at the disk takes its
@@ -322,7 +326,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
     ( sleeping=""; trap "$doze" TERM
       began=$SECONDS
       while kill -0 "$pid" 2>/dev/null && [ $((SECONDS - began)) -lt "$seconds" ]; do
-        sleeping=":${!:-}"; sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
+        sleeping=":$!"; sleep "$SANDBOX_LOOK" & sleeping=$!; wait "$sleeping"; sleeping=""
         now=$("$measure")
         [[ $now =~ ^[0-9]+$ ]] || continue
         if [ $((first - now)) -gt "$SANDBOX_WRITE_KB" ] || [ "$now" -lt "$SANDBOX_FREE_KB" ]; then
@@ -337,11 +341,13 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # later, by a watchdog that outlived it and could find that number another program's. within_stop)
   if [ -n "${WITHIN_RUN:-}" ] && { printf '%s %s %s\n' "$pid" "$dog" "${guard:-0}" > "$WITHIN_RUN/$dog"; } 2>/dev/null; then mark="$WITHIN_RUN/$dog"; fi
   # (The launcher leaves already, and may have read the folder before this was named there: what it would have stopped is
-  # stopped here. Each writes before it looks, so one of the two sees the other.)
+  # stopped here. This one writes its note, then looks; the launcher moves the folder away, then reads it: one of the two
+  # sees the other.)
   if [ -n "${WITHIN_RUN:-}" ] && { [ -e "$WITHIN_RUN/.left" ] || [ ! -d "$WITHIN_RUN" ]; }; then kill "$dog" ${guard:+"$guard"} "$pid" 2>/dev/null; fi
-  WITHIN_BEGAN=""
+  [ -z "$mark" ] || WITHIN_BEGAN=""  # (not named there, no room on the disk: it stays said here while the command runs)
   wait "$pid"
   code=$?
+  WITHIN_BEGAN=""
   kill "$dog" 2>/dev/null
   wait "$dog" 2>/dev/null
   if [ -n "$guard" ]; then
@@ -358,7 +364,9 @@ WITHIN_BEGAN=""  # what within starts in this shell and has not named there yet:
 within_stop() {  # as the launcher leaves: each command within still runs, its watchdog and its disk's watcher stopped
   local mark pid dog guard p last="${1:-0}"
   [ -n "$WITHIN_RUN" ] && [ -d "$WITHIN_RUN" ] || return 0
-  { : > "$WITHIN_RUN/.left"; } 2>/dev/null  # (before the folder is read: a within that is about to name its command there stops it itself)
+  # (Moved away before it is read: a within about to name its command there finds it gone, and stops the command itself. Left
+  # at its place, a note written between the reading and the removal would go unread. Where it cannot be moved, .left says it.)
+  if mv "$WITHIN_RUN" "$WITHIN_RUN.left" 2>/dev/null; then WITHIN_RUN="$WITHIN_RUN.left"; else { : > "$WITHIN_RUN/.left"; } 2>/dev/null; fi
   if [ -n "$WITHIN_BEGAN" ]; then  # (stopped as it starts them: the last may have no name yet, $! alone says it)
     for p in ${WITHIN_BEGAN#* } "$last"; do [ "$p" = "${WITHIN_BEGAN%% *}" ] || [ "$p" = 0 ] || kill "$p" 2>/dev/null; done
     WITHIN_BEGAN=""
@@ -1448,7 +1456,8 @@ leave() {
   # (aside_now). On a miss, what is named as an agent's instructions is set aside all the same, the record of the start
   # goes (start_gone), the mark stays, and one line says so: the next hive or sandbox command lists the clone first and,
   # where a link that misses is still there, names it and stops (pending_aside), whether this line was read or not.
-  local unremoved="" listed passed gone=() files=() last="${!:-0}"  # (the last job started, before beside_stop starts others: within_stop)
+  local unremoved="" listed passed gone=() files=() last
+  set +u; printf -v last '%d' "$!"; set -u  # (the last job started, 0 for none, before beside_stop starts others: within_stop)
   # (A second stop, from here on, ends what it reaches of these programs, never this list: what is left would stay until
   # the next run. « : », not an empty word, which every program started below would inherit, deaf to a stop.)
   trap : INT TERM HUP
