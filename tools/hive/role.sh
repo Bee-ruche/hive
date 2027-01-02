@@ -272,7 +272,7 @@ stopped() {
   fi
   exec 1>&5 2> /dev/null
   printf 'CANNOT role %s: %s\n' "$role" "it was stopped before its answer (what it ran, stopped with it)"
-  own_group without_5 after_the_stop "$group_" "$container_" < /dev/null > /dev/null 2>&1
+  own_group without_5 after_the_stop "$group_" "$container_"
   trap 'rm -rf "$work" 2> /dev/null' EXIT  # (the inputs are kept already: not again, from a folder half taken away)
   exit 2
 }

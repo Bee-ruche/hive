@@ -37,10 +37,12 @@ kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (t
 # END bounded
 
 own_group() {  # own_group COMMAND…: the command run in a process group of its own, and waited for: what role.sh and cutter.sh
-  # do once stopped, so that it is done even if they are killed meanwhile (a kill of the caller's group does not reach it)
+  # do once stopped, so that it is done even if they are killed meanwhile (a kill of the caller's group does not reach it).
+  # It says nothing and reads nothing; redirected here, never on a call of this function, for which bash keeps a copy of the
+  # output that the group would hold open: who reads the killed script would wait for the group's end
   local pid_
   set -m
-  "$@" &
+  "$@" < /dev/null > /dev/null 2>&1 &
   pid_=$!
   set +m
   wait "$pid_"

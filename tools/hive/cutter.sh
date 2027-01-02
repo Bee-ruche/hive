@@ -266,7 +266,7 @@ stopped() {  # stopped NAME: this call sent TERM, INT or HUP, its container NAME
   # of its own, so that it is done even if this call is killed meanwhile: a session's KILL comes a second after its TERM,
   # and a slow machine takes longer than that to start docker twice
   trap '' TERM INT HUP
-  own_group all_away "$1" < /dev/null > /dev/null 2>&1
+  own_group all_away "$1"
   exit 4
 }
 trap 'stopped ""' TERM INT HUP

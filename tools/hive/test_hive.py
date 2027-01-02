@@ -47190,23 +47190,34 @@ class TestTheBound(unittest.TestCase):
         self.assertNotIn("scrub", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
 
     def test_a_group_of_its_own_outlives_its_callers_kill(self):
-        """own_group: the command's own code, waited for; its caller's whole group killed meanwhile, it still ends its work."""
+        """own_group: the command's own code, waited for; its caller's whole group killed meanwhile, it still ends its work, and
+        who reads the caller's output has its end at once: the group holds no copy of it."""
         bash = shutil.which("bash")
-        ran = subprocess.run([bash, "-c", '. "$0" && own_group sh -c "sleep 1; exit 3"', str(self.SHARED)], cwd=self.tmp, capture_output=True, timeout=60)
-        self.assertEqual(ran.returncode, 3)
-        caller = subprocess.Popen([bash, "-c", '. "$0" && own_group sh -c "echo > begun; sleep 2; echo > done"', str(self.SHARED)], cwd=self.tmp,
-                                  stdin=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + 60
-        while not (self.tmp / "begun").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        os.killpg(caller.pid, signal.SIGKILL)
-        caller.wait(timeout=60)
-        self.assertFalse((self.tmp / "done").exists(), "killed before the work was done")
-        while not (self.tmp / "done").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertTrue((self.tmp / "done").exists())
+        ran = subprocess.run([bash, "-c", '. "$0" && own_group sh -c "echo said; echo said >&2; exit 3"', str(self.SHARED)], cwd=self.tmp, capture_output=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (3, b"", b""))
+        for around in ("", 'exec 5>&1; '):  # (role.sh keeps its output on fd 5 too, closed in what it runs)
+            with self.subTest(around=around):
+                for name in ("begun", "go", "done"):
+                    (self.tmp / name).unlink(missing_ok=True)
+                work = "echo > begun; while [ ! -e go ]; do sleep 0.05; done; echo > done"
+                held = "without_5() { exec 5>&-; \"$@\"; }; own_group without_5" if around else "own_group"
+                caller = subprocess.Popen([bash, "-c", f'. "$0" && {around}{held} sh -c "{work}"', str(self.SHARED)], cwd=self.tmp, stdin=subprocess.DEVNULL,
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+                self.addCleanup((self.tmp / "go").touch)
+                deadline = time.monotonic() + 60
+                while not (self.tmp / "begun").exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                os.killpg(caller.pid, signal.SIGKILL)
+                said, _ = caller.communicate(timeout=30)  # (to its end: a copy held by the group would last until « go »)
+                self.assertEqual((said, (self.tmp / "done").exists()), (b"", False))
+                (self.tmp / "go").touch()
+                while not (self.tmp / "done").exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue((self.tmp / "done").exists())
         block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
         self.assertNotIn("own_group", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
+        for script in ("role.sh", "cutter.sh"):
+            self.assertNotRegex((REGISTRY / "tools/hive" / script).read_text(), r"(?m)^[^#\n]*\bown_group\b[^#\n]*[<>]", "never redirected on its call")
 
     def test_no_git_asks_anyone_for_anything(self):
         # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
