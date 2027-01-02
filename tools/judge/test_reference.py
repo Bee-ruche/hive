@@ -170,6 +170,9 @@ class TestTheManifest(Base):
         self.assertEqual((manifest["units"]["upper"]["files"], manifest["units"]["upper"]["blank"], manifest["variants"], manifest["image"]),
                          (["port/upper.c"], ["harness/blank_unit.c"], 2, "common"))
         self.assertEqual(reference.read_manifest(str(TOY)), manifest)
+        # (each bound alone: 20,000 cases of 32 KiB at most, most of them small, are a file of a few megabytes)
+        many = {**MANIFEST, "units": {"upper": {**MANIFEST["units"]["upper"], "cases": 20000, "case_bytes": 32768, "answer_bytes": 65536}}}
+        self.assertEqual(reference.check_manifest(many)["units"]["upper"]["cases"], 20000)
 
     def test_the_reference_paths_a_candidates_build_also_gets_are_named(self):
         """shared_with_skeleton: each reference path that is a skeleton path, lies under one or holds one; the toy shares
@@ -209,8 +212,8 @@ class TestTheManifest(Base):
                       {**MANIFEST, "units": {"upper": {**unit, "blank": ["port/upper.c"]}}}, {**MANIFEST, "units": {**MANIFEST["units"], "upper": {**unit, "blank": ["port/squeeze.c"]}}},
                       {**MANIFEST, "units": {"upper": {**unit, "blank": ["port/upper.c/x"]}}}, {**MANIFEST, "units": {"upper": {**unit, "blank": ["port"]}}},
                       {**MANIFEST, "units": {"upper": {**unit, "cases": 100001}}}, {**MANIFEST, "units": {"upper": {**unit, "case_bytes": 0}}},
-                      {**MANIFEST, "units": {"upper": {**unit, "answer_bytes": 0}}}, {**MANIFEST, "units": {"upper": {**unit, "cases": 100000, "case_bytes": 65536}}},
-                      {**MANIFEST, "units": {"upper": {**unit, "cases": 100000, "answer_bytes": 1 << 20}}}, {**MANIFEST, "units": {"upper": {**unit, "files": []}}},
+                      {**MANIFEST, "units": {"upper": {**unit, "answer_bytes": 0}}}, {**MANIFEST, "units": {"upper": {**unit, "case_bytes": 65537}}},
+                      {**MANIFEST, "units": {"upper": {**unit, "answer_bytes": (1 << 20) + 1}}}, {**MANIFEST, "units": {"upper": {**unit, "files": []}}},
                       {**MANIFEST, "units": {"upper": {**unit, "files": ["../x.c"]}}}, {**MANIFEST, "units": {"upper": {**unit, "files": ["/x.c"]}}},
                       # a unit's file is never the project's own, nor another unit's
                       {**MANIFEST, "units": {"upper": {**unit, "files": ["harness/unit.h"]}}}, {**MANIFEST, "units": {"upper": {**unit, "files": ["harness"]}}},
@@ -805,7 +808,7 @@ class TestWhatFailsOnTheTipsSide(Base):
         """Docker's launch, played: the n-th container of a step (« reference », « unit », « driver », « generate »,
         counted from 1 over the judgement) ends as `ends` says: {step: {n: an exit status, « clock » (stopped at its
         time), « machine » (Docker's own failure), « same » (a build that ignores its nonce), « says » (a driver that
-        writes), « no generate »}}; the others leave what the toy's would."""
+        writes), « no generate », « heavy » (a file of cases past its bound)}}; the others leave what the toy's would."""
         def launch(docker, command, mounts, pids=2, entry=None, timeout_seconds=3600):
             words = command[4:]  # (after « timeout -s KILL <seconds> »)
             if words[0] == "sh":
@@ -827,6 +830,8 @@ class TestWhatFailsOnTheTipsSide(Base):
                         Path(folders["/out"], name).write_bytes(b"\x7fELF " + name.encode())
             elif step == "unit":
                 Path(folders["/out"], "driver").write_bytes(b"\x7fELF driver " + (b"" if end == "same" else entry))
+            elif step == "generate" and end == "heavy":
+                Path(folders["/cases"], "cases").write_bytes(bytes(reference.STREAM_BYTES + 1))
             elif step == "driver" and end == "says":
                 Path(folders["/answers"], "answers").write_bytes(b"x")
             return subprocess.CompletedProcess(command, 0, b"", b"")
@@ -891,6 +896,10 @@ class TestWhatFailsOnTheTipsSide(Base):
         self.assertIs(type(error), JudgeError, "after the candidate's build, a failure is never said to be the tip's")
         self.assertIn("the generator: exit status 1", str(error))
         self.assertEqual(started, {"reference": 1, "unit": 2 + MANIFEST["variants"], "driver": 1, "generate": 1})
+        with mock.patch.object(reference, "STREAM_BYTES", 1000):
+            error, started = self.judge_with({"generate": {1: "heavy"}})
+        self.assertIs(type(error), JudgeError, "a draw past the file's bound: nobody's refusal")
+        self.assertIn("the generator: /cases/cases: output too large", str(error))
         # and in the judgement's own text: TipFault is named in steps 2 and 3 alone, before the candidate's build
         source = textwrap.dedent(inspect.getsource(reference.judge))
         tree = ast.parse(source)

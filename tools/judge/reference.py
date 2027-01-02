@@ -56,7 +56,8 @@ NUMBERS = {"variants": (2, 8), "runs": (2, 8), "build_seconds": (5, 900), "run_s
            "reference_seconds": (5, 900), "memory_mb": (64, 4096), "build_processes": (8, 256), "output_mb": (1, 1024),
            "unit_bytes": (1, 1 << 20)}
 UNIT_NUMBERS = {"cases": (1, 100000), "case_bytes": (1, 65536), "answer_bytes": (1, 1 << 20)}
-STREAM_BYTES = 64 << 20  # a whole file of cases, or of answers
+STREAM_BYTES = 64 << 20  # a whole file of cases, or of answers: as it is written, never the product of the manifest's bounds (most cases are
+#                          small, and a rare large one among them is no reason to draw few: a manifest of 32 KiB cases could ask for 2,047)
 SOURCE_BYTES = 64 << 20  # what one container is given of the project's tree
 ENTRIES = 20000          # files and folders under the paths one container is given
 # An image's name -> the packages added to the common judge's image (tools/judge/Dockerfile.base). « rust »: the
@@ -175,8 +176,6 @@ def check_manifest(raw):
         checked = {"files": files, "blank": list(unit["blank"]), "refuses": unit["refuses"]}
         for key, bounds in UNIT_NUMBERS.items():
             checked[key] = whole(unit[key], bounds, f"unit {name}: {key}")
-        if checked["cases"] * (4 + checked["case_bytes"]) > STREAM_BYTES or checked["cases"] * (9 + checked["answer_bytes"]) > STREAM_BYTES:
-            raise JudgeError(f"the manifest's unit {name}: its cases, or their answers, could pass {STREAM_BYTES} bytes")
         for path in files:
             # A unit's file is the candidate's: never a path the reference's side or the skeleton is read from, never
             # under bee/ (the project's own tooling), never another unit's.
