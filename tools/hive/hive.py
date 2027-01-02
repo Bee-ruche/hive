@@ -11420,13 +11420,21 @@ def cut_written(listed, planned, tasks, lines, closing):
     one (task_line), its keys in the hive's order; a draft with no id is given the next above every id of both files and of the
     drafts, and so is one whose id is a word (DRAFT_NAME): that word, in the `needs` or as the `parent` of any of the drafts, is
     then that id, so that the same drafts go again on a later reading. What a task may say is the gate's to hold (cut-check),
-    never this one's."""
+    never this one's, but for how far a draft's own id goes: no further than the next ones for as many drafts (ids only grow,
+    to 9999, and a plan written apart is spared the gate's bound)."""
     def held(text):
         out = text.split("\n")
         return out[:-1] if out[-1] == "" else out
     files = {"tasks": held(listed), "plan": held(planned or "")}
-    ids = [json.loads(line).get("id") for name in files for line in files[name] if line.strip()] + [task["id"] for task in tasks + lines if "id" in task and not DRAFT_NAME.match(task["id"])]
+    own = [task["id"] for task in tasks + lines if "id" in task and not DRAFT_NAME.match(task["id"])]  # (each of a task's shape: draft_tasks)
+    ids = [json.loads(line).get("id") for name in files for line in files[name] if line.strip()] + own
     named = [(found.group(1), int(found.group(2))) for found in (re.fullmatch(r"(.+)-([0-9]{4})", str(task_id)) for task_id in ids) if found]
+    held_ids, drafted = named[:len(named) - len(own)], named[len(named) - len(own):]
+    if held_ids:
+        most = max(number for _, number in held_ids) + len(tasks) + len(lines)
+        for name, number in drafted:
+            if number > most:
+                raise HiveError(f"{name}-{number:04d}: an id of your own is at most {held_ids[0][0]}-{min(most, 9999):04d} here: leave it out, and the next one is given")
     for task_id in closing:
         places = [number for number, line in enumerate(files["tasks"]) if line.strip() and json.loads(line).get("id") == task_id]
         if not places:

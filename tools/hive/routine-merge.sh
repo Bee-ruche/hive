@@ -328,7 +328,8 @@ case "$kind" in
     [ "$type_" = file ] || refused "pr=$number" "hive/backlog.jsonl at that head is not a plain file ($(shown "$type_"))"
     # (a plan written before a cut took its ids: the hive would read each such line as published, and never publish it)
     ids_at plan_ids "$head" backlog.jsonl; ids_at plan_was "$published" backlog.jsonl; ids_at task_ids "$published" tasks.jsonl
-    # (said without refused's ending: merge.sh looks at no id, and the person is not sent there)
+    # (said without refused's ending: merge.sh looks at no id, and the person is not sent there; and before commits_mine, whose
+    # refusal the card lets an assistant answer by a merge of its own)
     again="nobody merges it. Close it (gh pr close $number --repo $project --delete-branch), and write its new lines again on a new reading (cutter.sh read, then write; they are in hive/backlog.jsonl at $head): drafts with no id, or with a word, the same in the needs and parent that name them"
     ! printf '%s\n' "$plan_ids" | grep -q -x '?' || line REFUSED "pr=$number" "a line of hive/backlog.jsonl at that head is no task with an id, which the hive would then not read: $again" 2
     printf '%s\n' "$plan_was" > "$scratch/was"; printf '%s\n' "$task_ids" > "$scratch/tasks"; printf '%s\n' "$plan_ids" > "$scratch/plan"

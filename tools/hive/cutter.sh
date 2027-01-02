@@ -411,6 +411,8 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
   # are none the hive takes; any other is not. cut-check says the same words of a published line, which every
   # proposal carries: « == PUBLISHED » (CHECK) then says so, and no mend of the proposal changes it)
   # (the length in bash, not in the pattern: macOS's grep takes no repetition above 255)
+  # (each of its refusals spared: no fault, and its last words, « hive: the proposal is refused », are none either)
+  if [ -n "${gate_spared:-}" ] && grep -q -a '^REFUSED ' "$out" && ! printf '%s\n' "$said" | grep -q '^REFUSED '; then return 0; fi
   told="$(grep -a -E '^hive: [ -~]+$' "$out" | awk 'length($0) <= 426' | tail -n 1)"
   if [ "$ending" != "== 0" ] && ! printf '%s\n' "$said" | grep -q '^REFUSED ' && [ -n "$told" ]; then
     printf '%s\n' "$told"
@@ -428,7 +430,6 @@ gate() {  # gate OUT: cut-check run on $work/in (with the architect's --failing)
     printf '%s\n' "$said" | grep '^REFUSED ' | tr -c '\n -~' '?'
     line REFUSED "" "the gate refuses the proposal: mend the lines it names${gate_hint:-}" 1
   fi
-  if [ -n "${gate_spared:-}" ] && grep -q -a '^REFUSED ' "$out"; then return 0; fi  # (each of its refusals was spared)
   got="$(printf '%s\n' "$said" | grep -c -E '^CHECKED ' || true)"
   [ "$ending" = "== 0" ] && [ "$got" = 1 ] && printf '%s\n' "$said" | grep -q '^PASSED ' \
     || line CANNOT "" "the gate neither passed nor refused the proposal (what the container said: $notes/gate.err)" 2

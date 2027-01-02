@@ -558,7 +558,8 @@ pin.
   merges; where no rule requires one yet, `publish.sh --look` first, as above).
 - **The backlog's next lines**: a pull request from `hive-pr/backlog` that changes `hive/backlog.jsonl` alone, its
   commits yours (made with the person's git identity, which GitHub links to their account), checked first (`hive doctor
-  --plan`): `routine-merge.sh <PROJECT> backlog <n> <its head>`. The tasks themselves go by the cutter
+  --plan`): `routine-merge.sh <PROJECT> backlog <n> <its head>` (a plan it refuses for an id of its lines goes to
+  nobody's merge, the person's included: it says how they are written again). The tasks themselves go by the cutter
   (`cutter.sh publish`, then `cutter.sh merge --merge`), which holds them to its gate and merges them itself.
 - **A launch's mend**, while `hive/project.json` on `<published>` still says `"paused": true` and the launch has not
   lifted the pause yet (section 7, "On a WRONG, mend what is yours"): `routine-merge.sh <PROJECT> repair <n> <its head>`.

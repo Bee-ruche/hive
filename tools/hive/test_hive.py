@@ -43820,19 +43820,19 @@ class TestTheCutWritten(unittest.TestCase):
         draft = '''\ufeff{"files": ["a.c"], "title": "caf\u00e9",
           "goal": {"min": 2, "kind": "metric", "name": "gain_speed"}, "context": "First paragraph,
 on two lines.\tThen \\"quoted\\".", "size":"S"}
-        {"title":"given", "id":"toy-0030", "files":["b.c"], "odd": 1}
+        {"title":"given", "id":"toy-0012", "files":["b.c"], "odd": 1}
         [{"title": "x", "files": ["a.c"]}, {"title": "y", "files": ["a.c"]}]
 '''.replace("\n", "\r\n").encode()
-        lines = '{"title": "later", "files": ["b.c"]}{"title": "last", "files": ["b.c"], "needs": ["toy-0030"]}'.encode()
+        lines = '{"title": "later", "files": ["b.c"]}{"title": "last", "files": ["b.c"], "needs": ["toy-0012"]}'.encode()
         tasks, plan, written = hive.cut_written(self.LISTED, self.PLANNED, hive.draft_tasks(draft, "the draft"), hive.draft_tasks(lines, "the draft"), ["toy-0007"])
         self.assertEqual(tasks, self.LISTED.replace('["b.c"]}', '["b.c"], "closed": true}') +
-                         '{"id": "toy-0031", "title": "caf\u00e9", "files": ["a.c"], "size": "S", "goal": {"min": 2, "kind": "metric", "name": "gain_speed"}, '
+                         '{"id": "toy-0013", "title": "caf\u00e9", "files": ["a.c"], "size": "S", "goal": {"min": 2, "kind": "metric", "name": "gain_speed"}, '
                          '"context": "First paragraph,\\non two lines.\\tThen \\"quoted\\"."}\n'
-                         '{"id": "toy-0030", "title": "given", "files": ["b.c"], "odd": 1}\n'
-                         '{"id": "toy-0032", "title": "x", "files": ["a.c"]}\n{"id": "toy-0033", "title": "y", "files": ["a.c"]}\n')
-        self.assertEqual(plan, self.PLANNED + '{"id": "toy-0034", "title": "later", "files": ["b.c"]}\n{"id": "toy-0035", "title": "last", "files": ["b.c"], "needs": ["toy-0030"]}\n')
-        self.assertEqual([(task_id, where) for task_id, where, _ in written], [("toy-0031", "tasks"), ("toy-0030", "tasks"), ("toy-0032", "tasks"), ("toy-0033", "tasks"),
-                                                                              ("toy-0034", "plan"), ("toy-0035", "plan")])
+                         '{"id": "toy-0012", "title": "given", "files": ["b.c"], "odd": 1}\n'
+                         '{"id": "toy-0014", "title": "x", "files": ["a.c"]}\n{"id": "toy-0015", "title": "y", "files": ["a.c"]}\n')
+        self.assertEqual(plan, self.PLANNED + '{"id": "toy-0016", "title": "later", "files": ["b.c"]}\n{"id": "toy-0017", "title": "last", "files": ["b.c"], "needs": ["toy-0012"]}\n')
+        self.assertEqual([(task_id, where) for task_id, where, _ in written], [("toy-0013", "tasks"), ("toy-0012", "tasks"), ("toy-0014", "tasks"), ("toy-0015", "tasks"),
+                                                                              ("toy-0016", "plan"), ("toy-0017", "plan")])
         self.assertEqual(hive.lines_refusals(self.LISTED.encode(), tasks.encode()), [])
         self.assertEqual(hive.lines_refusals(self.PLANNED.encode(), plan.encode(), closing=False), [])
         # (nothing drafted, nothing closed: the same bytes; no backlog: an empty one; a file whose last line has no end: it is given one)
@@ -43863,6 +43863,7 @@ on two lines.\tThen \\"quoted\\".", "size":"S"}
                     hive.draft_tasks(data, "the draft")
                 self.assertIn(said, str(caught.exception))
         for listed, drafts, closing, said in ((self.LISTED, [], ["toy-0002"], "no task of the tasks file"), (self.LISTED, [{"id": "a"}, {"id": "a"}], [], "two drafts are called a"),
+                                              (self.LISTED, [{"title": "x"}, {"id": "toy-0010"}], [], "toy-0010: an id of your own is at most toy-0009 here"),
                                               (self.LISTED, [{"id": "a", "needs": ["b"]}], [], "no draft is called b"), (self.LISTED, [{"parent": "b"}], [], "no draft is called b"), ("", [{"title": "a"}], [], "give the first task its id"),
                                               (self.LISTED.replace('["a.c"]}', '["a.c"], "closed": true}'), [], ["toy-0001"], "closed already")):
             with self.subTest(said=said), self.assertRaises(hive.HiveError) as caught:
@@ -43985,6 +43986,7 @@ if "HEAD_SHA" in script:
     print(f"== PARENT {published if said != 'stale' else '9' * 40}")
     if said == "refuse":
         print("REFUSED toy-0009: a task that a live deal holds is closed")
+        print("hive: the proposal is refused (1): publish nothing of it")  # (the gate's last words after any refusal)
         print("== 1")
         sys.exit(0)
     print("PASSED 1 new, 0 closed; 3 left to do, the project aims at 4 open (cutter.open)")
@@ -43994,6 +43996,7 @@ if "HEAD_SHA" in script:
 said = mode("gate", "pass")
 if said == "refuse":
     print("REFUSED toy-0009: its id is not above every id of the tasks file")
+    print("hive: the proposal is refused (1): publish nothing of it")  # (the gate's last words after any refusal)
     print("== 1")
     sys.exit(0)
 if said.startswith("many") and digest("backlog.jsonl"):  # (a plan of more lines than one cut takes: refused for that, alone or not; the tasks alone pass)
@@ -44002,6 +44005,12 @@ if said.startswith("many") and digest("backlog.jsonl"):  # (a plan of more lines
         print(f"REFUSED toy-{number:04d}: a new id is at most 20 above the highest the tasks file and the backlog publish")
     if said == "many-and-more":
         print("REFUSED toy-0009: a reason of its own")
+    print("hive: the proposal is refused (1): publish nothing of it")  # (the gate's last words after any refusal)
+    print("== 1")
+    sys.exit(0)
+if said == "many-far":  # (the tasks alone: one of them is under an id too far)
+    print("REFUSED toy-0400: a new id is at most 20 above the highest the tasks file and the backlog publish")
+    print("hive: the proposal is refused (1): publish nothing of it")  # (the gate's last words after any refusal)
     print("== 1")
     sys.exit(0)
 if said in ("said", "said-published"):  # (the tool's own error line, as a test wrote it; and whether the published files read)
@@ -44167,14 +44176,15 @@ sys.exit(int(mode("code", "0")))
         both = self.sent(len(list(self.tmp.glob("in-*"))) - 2)
         self.assertEqual((both["proposal.jsonl"], both["backlog.jsonl"]), (tasks, (notes / "written/backlog.jsonl").read_bytes()), "the plan's lines held too, beside the tasks")
         # (their number alone is spared: any other refusal is said, and the tasks are not asked of the gate alone)
-        for mode, code_, last in (("many", 0, "PASSED"), ("many-and-more", 1, "REFUSED")):
+        for mode, code_, last, named in (("many", 0, "PASSED", None), ("many-and-more", 1, "REFUSED", "toy-0009: a reason"), ("many-far", 1, "REFUSED", "toy-0400: a new id is at most")):
             (self.tmp / "gate").write_text(mode)
             before = len(list(self.tmp.glob("in-*")))
             code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=None)
-            self.assertEqual((code, said.splitlines()[-1].split(" ")[0], "toy-0009: a reason" in said), (code_, last, code_ == 1), said)
+            self.assertEqual((code, said.splitlines()[-1].split(" ")[0], [line for line in said.splitlines()[:-1] if line.startswith("REFUSED ") and named and named in line] != []),
+                             (code_, last, named is not None), said)
             self.assertNotIn("lines are added to the backlog", said, "what is spared is not said")
             self.assertNotIn("toy-0026", said)
-            self.assertEqual(len(list(self.tmp.glob("in-*"))), before + (3 if code_ == 0 else 2))
+            self.assertEqual(len(list(self.tmp.glob("in-*"))), before + (2 if mode == "many-and-more" else 3))
         (self.tmp / "gate").unlink()
         self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--apart", lines=16)[0], 0)
         code, said = publish()
@@ -57743,7 +57753,7 @@ sys.exit(4)
         tasks, plan = line(1, "one") + line(7, "café") + line(8, "eight") + "".join(line(number, "x") for number in range(20, 43)), line(7, "café") + "\n"
         for case, was, now, says in (
                 ("new ids", plan, plan + line(9, "nine") + line(10, "ten"), None), ("no plan published yet", None, line(9, "nine"), None),
-                ("a published line kept", plan, plan, None), ("a blank line, and CR LF", plan, plan + "  \r\n" + line(9, "nine").replace("\n", "\r\n"), None),
+                ("a published line kept", plan, plan, None), ("three hundred lines", plan, plan + "".join(line(number, "x") for number in range(100, 400)), None), ("a blank line, and CR LF", plan, plan + "  \r\n" + line(9, "nine").replace("\n", "\r\n"), None),
                 ("one taken", plan, plan + line(8, "another"), "toy-0008: an id a published task has taken"),
                 ("two taken, no plan published yet", None, line(1, "a") + line(8, "b") + line(9, "c"), "toy-0001 toy-0008: an id a published task has taken"),
                 ("more than twenty", plan, plan + "".join(line(number, "x") for number in range(20, 43)), " toy-0039 and 3 more: an id a published task has taken"),
