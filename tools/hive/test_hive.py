@@ -20778,7 +20778,7 @@ class TestTheWorkersGuide(unittest.TestCase):
         """Two bees of 2 January 2027 made the tip again by hand, to compare it with their change: the card's command takes
         it from what the launcher shows a sandbox of the clone's .git (GIT_VIEW), and from nothing else of it."""
         registry = Path(os.environ.get("HIVE_REGISTRY") or Path(hive.__file__).resolve().parents[2])
-        command, = re.findall(r"if the image has `git`: `(mkdir /tmp/tip; git [^`]+)`", (registry / "docs/local.md").read_text(encoding="utf-8"))
+        command, = re.findall(r"in one command, if the image has `git`: `(mkdir /tmp/tip; git [^`]+)`", (registry / "docs/local.md").read_text(encoding="utf-8"))
         shown, = re.findall(r'(?m)^GIT_VIEW="([A-Za-z -]+)"', (registry / "tools/hive/local.sh").read_text(encoding="utf-8"))
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -20788,11 +20788,16 @@ class TestTheWorkersGuide(unittest.TestCase):
         (work / "src/a.c").write_text("int tip;\n")
         sh("git", "add", "--all", cwd=work)
         sh("git", "commit", "--quiet", "-m", "the tip", cwd=work)
+        started = sh("git", "rev-parse", "HEAD", cwd=work).stdout.strip()
+        # (HEAD is the candidate after a submit whose push did not land: the command names the commit STARTED gave)
+        (work / "src/a.c").write_text("int mine;\n")
+        sh("git", "commit", "--quiet", "--all", "-m", "a candidate", cwd=work)
+        self.assertEqual(command.count("<STARTED's commit>"), 1)
+        command = command.replace("<STARTED's commit>", started).replace("/tmp/tip", "../tip").replace("/work", work.as_posix())
         for entry in list((work / ".git").iterdir()):
             if entry.name not in shown.split():
                 shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
-        (work / "src/a.c").write_text("int mine;\n")
-        ran = sh("bash", "-c", command.replace("/tmp/tip", "../tip").replace("/work", work.as_posix()), cwd=work, check=False)
+        ran = sh("bash", "-c", command, cwd=work, check=False)
         self.assertEqual((ran.returncode, ran.stderr), (0, ""))
         self.assertEqual(((tip / "src/a.c").read_text(), (work / "src/a.c").read_text()), ("int tip;\n", "int mine;\n"))
 
