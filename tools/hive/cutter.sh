@@ -215,6 +215,12 @@ case "${DOCKER_HOST:-}" in ""|unix://*|npipe://*) ;; *) refused "DOCKER_HOST nam
 owner="${project%%/*}"
 lower="$(printf '%s' "$project" | tr '[:upper:]' '[:lower:]')"
 
+# The bound on Docker's client and on gh: tools/hive/bounded.sh, beside this script (the program and what it started, such as
+# docker build's own plug-in, sent TERM, then KILL); read before the lock is taken, as what this call does once stopped is run by it
+case "${BASH_SOURCE[0]}" in */*) beside="${BASH_SOURCE[0]%/*}" ;; *) beside=. ;; esac
+. "$beside/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT "" "the hive's clone holds no tools/hive/bounded.sh beside cutter.sh" 2
+DOCKER_SECONDS=60 BUILD_SECONDS=900  # (a question to Docker, and the image's build: a Docker that hangs holds no call past them)
+
 # This machine's folders: ~/.hive/cutter/<owner>__<name>, made here, never through a link.
 [ -n "${HOME:-}" ] && [ -d "$HOME" ] || refused "HOME is not a folder"
 notes="$HOME/.hive/cutter/${lower/\//__}"  # (by the name in lower case: GitHub's names are one in any case)
@@ -254,15 +260,13 @@ printf '%s\n' "$token" > "$lock/owner" || { rm -rf "$lock"; line CANNOT "" "$loc
 work="$(mktemp -d "$notes/.work.XXXXXX")" || { give_back; line CANNOT "" "no room for this call's files in $notes" 2; }
 trap 'rm -rf "$work"; give_back 2>/dev/null' EXIT
 stop_it() { bounded_group "$DOCKER_SECONDS" "$docker" kill "$1"; bounded_group "$DOCKER_SECONDS" "$docker" rm -f "$1"; }  # stop_it NAME
+all_away() { [ -z "$1" ] || stop_it "$1"; rm -rf "$work"; give_back; }  # all_away NAME
 stopped() {  # stopped NAME: this call sent TERM, INT or HUP, its container NAME running (or none: ""). The container
   # stopped, a Docker that hangs no longer than its bound, then the call's files and its lock taken away, in a process group
   # of its own, so that it is done even if this call is killed meanwhile: a session's KILL comes a second after its TERM,
   # and a slow machine takes longer than that to start docker twice
   trap '' TERM INT HUP
-  set -m
-  { [ -z "$1" ] || stop_it "$1"; rm -rf "$work"; give_back; } < /dev/null > /dev/null 2>&1 &
-  set +m
-  wait "$!"
+  own_group all_away "$1" < /dev/null > /dev/null 2>&1
   exit 4
 }
 trap 'stopped ""' TERM INT HUP
@@ -288,11 +292,6 @@ hive_commit="$(git -C "$here" rev-parse --verify --quiet 'HEAD^{commit}')" && [[
   || line CANNOT "" "the hive's clone this script runs from does not read (run it from a clone of the hive)" 2
 docker="$(command -v docker)" || line CANNOT "" "docker is not on this PATH" 2
 case "$docker" in /*|[A-Za-z]:*) ;; *) line CANNOT "" "docker is not found at a whole path on this PATH" 2 ;; esac
-# The bound on Docker's client and on gh: tools/hive/bounded.sh, beside this script (the program and what it started, such as
-# docker build's own plug-in, sent TERM, then KILL)
-case "${BASH_SOURCE[0]}" in */*) beside="${BASH_SOURCE[0]%/*}" ;; *) beside=. ;; esac
-. "$beside/bounded.sh" 2> /dev/null && declare -F bounded_group > /dev/null || line CANNOT "" "the hive's clone holds no tools/hive/bounded.sh beside cutter.sh" 2
-DOCKER_SECONDS=60 BUILD_SECONDS=900  # (a question to Docker, and the image's build: a Docker that hangs holds no call past them)
 # Docker's own context (~/.docker/config.json may name one): this machine's daemon alone.
 bounded_group "$DOCKER_SECONDS" "$docker" context inspect --format '{{.Endpoints.docker.Host}}' < /dev/null > "$work/context" 2>/dev/null
 [ $? != 124 ] || line CANNOT "" "Docker did not answer within $DOCKER_SECONDS seconds: start it again, then call again" 2

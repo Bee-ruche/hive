@@ -1,7 +1,7 @@
 # The controller's bound on a command, in bash alone (macOS has no GNU timeout): sourced by role.sh and revert.sh, from
 # the same folder of the hive's clone as they are; controller-tick.sh holds the same text between its own BEGIN and END
 # lines (it is run whole from a clone it resets: it sources nothing), which tools/hive/test_hive.py (TestTheBound) holds
-# equal to this file's. No program of its own: two functions, and below them scrub, which the tick does not hold.
+# equal to this file's. No program of its own: two functions, and below them own_group and scrub, which the tick does not hold.
 # BEGIN bounded
 bounded_group() {  # bounded_group SECONDS COMMAND…: the command (its input and output as the caller gives them), killed past
   # SECONDS (124) with what it started: its own process group (job control), TERM then KILL, and on Windows (Git Bash,
@@ -35,6 +35,16 @@ kill_group() {  # kill_group PID: the process group PID leads, TERM then KILL (t
   wait "$1" 2>/dev/null
 }
 # END bounded
+
+own_group() {  # own_group COMMAND…: the command run in a process group of its own, and waited for: what role.sh and cutter.sh
+  # do once stopped, so that it is done even if they are killed meanwhile (a kill of the caller's group does not reach it)
+  local pid_
+  set -m
+  "$@" &
+  pid_=$!
+  set +m
+  wait "$pid_"
+}
 
 # scrub [hex]: what a program said, made fit for a file the person reads (role.sh's .role-errors, controller-run.sh's
 # .replies): printable, and anything like a key cut short. A value after a name like a key's, whatever its case (quoted,

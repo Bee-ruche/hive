@@ -242,10 +242,13 @@ held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process grou
 stop_them() {  # stop_them GROUP CONTAINER: the container killed by its name at once; the group, sent TERM already, given 20
   # seconds to end by itself (cutter.sh stops its own container, whose name is its own, and gives its lock back), then
   # killed whole (each one where it is given)
-  local n_=0
+  local n_=0 q_
   [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1 &
   if [ -n "$1" ]; then
-    while kill -0 -- "-$1" 2> /dev/null && [ "$n_" -lt 20 ]; do sleep 1; n_=$((n_ + 1)); done
+    while kill -0 -- "-$1" 2> /dev/null && [ "$n_" -lt 20 ]; do  # (the first second in nine looks, the soonest first, as in bounded_group)
+      if [ "$n_" = 0 ]; then for q_ in 0.02 0.03 0.05 0.1 0.1 0.15 0.15 0.2 0.2; do kill -0 -- "-$1" 2>/dev/null || break; sleep "$q_"; done; else sleep 1; fi
+      n_=$((n_ + 1))
+    done
     ! kill -0 -- "-$1" 2> /dev/null || kill_group "$1"  # (ended by itself: its number may be another program's by now)
   fi
   wait
@@ -260,7 +263,7 @@ after_the_stop() {  # after_the_stop GROUP CONTAINER: stop_them at once, 60 seco
   rm -rf "$work"
 }
 stopped() {
-  local group_="$!" after_
+  local group_="$!"
   trap '' TERM INT HUP PIPE
   if [ -n "$running_" ] && [[ "$group_" =~ ^[1-9][0-9]{0,19}$ ]] && [ "$group_" != "$before_" ]; then
     kill -TERM -- "-$group_" 2> /dev/null || kill -TERM "$group_" 2> /dev/null
@@ -269,11 +272,7 @@ stopped() {
   fi
   exec 1>&5 2> /dev/null
   printf 'CANNOT role %s: %s\n' "$role" "it was stopped before its answer (what it ran, stopped with it)"
-  set -m  # (a process group of its own)
-  without_5 after_the_stop "$group_" "$container_" < /dev/null > /dev/null 2>&1 &
-  after_=$!
-  set +m
-  wait "$after_"
+  own_group without_5 after_the_stop "$group_" "$container_" < /dev/null > /dev/null 2>&1
   trap 'rm -rf "$work" 2> /dev/null' EXIT  # (the inputs are kept already: not again, from a folder half taken away)
   exit 2
 }

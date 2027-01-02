@@ -47157,13 +47157,13 @@ class TestTheBound(unittest.TestCase):
             if path.name.startswith("test_"):
                 continue
             text = path.read_text(encoding="utf-8")
-            for found in re.finditer(r'(?m)^ *while kill -0 "\$(\w+)" 2> ?/dev/null(?: && \[ [^\]]+ \])?; do(?P<body>.*?)\n *done\b', text, re.S):
+            for found in re.finditer(r'(?m)^ *while kill -0 ("\$\w+"|-- "-\$\w+") 2> ?/dev/null(?: && \[ [^\]]+ \])?; do(?P<body>.*?)\n *done\b', text, re.S):
                 if not re.search(r"\bsleep 1\b", found["body"]):
                     continue  # (local.sh's waits poll in tenths throughout)
-                pid = found[1]
+                pid = found[1]  # (a process, or the group one leads)
                 loops[path.name] = loops.get(path.name, 0) + 1
                 with self.subTest(script=path.name, pid=pid):
-                    tenths = re.search(rf'if \[ "\$(\w+)" = 0 \]; then for q_ in ([0-9. ]+); do kill -0 "\${pid}" 2>/dev/null \|\| break; '
+                    tenths = re.search(rf'if \[ "\$(\w+)" = 0 \]; then for q_ in ([0-9. ]+); do kill -0 {re.escape(pid)} 2>/dev/null \|\| break; '
                                        rf'sleep "\$q_"(?: & wait \$!)?; done; else sleep 1(?: & wait \$!)?; fi', found["body"])
                     self.assertTrue(tenths, found.group(0))
                     looks = [Fraction(look) for look in tenths[2].split()]
@@ -47174,7 +47174,7 @@ class TestTheBound(unittest.TestCase):
                     function = text[:found.start()].rsplit("\n}", 1)[-1]
                     self.assertRegex(function, r"(?m)^ *local [^\n]*\bq_\b", "q_ is the function's own")
             self.assertNotRegex(text, r"(?m)^[^#\n]*while kill -0 [^\n]*; do sleep 1;", f"{path.name}: a wait of whole seconds from its first")
-        self.assertEqual(loops, {"bounded.sh": 1, "controller-tick.sh": 3, "controller.sh": 1, "cutter.sh": 2, "due-tick.sh": 3, "private-check.sh": 2},
+        self.assertEqual(loops, {"bounded.sh": 1, "controller-tick.sh": 3, "controller.sh": 1, "cutter.sh": 2, "due-tick.sh": 3, "private-check.sh": 2, "role.sh": 1},
                          "every such wait, counted")
 
     def test_scrub_cuts_what_looks_like_a_key_and_keeps_a_commit_where_asked(self):
@@ -47188,6 +47188,25 @@ class TestTheBound(unittest.TestCase):
         self.assertEqual(scrub("hex"), "commit 8686423603d96b713d04d0a5862dfa420998a257 token=... AbCd... ghp_...\n")
         block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
         self.assertNotIn("scrub", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
+
+    def test_a_group_of_its_own_outlives_its_callers_kill(self):
+        """own_group: the command's own code, waited for; its caller's whole group killed meanwhile, it still ends its work."""
+        bash = shutil.which("bash")
+        ran = subprocess.run([bash, "-c", '. "$0" && own_group sh -c "sleep 1; exit 3"', str(self.SHARED)], cwd=self.tmp, capture_output=True, timeout=60)
+        self.assertEqual(ran.returncode, 3)
+        caller = subprocess.Popen([bash, "-c", '. "$0" && own_group sh -c "echo > begun; sleep 2; echo > done"', str(self.SHARED)], cwd=self.tmp,
+                                  stdin=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.monotonic() + 60
+        while not (self.tmp / "begun").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        os.killpg(caller.pid, signal.SIGKILL)
+        caller.wait(timeout=60)
+        self.assertFalse((self.tmp / "done").exists(), "killed before the work was done")
+        while not (self.tmp / "done").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue((self.tmp / "done").exists())
+        block = re.compile(r"# BEGIN bounded\n.*?# END bounded\n", re.S)
+        self.assertNotIn("own_group", block.findall(self.SHARED.read_text())[0], "outside the text the tick holds")
 
     def test_no_git_asks_anyone_for_anything(self):
         # (under job control, a prompt on the terminal would stop the group until the bound: git and Git Credential Manager
