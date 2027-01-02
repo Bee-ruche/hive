@@ -42359,6 +42359,9 @@ sys.exit(done.returncode)
             ran.wait(timeout=60)  # (first: until then its number is still a process's)
             said = ran.communicate(timeout=60)[0]  # (its streams are open until the last of them ends)
             self.assertEqual((ran.returncode, "MERGED" in said), (-signal.SIGTERM, False), said)
+            # (the shell gone alone: the wait, which goes on, says so, and how it is started)
+            self.assertEqual("(exit code 4): the shell this wait was started from is gone: run it again as a background task of your session" in said,
+                             command is not call, said)
             written += self.writes([json.loads(entry) for entry in log.read_text().splitlines()])
         return written
 

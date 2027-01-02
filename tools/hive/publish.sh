@@ -118,7 +118,10 @@ if [ -n "$wait_" ]; then
   slept=0 SECONDS=0 opened=""
   while :; do
     said="$(HIVE_WAITING="$$ $PPID" "$BASH" "${BASH_SOURCE[0]}" "${again[@]}")"; code=$?
-    [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): run it again" 2
+    # (4, github's: this one goes on, and the shell it was started from is gone: an assistant that detached it, by nohup or « & »)
+    again_="run it again"
+    [ "$code" != 4 ] || again_="the shell this wait was started from is gone: run it again as a background task of your session, never by nohup or an ampersand"
+    [ -n "$said" ] || line CANNOT "$([ -n "$look" ] && echo look || echo publish)" "${look:+pr=$look }${sha:+commit=$sha}" "a call ended with no word (exit code $code): $again_" 2
     case "$merge $said" in "1 OPENED "*) printf '%s\n' "$said"; opened="$said" code=11 ;; *" state=person: "*) break ;; esac
     [ "$code" = 11 ] && [ "$SECONDS" -lt $((wait_ * 60)) ] && [ "$slept" -lt $((wait_ * 60)) ] || break
     sleep 45; slept=$((slept + 45))
