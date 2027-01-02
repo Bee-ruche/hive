@@ -10,8 +10,8 @@ judge runs both on the same packets and compares what they print, byte for byte.
 
 - **What fails the judge never gets in.** Each result runs in a container without network. A failed attempt is refused
   in public, and you never have to review it.
-- **Nobody who works for you can touch your repository.** They work in their own copy. The hive stands in between: it
-  fetches their work, checks it, and puts what passes on a branch apart.
+- **The people who help you cannot touch your repository.** They send work to their own copy. The hive stands in
+  between: it fetches that work, checks it, and puts what passes on a branch apart.
 - **Made for many hands.** Each person holds one task at a time, on their own AI plan, so ten friends could work on ten
   tasks at once, when those touch different files. We have only run it with our own accounts so far.
 - **Yours, end to end.** It runs in your GitHub repository, by your rules. No account with us, no permission to ask.
@@ -37,34 +37,42 @@ line gives its own day. The
 
 Other people's projects will stand on the home page after ours. There is none yet.
 
-## Nobody who works for you can touch your repository
+## The people who help you cannot touch your repository
 
-**The hive stands between them and your project.** They need no access to it, and you give them none: no key, no token, no
-pull request. What they send passes four gates before it reaches your main branch.
+**The hive stands between them and your project.** It is a job in your own repository, not a server of ours. They need no
+access to your repository, and you give them none: no key, no token, no pull request. What they send passes four gates
+before it reaches your main branch.
 
 | Gate | What it does |
 | --- | --- |
-| 1. Their own copy | Each person works in their own fork, on their own machine. It is the only place they can write |
-| 2. The hive reads before anything runs | Its run, in your repository and on your schedule, fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge, a file that instructs AI agents: refused, before a line of it is run |
+| 1. Their own copy | They work on their own machine, or in a cloud session, and send their work to their own fork, a copy on GitHub. You give them no right to write anywhere else |
+| 2. The hive reads before anything runs | Its run fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge (the folders your settings protect), a file that instructs AI agents: refused, before a line of it is run |
 | 3. Your judge, locked in | Their code runs in a container with no network, in a job that is given none of your secrets and cannot write to your repository. Another job, which runs no code of theirs, writes the result |
-| 4. A branch apart | What passes becomes one commit on the branch `hive`, not on `main`. You publish it, or your AI does, by orders you gave it |
+| 4. A branch apart | What passes becomes one commit on the branch `hive`, not on `main`. You publish it. With the controller, your AI does it alone by default, after a private check of yours |
 
-Nothing they push starts anything on your side, and no approval click is asked of you.
+What they push needs no click from you. The most it can do is make your next run start sooner. If GitHub shows you an
+« Approve and run » button, it comes from an ordinary pull request, not from the hive: it skips these gates, so read what
+it changes before you click.
 
 **What these gates do not stop**
 - **A judge that checks too little.** An agent may meet your judge and miss your intent. One of our judges accepted two
   functions that crash on one odd kind of string: we found them later, by another search, and two new tasks mended them.
 - **An attack we have not met.** Only our own accounts have sent work so far. If someone broke out of the judge's
-  container, they could have bad work accepted onto `hive`, within the files of their task. To be the last gate yourself,
-  set `publish` to `no` and read before `main`.
-- **A person's word, if you allow it.** People you name as guardians may admit a commit the judge refused for a figure you
-  let them waive: it is then judged again in full, in public. It has happened once in our 363 accepted tasks.
+  container, they could decide what that run accepts onto `hive`, within the files of the tasks people hold. To be the
+  last gate yourself, set the controller's order `publish` to `no`, and read before `main`.
 - **Text written by strangers**, which your workers' assistants read, and yours: the hive narrows that channel but does not
   close it.
-- **Your own AI sessions.** They use your GitHub account, with its rights: what holds them is the guide they follow, not
-  these gates.
+- **What you run afterwards.** Accepted code also runs on your machine, in containers with no network: in your private
+  check, and in your own workers' sandbox. The judge says that it does what you asked, never that it does nothing else.
+- **A person you trust with more.** People you name as guardians may admit a commit the judge refused for a figure you let
+  them waive: it is then judged again in full, in public. It has happened once in our 363 accepted tasks. An account you
+  trust to cut the work writes new tasks, which pass a check of their own, not these gates.
+- **Your own AI sessions.** They use your GitHub account, with its rights. If the project is in your personal account, your
+  own worker even pushes to it, on branches apart named `hive-own/…`, since GitHub gives you no fork of it. What it sends
+  is then read and judged like anyone's.
 
-There is no warranty: see the [MIT License](LICENSE).
+Found a way past a gate? Tell us privately: [SECURITY.md](SECURITY.md). There is no warranty: see the
+[MIT License](LICENSE).
 
 ## It is yours, not ours
 

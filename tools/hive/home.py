@@ -82,8 +82,8 @@ COST = ("What it costs a volunteer: their AI assistant's quota. The hive holds n
 # Four facts under the doors: (heading, what it means), each drawn with a small mark of its own.
 FACTS = (("What fails the judge never gets in", "Each result runs in a container without network. A failed attempt is refused in public, "
                                                "and you never have to review it."),
-         ("Nobody who works for you can touch your repository", "They work in their own copy. The hive stands in between: it fetches their work, "
-                                                                "checks it, and puts what passes on a branch apart."),
+         ("The people who help you cannot touch your repository", "They send work to their own copy. The hive stands in between: it fetches that "
+                                                                  "work, checks it, and puts what passes on a branch apart."),
          ("Made for many hands", "Each person holds one task at a time, on their own AI plan, so ten friends could work on ten tasks at once, "
                                  "when those touch different files. We have only run it with our own accounts so far."),
          ("Yours, end to end", "It runs in your GitHub repository, by your rules. No account with us, no permission to ask."))
@@ -97,20 +97,21 @@ FACT_MARKS = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ci
 # What stands between the people who work for a project and its repository (the founder, on 2 January 2027: « insist on
 # security: the bees have no direct access to the architect's project, the hive is a buffer »). docs/protocol.md, "What the
 # hive checks before judging" and "Four jobs, each with one risk", is what each gate rests on; README.md says the same.
-SAFETY_HEAD = "Nobody who works for you can touch your repository"
-SAFETY = ("The hive stands between them and your project. They need no access to it, and you give them none: no key, no token, no pull "
-          "request. What they send passes four gates before it reaches your main branch.")
-GATES = (("Their own copy", "Each person works in their own fork, on their own machine. It is the only place they can write."),
-         ("The hive reads first", "It fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge, a file "
-                                  "that instructs AI agents: refused, before a line of it is run."),
+SAFETY_HEAD = "The people who help you cannot touch your repository"
+SAFETY = ("The hive stands between them and your project: a job in your own repository, not a server of ours. They need no access to your "
+          "repository, and you give them none: no key, no token, no pull request. What they send passes four gates before it reaches your "
+          "main branch.")
+GATES = (("Their own copy", "They send their work to their own fork, a copy on GitHub. You give them no right to write anywhere else."),
+         ("The hive reads first", "It fetches their commit and reads it as data. A file outside the task, a workflow, a setting, your judge (the "
+                                  "folders your settings protect), a file that instructs AI agents: refused, before a line of it is run."),
          ("Your judge, locked in", "Their code runs in a container with no network, in a job that is given none of your secrets and cannot write to "
                                    "your repository."),
-         ("A branch apart", "What passes becomes one commit on a branch of its own, not on your main one. You publish it, or your AI does, by orders "
-                            "you gave it."))
-SAFETY_LIMITS = ("Two things these gates do not stop: a judge that checks too little, and an attack we have not met, since only our own accounts "
-                 "have sent work so far. To be the last gate yourself, tell your AI to publish nothing, and read before you do. Your own AI "
-                 "sessions use your account, with its rights: the gates are for everyone else.")
-SAFETY_LINK = ("What the gates do, and the whole list of what they do not", "README.md#nobody-who-works-for-you-can-touch-your-repository")
+         ("A branch apart", "What passes becomes one commit on a branch of its own, not on your main one. You publish it. With the controller, "
+                            "your AI does it alone by default, after a private check of yours."))
+SAFETY_LIMITS = ("What these gates do not stop: above all, a judge that checks too little, an attack we have not met (only our own accounts have "
+                 "sent work so far), and text written by strangers, which your AI reads. To be the last gate yourself, tell your AI to publish "
+                 "nothing, and read before you do. Your own AI sessions use your account, with its rights.")
+SAFETY_LINK = ("What the gates do, and the whole list of what they do not", "README.md#the-people-who-help-you-cannot-touch-your-repository")
 # « It is yours, not ours »: what nobody else holds of an architect's project; then what ties it to this hive by
 # default, and how to cut it (docs/fork.md). README.md says the same, in the section of the same name.
 YOURS_HEAD = "It is yours, not ours"
