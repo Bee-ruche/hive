@@ -1321,6 +1321,10 @@ unit takes it. Ask the architect where the project's files do not say. If it doe
 accepted unit itself fails on it, also propose a task that mends the unit, published once the judge asks that case. If it
 does not, say so in one sentence.
 
+Then offer once the trial `docs/hosting.md` calls « Wrong work written on purpose »: a sub-agent of yours that has not read the
+judge's cases writes the wrong files, each with its witness. Tell the architect how many passed, in private, and propose the cases
+that stop them.
+
 ## 6. The repository's settings: you prepare, the architect applies
 
 The architect sets them all with one command, in their own terminal, with their own `gh` signed in as the repository's
