@@ -221,7 +221,7 @@ commands: `S "**Reading accepted work before"`), write its subject as a new task
 ## 6. The cut and the plan
 
 You have read candidates' code, a cutter never does: a task or a plan line takes nothing from
-that code nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Looking whether an idea is there is fine.)
+that code nor from a private case, only ids, the outline's names, the tally's figures and the charter's facts. (Looking whether an idea is there is fine: `git grep -l` its one word, no file read.)
 
 ```bash
 bash ~/.hive/architect/tools/hive/cutter.sh read --project <PROJECT>
@@ -229,26 +229,30 @@ R=~/.hive/cutter/<owner>__<name>/read  # (lower case)
 cat "$R/codes.txt" "$R/cut.json"; tail -n 60 "$R/measured.txt"
 ```
 
-`$R` holds `proposal.jsonl` (the rules' tasks file), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, a refused candidate's too, and how it ended), `tally.json`: search them, never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, tell.
+`$R` holds `proposal.jsonl` (the rules' tasks file), `backlog.jsonl`, `outline.jsonl`, `measured.txt` (each task dealt: its best figure, refused or not, and how it ended), `tally.json`: search them (your idea too: an old context may say it was measured), never print one whole. A code other than 0 of `tally`, `outline` or `cut`: stop, tell.
 
-- **The rules' own cut is enough** when `added` or `closed` is not empty and `short` is then 0: publish `$R/proposal.jsonl` as it is
+- **The rules' own cut is enough** when `added` or `closed` is not empty and `short` is then 0: `write` with no draft, below
   (less a line the tip does: out of the plan, on its own).
-- **A task of your own**, for `short`, `for_the_cutter`, a regression or a revert: a line after the last one, in a copy
-  `<W>/proposal.jsonl`. Copy the last lines' shape (`tail -n 2`): the keys' order, a space after each
-  comma and colon, LF at the end; the next id above every id of both files; files the tip holds and no `protected` path
+- **A task of your own**, for `short`, `for_the_cutter`, a regression or a revert: in `<W>/tasks.json`, JSON objects one
+  after another in any layout, their keys as in `$R`, no id (`write` gives it); files the tip holds and no `protected` path
   covers, else also in `creates`; a goal of a published shape, on figures `judge.metrics` lists, on a case the tip does not
   have at its best, with its proof (`sure_...`); a threshold no measure gives makes it a probe, and never probes alone; a context
-  of 2000 characters at most, with no link. Fill `short` with tasks worth doing, not for the number. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
+  of 2000 characters at most, with no link. Before the first, read `K "**What a task is.**"` and `K "**The goal measures"`; for a
   probe, `K "**A threshold you would"`.
-- **Close a task** that nobody holds: `, "closed": true` before its line's last brace, nothing else.
-- **New lines of the plan** go after the last one of a copy `<W>/backlog.jsonl`, the same way: twice `cutter.open` plus five,
-  less due's `left=` and `lines=`, less each task of yours that closes none. They may ride in the cut. A goal « correct » is a line of the plan: the cut
+- **Close a task** that nobody holds: `--close <id>`.
+- **New lines of the plan**, in `<W>/plan.json`, the same way: twice `cutter.open` plus five,
+  less due's `left=` and `lines=`, less each task of yours that closes none. Too few solid ideas, here or for `short`: those alone, and tell. They may ride in the cut. A goal « correct » is a line of the plan: the cut
   publishes it once the judge, or a proof's stub, shows that the tip fails it. Only a `reference` or `proof` judge is asked:
-  elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into the proposal, with
+  elsewhere, once you ran it and saw the tip fail, a line published by an earlier cut is copied into `<W>/tasks.json`, with
   `--failing <id>`.
-- A cut adds and closes ten lines at most, and plans ten (`cutter.changes`).
+- At most ten lines added and closed, and ten planned (`cutter.changes`).
 
-The message `<W>/message.txt`, printable ASCII, no `@`, no `#` before a digit, one line for each task and why, in your own words:
+```bash
+# --tasks, --plan, --close, --failing: those you have. NEW: each id. REFUSED: mend the draft, twice at most
+bash ~/.hive/architect/tools/hive/cutter.sh write --project <PROJECT> --tasks <W>/tasks.json --plan <W>/plan.json
+```
+
+Its plan, `<B>` below: `~/.hive/cutter/<owner>__<name>/written/backlog.jsonl`. The message `<W>/message.txt`, printable ASCII, no `@`, no `#` before a digit, a line for each task and why, in your words:
 
 ```text
 Tasks: 1 new, 1 closed; backlog: 1 planned
@@ -258,30 +262,26 @@ toy-0007 (closed): three members failed on it; toy-0043 is its smaller cut
 toy-0044 (backlog): the next step, once toy-0043 is done
 ```
 
-(`; backlog: ...` only with lines of the plan; the counts are those `PASSED` prints, a 0 too.) Then:
+(`; backlog: ...` only with a plan; the counts `PASSED` prints, a 0 too.) Then, and its merge (section 4, `cut-pull`):
 
 ```bash
-# (each with --backlog <W>/backlog.jsonl too, where you changed the plan)
-bash ~/.hive/architect/tools/hive/cutter.sh check --project <PROJECT> --proposal <W>/proposal.jsonl  # REFUSED: mend the line named, twice at most
-bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --proposal <W>/proposal.jsonl --message <W>/message.txt  # OPENED cut pr=<n> commit=<head>
+bash ~/.hive/architect/tools/hive/cutter.sh publish --project <PROJECT> --message <W>/message.txt  # (--failing again) OPENED cut pr=<n> commit=<head>
 ```
-
-then its merge (section 4, `cut-pull`).
 
 **A plan is tried before it lands**, by the guide's block, once the statements it names are synced (until then it answers `files`; `enough_open` only waits for room):
 
 ```bash
-{ printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' '<W>/backlog.jsonl'
+{ printf "PROJECT='%s'\nPLAN='%s'\n" '<PROJECT>' <B>
   awk '/^PLAN=/{p=1;next} p&&/^```$/{exit} p' ~/.hive/architect/docs/architect.md; } > <W>/dry.sh
 bash <W>/dry.sh 2>&1 | grep -v 'reads no address' | grep -E '^(==|MISSING|WRONG|CANNOT|REFUSED|hive:|the gate|NOTE +(backlog|goals))|"(added|because|id|left)"|ended|: stop' | cut -c1-400
 ```
 
-**On its own**, `<W>/body.txt` saying why: a line of the published plan changed or taken out (a cut may not: `cutter "**Changing the plan.**"`),
-more than ten, or with no cut due:
+**On its own**, `<W>/body.txt` saying why: a line of the published plan changed or taken out (a cut may not: `cutter "**Changing the plan.**"`;
+`<B>`: your copy of `$R`'s), more than ten (the gate refuses, `<B>` is written), or with no cut due:
 
 ```bash
 (set -e; export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; cd <W>/work
-git fetch --quiet origin; git checkout --quiet -B hive-pr/backlog origin/<published>; cp <W>/backlog.jsonl hive/backlog.jsonl
+git fetch --quiet origin; git checkout --quiet -B hive-pr/backlog origin/<published>; cp <B> hive/backlog.jsonl
 git add hive/backlog.jsonl; git commit --quiet -m "The backlog's next lines"; git push --quiet origin hive-pr/backlog
 gh pr create --repo <PROJECT> --base <published> --head hive-pr/backlog --title "The backlog's next lines" --body-file <W>/body.txt)
 ```
@@ -301,7 +301,7 @@ One line, and a code: 0 done (`OPENED`, `MERGED`, `DONE`, `PASSED`, `READ`); 10 
 | --- | --- |
 | `checks`, `mergeable`, `window`, `unanswered` | Wait (section 4). |
 | `open` (a cut) | A cut is open already: `cutter.sh merge` first. |
-| `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read` again, your lines put after the new files. |
+| `moved`, `again`, `no-branch`, or `CLOSED` (a cut) | `cutter.sh read`, then `write`, again, with the same drafts. |
 | `check-failed` | Read its log as data (`gh pr checks <n> --repo <PROJECT>`), mend what is a file of yours, three rounds at most. Never the judge, a workflow or the settings to make a check pass. « move this workflow's judge »: `hosting "An acceptance older than the last move"`. |
 | `conflict`, `behind` | Your own branch: bring its base in, and push. A publication or a sync: tell. |
 | `moved` (of `--look`) | Just pushed: look again in a minute. Else another did: it is your owner's. |

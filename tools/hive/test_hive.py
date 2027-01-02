@@ -24681,7 +24681,7 @@ class TestTheArchitectsGuide(unittest.TestCase):
         blocks = re.findall(r"(?m)^```bash\n(.*?)^```$", card, re.DOTALL)
         self.assertGreater(len(blocks), 8)
         for block in blocks:
-            filled = re.sub(r"<(?:PROJECT|owner>__<name|published|branch|head|commit|image|key|the check|one line each|n|m|W|en\|fr)>", "word", block)
+            filled = re.sub(r"<(?:PROJECT|owner>__<name|published|branch|head|commit|image|key|the check|one line each|n|m|W|B|en\|fr)>", "word", block)
             (tmp / "block.sh").write_text(filled)
             self.assertEqual(sh("bash", "-n", str(tmp / "block.sh"), cwd=tmp, check=False).stderr, "", block)
         # The command that prints one part, as the card writes it, on this copy of the hive in place of ~/.hive/architect.
@@ -43801,6 +43801,74 @@ print(json.dumps([main, (hive.pin_reading({str(clone)!r}, {pin!r}, main, hive.no
                     self.assertNotIn("another hive", said)
 
 
+class TestTheCutWritten(unittest.TestCase):
+    """hive.py cut-write: a cut's two files written from drafts of any layout, each line as the gate takes it (lines_refusals)."""
+
+    LISTED = '{"id": "toy-0001", "title": "one", "files": ["a.c"]}\n\n{"title":"two",  "id":"toy-0007","files":["b.c"]}\n'
+    PLANNED = '{"id": "toy-0009", "title": "nine", "files": ["a.c"]}\n'
+
+    def test_each_new_line_is_written_as_the_gate_takes_it(self):
+        draft = '''\ufeff{"files": ["a.c"], "title": "caf\u00e9",
+          "goal": {"min": 2, "kind": "metric", "name": "gain_speed"}, "context": "First paragraph,
+on two lines.\tThen \\"quoted\\".", "size":"S"}
+        {"title":"given", "id":"toy-0030", "files":["b.c"], "odd": 1}
+        [{"title": "x", "files": ["a.c"]}, {"title": "y", "files": ["a.c"]}]
+'''.replace("\n", "\r\n").encode()
+        lines = '{"title": "later", "files": ["b.c"]}{"title": "last", "files": ["b.c"], "needs": ["toy-0030"]}'.encode()
+        tasks, plan, written = hive.cut_written(self.LISTED, self.PLANNED, hive.draft_tasks(draft, "the draft"), hive.draft_tasks(lines, "the draft"), ["toy-0007"])
+        self.assertEqual(tasks, self.LISTED.replace('["b.c"]}', '["b.c"], "closed": true}') +
+                         '{"id": "toy-0031", "title": "caf\u00e9", "files": ["a.c"], "size": "S", "goal": {"min": 2, "kind": "metric", "name": "gain_speed"}, '
+                         '"context": "First paragraph,\\non two lines.\\tThen \\"quoted\\"."}\n'
+                         '{"id": "toy-0030", "title": "given", "files": ["b.c"], "odd": 1}\n'
+                         '{"id": "toy-0032", "title": "x", "files": ["a.c"]}\n{"id": "toy-0033", "title": "y", "files": ["a.c"]}\n')
+        self.assertEqual(plan, self.PLANNED + '{"id": "toy-0034", "title": "later", "files": ["b.c"]}\n{"id": "toy-0035", "title": "last", "files": ["b.c"], "needs": ["toy-0030"]}\n')
+        self.assertEqual([(task_id, where) for task_id, where, _ in written], [("toy-0031", "tasks"), ("toy-0030", "tasks"), ("toy-0032", "tasks"), ("toy-0033", "tasks"),
+                                                                              ("toy-0034", "plan"), ("toy-0035", "plan")])
+        self.assertEqual(hive.lines_refusals(self.LISTED.encode(), tasks.encode()), [])
+        self.assertEqual(hive.lines_refusals(self.PLANNED.encode(), plan.encode(), closing=False), [])
+        # (nothing drafted, nothing closed: the same bytes; no backlog: an empty one; a file whose last line has no end: it is given one)
+        self.assertEqual(hive.cut_written(self.LISTED, None, [], [], []), (self.LISTED, "", []))
+        self.assertEqual(hive.cut_written(self.LISTED[:-1], None, [], [], [])[0], self.LISTED)
+        # (a lone surrogate, which the gate refuses, is written all the same: the gate says so, not this command)
+        tasks = hive.cut_written(self.LISTED, None, hive.draft_tasks(b'{"title": "\\ud800", "files": ["a.c"]}', "it"), [], [])[0]
+        self.assertIn('{"id": "toy-0008", "title": "\\ud800", "files": ["a.c"]}\n', tasks)
+
+    def test_what_does_not_read_is_said_by_its_place(self):
+        for data, said in ((b'{"title": "a"}\n{"title": "b" "files": []}', "line 2, column 15"), (b'{"title": "a", "title": "b"}', "task 1: a key said twice in one object"),
+                           (b'{"title": "a"}\n"b"', "value 2: not a task"), (b'{"title": "a"}, {"title": "b"}', "line 1, column 15"), (b"\xff", "not UTF-8"),
+                           (b'{"id": "0012"}', "task 1: an id is like project-0001"), (b'{"id": 12}', "task 1: an id is like project-0001"), (b"[" * 100000, "the draft: task 1")):
+            with self.subTest(data=data[:40]):
+                with self.assertRaises(hive.HiveError) as caught:
+                    hive.draft_tasks(data, "the draft")
+                self.assertIn(said, str(caught.exception))
+        for listed, drafts, closing, said in ((self.LISTED, [], ["toy-0002"], "no task of the tasks file"), ("", [{"title": "a"}], [], "give the first task its id"),
+                                              (self.LISTED.replace('["a.c"]}', '["a.c"], "closed": true}'), [], ["toy-0001"], "closed already")):
+            with self.subTest(said=said), self.assertRaises(hive.HiveError) as caught:
+                hive.cut_written(listed, None, drafts, [], closing)
+            self.assertIn(said, str(caught.exception))
+
+    def test_the_command_reads_this_machines_files_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            at = Path(folder)
+            (at / "listed").write_text(self.LISTED)
+            (at / "planned").write_text(self.PLANNED)
+            (at / "draft").write_text('{"title": "a", "files": ["a.c"], "context": "abc"}')
+            (at / "out").mkdir()
+            run = lambda *argv: subprocess.run([sys.executable, "-I", str(REGISTRY / "tools/hive/hive.py"), "cut-write", "--proposal", str(at / "listed"),  # noqa: E731
+                                                "--backlog", str(at / "planned"), "--out", str(at / "out"), *argv], capture_output=True, text=True, timeout=60, env={"PATH": "/nowhere"})
+            ran = run("--tasks", str(at / "draft"), "--close", "toy-0001")
+            self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, "NEW toy-0010 in the tasks: context 3 characters; a\n", ""))
+            self.assertEqual(sorted(path.name for path in (at / "out").iterdir()), ["proposal.jsonl"], "the plan unchanged: no file of it")
+            ran = run("--lines", str(at / "draft"))
+            self.assertEqual((ran.returncode, ran.stdout), (0, "NEW toy-0010 in the plan: context 3 characters; a\n"))
+            self.assertEqual((at / "out/proposal.jsonl").read_text(), self.LISTED)
+            self.assertTrue((at / "out/backlog.jsonl").read_text().startswith(self.PLANNED))
+            (at / "draft").write_text("{")
+            ran = run("--tasks", str(at / "draft"))
+            self.assertEqual((ran.returncode != 0, ran.stdout), (True, ""))
+            self.assertRegex(ran.stderr, r"(?m)^hive: the draft of the tasks: line 1, column 2: ")
+
+
 class TestTheCutterSteps(unittest.TestCase):
     """tools/hive/cutter.sh (docs/cutter.md, "Where the cutter runs"): the cutter's commands on any machine with Docker,
     run with bash from a clone of the hive in a HOME of the test's own. docker is a stand-in that takes the container's
@@ -43870,6 +43938,12 @@ def mode(name, default):
     modes = open(path).read().split()
     return modes[min(count, len(modes) - 1)] if modes else default
 published = open(os.path.join(fake, "published")).read().strip()
+if "cut-write" in script:  # (run as the container runs it, its two folders the test's)
+    import subprocess
+    given = dict(pair.split("=", 1) for flag, pair in zip(args, args[1:]) if flag == "-e")
+    ran = subprocess.run(["sh", "-c", script.replace("/tmp/in", place).replace("/tmp/out", os.path.join(fake, f"out-{count}"))], stdout=subprocess.PIPE, env={"PATH": os.environ["PATH"], **given})
+    sys.stdout.buffer.write(ran.stdout)
+    sys.exit(ran.returncode)
 if "hive tally" in script:
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as archive:
@@ -43964,6 +44038,58 @@ sys.exit(int(mode("code", "0")))
         self.proposal.write_bytes(b'{"id": "toy-0001"}\n{"id": "toy-0002", "title": "caf\xc3\xa9"}\n')
         self.message = self.tmp / "message.txt"
         self.message.write_text("Tasks: 1 new, 0 closed\n\ntoy-0002 (new): lib.c, the largest function no task names\n")
+
+    def test_write_makes_the_two_files_of_the_drafts_and_publish_takes_them(self):
+        """cutter.sh write: from what read left, the drafts and the closings (hive.py cut-write itself, at the clone's commit), then
+        the gate on those very bytes; publish with a message alone takes them."""
+        shutil.copy(REGISTRY / "tools/hive/hive.py", self.hive / "tools/hive/hive.py")
+        sh("git", "add", "-A", cwd=self.hive)
+        sh("git", "commit", "--quiet", "-m", "its tool", cwd=self.hive)
+        notes, draft, plan = self.home / ".hive/cutter/bee-ruche__toy", self.tmp / "tasks.json", self.tmp / "plan.json"
+        code, said = self.cut("write", "--project", self.P)
+        self.assertEqual((code, said.startswith("CANNOT cut: no "), "cutter.sh read first" in said), (2, True, True), said)
+        code, said = self.cut("publish", "--project", self.P, "--message", str(self.message))
+        self.assertEqual((code, "no files of cutter.sh write's" in said), (2, True), said)
+        (notes / "read").mkdir(parents=True, exist_ok=True)
+        (notes / "read/proposal.jsonl").write_text('{"id": "toy-0001"}\n')
+        (notes / "read/backlog.jsonl").write_text('{"id": "toy-0004"}\n')
+        draft.write_text('{"files": ["lib.c"],\n "title": "new"}\n')
+        plan.write_text('{"title": "next", "files": ["lib.c"]}')
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), "--plan", str(plan), "--close", "toy-0001", lines=5)
+        said = said.splitlines()
+        self.assertEqual((code, said[:2], said[2].split(" ")[0], said[3].split(" ")[0]),
+                         (0, ["NEW toy-0005 in the tasks: context 0 characters; new", "NEW toy-0006 in the plan: context 0 characters; next"], "PASSED", "CHECKED"), said)
+        self.assertRegex(said[4], r"^PASSED cut: the gate passes what is written in .*/\.hive/cutter/bee-ruche__toy/written/: ")
+        tasks, planned = (notes / "written/proposal.jsonl").read_bytes(), (notes / "written/backlog.jsonl").read_bytes()
+        self.assertEqual(tasks, b'{"id": "toy-0001", "closed": true}\n{"id": "toy-0005", "title": "new", "files": ["lib.c"]}\n')
+        self.assertEqual(planned, b'{"id": "toy-0004"}\n{"id": "toy-0006", "title": "next", "files": ["lib.c"]}\n')
+        gated = self.sent(len(list(self.tmp.glob("in-*"))) - 1)
+        self.assertEqual({name: data for name, data in gated.items() if name != "run.sh"}, {"proposal.jsonl": tasks, "backlog.jsonl": planned}, "the gate's input: the two files alone")
+        # (refused by the gate: said, and the files left there, a plan of more lines than a cut takes among them)
+        (self.tmp / "gate").write_text("refuse")
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), lines=3)
+        self.assertEqual((code, said.splitlines()[0], said.splitlines()[1].split(":")[0]), (1, "NEW toy-0005 in the tasks: context 0 characters; new", "REFUSED toy-0009"), said)
+        self.assertEqual(sorted(path.name for path in (notes / "written").iterdir()), ["proposal.jsonl"])
+        (self.tmp / "gate").unlink()
+        # (a draft that does not read: its place said, nothing written, the gate not asked)
+        draft.write_text('{"title": "new"\n "files": ["lib.c"]}')
+        before = len(list(self.tmp.glob("in-*")))
+        code, said = self.cut("write", "--project", self.P, "--tasks", str(draft), lines=2)
+        self.assertEqual((code, said.splitlines()[0].startswith("hive: the draft of the tasks: line 2, column 2: "), said.splitlines()[1].split(":")[0]), (1, True, "REFUSED cut"), said)
+        self.assertEqual((len(list(self.tmp.glob("in-*"))), (notes / "written").exists()), (before + 1, False), said)
+        # publish, with a message alone: the files write left
+        draft.write_text('{"title": "new", "files": ["lib.c"]}')
+        self.assertEqual(self.cut("write", "--project", self.P, "--tasks", str(draft), lines=4)[0], 0)
+        code, said = self.cut("publish", "--project", self.P, "--message", str(self.message),
+                              world={f"POST repos/{self.P}/pulls": {"number": 40, "html_url": "https://github.com/Bee-ruche/toy/pull/40"}}, lines=None, quiet=False)
+        self.assertNotIn("no files", said)
+        self.assertEqual(self.sent(len(list(self.tmp.glob("in-*"))) - 1)["proposal.jsonl"], (notes / "written/proposal.jsonl").read_bytes(), said)
+        for argv, why in ((("write", "--proposal", str(self.proposal)), "takes no --proposal"), (("check", "--proposal", str(self.proposal), "--tasks", str(draft)), "write's alone"),
+                          (("publish", "--backlog", str(plan), "--message", str(self.message)), "--backlog with --proposal alone"), (("write", "--close", "toy-1"), "--close: a task's id"),
+                          (("merge", "--close", "toy-0001"), "write's alone")):
+            with self.subTest(argv=argv[:2]):
+                code, said = self.cut(argv[0], "--project", self.P, *argv[1:])
+                self.assertEqual((code, why in said), (2, True), said)
 
     def world(self, **more):
         """GitHub's answers: the project publishes stable, at the tip the test's repository holds; a run over."""
@@ -57892,6 +58018,7 @@ sys.exit(4)
                         waits, reason = {"one failed, another passed a minute ago": "mergeable"}.get(case, "blocked" if changed < 600 else ""), "a rule of main holds it"
                     if waits:
                         self.assertEqual((code, said.split(":")[0]), (11, f"WAIT {kind} pr={number} commit={head} state={waits}"), said)
+                        self.assertEqual("(or a rule of hive holds it: its page says)" in said, kind == "sync" and waits != "blocked", said)
                     else:
                         self.assertEqual((code, said.split(" ")[0]), (2, "REFUSED"), said)
                         self.assertIn(reason.replace("main", "hive") if kind == "sync" else reason, said)

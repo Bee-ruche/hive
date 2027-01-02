@@ -1005,7 +1005,12 @@ or that the gate now refuses, is closed and made again at the next cycle. The ar
 check` and `publish` (never run by the controller, which refuses it), into the pull request's body, and to the gate
 `merge` runs once more; `cutter.sh read` takes no word, so a planned line « correct » on a project whose judge cannot
 answer is published by the architect's own cut: the line copied from the backlog into the tasks file they propose,
-with `--failing`. A trusted account's cut duty still runs on Linux.
+with `--failing`.
+An architect who adds tasks of their own writes no file of the project by hand: `cutter.sh write` takes drafts, JSON objects one after
+another in any layout (a context may run over several lines), one file of tasks (`--tasks`) and one of lines for the plan (`--plan`), and the
+ids of the tasks to close (`--close`). `hive.py cut-write`, in the same image, puts them after the lines the last `read` brought, each with the next
+id where it gives none, its keys in the hive's order and the spaces the gate holds, and the gate answers at once. `publish` with no
+`--proposal` takes those files. A trusted account's cut duty still runs on Linux.
 
 Or on a trusted account's side: an account the project trusts with `cut` cuts during the duties the hive deals it
 ([protocol.md](protocol.md), "Trusted accounts and their duties"). Its agent runs the same guide, from a clone of

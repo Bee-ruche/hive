@@ -11375,6 +11375,100 @@ def cmd_cut(args):
                       **said, "proposal": hashlib.sha256(data).hexdigest(), **plan}, sort_keys=True, indent=1, ensure_ascii=True))
 
 
+def draft_tasks(data, what):
+    """The tasks an architect drafted (cut-write), as a list: JSON objects one after another, or lists of them, laid out as its
+    writer likes, spaces and line ends where JSON takes them, and a string that runs over several lines as well (a context's
+    paragraphs). Each key once (one_key_once). `what`: the draft, as a refusal names it."""
+    try:
+        text = data.decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise HiveError(f"{what}: not UTF-8") from None
+    decoder, found, at = json.JSONDecoder(strict=False, object_pairs_hook=one_key_once), [], 0
+    while True:
+        at = re.compile(r"\s*").match(text, at).end()
+        if at == len(text):
+            break
+        try:
+            value, at = decoder.raw_decode(text, at)
+        except json.JSONDecodeError as error:
+            raise HiveError(f"{what}: line {error.lineno}, column {error.colno}: {safe_text(error.msg, 80)} (JSON objects, one after another)") from None
+        except (ValueError, RecursionError) as error:
+            raise HiveError(f"{what}: task {len(found) + 1}: {safe_text(str(error), 80)}") from None
+        found += value if isinstance(value, list) else [value]
+    for number, task in enumerate(found, 1):
+        if not isinstance(task, dict):
+            raise HiveError(f"{what}: value {number}: not a task (a JSON object)")
+        if "id" in task and not (isinstance(task["id"], str) and TASK_ID.match(task["id"])):
+            raise HiveError(f"{what}: task {number}: an id is like project-0001; with none, it is given the next one")
+    return found
+
+
+def cut_written(listed, planned, tasks, lines, closing):
+    """(the tasks file, the backlog, [(id, where, task)]): the two files of a cut, written from the published ones' text
+    (`listed`, `planned`: the deterministic cut's tasks file and the published backlog; `planned` None for a project that holds
+    none), the drafts (`tasks`, `lines`: draft_tasks) and the tasks to close (`closing`). What the files hold is kept byte for
+    byte, a closed task's line with « closed » before its last brace; each new line goes after the last one, as the hive writes
+    one (task_line), its keys in the hive's order; a draft with no id is given the next above every id of both files and of the
+    drafts. What a task may say is the gate's to hold (cut-check), never this one's."""
+    def held(text):
+        out = text.split("\n")
+        return out[:-1] if out[-1] == "" else out
+    files = {"tasks": held(listed), "plan": held(planned or "")}
+    ids = [json.loads(line).get("id") for name in files for line in files[name] if line.strip()] + [task["id"] for task in tasks + lines if "id" in task]
+    named = [(found.group(1), int(found.group(2))) for found in (re.fullmatch(r"(.+)-([0-9]{4})", str(task_id)) for task_id in ids) if found]
+    for task_id in closing:
+        places = [number for number, line in enumerate(files["tasks"]) if line.strip() and json.loads(line).get("id") == task_id]
+        if not places:
+            raise HiveError(f"--close {task_id}: no task of the tasks file")
+        line = files["tasks"][places[-1]]
+        if "closed" in json.loads(line):
+            raise HiveError(f"--close {task_id}: closed already, or said open: its line is kept as it is")
+        brace = line.rfind("}")
+        files["tasks"][places[-1]] = line[:brace] + ', "closed": true' + line[brace:]
+    written, highest = [], max((number for _, number in named), default=0)
+    for where, drafts in (("tasks", tasks), ("plan", lines)):
+        for task in drafts:
+            if "id" not in task:
+                if not named:
+                    raise HiveError("no line of the two files says how the project's ids begin: give the first task its id")
+                highest += 1
+                task = {"id": f"{named[0][0]}-{highest:04d}", **task}
+            order = [key for key in NEW_TASK_KEYS if key in task]
+            task = {key: task[key] for key in order + [key for key in task if key not in order]}
+            files[where].append(task_line(task))
+            written.append((task["id"], where, task))
+    text = {name: "".join(line + "\n" for line in listing) for name, listing in files.items()}
+    return text["tasks"], text["plan"], written
+
+
+def cmd_cut_write(args):
+    """Writes the two files of a cut from drafts (cut_written), for the architect who adds tasks of their own: the files the
+    gate then reads (cut-check), which is where what they say is held. It reads files of this machine alone, no project and no
+    state, and prints each new line's id, the length of its context, and its title."""
+    def read(path, what):
+        try:
+            with open(path, "rb") as f:
+                data = f.read(SETTINGS_BYTES + 1)
+        except OSError as error:
+            raise HiveError(f"{what}: {type(error).__name__}: the file cannot be read") from None
+        if len(data) > SETTINGS_BYTES:
+            raise HiveError(f"{what}: larger than {SETTINGS_BYTES} bytes")
+        return data
+    drafts = [draft_tasks(read(path, what), what) if path else [] for path, what in ((args.tasks, "the draft of the tasks"), (args.lines, "the draft of the plan"))]
+    try:
+        listed = read(args.proposal, "the tasks file").decode("utf-8")
+        planned = read(args.backlog, "the backlog").decode("utf-8") if args.backlog else None
+        tasks, plan, written = cut_written(listed, planned, *drafts, list(dict.fromkeys(args.close or ())))
+    except (ValueError, AttributeError, RecursionError) as error:
+        raise HiveError(f"a published file cannot be read ({type(error).__name__})") from None
+    for name, text in (("proposal.jsonl", tasks), ("backlog.jsonl", plan)):
+        if name == "proposal.jsonl" or drafts[1]:
+            (Path(args.out) / name).write_bytes(text.encode("utf-8"))
+    for task_id, where, task in written:
+        context = task.get("context")
+        print(f"NEW {task_id} in the {where}: context {len(context) if isinstance(context, str) else 0} characters; {safe_text(str(task.get('title')), 200)}")
+
+
 def plan_bytes(path):
     """The bytes of a backlog the architect has not published yet (--plan of cut and of doctor): a plain file of this
     machine, opened neither through a link nor waiting on a pipe, read once, within the bound the hive reads a backlog
@@ -26612,6 +26706,15 @@ def main(argv=None):
                                                      "the judge at the project's tip, made by hand, showed to fail (once for each; the state's "
                                                      "tip.json holds the project's own runs' answers)")
     p.set_defaults(run=cmd_cut)
+    p = sub.add_parser("cut-write", help="write the two files of a cut from drafts: new tasks in any layout of JSON, each given its id, its keys' "
+                                         "order and the hive's spaces; closings (docs/cutter.md). The gate is cut-check's")
+    p.add_argument("--proposal", required=True, help="the tasks file to start from: the one `cut` wrote, or the published hive/tasks.jsonl")
+    p.add_argument("--backlog", help="the published hive/backlog.jsonl, where the project holds one")
+    p.add_argument("--tasks", help="the new tasks: JSON objects, one after another")
+    p.add_argument("--lines", help="the new lines of the plan, the same way")
+    p.add_argument("--close", action="append", help="a task to close (once for each)")
+    p.add_argument("--out", required=True, help="the folder to write proposal.jsonl in, and backlog.jsonl when --lines adds to it")
+    p.set_defaults(run=cmd_cut_write)
     p = sub.add_parser("outline", help="the project's code as its cutter may read it: files, functions and sizes, no comment and no "
                                        "string (docs/cutter.md)")
     p.add_argument("--project", required=True, help="the project's repository (owner/name)")

@@ -415,12 +415,15 @@ mergeable() {
       asked told_ checks "repos/$project/commits/$head/status?per_page=100" "$STATUS_BLOCKED_JQ"
       [[ "$ran_ $told_" =~ ^[0-9]{1,3}(\ [0-9]{1,3}){5}$ ]] || line CANNOT "pr=$number asked=checks" "an answer of a shape this script does not read" 2
       read -r goes_ red_ passed_ pends_ dark_ lit_ <<<"$ran_ $told_"
-      [ "$goes_ $pends_" = "0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes" 11
+      # (a sync's commit holds the hive's own runs, one every few minutes: where a rule holds it, these waits would never say so)
+      or_a_rule=""
+      [ "$kind" != sync ] || or_a_rule=" (or a rule of $p_base holds it: its page says)"
+      [ "$goes_ $pends_" = "0 0" ] || line WAIT "pr=$number commit=$head state=checks" "a check runs: run it again in a few minutes$or_a_rule" 11
       [ "$kind" = sync ] || [ "$red_ $dark_" = "0 0" ] || refused "pr=$number" "a check failed (gh pr checks $number --repo $project says which), and a rule of $p_base holds it"
       [ "$passed_ $lit_" = "0 0" ] \
-        || line WAIT "pr=$number commit=$head state=mergeable" "a check passed a moment ago, and GitHub's word may be the one from before: run it again in a few minutes" 11
+        || line WAIT "pr=$number commit=$head state=mergeable" "a check passed a moment ago, and GitHub's word may be the one from before: run it again in a few minutes$or_a_rule" 11
       [ "$p_age" = old ] || line WAIT "pr=$number commit=$head state=blocked" "its checks have not begun, or GitHub has not counted them yet: run it again in a few minutes" 11
-      refused "pr=$number" "no check runs, yet a rule of $p_base holds it (a check it requires that failed or never ran, a review): its page says which" ;;
+      refused "pr=$number" "none of its latest hundred checks runs, yet a rule of $p_base holds it (a check it requires that failed or never ran, a review): its page says which" ;;
     *:unstable)  # (GitHub's word where a check it does not require failed, and as much while one runs: read as tools/hive/publish.sh does)
       asked red checks "repos/$project/commits/$head/check-runs?status=completed&per_page=100" "$RED_JQ"
       asked waits checks "repos/$project/commits/$head/check-runs?status=queued&per_page=100" "$GOES_JQ"
