@@ -8142,9 +8142,9 @@ class TestDealing(Base):
         self.assertNotIn('| {"tip": ', said, "another kind of project is told none")
         self.assertNotIn('| {"bounds": ', said)
 
-    def test_a_task_of_the_relay_kind_says_what_the_tip_takes_and_what_the_judge_stops_a_program_at(self):
-        """A bee of 2 January 2027 was given two limits by its task's text and could see neither what the judge stops a
-        program at nor what the tip takes there: both are told with the task, from the manifest and the ledger."""
+    def test_a_task_of_the_relay_kind_says_what_the_tip_takes_and_what_the_judge_refuses_past(self):
+        """A bee of 2 January 2027 was given two limits by its task's text and could see neither what the judge refuses
+        past nor what the tip takes there: both are told with the task, from the manifest and the ledger."""
         goal = {"kind": "metric", "name": "gain_total_bytes", "min": 0.001, "and": [{"name": "sure_total_bytes", "min": 1}]}
         self.w.set_config({"judge": {"kind": "relay", "metrics": ["gain_total_bytes", "sure_total_bytes"], "confirm": ["sure_total_bytes"]}})
         manifest = self.w.published / hive.RELAY_MANIFEST

@@ -151,7 +151,7 @@ Whenever you stop while your ask waits, take it back first, except after `hive: 
 and `context` say what is asked. `{"kind": "probe"}` is a probe: try the one thing it names, and submit a correct try
 even short of its goal (it then costs no wait), never a wrong or an empty one; say nothing of what it showed but by
 `--signal outlook=dead_end` (or `promising`, `inconclusive`; the guide's `TASK` says more). A `tip` in the data is what the judge last
-counted the project at: measure against it, not against a total the text names.
+counted the project at: measure against it, not against a total the text names; `bounds`, what it refuses past.
 
 1. **Start once, at once:** `hive start --project <PROJECT> --task <id> --deal <DEAL> --login <LOGIN>`. Until
    `STARTED`, run nothing from the clone. `SET-ASIDE` or `REMOVED`: go on, and say it in your last `Note`.

@@ -24198,7 +24198,7 @@ def tip_counted(events):
 
 
 RELAY_MANIFEST, RELAY_MANIFEST_BYTES = "bee/relay/project.json", 256 * 1024  # what the relay judge reads a project by (tools/judge/relay.py)
-RELAY_BOUNDS = ("encode_seconds", "decode_seconds", "memory_mb")  # of it, what that judge stops a program of the project's at
+RELAY_BOUNDS = ("encode_seconds", "decode_seconds", "memory_mb")  # of it, what that judge refuses a candidate past
 RELAY_TOOK = ("encode_seconds", "decode_seconds", "encode_memory_kb", "decode_memory_kb")  # what its report says a program took
 
 
@@ -24212,9 +24212,10 @@ def relay_took(events):
 
 
 def relay_bounds(clone, commit):
-    """What the relay judge stops a program at, as the project's published commit says, read in the worker's clone as bytes
-    this tool hashes (as caller_cadence reads the workflows): {bound: number}, or {} where that cannot be read there: the
-    task is then told without them. An object that is not what its name says stops the command, as everywhere (NotPlain)."""
+    """What the relay judge refuses a candidate past, as the project's published commit says, read in the worker's clone as
+    bytes this tool hashes (as caller_cadence reads the workflows): {bound: number}, or {} where that cannot be read there:
+    the task is then told without them. The judge itself reads that file at the tip of the branch the hive writes, or as it
+    stood under the deal's own judge version: a change on its way is not told here. An object that is not what its name says stops the command, as everywhere (NotPlain)."""
     try:
         with Objects(clone) as objects:
             place = commit_header(objects.held("commit", commit))[0]
@@ -25556,9 +25557,12 @@ def cmd_next(args):
                                "says": "what the judge last counted the project at: a gain is taken from the tip as it is, whatever total the text names; "
                                        "seconds and memory, where given, are what it measured of the last acceptance"}
             bounds = relay_bounds(clone, commit)
-            if bounds:  # (the same day: a bee that could tell neither what the judge stops a program at, nor what the tip takes there)
-                data["bounds"] = {**bounds, "says": "what the judge stops a program at: seconds of processor time on its own machine, where the same "
-                                                    "program may take twice what it takes on another; a limit the text names beside these is the project's"}
+            if bounds:  # (the same day: a bee that could tell neither what the judge refuses past, nor what the tip takes there)
+                data["bounds"] = {**bounds, "says": "what the judge refuses a candidate past, as the published branch gives it (the judge reads "
+                                                    f"{RELAY_MANIFEST} at the tip of the branch the hive writes, or as it stood at your deal): seconds of "
+                                                    "processor time on its own machine, where the same program may take twice what it takes on another; "
+                                                    "memory of the whole container, what the program writes included. A limit the text names beside these "
+                                                    "is the project's"}
         if judge_retired_for(feed, deal):
             # The project retired the judge this deal was dealt under (judge.retire): the current judge judges the candidate, and
             # a refusal of its costs nothing (judge_changed). A version's name, a yes, and the project's one line of why (data).
