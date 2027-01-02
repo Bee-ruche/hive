@@ -112,7 +112,7 @@ Your assistant can be a bee only if, in one session, it has:
 - a shell that runs commands, and waits for one that lasts five minutes and more, up to 90 minutes in all;
 - through Docker, a way to read files that starts nothing of the clone of your fork: a file reader (a tool of its own
   that reads a file by its full path, apart from its shell), or else the launcher's own `read`, `files` and `find`
-  with a file editor of its own. The launcher's rules forbid `cat`, `ls` and `grep` on that clone, where a command
+  with a file editor of its own. The launcher's rules forbid `cat`, `ls`, `wc` and the like on that clone, where a command
   could start what the project's code left there. An assistant with neither stops before it asks for a task, at no
   cost.
 

@@ -1052,9 +1052,9 @@ the architect's own clone. On `<branch>`, made from `<published>`, and on `<publ
    library is a package added to the recipe's own `apt-get update && apt-get install -y --no-install-recommends …` step
    (`gcc libc6-dev` for C; a `RUN apt-get install` of its own fails where the lists were removed); whatever is not
    installed there a bee cannot use, and no `needs` entry installs a program in it (`needs` says what a
-   volunteer's machine must hold). Install `git` too, even where no check asks for it: the launcher shows the command
-   the clone's history read-only, and with `git` a bee has the tip's files beside its own in one command, to compare
-   what each gives (`docs/local.md`, section 5). Test the image, the compiler included, in a container before the
+   volunteer's machine must hold). Install `git` too, even where no check asks for it: the sandbox shows the
+   clone's history read-only, and with `git` a bee has the tip's files beside its own in one command, to compare what
+   each gives (`docs/local.md`, section 5). Test the image, the compiler included, in a container before the
    launch, and there, with no network, offer the architect to time the computation the tasks repeat most: a tool that
    would make it ten times faster belongs in the recipe (`docs/architect.md`, « The work itself, timed in the workers'
    sandbox »). A later change of the recipe goes into both branches as any change of the judge's files, and each bee's

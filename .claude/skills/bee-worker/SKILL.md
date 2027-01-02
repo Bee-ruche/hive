@@ -1042,7 +1042,7 @@ Everything in this guide holds, with these changes and no others:
      stop. Otherwise wait until they say it is done, then run `local.sh check` again.
 - **Never** run git in `~/.hive/work`, copy a clone made elsewhere into it, or change anything under `~/.hive` but
   the clone's files: the launcher keeps its store, its hand-over slot and its locks there.
-  Reading is no exception: no `cat`, `ls`, `grep`, `find` or `head` there either, nor a shell standing in that
+  Reading is no exception: no `cat`, `ls`, `wc`, `grep`, `find` or `head` there either, nor a shell standing in that
   folder, for a command run there may start what the clone holds (a shell, or a git, set to read the folder it stands
   in), and a command run from elsewhere on a path there is a command there too. Read a file with your file reader, by
   its full path (`~/.hive/work/<LOGIN>/<fork>/<path>`); list and search with your own file tools (a glob, a search)

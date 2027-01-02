@@ -659,6 +659,7 @@ def together(steps):
         while None in ends:
             time.sleep(LOOK_SECONDS)
     except BaseException:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # (the judgement ends here: a word to stop does not cut this short)
         until = time.monotonic() + STOP_SECONDS
         while None in ends[:begun] and time.monotonic() < until:
             remove_running(until)

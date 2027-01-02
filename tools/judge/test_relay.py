@@ -937,6 +937,10 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 
     PROGRAM = b"\x7fELF: the toy's program, as a build leaves it"
 
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))  # (a judgement that ends hears it no more)
+
     def judge_with(self, ends, candidate=False, busy=(), recorded=None, programs=None, at_once=False):
         """One judgement of the toy, every container played: the n-th container of a step (« build », « encode »,
         « decode », counted from 1 over the whole judgement) ends as `ends` says: {step: {n: the launcher's figures
@@ -1272,6 +1276,31 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             relay.together([first, lambda: None])
         self.assertEqual(ended, [1])
         self.assertLess(time.monotonic() - began, 10)
+
+    def test_a_stop_heard_while_a_failed_start_is_cleaned_up_does_not_cut_it_short(self):
+        """The same, and the judge is told to stop while it waits for the first step: it waits all the same, or that step
+        would be left running while the judge removes the folder it works in."""
+        gone, ended, start = threading.Event(), [], threading.Thread.start
+
+        def first():
+            gone.wait(20)
+            time.sleep(0.5)
+            ended.append(1)
+
+        def refuse(thread):
+            if thread._args[0] == 1:
+                raise RuntimeError("can't start new thread")
+            start(thread)
+
+        def told(until):
+            os.kill(os.getpid(), signal.SIGTERM)
+            gone.set()
+
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, relay.stopped))
+        with mock.patch.object(relay, "remove_running", told), mock.patch.object(threading.Thread, "start", refuse), \
+                self.assertRaisesRegex(RuntimeError, "can't start new thread"):
+            relay.together([first, lambda: None])
+        self.assertEqual(ended, [1])
 
     def test_what_is_removed_is_the_judgements_own_containers(self):
         asked = []

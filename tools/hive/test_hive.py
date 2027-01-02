@@ -24796,6 +24796,19 @@ class TestTheArchitectsGuide(unittest.TestCase):
             self.assertRegex(table, rf"(?m)^\|[^|]*`{item}`", item)
             self.assertRegex(self.read("docs/architect.md"), rf"(?m)^\|[^|]*`{item}`", item)
 
+    def test_the_pass_cards_filter_keeps_what_the_dry_run_answers(self):
+        """The dry run prints hundreds of lines and the card shows them through a filter: the line with the container's exit
+        code, each refusal and the cut's own words pass it; the doctor's advice on settings, which is no part of a cut, does not."""
+        (line,) = (line for line in self.read("docs/pass.md").splitlines() if line.startswith("bash <W>/dry.sh "))
+        kept = re.compile(re.search(r"grep -E '([^']+)'", line).group(1))
+        ended = '(the container ended with $?)'
+        self.assertIn(f'echo "{ended}"', self.read("docs/architect.md"), "the script's last line")
+        for said in (ended.replace("$?", "1"), "== exit 0", "MISSING tasks: none is open", "WRONG backlog x", "CANNOT github", "REFUSED toy-0001: no goal", "hive: no such file",
+                     "the gate: closed", "NOTE  backlog toy-0002", '  "added": ["toy-0001"],', '  "because": "room"', "toy-0003: stop"):
+            self.assertRegex(said, kept)
+        for said in ("OK    charter", "NOTE  judges: retire it once their deals have ended", "DECIDE deal_hours: 3, recommended: 6"):
+            self.assertNotRegex(said, kept)
+
     def test_the_card_of_one_pass_keeps_the_rules_of_the_guide(self):
         """What a session that reads the card alone must still hold to, in the card's own words."""
         card = self.flat("docs/pass.md")
