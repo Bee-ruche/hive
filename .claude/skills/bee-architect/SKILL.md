@@ -1322,7 +1322,7 @@ accepted unit itself fails on it, also propose a task that mends the unit, publi
 does not, say so in one sentence.
 
 Then offer once the trial `docs/hosting.md` calls « Wrong work written on purpose »: a sub-agent of yours that has not read the
-judge's cases writes the wrong files, each with its witness. Tell the architect how many passed, in private, and propose the cases
+judge's cases writes the wrong files, each with its witness, and runs them in the project's sandbox alone. Tell the architect how many passed, in private, and propose the cases
 that stop them.
 
 ## 6. The repository's settings: you prepare, the architect applies

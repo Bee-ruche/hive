@@ -308,7 +308,7 @@ within() {  # <seconds> <input file> <command…>: the command, its memory bound
   # (A stop that comes before they are named there, below: in this very shell, within_stop takes them from WITHIN_BEGAN,
   # « <the last job before, 0 for none> » then each as it starts; in a shell that waits for this one, the folder gone from
   # its place says so. Never « $! » in braces with a default: bash 3.2, macOS's, may read an indirect expansion.)
-  if [ -n "${WITHIN_RUN:-}" ]; then set +u; printf -v last '%d' "$!"; set -u; WITHIN_BEGAN="$last "; fi
+  if [ -n "${WITHIN_RUN:-}" ]; then set +u; last=$!; set -u; WITHIN_BEGAN="${last:-0} "; fi
   ( [ -z "$GIT_MEMORY_KB" ] || ulimit -v "$GIT_MEMORY_KB" 2>/dev/null; exec "$@" ) < "$input" &
   pid=$!
   WITHIN_BEGAN="${WITHIN_BEGAN:+$WITHIN_BEGAN$pid }"
@@ -365,8 +365,10 @@ within_stop() {  # as the launcher leaves: each command within still runs, its w
   local mark pid dog guard p last="${1:-0}"
   [ -n "$WITHIN_RUN" ] && [ -d "$WITHIN_RUN" ] || return 0
   # (Moved away before it is read: a within about to name its command there finds it gone, and stops the command itself. Left
-  # at its place, a note written between the reading and the removal would go unread. Where it cannot be moved, .left says it.)
-  if mv "$WITHIN_RUN" "$WITHIN_RUN.left" 2>/dev/null; then WITHIN_RUN="$WITHIN_RUN.left"; else { : > "$WITHIN_RUN/.left"; } 2>/dev/null; fi
+  # at its place, a note written between the reading and the removal would go unread. Where it cannot be moved, .left says it.
+  # The folder is asked, never mv's code: a second stop may end mv once it has moved it.)
+  mv "$WITHIN_RUN" "$WITHIN_RUN.left" 2>/dev/null
+  if [ -d "$WITHIN_RUN.left" ]; then WITHIN_RUN="$WITHIN_RUN.left"; else { : > "$WITHIN_RUN/.left"; } 2>/dev/null; fi
   if [ -n "$WITHIN_BEGAN" ]; then  # (stopped as it starts them: the last may have no name yet, $! alone says it)
     for p in ${WITHIN_BEGAN#* } "$last"; do [ "$p" = "${WITHIN_BEGAN%% *}" ] || [ "$p" = 0 ] || kill "$p" 2>/dev/null; done
     WITHIN_BEGAN=""
@@ -1457,7 +1459,7 @@ leave() {
   # goes (start_gone), the mark stays, and one line says so: the next hive or sandbox command lists the clone first and,
   # where a link that misses is still there, names it and stops (pending_aside), whether this line was read or not.
   local unremoved="" listed passed gone=() files=() last
-  set +u; printf -v last '%d' "$!"; set -u  # (the last job started, 0 for none, before beside_stop starts others: within_stop)
+  set +u; last=$!; set -u  # (the last job started, if any, before beside_stop starts others: within_stop)
   # (A second stop, from here on, ends what it reaches of these programs, never this list: what is left would stay until
   # the next run. « : », not an empty word, which every program started below would inherit, deaf to a stop.)
   trap : INT TERM HUP

@@ -640,7 +640,8 @@ candidate under it tries again.
 candidate is measured against it by the current judge. In a quiet run (no candidate, no task held: nobody waits for that
 run's verdicts), the judging step judges each such commit against its parent, both given the current judge's
 files (`rebaselines_due`, two a run at most, the longest waiting first, and one where the judge is slow: nothing more is asked
-of it for nobody's push once what was has taken two minutes, since a member who asks for a task meanwhile waits), and the write step records the answer on a line of its
+of it for nobody's push once what was has taken two minutes, the questions about the tip first, since a member who asks for a
+task meanwhile waits), and the write step records the answer on a line of its
 own (`rebaseline`: the commit, its parent, its task, `from` the version that accepted it, `judge` the current one,
 `answer` « passing », « failing » or « unknown », the current judge's figures, and `short`, the project's requirements a
 passing answer misses), once per commit once the current judge answers (« unknown » is tried again a day later,

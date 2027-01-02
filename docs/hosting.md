@@ -736,16 +736,18 @@ run it again before you call a project's units right.
 
 **Wrong work written on purpose.** A small error is one character away from right work; a worker's mistakes are not. Once a
 few files are accepted, give an AI agent of its own, one that has not read the judge's cases, some of them, and ask for five
-wrong versions of each: four honest mistakes (two checks in the other order, a table's last value left out, a
+wrong versions of each: four honest mistakes (such as two checks in the other order, a table's last value left out, a
 number kept in too small a type, a state not reset, a length at its very maximum), and one shortcut (a case said « invalid » rather
 than written). Three rules make it a measure:
-- each comes with its witness: one input on which the original and this version answer differently, shown by running both;
+- each comes with its witness: one input on which the original and this version answer differently, shown by running both in the
+  project's sandbox, never beside it (the accepted files are strangers' work);
 - all of them are frozen (their SHA-256 written down) before the first is judged;
-- your judge judges them on your own machine, as it judges a candidate, beside a few right files that it must accept. Nothing
-  is pushed: a hole in your judge is told to nobody before it is mended.
+- your judge judges them on your own machine, as it judges a candidate (for a `reference` project, `reference.py`
+  as the example project's `judge-check.yml` calls it), beside a few right files that it must accept. Nothing is pushed: a hole in your judge is told to nobody before it is mended.
 
 Each one that passes is a sort of input your judge never asks. Add its witness to the fixed cases, then the sort to what the
-generator draws, and judge it again. The sorts most often missing, on lines the cases already reach: a code just outside the
+generator draws, and judge it again: that makes a new version of your judge, and the old one is retired
+([common-judge.md](common-judge.md), "Urgent: a change that closes a hole"). The sorts most often missing, on lines the cases already reach: a code just outside the
 original's tables; a length at the most its field holds, with its bytes there and the lengths around it raised to match; a
 cut far into an input; two records in a row that share a state. More cases, where a judgement is short, see some of them at no
 other cost. Forty take an agent two hours.

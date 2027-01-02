@@ -7369,15 +7369,15 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     judge_identity), it asks the judge about the plan's tip itself, judged as a candidate for each of the planned tasks
     tip_questions chooses, in the judging's time, and stops after an answer « unknown » (the judge could not say: its
     machine may be failing); notes["tip"] is what it answered: {task id: « failing », « passing » or « unknown »}, all
-    about the plan's tip. No candidate's code has run in this job before those questions but the tip's own history (the
-    acceptances measured again, below, are commits the tip holds). Whatever fails in them is
-    said in the log and costs nothing else (tip_work).
+    about the plan's tip. No candidate's code has run in this job before those questions. Whatever fails in them is said in the
+    log and costs nothing else (tip_work).
 
     Each candidate is judged by the judge version its deal was dealt under (Judges; `older`: older_judge, which makes an
     older version's judge, None where the step rebuilds none). After the candidates and in the time they left, the
     acceptances under an older version that are due in this run are measured again under the current judge
-    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. Of these and
-    the questions, one a run where the judge is slow (EXTRAS_SECONDS)."""
+    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. The questions
+    come before them: planned tasks wait for those, nobody for these. Of both together, one a run where the judge is slow
+    (EXTRAS_SECONDS)."""
     instant, plan_ = read_plan(plan_, config)
     ledger.append(settle(ledger, instant, landings(repo, plan_["tip"], ledger, instant)), write=False)
     judges = Judges(repo, config, judge, plan_, ledger, repository, older, tasks)
@@ -7397,7 +7397,7 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     verdict_of = judging(repo, judge, workdir, verdicts, config["judge"]["metrics"], deadline,
                          config["judge"].get("timeout_seconds", 3600), save, started, config["judge"]["history"], judges)
     outcomes, _ = process(repo, plan_["tip"], plan_["queue"], config, tasks, ledger, verdict_of, instant, versions=judges.versions)
-    measured, extras = {}, []
+    asked, measured, extras = {}, {}, []
 
     def time_for_another():  # (EXTRAS_SECONDS)
         if not extras:
@@ -7406,18 +7406,6 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             log("what else is asked of the judge for nobody's push waits for a later run: a member may be waiting for this one's end")
             return False
         return True
-
-    def measure_again():
-        for item in due:
-            if not time_for_another():
-                break
-            task = tasks.get(item["task"]) or options_task(config, tasks) or {"id": "none-0000"}
-            answer = verdict_of.about_the_baseline(item, task)
-            if answer is None:
-                break
-            measured[item["commit"]] = answer
-    tip_work("measuring acceptances under older judges again", None, measure_again)
-    asked = {}
 
     def ask_the_tip():
         for task in questions:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
@@ -7430,6 +7418,17 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             if answer == "unknown":
                 break  # the judge could not say: its machine may be failing, and the rest wait for the next run
     tip_work("asking the judge", None, ask_the_tip)
+
+    def measure_again():
+        for item in due:
+            if not time_for_another():
+                break
+            task = tasks.get(item["task"]) or options_task(config, tasks) or {"id": "none-0000"}
+            answer = verdict_of.about_the_baseline(item, task)
+            if answer is None:
+                break
+            measured[item["commit"]] = answer
+    tip_work("measuring acceptances under older judges again", None, measure_again)
     if notes is not None:
         notes["down"] = verdict_of.machine_down()  # the run's own account of itself: its machine failed on the project's tip
         notes["late"] = verdict_of.out_of_time()  # and its time for judging was used up before every candidate was begun

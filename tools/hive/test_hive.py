@@ -23323,6 +23323,18 @@ class TestTheTipAsACandidate(Base):
             self.assertEqual((self.run_leaves(), judge_of_leaves.asked), ({}, []))
         self.assertIs(self.notes["late"], False, "no candidate was left: a question about the tip is nobody's")
 
+    def test_where_the_judge_is_slow_one_thing_more_a_run_the_questions_first(self):
+        """(a change of the judge makes the acceptances before it due, and voids what the judge said of the tip: with the acceptances
+        first, a judge of seven minutes answered no question, and no planned task was cut, for as many runs as there were.)"""
+        self.v.versions = True  # (what is measured again is measured by the version the plan names)
+        self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"]))
+        due = [{"commit": letter * 40, "parent": "0" * 40, "task": "leaf-0001", "from": "f" * 12} for letter in "ab"]  # (none the clone holds: answered « unknown »)
+        with mock.patch.object(hive, "rebaselines_due", return_value=due), mock.patch("sys.stderr"):
+            with mock.patch.object(hive, "EXTRAS_SECONDS", 0):
+                for asked, measured in ((["leaf-0002"], []), (["leaf-0003"], []), ([], ["a" * 40])):
+                    self.assertEqual((list(self.run_leaves()), list(self.notes["rebaseline"])), (asked, measured))
+            self.assertEqual((list(self.run_leaves(at=SIX_HOURS_ON)), list(self.notes["rebaseline"])), (["leaf-0002", "leaf-0003"], ["a" * 40, "b" * 40]), "a quick one: all four")
+
     def test_after_an_unknown_nothing_more_is_asked_in_the_run(self):
         """The judge could not say: its machine may be failing, and what is left waits for the next run."""
         self.v.upstream_commit("src/b.c", "THE JUDGE CANNOT RUN THIS\n")
@@ -55947,7 +55959,7 @@ no() { local what="$1"; shift; ! "$@" || echo "$what: yes"; }
 e_=$'\303\251' nbsp_=$'\302\240' nl_=$'\n' cr_=$'\r' tab_=$'\t'
 AT="$1" GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN="" WITHIN_RUN="$1/run"
 if [ "${2:-}" = stopped ]; then  # (this script once more, in a shell of its own: stopped below as it waits for a command under within)
-  mkdir "$WITHIN_RUN"; trap 'set +u; printf -v last %d "$!"; set -u; trap : INT TERM HUP; within_stop "$last"' EXIT
+  mkdir "$WITHIN_RUN"; trap 'set +u; last=$!; set -u; trap : INT TERM HUP; within_stop "$last"' EXIT
   within 40 /dev/null sh -c 'echo $$ > "$1"; exec sleep 40' - "$AT/pid"; exit
 fi
 lap() { echo "$1: $SECONDS s" >&2; [ "$SECONDS" -lt 60 ] || echo "$1 took $SECONDS seconds"; SECONDS=0; }  # (an older bash's own way may take hours where a later one's takes none)

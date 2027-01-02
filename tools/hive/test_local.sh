@@ -3782,6 +3782,17 @@ sed 's|sleep "$seconds" & sleeping=|sleep "$seconds" \& command -p sleep 0.5; sl
 check "three copies that stand where within has started what it has not named yet" eval \
   '[ "$(grep -c "^  command -p sleep 2; pid=" "$T/local-gap-1.sh") $(grep -c "^  command -p sleep 2; if " "$T/local-gap-2.sh") $(grep -c "& command -p sleep 0.5; sleeping=" "$T/local-gap-3.sh")" = "1 1 1" ] \
    && bash -n "$T/local-gap-1.sh" && bash -n "$T/local-gap-2.sh" && bash -n "$T/local-gap-3.sh"'
+within_alone() {  # the launcher's two functions alone in a shell of their own, its trap as leave has it: within-alone.sh
+  { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN=""; sleep 0.01 & wait'
+    sed -n -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
+    printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last=$!; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
+      'within 30 /dev/null sh -c "echo \$\$ > \"$2\"; exec sleep 30"; exit'; } > "$T/within-alone.sh"
+}
+alone_stopped() {  # <seconds>: that shell, stopped so long after its command began; sets CODE
+  bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err" & pid=$!
+  for i in $(seq 50); do [ ! -s "$T/within-pid" ] || break; sleep 0.1; done
+  sleep "$1"; kill "$pid"; wait "$pid" 2>/dev/null; CODE=$?
+}
 for gap in 1 2; do
   LAUNCHER="$T/local-gap-$gap.sh"
   stopped_amid TERM "listing listens probe dns" hive next --project Bee-ruche/toy --login alice
@@ -3790,19 +3801,12 @@ for gap in 1 2; do
     '[ "$CODE" -eq 143 ] && all_slept "listing listens probe dns" && quiet_after && none_sleeping 30 && [ -z "$OUT$ERR" ] && [ "$took" -lt 10 ]'
   # (The same in the launcher's own shell: its two functions alone, its trap as leave has it. And one whose launcher has begun
   # to leave, its folder still there: it stops its own command.)
-  { printf '%s\n' 'set -u; GIT_MEMORY_KB="" STOP_SECONDS=5 WITHIN_BEGAN=""; sleep 0.01 & wait'
-    sed -n -e '/^within() {/,/^}/p' -e '/^within_stop() {/,/^}/p' "$LAUNCHER"
-    printf '%s\n' 'WITHIN_RUN="$1"; trap '"'"'last=$!; trap : INT TERM HUP; within_stop "$last"'"'"' EXIT' \
-      'within 30 /dev/null sh -c "echo \$\$ > \"$2\"; exec sleep 30"; exit'; } > "$T/within-alone.sh"
-  rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"
-  bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err" & pid=$!
-  for i in $(seq 50); do [ ! -s "$T/within-pid" ] || break; sleep 0.1; done
-  kill "$pid"; wait "$pid" 2>/dev/null; CODE=$?
+  within_alone; rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"; alone_stopped 0
   check "and in its own shell (place $gap): the command and its watchdog stopped" eval \
     '[ "$CODE" -eq 143 ] && [ -s "$T/within-pid" ] && none_sleeping 30 && [ ! -s "$T/err" ] && [ ! -e "$T/within-run" ] && [ ! -e "$T/within-run.left" ]'
 done
 check "the launcher's own way out takes the last job's number first, and gives it to within_stop" eval \
-  '[ "$(sed -n "/^leave() {/,/^}/p" "$full_launcher" | grep -o -e "printf -v last .%d. .\$!." -e "^  beside_stop" -e "^  within_stop .\$last." | tr -s " \n" "  ")" = "printf -v last '"'"'%d'"'"' \"\$!\" beside_stop within_stop \"\$last\" " ]'
+  '[ "$(sed -n "/^leave() {/,/^}/p" "$full_launcher" | grep -o -e "last=\$!" -e "^  beside_stop" -e "^  within_stop .\$last." | tr -s " \n" "  ")" = "last=\$! beside_stop within_stop \"\$last\" " ]'
 # (A watchdog stopped as its sleep has just started, in a shell with an EXIT trap as the launcher's: one in eight of these sleeps
 # stayed, its TERM swallowed, or sent to no number yet.)
 for kept in "$T/local-gap-3.sh:3" "$full_launcher:100"; do
@@ -3817,7 +3821,12 @@ rm -f "$T/within-pid"; mkdir "$T/within-run"; : > "$T/within-run/.left"; started
 bash "$T/within-alone.sh" "$T/within-run" "$T/within-pid" 2> "$T/err"; CODE=$?
 check "a command started as the launcher leaves, its folder still there: stopped by the shell that started it" eval \
   '[ "$CODE" -eq 143 ] && none_sleeping 30 && [ $(( $(date +%s) - started )) -lt 10 ]'
-# (The folder that cannot be moved, one of its files held open on Windows: .left says what its absence would.)
+# (No room on the disk for a command's number: this shell says it still, and stops it. Here a folder nobody may write in.)
+LAUNCHER="$full_launcher"; within_alone; rm -rf "$T/within-run" "$T/within-pid"; mkdir "$T/within-run"; chmod 500 "$T/within-run"; alone_stopped 0.5
+check "a command whose number could not be noted: stopped with its shell all the same" eval \
+  '[ "$CODE" -eq 143 ] && [ -s "$T/within-pid" ] && none_sleeping 30 && [ ! -s "$T/err" ]'
+# (The folder that cannot be moved, one of its files held open on Windows: .left says what its absence would. One whose mv a
+# second stop ended once it had moved it: read where it is.)
 unmoved_says_so() {
   local WITHIN_RUN="$T/within-run" WITHIN_BEGAN=""
   mkdir -p "$WITHIN_RUN"
@@ -3827,6 +3836,14 @@ unmoved_says_so() {
   [ "$(within_stop 2>&1)" = said ] && [ ! -e "$T/within-run" ]
 }
 check "a folder that cannot be moved away: said in it, before it is read" eval '( unmoved_says_so )'
+moved_unsaid() {
+  local WITHIN_RUN="$T/within-run" WITHIN_BEGAN=""
+  mkdir -p "$WITHIN_RUN"; sleep 32 & echo "$! 0 0" > "$WITHIN_RUN/$!"
+  eval "$(sed -n '/^within_stop() {/,/^}/p' "$ROOT/tools/hive/local.sh")"
+  mv() { command mv "$@"; return 130; }
+  within_stop && gone "$!" && [ -z "$(ls -d "$T/within-run"* 2>/dev/null)" ]
+}
+check "one moved by an mv that a second stop ended: read all the same, its command stopped" eval '( moved_unsaid )'
 rm -rf "$T/within-run" "$T/within-pid" "$T/within-alone.sh"
 LAUNCHER="$full_launcher"
 anew
