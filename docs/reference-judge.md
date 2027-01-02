@@ -145,7 +145,8 @@ More cases cost the time their answers take, and are the cheapest way to see mor
 Two bounds: the file of cases one draw writes, and the file of the reference's answers, are 64 MiB at most each, as they are
 written (a case takes its bytes and 4, an answer its bytes and 9). A draw that passes one is a failure to judge: the
 run judges nothing more, and its candidates wait for the next one, none charged. So let an ordinary draw weigh half of
-that at most: every judgement's log says what its own weighed (`cases_bytes` and `answers_bytes` in the report). What
+that at most: the judge run by itself says what its draw weighed, in the log of your `judge-check.yml` for each unit, or by
+hand (`cases_bytes` and `answers_bytes` in its report). What
 `case_bytes` and `answer_bytes` allow bounds one case, not the sum. Both files are in memory, and count in `memory_mb`
 with what the program that writes them uses. And a unit whose run passes `run_seconds` is refused, however right it is, so keep a run far under it. Measure a
 judgement before and after (`hive.py measure`). `refuses`: whether the unit refuses some inputs

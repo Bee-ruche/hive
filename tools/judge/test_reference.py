@@ -1042,7 +1042,7 @@ class TestTheAlteredInputs(unittest.TestCase):
                   "ask_reference": lambda search, folder, inputs: ([(inputs, b"answers")], len(inputs), len(inputs)),
                   "ask_tip": lambda search, own, answered: (answered, [], [])}
         for draws, rounds in (([drawn, drawn, JudgeError("past its bound")], 2), ([JudgeError("past its bound")], 0), ([drawn, MachineFailure("Docker")], 0)):
-            with self.subTest(rounds=rounds), tempfile.TemporaryDirectory() as work, contextlib.redirect_stderr(io.StringIO()) as said, \
+            with self.subTest(rounds=rounds), tempfile.TemporaryDirectory() as work, \
                     mock.patch.object(reference, "image_of", return_value="no-image"), \
                     mock.patch.multiple(altered.Search, generate=mock.Mock(side_effect=draws), **played):
                 if not rounds:  # (the first: nothing was shown; or the machine's own failure, which is said as one)
@@ -1051,7 +1051,7 @@ class TestTheAlteredInputs(unittest.TestCase):
                 report = altered.search_unit(args, work)
                 self.assertEqual((report["differ"], report["answered"]), (0, report["same"]))
                 self.assertGreater(report["same"], altered.FIRST, "more than one round's")
-                self.assertIn("round 3 drew no cases: past its bound", said.getvalue())
+                self.assertEqual(report["ended"], "round 3 drew no cases: past its bound")
 
     CASES = [b"", b"a", b"abc", b"Hello, World", bytes(range(60))]
 

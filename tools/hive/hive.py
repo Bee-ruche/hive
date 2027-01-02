@@ -18892,6 +18892,7 @@ def altered_lines(out, units, reports):
                 + (f", {report['differ']} otherwise" if report["differ"] else "")
                 + (f"; {report['answered'] - compared} not compared (asked with one the unit stops on, or not in time)" if report["answered"] > compared else "")
                 + ("" if enough else "; fewer than half were compared, so little was looked at")
+                + (f"; the search ended early ({report['ended']})" if "ended" in report else "")
                 + (f". Of the {len(changes)} small change(s) the judge passed, {told} shown by an input, {len(quiet)} by none"
                    + (f" ({min(quiet)} inputs or more tried on each)" if quiet else "") + (f", {among} only among other inputs" if among else "")
                    + (f", {untried} not tried" if untried else "") if changes else ""))

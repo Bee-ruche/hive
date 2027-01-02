@@ -31117,7 +31117,7 @@ class TestTheMeasure(Base):
         reports = [{**self.ALTERED, "same": 890, "differ": 3, "stopped": 1, "own": [
                        {"input": "225c", "bytes": 2, "reference": {"answer": "", "bytes": 0}, "unit": {"stopped": 134}}, {"together": "differ"}],
                     "errors": [{"told": told}, {"inputs": 700, "together": True}, {"inputs": 800}, {"left": True}]},
-                   {**self.ALTERED, "answered": 0, "same": 0}, {"code": 2, "reason": "stopped at its time"},
+                   {**self.ALTERED, "answered": 0, "same": 0, "ended": "round 2 drew no cases: too large"}, {"code": 2, "reason": "stopped at its time"},
                    {**self.ALTERED, "own": [{"input": "61" * 4096, "bytes": 4097, "reference": {"refused": True}, "unit": {"stopped": 137}},
                                             {"together": "stopped"}]},
                    None]
@@ -31140,7 +31140,7 @@ class TestTheMeasure(Base):
             "compared (asked with one the unit stops on, or not in time). Of the 4 small change(s) the judge passed, 1 shown by an input, 1 by none (800 "
             "inputs or more tried on each), 1 only among other inputs, 1 not tried",
             "NOTE altered-toy-0002: unit 0002: 1000 altered inputs, 0 of them answered by the reference, 0 the same way by the unit; fewer than half were "
-            "compared, so little was looked at"])
+            "compared, so little was looked at; the search ended early (round 2 drew no cases: too large)"])
         self.assertEqual(lines[9], "NOTE altered-toy-0003: unit 0003: no altered input was tried (stopped at its time)")
         shown = [line.rpartition(": ")[2] for line in lines if line.startswith("NOTE altered-toy-0004: input, ")]
         self.assertEqual("".join(shown), "61" * 4096)

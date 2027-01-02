@@ -391,7 +391,7 @@ def search_unit(args, work):
         except JudgeError as error:  # (one draw past its bound, say: what the rounds before it showed stands)
             if not number or isinstance(error, reference.MachineFailure):
                 raise
-            print(f"round {number + 1} drew no cases: {plain(str(error), 400)}: the search ends with the rounds before it", file=sys.stderr)
+            report["ended"] = f"round {number + 1} drew no cases: {plain(str(error), 400)}"
             break
         inputs = altered_inputs(cases, wanted, hashlib.sha256(seed + f"/altered/{number}".encode()).digest(), unit["case_bytes"])
         number, drawn = number + 1, drawn + wanted
