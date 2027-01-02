@@ -23335,6 +23335,19 @@ class TestTheTipAsACandidate(Base):
                     self.assertEqual((list(self.run_leaves()), list(self.notes["rebaseline"])), (asked, measured))
             self.assertEqual((list(self.run_leaves(at=SIX_HOURS_ON)), list(self.notes["rebaseline"])), (["leaf-0002", "leaf-0003"], ["a" * 40, "b" * 40]), "a quick one: all four")
 
+    def test_where_the_judge_is_slow_a_line_asked_again_each_day_comes_after_what_is_measured_again(self):
+        """(a line the tip passes already is asked each day for as long as it stands: a few of them left a slow judge no run for
+        the acceptances.)"""
+        self.v.versions = True
+        self.v.upstream_commit("src/b.c", "ANSWERS AS THE ORIGINAL\n")
+        self.plan_backlog(planned_leaf(2, ["src/b.c"]))
+        due = [{"commit": "a" * 40, "parent": "0" * 40, "task": "leaf-0001", "from": "f" * 12}]
+        with mock.patch("sys.stderr"), mock.patch.object(hive, "EXTRAS_SECONDS", 0), mock.patch.object(hive, "rebaselines_due", return_value=due) as held:
+            self.assertEqual((self.run_leaves(), list(self.notes["rebaseline"])), ({"leaf-0002": "passing"}, []), "never asked: first")
+            self.assertEqual((self.run_leaves(at=A_DAY_ON), list(self.notes["rebaseline"])), ({}, ["a" * 40]), "asked again: after")
+            held.return_value = []
+            self.assertEqual((self.run_leaves(at=A_DAY_ON), self.notes["rebaseline"]), ({"leaf-0002": "passing"}, {}))
+
     def test_after_an_unknown_nothing_more_is_asked_in_the_run(self):
         """The judge could not say: its machine may be failing, and what is left waits for the next run."""
         self.v.upstream_commit("src/b.c", "THE JUDGE CANNOT RUN THIS\n")

@@ -647,7 +647,7 @@ own (`rebaseline`: the commit, its parent, its task, `from` the version that acc
 passing answer misses), once per commit once the current judge answers (« unknown » is tried again a day later,
 three times at most by one version of the judge). One that has waited a day for a quiet run (from its acceptance, from
 the first deal of another version after its own, or from the day after its last « unknown », the latest of the three) is
-measured in any run, one a run, after the members' candidates and in the time they left. Nothing is undone: the candidate was judged fairly by its own judge. What the
+measured in any run, one a run (but for one in which a slow judge was asked about the tip), after the members' candidates and in the time they left. Nothing is undone: the candidate was judged fairly by its own judge. What the
 current judge finds worse (« failing », or « passing » with `short`) is work: the tally lists it (`judges.regressions`),
 the doctor says so (`judges`, a NOTE), and the cutter cuts tasks that win it back. An « unknown » (the current judge
 could not judge it: its machine, or a piece it does not know, such as a statement or a unit taken out since) says nothing

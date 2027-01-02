@@ -7301,7 +7301,7 @@ def rebaselines_due(repo, ledger, plan_, instant):
     REBASELINES_PER_RUN at most, in a quiet run (no candidate, no task held: quiet): a run's verdicts are written once its
     judging is over, and a push waits for the end of the run before it, so that in any other run a member waits for these
     judgements, which no member asked for (on proofBee, 19 candidates had their verdict late for them). One that has waited
-    REBASELINE_WAIT_HOURS for a quiet run is measured in any run, one a run: a project that is never quiet learns what its
+    REBASELINE_WAIT_HOURS for a quiet run is measured in any run (but for one in which a slow judge was asked about the tip), one a run: a project that is never quiet learns what its
     judge says all the same. It waits from its acceptance, from the first deal another version dealt after its own (neither
     the one that judged it nor its deal's; or its deal's, current again, after its acceptance), or from the day after its
     last « unknown », the latest of the three: a month of acceptances has a day of quiet runs, from the first change of
@@ -7375,8 +7375,9 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     Each candidate is judged by the judge version its deal was dealt under (Judges; `older`: older_judge, which makes an
     older version's judge, None where the step rebuilds none). After the candidates and in the time they left, the
     acceptances under an older version that are due in this run are measured again under the current judge
-    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. The questions
-    come before them: planned tasks wait for those, nobody for these. Of both together, one a run where the judge is slow
+    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. Nobody waits for
+    these: the questions planned tasks wait for (never answered, or « failing » said once) come before them, and those asked again
+    each day for as long as their line stands (« passing », « unknown ») after. Of all together, one a run where the judge is slow
     (EXTRAS_SECONDS)."""
     instant, plan_ = read_plan(plan_, config)
     ledger.append(settle(ledger, instant, landings(repo, plan_["tip"], ledger, instant)), write=False)
@@ -7407,8 +7408,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             return False
         return True
 
-    def ask_the_tip():
-        for task in questions:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
+    def ask_the_tip(chosen):
+        for task in chosen:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
             if not time_for_another():
                 break
             answer = verdict_of.about_the_tip(plan_["tip"], task)
@@ -7417,7 +7418,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             asked[task["id"]] = answer
             if answer == "unknown":
                 break  # the judge could not say: its machine may be failing, and the rest wait for the next run
-    tip_work("asking the judge", None, ask_the_tip)
+    again = [task for task in questions if (answers or {}).get(task["id"], {}).get("answer") in ("passing", "unknown")]
+    tip_work("asking the judge", None, ask_the_tip, [task for task in questions if task not in again])
 
     def measure_again():
         for item in due:
@@ -7429,6 +7431,8 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
                 break
             measured[item["commit"]] = answer
     tip_work("measuring acceptances under older judges again", None, measure_again)
+    if "unknown" not in asked.values():
+        tip_work("asking the judge", None, ask_the_tip, again)
     if notes is not None:
         notes["down"] = verdict_of.machine_down()  # the run's own account of itself: its machine failed on the project's tip
         notes["late"] = verdict_of.out_of_time()  # and its time for judging was used up before every candidate was begun

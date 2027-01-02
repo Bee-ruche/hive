@@ -746,8 +746,8 @@ than written). Three rules make it a measure:
   as the example project's `judge-check.yml` calls it), beside a few right files that it must accept. Nothing is pushed: a hole in your judge is told to nobody before it is mended.
 
 Each one that passes is a sort of input your judge never asks. Add its witness to the fixed cases, then the sort to what the
-generator draws, and judge it again: that makes a new version of your judge, and the old one is retired
-([common-judge.md](common-judge.md), "Urgent: a change that closes a hole"). The sorts most often missing, on lines the cases already reach: a code just outside the
+generator draws, and judge it again: that makes a new version of your judge; name the old one in
+`judge.retire` ([common-judge.md](common-judge.md), "Urgent: a change that closes a hole"). The sorts most often missing, on lines the cases already reach: a code just outside the
 original's tables; a length at the most its field holds, with its bytes there and the lengths around it raised to match; a
 cut far into an input; two records in a row that share a state. More cases, where a judgement is short, see some of them at no
 other cost. Forty take an agent two hours.
