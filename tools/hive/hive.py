@@ -7375,10 +7375,9 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
     Each candidate is judged by the judge version its deal was dealt under (Judges; `older`: older_judge, which makes an
     older version's judge, None where the step rebuilds none). After the candidates and in the time they left, the
     acceptances under an older version that are due in this run are measured again under the current judge
-    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. Nobody waits for
-    these: the questions planned tasks wait for (never answered, or « failing » said once) come before them, and those asked again
-    each day for as long as their line stands (« passing », « unknown ») after. Of all together, one a run where the judge is slow
-    (EXTRAS_SECONDS)."""
+    (rebaselines_due: in a quiet run, or after a day's wait): notes["rebaseline"] is {commit: the judge's answer}. Where the judge
+    is slow a run does one thing of them and the questions together (EXTRAS_SECONDS), the two taking turns: with either first each
+    time, the other waited for as many runs as it had things to ask."""
     instant, plan_ = read_plan(plan_, config)
     ledger.append(settle(ledger, instant, landings(repo, plan_["tip"], ledger, instant)), write=False)
     judges = Judges(repo, config, judge, plan_, ledger, repository, older, tasks)
@@ -7404,12 +7403,14 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
         if not extras:
             extras.append(time.monotonic())
         elif time.monotonic() - extras[0] >= EXTRAS_SECONDS:
-            log("what else is asked of the judge for nobody's push waits for a later run: a member may be waiting for this one's end")
+            if len(extras) == 1:  # (said once a run)
+                extras.append(None)
+                log("what else is asked of the judge for nobody's push waits for a later run: a member may be waiting for this one's end")
             return False
         return True
 
-    def ask_the_tip(chosen):
-        for task in chosen:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
+    def ask_the_tip():
+        for task in questions:  # (a plan without candidates: the tip is the plan's, as the branch the hive writes holds it)
             if not time_for_another():
                 break
             answer = verdict_of.about_the_tip(plan_["tip"], task)
@@ -7418,8 +7419,6 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             asked[task["id"]] = answer
             if answer == "unknown":
                 break  # the judge could not say: its machine may be failing, and the rest wait for the next run
-    again = [task for task in questions if (answers or {}).get(task["id"], {}).get("answer") in ("passing", "unknown")]
-    tip_work("asking the judge", None, ask_the_tip, [task for task in questions if task not in again])
 
     def measure_again():
         for item in due:
@@ -7430,9 +7429,12 @@ def judge_plan(repo, plan_, config, tasks, ledger, judge, workdir, save=None, no
             if answer is None:
                 break
             measured[item["commit"]] = answer
-    tip_work("measuring acceptances under older judges again", None, measure_again)
-    if "unknown" not in asked.values():
-        tip_work("asking the judge", None, ask_the_tip, again)
+    # Each its turn: first the one whose last answer is the older, the questions where neither's is.
+    asked_at = max((answer["at"] for answer in (answers or {}).values()), default="")
+    measured_at = max((e["at"] for e in ledger.events if e.get("type") == "rebaseline" and stamp(e.get("at"))), default="")
+    turns = [("asking the judge", ask_the_tip), ("measuring acceptances under older judges again", measure_again)]
+    for what, work in turns if asked_at <= measured_at else reversed(turns):
+        tip_work(what, None, work)
     if notes is not None:
         notes["down"] = verdict_of.machine_down()  # the run's own account of itself: its machine failed on the project's tip
         notes["late"] = verdict_of.out_of_time()  # and its time for judging was used up before every candidate was begun

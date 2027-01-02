@@ -22577,7 +22577,7 @@ class TestTheTipAsACandidate(Base):
                 config, tasks, ledger = self.v.load()
                 hive.read_bundle(self.v.writer, hive.read_plan(self.v.made, config)[1], self.v.bundle)
                 hive.apply(self.v.writer, "origin", self.v.made, json.loads(json.dumps(verdicts)), config, tasks, ledger, self.v.state,
-                           allow_local=True, started=started, backlog=backlog, identity=self.identity(),
+                           allow_local=True, started=started, backlog=backlog, identity=self.identity(), rebaseline=self.notes["rebaseline"],
                            tip_answers={"commit": self.v.made["tip"], "answers": self.notes["tip"]} if handed is None else handed(self.v.made["tip"]))
         return self.notes["tip"]
 
@@ -23323,30 +23323,31 @@ class TestTheTipAsACandidate(Base):
             self.assertEqual((self.run_leaves(), judge_of_leaves.asked), ({}, []))
         self.assertIs(self.notes["late"], False, "no candidate was left: a question about the tip is nobody's")
 
-    def test_where_the_judge_is_slow_one_thing_more_a_run_the_questions_first(self):
+    def test_where_the_judge_is_slow_a_run_asks_one_thing_more_each_kind_its_turn(self):
         """(a change of the judge makes the acceptances before it due, and voids what the judge said of the tip: with the acceptances
-        first, a judge of seven minutes answered no question, and no planned task was cut, for as many runs as there were.)"""
+        first, a judge of seven minutes answered no question, and no planned task was cut, for as many runs as there were; with
+        the questions first, a few lines the tip passes, asked again each day, left no run for the acceptances.)"""
         self.v.versions = True  # (what is measured again is measured by the version the plan names)
-        self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/a.c"]))
-        due = [{"commit": letter * 40, "parent": "0" * 40, "task": "leaf-0001", "from": "f" * 12} for letter in "ab"]  # (none the clone holds: answered « unknown »)
-        with mock.patch.object(hive, "rebaselines_due", return_value=due), mock.patch("sys.stderr"):
-            with mock.patch.object(hive, "EXTRAS_SECONDS", 0):
-                for asked, measured in ((["leaf-0002"], []), (["leaf-0003"], []), ([], ["a" * 40])):
-                    self.assertEqual((list(self.run_leaves()), list(self.notes["rebaseline"])), (asked, measured))
-            self.assertEqual((list(self.run_leaves(at=SIX_HOURS_ON)), list(self.notes["rebaseline"])), (["leaf-0002", "leaf-0003"], ["a" * 40, "b" * 40]), "a quick one: all four")
-
-    def test_where_the_judge_is_slow_a_line_asked_again_each_day_comes_after_what_is_measured_again(self):
-        """(a line the tip passes already is asked each day for as long as it stands: a few of them left a slow judge no run for
-        the acceptances.)"""
-        self.v.versions = True
         self.v.upstream_commit("src/b.c", "ANSWERS AS THE ORIGINAL\n")
-        self.plan_backlog(planned_leaf(2, ["src/b.c"]))
-        due = [{"commit": "a" * 40, "parent": "0" * 40, "task": "leaf-0001", "from": "f" * 12}]
-        with mock.patch("sys.stderr"), mock.patch.object(hive, "EXTRAS_SECONDS", 0), mock.patch.object(hive, "rebaselines_due", return_value=due) as held:
-            self.assertEqual((self.run_leaves(), list(self.notes["rebaseline"])), ({"leaf-0002": "passing"}, []), "never asked: first")
-            self.assertEqual((self.run_leaves(at=A_DAY_ON), list(self.notes["rebaseline"])), ({}, ["a" * 40]), "asked again: after")
-            held.return_value = []
-            self.assertEqual((self.run_leaves(at=A_DAY_ON), self.notes["rebaseline"]), ({"leaf-0002": "passing"}, {}))
+        self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(3, ["src/b.c"]))
+        due = [{"commit": letter * 40, "parent": "0" * 40, "task": "leaf-0001", "from": "f" * 12} for letter in "abcd"]  # (none the clone holds: « unknown »)
+
+        def left(repo, ledger, plan_, instant):
+            return [item for item in due if item["commit"] not in {e["commit"] for e in ledger.events if e["type"] == "rebaseline"}][:2]
+
+        def more(hours, minutes):
+            """What a run so long after NOW asks for nobody's push: (the tasks, the acceptances, whether it says that some wait)."""
+            with mock.patch("sys.stderr", io.StringIO()) as said:
+                asked = self.run_leaves(at=hive.iso(hive.parse_iso(NOW) + hive.dt.timedelta(hours=hours, minutes=minutes)))
+            return list(asked), [commit[0] for commit in self.notes["rebaseline"]], said.getvalue().count("waits for a later run")
+        with mock.patch.object(hive, "rebaselines_due", side_effect=left):
+            with mock.patch.object(hive, "EXTRAS_SECONDS", 0):
+                self.assertEqual([more(0, minutes) for minutes in (0, 20, 40)], [(["leaf-0002"], [], 1), ([], ["a"], 1), (["leaf-0003"], [], 1)])
+                self.assertEqual([more(6, minutes) for minutes in (0, 20)], [([], ["b"], 1), (["leaf-0002"], [], 1)], "« failing » a second time")
+                self.assertEqual([more(25, minutes) for minutes in (0, 20, 40)], [([], ["c"], 1), (["leaf-0003"], [], 1), ([], ["d"], 0)], "« passing », a day later")
+            due.extend({**due[0], "commit": letter * 40} for letter in "ef")
+            self.plan_backlog(planned_leaf(2, ["src/a.c"]), planned_leaf(5, ["src/a.c"]), planned_leaf(6, ["src/a.c"]))
+            self.assertEqual(more(26, 0), (["leaf-0005", "leaf-0006"], ["e", "f"], 0), "a quick judge: all of it")
 
     def test_after_an_unknown_nothing_more_is_asked_in_the_run(self):
         """The judge could not say: its machine may be failing, and what is left waits for the next run."""

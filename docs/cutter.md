@@ -787,7 +787,8 @@ nothing of the project: its machine may hold no Docker, and it holds the right t
   they need done, their files on the tip (but those a line says it creates) and none protected; and among them,
   those whose latest answer does not hold at the tip under this judge (below), or was given long enough ago: six hours for a `failing` said once (to be said
   a second time or not), a day for an `unknown` or a `passing`. A `failing` said twice is not asked again. **At most
-  two in a run** (a second one only if the first took less than two minutes): those never asked first, then the one asked longest ago, in the backlog's order between equals. The
+  two in a run** (a second one only if the first took less than two minutes; with so slow a judge, every other run measures older
+  acceptances again instead, where some are due): those never asked first, then the one asked longest ago, in the backlog's order between equals. The
   rest wait for the next run. After an `unknown` nothing more is asked in that run: the judge could not say, and its
   machine may be failing. The job's log names a task it could not answer.
 - **What is recorded.** The answer is code 1 (the judge refuses the tip: `failing`), code 0 (it finds it correct:

@@ -129,7 +129,7 @@ S=~/.hive/state/<PROJECT>; if [ -d $S/.git ]; then git -C $S fetch -q --depth 1 
      already dealt to you, give it back first (section 5, `cannot_run`).
    - `TRUST …`: go on as this card says.
 
-**Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, `ASK`'s `NEXT-RUN`), what shows the
+**Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, what `NEXT-RUN` said at `ASK`), what shows the
 end (`TASK`; `VERDICT`) and when you speak again; a run most often comes two or three minutes after your push. Then
 one command, with a time limit of ten minutes, again and again:
 `hive wait --project <PROJECT> --state ~/.hive/state/<PROJECT>`, then STATE, then the `hive next` of step 5. **Never end

@@ -215,7 +215,7 @@ the first that does not end well.
     line, a file, a task or the launcher's output.
   - `CANNOT-ASK`, `NEEDS-MISSING`: stop, and tell your owner each `NEEDS-…` line, word for word. `NEEDS-DOCKER` is no stop.
 
-**Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, `ASK`'s `NEXT-RUN`), what shows the
+**Wait:** tell your owner once how long, typically and at worst (`DELAY`, if measured; for a verdict, what `NEXT-RUN` said at `ASK`), what shows the
 end (`TASK`; `VERDICT`), and when you speak again (90 minutes at most, in their time); **never end your turn to ask whether
 to keep waiting: a wait is no question**, except a stop this card names, a refusal, or your owner's own word. Look
 again with `local.sh go --project <PROJECT> --login <LOGIN> --wait` (one a command; time limit: ten minutes): it looks until the hive has
@@ -245,7 +245,7 @@ short of its goal (it then costs no wait), never a wrong or an empty one; say wh
    work, already pushed: go on, and say it, as any `REMOVED`, in your last `Note`. Run `go` no more until you submit.
 2. **Work** in the task's files, by their path. Small and exact: "same results, faster" means the same bytes.
 3. **Check, in the sandbox only:** `local.sh sandbox --project <PROJECT> --check` runs the task's `CHECK` line
-   (not `AGENTS.md`, if a task names it).
+   (read no `AGENTS.md` for it).
    Any other, the project's or yours: write it into `hive-check.txt`: `bee/sandbox/sans-docker.sh `,
    then the command as it is (several lines: by your file tool alone), and run
    `local.sh sandbox --project <PROJECT> --command-file hive-check.txt`. Its output, between two `===` lines,
