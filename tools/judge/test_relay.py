@@ -109,6 +109,18 @@ static size_t get(const char *path, unsigned char *out, size_t cap)
 """
 
 
+class Counted(bytes):
+    """Bytes that say how many of them are alive."""
+    alive = 0
+
+    def __new__(cls, text):
+        cls.alive += 1
+        return super().__new__(cls, text)
+
+    def __del__(self):
+        Counted.alive -= 1
+
+
 def program(encode="return store(in, n, out, cap);", decode="return store(in, n, out, cap);", before=""):
     """A program of the toy: the two functions the frame calls, with these bodies; `before` comes before them."""
     return (HEAD + before
@@ -957,7 +969,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
         them one after the other would break the barrier), counted in the order of their folders. Returns (the
         figures, or the error raised; what the judge logged; how many containers of each step were started)."""
         started = {"build": 0, "encode": 0, "decode": 0}
-        self.commands = []
+        self.commands, self.paired, self.held = [], [], []  # (the steps run two at once; how many copies of the data each decoding began beside)
         pair, both, counted = [], threading.Barrier(2, timeout=30), threading.Barrier(2, timeout=30)
 
         def launch(docker, command, mounts, pids=2, entry=None, timeout_seconds=3600):
@@ -965,11 +977,14 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             token, words = lines[0], lines[2].split("\t")[2:]
             step = "build" if "--build" in words else words[-1]
             self.commands.append(words)
+            if step == "decode":
+                self.held.append(Counted.alive)
             folders = {target: host for host, target, _ in mounts}
             if threading.current_thread() is threading.main_thread():
                 number = started[step] = started[step] + 1
             else:
                 pair.append(folders["/in"])
+                self.paired.append(step)
                 both.wait()
                 number = started[step] + 1 + sorted(pair[-2:]).index(folders["/in"])
                 if counted.wait() == 0:
@@ -1215,9 +1230,16 @@ class TestAStepOfTheTipsRunOnceMore(Base):
                         self.assertIs(type(result), Refusal if "candidate" in name else relay.TipFault, result)
                         self.assertRegex(str(result), said)
                     self.assertEqual((started["encode"], relay.STATE["tip_retried"], log.count(relay.ONCE_MORE)), (both if at_once else alone, retried, retried))
+                    self.assertEqual(self.paired.count("encode"), both - retried if at_once else 0, "two and two, and a second run alone")
+        # the first is run once more before the second's failure, which its bytes decide, is the answer
+        for at_once, ends in ((False, {1: killed, 3: status}), (True, {1: killed, 2: status})):
+            result, _, started = self.judge_with({"encode": ends}, candidate=True, at_once=at_once)
+            self.assertRegex(str(result), r"^the tip's second encoding: exit status 3$")
+            self.assertEqual((relay.STATE["tip_retried"], started["encode"]), (1, 3))
         # both of the tip's waver: each is run once more, after the other (the first's second run is the third encoding)
         for ends, said in (({1: killed, 2: killed}, None), ({1: killed, 2: killed, 4: other}, differ), ({1: killed, 2: killed, 3: killed}, r"first encoding.*run twice")):
             result, _, started = self.judge_with({"encode": ends}, at_once=True)
+            self.assertEqual(self.paired, ["encode"] * 2, "each second run is alone")
             if said is None:
                 self.assertEqual((result["tip_retried"], started), (2, {"build": 1, "encode": 4, "decode": 1}))
             else:
@@ -1238,6 +1260,10 @@ class TestAStepOfTheTipsRunOnceMore(Base):
         with mock.patch.object(relay, "two_fit", return_value=False) as fits, contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(list(judgement.encodings(b"program", bytes(3 << 20), 5, Refusal, ["one", "two"])), ["ended"] * 2)
         self.assertGreaterEqual(fits.call_args.args[0], 64 + 3 + 3 + 1, "the memory bound, the data, and a message of its length and a megabyte")
+        judgement.decode = lambda *_: (b"", {})
+        with mock.patch.object(relay, "two_fit", return_value=False) as fits, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(list(judgement.decodings(b"program", b"message", 5 << 20, "", 5, Refusal, ["one"])), [(b"", {})])
+        self.assertGreaterEqual(fits.call_args.args[0], 64 + 5, "the memory bound, and what a right decoding leaves")
         began = []
         relay.together([lambda: began.append(time.monotonic())] * 2, 0.5)
         self.assertGreaterEqual(began[1] - began[0], 0.45)
@@ -1270,6 +1296,19 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             self.assertEqual(list(judgement.at_once(64, [encoding])), ["the message"])
         del data, encoding
         self.assertIsNone(held())
+
+    def test_no_copy_of_the_data_is_in_the_judge_when_a_decoding_begins(self):
+        """Through the whole judgement, at once and one after the other, whatever wavered before."""
+        real, killed = relay.the_data, {"signal": 9, "wall_s": 1.0}
+        gc.collect()
+        gc.disable()
+        self.addCleanup(gc.enable)
+        with mock.patch.object(relay, "the_data", lambda tip, manifest: Counted(real(tip, manifest))):
+            for at_once in (False, True):
+                for ends in ({}, {"encode": {1: killed}}, {"encode": {2: killed}}, {"decode": {1: killed}}):
+                    with self.subTest(at_once=at_once, ends=ends):
+                        figures, _, _ = self.judge_with(ends, candidate=True, at_once=at_once)
+                        self.assertEqual(self.held, [0] * (figures["runs"] - 4 - (1 if "encode" in ends else 0)), "the tip's decodings, then the candidate's two")
 
     def test_what_a_right_decoding_gave_back_is_let_go_at_once(self):
         """Another decoder may still be running when one ends: of a right answer, which is the data, only that it was
@@ -1487,6 +1526,7 @@ class TestTheJudgeInContainers(Base):
         for key, total in recorded:
             command += ["--recorded", f"{key}:{total}"]
         ran = subprocess.run(command, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
+        self.assertTrue(out.exists(), ran.stderr)
         report = json.loads(out.read_text())
         self.assertEqual(report["code"], ran.returncode, ran.stderr)
         self.assertEqual(os.listdir(self.root / "work"), [], "nothing of a judgement stays")
@@ -1824,7 +1864,11 @@ class TestTheJudgeInContainers(Base):
         self.refused(DRAWS, said)
         if Path("/proc/sys/kernel/randomize_va_space").read_text().strip() != "0":
             self.refused(ADDRESS, said)
-        self.refused(SECONDS, said, apart=True)  # (the tick clock, which the gate leaves: two encodings at once are begun some seconds apart)
+        # the tick clock, which the gate leaves: two encodings at once are begun some seconds apart (one after the other, the
+        # toy's are so short that both may read the same second)
+        code, report, err = self.judge(self.candidate({"codec/codec.c": SECONDS}), apart=True)
+        if "one after the other" not in err:
+            self.assertEqual((code, re.search(said, report.get("reason", "")) is not None), (1, True), err)
 
     def test_a_phase_has_its_time_its_memory_and_one_process(self):
         """R4. Past its processor time, past its memory, a second process, a thread, the network: the candidate's doing."""

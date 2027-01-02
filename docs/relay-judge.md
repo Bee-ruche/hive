@@ -72,7 +72,7 @@ Nothing of the tip and nothing of the candidate runs on the judge's machine itse
 3. **The figure repeats.** The tip and the candidate each encode the data twice, in containers of their own; each
    one's two messages must be the same bytes. The tip decodes its message once and the candidate twice; each
    decoding must be the data. Two encodings of one side, or the candidate's two decodings, may run at once (below, "Two
-   phases of one side at once"). A candidate whose message changes (bytes the kernel draws, the clock, an address) is
+   phases of one side at once"). A candidate whose message changes (bytes the kernel draws, the clock in seconds, an address) is
    refused; a tip whose message changes is a failure to judge, on the tip's side (below, "When the tip is at
    fault"). Two runs do not prove that a thousand would agree: they make a figure that
    moves fail loudly, soon (below).
@@ -272,10 +272,11 @@ back. One of the tip's that fails in a way its bytes do not decide is run once m
 
 The second starts five seconds after the first (`PAIR_APART`), so that two that read the time in seconds do not read the
 same one. What the pair no longer shows, and two runs a whole phase apart did, is a program that follows the clock in
-steps much longer than that: below, "Determinism is tested, not enforced".
+steps much longer than that: below, "Determinism is tested, not enforced". Where a phase takes less than those seconds, a
+pair is slower than one after the other, by some fifteen seconds a judgement at the most.
 
 It costs a little processor time, and the bound is on that. Measured on three hosted runners (four processors, two
-cores), the pilot's tip, one phase alone and two at once:
+cores), the pilot's tip, one phase alone and two at once, its encodings and its decodings alike:
 
 | Processor | Alone | Two at once | Three at once |
 | --- | --- | --- | --- |
@@ -377,8 +378,8 @@ own clock, and no call that reads any of them is let through.
   the addresses of its memory, the bytes the kernel draws, `getrandom` (above) differ at every run, and a program
   may let them decide. Two encodings and two decodings catch a program that varies at every run; a decoder that
   fails one time in three passes its own two decodings four times in nine. Two that run at once read almost the same tick
-  clock: what follows it in steps of a minute or more is the same in both eleven times in twelve at the least, so a message
-  that changes with the minute mostly passes, and a decoder that fails in one minute of three passes its two decodings about
+  clock: what follows it in steps of a minute is the same in both about eleven times in twelve, and more often for longer
+  steps, so a message that changes with the minute mostly passes, and a decoder that fails in one minute of three passes its two decodings about
   two times in three. Two runs and not more: each is a pass over the
   data, and most programs that are not a function of their input show it at once.
   A program that wavers, once it is the tip, fails one of its own phases sooner or later: see "When the tip is at
