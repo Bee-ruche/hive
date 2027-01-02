@@ -33,7 +33,8 @@ The rules (docs/relay-judge.md):
       other of the candidate's; a candidate's tree is the tip's everywhere but under the manifest's program paths, and
       a build is given those paths and the tip's skeleton, never the data;
   R3  the figure repeats: the tip and the candidate each encode twice, in containers of their own, and each one's two
-      messages are the same bytes; the tip decodes once and the candidate twice, and each decoding is the data;
+      messages are the same bytes; the tip decodes once and the candidate twice (at once where the machine has room for
+      two), and each decoding is the data;
   R4  a phase is one process, which is native code and is taken for no more: once the gate has opened its two files
       it can read and write the descriptors it holds, use its own memory, and end; every other system call is refused
       before it is carried out (gate.c). Its processor time and its memory are bounded from outside it;
@@ -57,6 +58,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import traceback
 import urllib.request
 import zipfile
@@ -87,6 +90,9 @@ FETCH_SECONDS = 600          # the image step's one download
 DATA_SECONDS = 60            # counted in a judgement's worst case for the host's own reading and comparing of the data
 LAUNCHER_SECONDS = 60        # the launcher's and the gate's own build: two small files of C
 DEPTH = 32                   # folders a candidate's tree may nest: deeper is no tree the judge reads
+PAIR_PROCESSORS = 4          # two decodings run at once only where the judge may use this many: what was measured (docs/relay-judge.md)
+PAIR_SPARE_MB = 1024         # and only where this much memory would be left, both containers at their bound
+STOP_SECONDS = 40            # a judge told to stop waits this long for two phases' containers to be removed and their folders given back
 REAPER = 15                  # seconds the launcher's own clock waits, for a build, beyond the gate's (which ends the whole build)
 # Every build is given one date, a compiler's word for « now » (__DATE__, an archive's times): the one its files carry.
 BUILD_DATE = f"SOURCE_DATE_EPOCH={container.TIME}"
@@ -598,6 +604,63 @@ def how_it_differs(back, data):
     return f"the same length, another byte at offset {at}"
 
 
+def two_fit(megabytes_each, meminfo="/proc/meminfo"):
+    """Whether two phases may run at once on this machine: a processor for each with as many left (PAIR_PROCESSORS), and
+    the memory of both at their bound, with PAIR_SPARE_MB over. What cannot be read is a no: one after the other."""
+    try:
+        with open(meminfo, encoding="ascii") as f:
+            free = next(int(line.split()[1]) for line in f if line.startswith("MemAvailable:")) // 1024
+        processors = len(os.sched_getaffinity(0))
+    except (OSError, ValueError, IndexError, StopIteration, AttributeError):
+        return False
+    return processors >= PAIR_PROCESSORS and free >= 2 * megabytes_each + PAIR_SPARE_MB
+
+
+def remove_running():
+    """docker rm -f of every container of this judgement (its label: main gives one where the judge's caller gave none)."""
+    try:
+        listed = subprocess.run(["docker", "ps", "-aq", "--filter", "label=bee.judge=" + os.environ["BEE_JUDGE_LABEL"]],
+                                capture_output=True, text=True, timeout=STOP_SECONDS)
+        if listed.returncode == 0 and listed.stdout.split():
+            subprocess.run(["docker", "rm", "-f", *listed.stdout.split()], capture_output=True, timeout=STOP_SECONDS)
+    except (OSError, KeyError, subprocess.SubprocessError) as error:
+        log("the judgement's containers could not be removed: " + clean(str(error), 300))
+
+
+def together(steps):
+    """Steps of one side, run at the same time, each in a thread of its own and each to its own end whatever the others do;
+    then what the first that failed raised, in the steps' order, or what each returned. A judge told to stop hears it
+    in this thread alone, which only waits: it then removes the judgement's containers, again until every step has
+    ended (one may have been about to start its own) and given its folder back, and lets the stop go on."""
+    ends = [None] * len(steps)
+
+    def run(number, step):
+        try:
+            ends[number] = (step(), None)
+        except BaseException as error:  # noqa: BLE001 — raised again below, in the steps' order
+            ends[number] = (None, error)
+
+    threads = [threading.Thread(target=run, args=each, daemon=True) for each in enumerate(steps)]
+    try:
+        for thread in threads:
+            thread.start()
+        while any(thread.is_alive() for thread in threads):
+            for thread in threads:
+                thread.join(1)
+    except BaseException:
+        until = time.monotonic() + STOP_SECONDS
+        while any(thread.ident and thread.is_alive() for thread in threads) and time.monotonic() < until:
+            remove_running()
+            for thread in threads:
+                if thread.ident:
+                    thread.join(1)
+        raise
+    for _, error in ends:
+        if error is not None:
+            raise error
+    return [returned for returned, _ in ends]
+
+
 class Judgement:
     """The containers of one judgement: the image builds run in, the bare image phases run in, the manifest's
     bounds, the work folder, the launcher and the gate."""
@@ -662,17 +725,22 @@ class Judgement:
         return ([(os.path.join(root, name), "/" + name, name != "out") for name in ("chrono", "program", "in", "out")]
                 + [(os.path.join(root, "etc", name), "/etc/" + name, True) for name in container.ETC])
 
-    def phase(self, program, phase, given, most, seconds, cpu_most, blame, what):
+    def place(self):
+        """One more phase, counted, and the folder it will have for itself."""
+        self.runs += 1
+        return self.folder("phase")
+
+    def phase(self, program, phase, given, most, seconds, cpu_most, blame, what, root=None):
         """One phase of a program (its bytes), alone in a container of its own, on a memory file system of its own:
         the gate opens /in/<name> and creates /out/<name> (PHASES), shuts the system's calls, and starts
         `/program/run <phase>` with the two as its descriptors 3 and 4. The file system holds this phase's copies of
         everything the container sees, has room for `most` bytes of output and no more, and is unmounted when the
-        phase ends. Returns the bytes the phase left, read by the host, and the launcher's measurement."""
+        phase ends. Returns the bytes the phase left, read by the host, and the launcher's measurement. (`root`: its
+        folder, where the caller took it already: place.)"""
         name, wanted = PHASES[phase]
-        self.runs += 1
-        root = self.folder("phase")
+        root = root or self.place()
         os.mkdir(root)
-        room = megabytes(most + len(given) + len(program) + sum(len(binary) for binary in self.launcher.values()))
+        room = self.room(program, given, most)
         container.mount_point("mount", "-t", "tmpfs", "-o", f"size={room}m,nr_inodes=64,mode=0755,nosuid,nodev,uid={os.getuid()},gid={os.getgid()}",
                               "tmpfs", root)
         try:
@@ -694,12 +762,32 @@ class Judgement:
             raise blame(f"{what} left no /out/{wanted}")
         return written, m
 
+    def room(self, program, given, most):
+        """The megabytes of a phase's memory file system."""
+        return megabytes(most + len(given) + len(program) + sum(len(binary) for binary in self.launcher.values()))
+
     def encode(self, program, data, cpu_most, blame, what):
         return self.phase(program, "encode", data, len(data) + MESSAGE_ROOM, self.manifest["encode_seconds"], cpu_most, blame, what)
 
-    def decode(self, program, message, size, cpu_most, blame, what):
+    def decode(self, program, message, size, cpu_most, blame, what, root=None):
         """The data a program gives back for a message: no more than `size` bytes and one are ever read of it."""
-        return self.phase(program, "decode", message, size + 1, self.manifest["decode_seconds"], cpu_most, blame, what)
+        return self.phase(program, "decode", message, size + 1, self.manifest["decode_seconds"], cpu_most, blame, what, root)
+
+    def decodings(self, program, message, size, fingerprint, cpu_most, blame, whats):
+        """Decodings of one message, each named in `whats`, in containers and folders of their own: two at once where the
+        machine has room for both (two_fit), else one after the other. Returns, in their order, (None where it gave the
+        data back, else what it gave; the launcher's measurement): a right answer is the data, and is let go at once,
+        another decoder may still be running. Run at once, every one goes to its own end, and the first one's failure is
+        the answer whatever the second's is; one after the other, a failure is the answer at once."""
+        def decoding(what, root=None):
+            back, m = self.decode(program, message, size, cpu_most, blame, what, root)
+            return (None if gives_back(back, size, fingerprint) else back), m
+
+        if not two_fit(self.manifest["memory_mb"] + self.room(program, message, size + 1)):
+            log("the machine has no room for two phases at once: one after the other")
+            return [decoding(what) for what in whats]
+        # (the folders are taken here, in order: the threads share no count)
+        return together([lambda what=what, root=self.place(): decoding(what, root) for what in whats])
 
 
 # ---------------------------------------------------------------- one judgement
@@ -792,13 +880,12 @@ def judge(args, work):
     del again
 
     STATE["step"] = 6  # R1: each decoding sees the message alone, in a container that never held the data
-    times = []
-    for run in ("first", "second"):
-        back, m = judgement.decode(program, message, size, decode_most, Refusal, f"the candidate's {run} decoding")
-        if not gives_back(back, size, fingerprint):
-            raise Refusal(f"the candidate's {run} decoding does not give the data back: " + how_it_differs(back, the_data(args.tip, manifest)))
-        times.append(m)
-        del back
+    whats = [f"the candidate's {run} decoding" for run in ("first", "second")]
+    decodings = judgement.decodings(program, message, size, fingerprint, decode_most, Refusal, whats)
+    for what, (wrong, _) in zip(whats, decodings):  # (no decoder runs any more: the data may be read again)
+        if wrong is not None:
+            raise Refusal(f"{what} does not give the data back: " + how_it_differs(wrong, the_data(args.tip, manifest)))
+    times = [m for _, m in decodings]
 
     STATE["step"] = 7
     weight = len(program)
@@ -843,6 +930,13 @@ def recorded(text):
     return int(match.group(1)), int(match.group(2))
 
 
+def stopped(number, frame):
+    """SIGTERM's handler (the hive's judge_process, at the judgement's time, or a cancelled run): the judgement unwinds,
+    and a second word to stop does not cut that short. Code 2."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit(2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Bee's judge of the third kind: two phases, the second with the first's message alone.")
     parser.add_argument("--tip", required=True, help="the project's tip, written out (the base's tree)")
@@ -866,11 +960,16 @@ def main(argv=None):
         os.makedirs(args.workdir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="relay-", dir=args.workdir)
     os.chmod(work, 0o755)
-    # A judgement that is told to end (a cancelled run) unmounts what it mounted and removes its folder on the way out.
-    signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(2))
+    # A judgement that is told to end (a cancelled run) removes its containers, unmounts what it mounted and removes its
+    # folder on the way out. Its containers are known by their label, its caller's or one drawn here (together).
+    signal.signal(signal.SIGTERM, stopped)
+    labelled = "BEE_JUDGE_LABEL" in os.environ
+    os.environ.setdefault("BEE_JUDGE_LABEL", secrets.token_hex(16))
     try:
         figures = judge(args, work)
     finally:
+        if not labelled:
+            del os.environ["BEE_JUDGE_LABEL"]
         if args.keep:
             log(f"work folder kept: {work}")
         else:

@@ -2,8 +2,7 @@
 
 Status: written in November 2026 beside a third pilot project (a compressor built from scratch, in its own
 repository), and brought here; tried on its own toy project in its tests (`tools/judge/relay_toy/`,
-`tools/judge/test_relay.py`) and on that pilot, on the builder's machine. It has judged nothing on a hosted runner
-yet.
+`tools/judge/test_relay.py`) and on that pilot, whose candidates it has judged on GitHub's hosted runners since.
 
 A project names its judge's kind in its file (`judge.kind`, [protocol.md](protocol.md)). `common`
 ([common-judge.md](common-judge.md)) compares a candidate's outputs with the tip's and measures both;
@@ -123,7 +122,8 @@ For the tip's tree and the candidate's tree, written out by the base:
    fails in a way its bytes do not decide is run once more before the tip is said to be at fault.
 5. **The candidate's build**, as the tip's, with the candidate's program; then **the candidate encodes, twice**
    (rule 3).
-6. **The candidate decodes, twice** (rule 1); each result is read no further than the data's length plus one byte.
+6. **The candidate decodes, twice** (rule 1), the two at once where the machine has room for both (below, "Two decodings
+   at once"); each result is read no further than the data's length plus one byte.
 7. **The figures.**
 
 The verdict:
@@ -223,7 +223,8 @@ accepted within the bound stays judgeable on a machine a quarter slower. Past th
 (2) and the project's lead sees it: the machine, or the bound, is what must change.
 
 **What a project tells its workers.** Processor time varies between machines and between runs of one machine
-(the processor's model, its neighbours): a tenth or two. A project sets its bounds far from what its tip takes, and
+(the processor's model, its neighbours): a tenth or two on one machine, and as much as twice from one hosted runner to
+another (below, "Two decodings at once"). A project sets its bounds far from what its tip takes, and
 tells its workers to stay under a fraction of them (the pilot: six tenths), with the tip's own figure on the hive's
 machine as the scale: `encode_seconds` and `decode_seconds` are kept on every accepted verdict's line. A candidate
 between that fraction and the bound was told the risk it takes.
@@ -247,6 +248,29 @@ its fingerprint again) for the next encodings, and to say where a wrong decoding
 wiped: a reading of the host's memory from a container, by the processor's own faults, is suspected only, and
 would find no copy kept on purpose.) Against such a reading it protects little: the same bytes are in the host's
 file cache, since the tip's tree and the candidate's tree, written out by the base, both hold the data.
+
+**Two decodings at once.** A judgement is mostly its seven phases, one after the other; the candidate's two decodings may
+share the machine, as neither holds anything the other lacks: each has the message, in a container and on a memory file
+system of its own, and no encoding runs beside them. They do where the judge may use four processors and the memory of
+both containers at their bound is free, with a gigabyte over (`two_fit`); elsewhere they run one after the other, as
+before. Both then go to their own end, whatever the first did, and the first one's failure is the answer before the
+second's. Of a right answer, which is the data, the judge keeps only that it was right: it is let go while the other
+decoder may still run.
+
+It costs a little processor time, and the bound is on that. Measured on three hosted runners (four processors, two
+cores), the pilot's tip, one phase alone and two at once:
+
+| Processor | Alone | Two at once | Three at once |
+| --- | --- | --- | --- |
+| AMD EPYC 9V45 | 56 to 63 s | 57 to 60 s | 62 to 82 s |
+| Intel Xeon 8573C | 73 to 74 s | 74 to 75 s | 81 to 106 s |
+| Intel Xeon 8370C | 112 to 115 s | 115 to 117 s | 118 to 159 s |
+
+So two at once add up to four parts in a hundred to what a decoding is counted, and three are never run. The same table
+says what a bound must allow for: the same program takes twice as long on one hosted runner as on another.
+
+**Told to stop** (SIGTERM: the hive at the judgement's time, a cancelled run), the judge removes its own containers, by the
+label they carry, waits for both phases to give their folders back, and ends with code 2.
 
 ## The data
 

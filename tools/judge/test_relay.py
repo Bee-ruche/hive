@@ -937,30 +937,41 @@ class TestAStepOfTheTipsRunOnceMore(Base):
 
     PROGRAM = b"\x7fELF: the toy's program, as a build leaves it"
 
-    def judge_with(self, ends, candidate=False, busy=(), recorded=None, programs=None):
+    def judge_with(self, ends, candidate=False, busy=(), recorded=None, programs=None, at_once=False):
         """One judgement of the toy, every container played: the n-th container of a step (« build », « encode »,
         « decode », counted from 1 over the whole judgement) ends as `ends` says: {step: {n: the launcher's figures
         changed, or « memory » (status 137, no line, Docker's record of a kill for memory), or « another message »}};
         the others do what the toy's program does. `candidate`: its codec/codec.c, or True for the tip's own;
-        `programs`: {n: what the n-th build leaves}, PROGRAM otherwise; `recorded`: as --recorded gives them. Returns (the
+        `programs`: {n: what the n-th build leaves}, PROGRAM otherwise; `recorded`: as --recorded gives them; `at_once`:
+        the machine has room for two phases, and two are then waited for together before either goes on (a judge that ran
+        them one after the other would break the barrier), counted in the order of their folders. Returns (the
         figures, or the error raised; what the judge logged; how many containers of each step were started)."""
         started = {"build": 0, "encode": 0, "decode": 0}
         self.commands = []
+        pair, both, counted = [], threading.Barrier(2, timeout=30), threading.Barrier(2, timeout=30)
 
         def launch(docker, command, mounts, pids=2, entry=None, timeout_seconds=3600):
             lines = entry.decode().split("\n")
             token, words = lines[0], lines[2].split("\t")[2:]
             step = "build" if "--build" in words else words[-1]
-            started[step] += 1
             self.commands.append(words)
             folders = {target: host for host, target, _ in mounts}
-            end = ends.get(step, {}).get(started[step], {})
+            if threading.current_thread() is threading.main_thread():
+                number = started[step] = started[step] + 1
+            else:
+                pair.append(folders["/in"])
+                both.wait()
+                number = started[step] + 1 + sorted(pair).index(folders["/in"])
+                if counted.wait() == 0:
+                    started[step] += 2
+                both.wait()
+            end = ends.get(step, {}).get(number, {})
             if end == "memory":
                 ran = subprocess.CompletedProcess(command, 137, b"", b"")
                 ran.oom_killed = True
                 return ran
             if step == "build":
-                Path(folders["/out"], "run").write_bytes((programs or {}).get(started[step], self.PROGRAM))
+                Path(folders["/out"], "run").write_bytes((programs or {}).get(number, self.PROGRAM))
             else:
                 name, wanted = relay.PHASES[step]
                 given = Path(folders["/in"], name).read_bytes()
@@ -992,6 +1003,7 @@ class TestAStepOfTheTipsRunOnceMore(Base):
         with mock.patch.object(relay.container.Docker, "launch", launch), mock.patch.object(relay.container, "mount_point", mount_point), \
                 mock.patch.object(relay, "image_of", return_value="sha256:" + "0" * 64), \
                 mock.patch.object(relay, "bare_image", return_value="sha256:" + "1" * 64), \
+                mock.patch.object(relay, "two_fit", return_value=at_once), \
                 mock.patch.object(relay, "launcher_of", return_value=({"chrono": b"launcher", "gate": b"gate"}, ["gcc 1"])), contextlib.redirect_stderr(said):
             try:
                 result = relay.judge(args, str(work))
@@ -1128,6 +1140,102 @@ class TestAStepOfTheTipsRunOnceMore(Base):
             self.assertIn(said, str(error))
             self.assertNotIn(relay.ONCE_MORE, log)
             self.assertEqual(started, started_then)
+
+    def test_the_candidates_two_decodings_run_at_once_where_the_machine_has_room(self):
+        """Two at once, or one after the other where the machine lacks the room: the same figures, the same answers, and
+        the first decoding's failure before the second's. At once, both are run to their end whatever the first did."""
+        apart, log, _ = self.judge_with({}, candidate=True)
+        self.assertIn("one after the other", log)
+        figures, log, started = self.judge_with({}, candidate=True, at_once=True)
+        self.assertEqual((figures, started), (apart, {"build": 2, "encode": 4, "decode": 3}))
+        self.assertNotIn("one after the other", log)
+        figures, _, _ = self.judge_with({"decode": {2: {"user_s": 1.5, "maxrss_kb": 1700}, 3: {"user_s": 0.9, "maxrss_kb": 2100}}}, candidate=True, at_once=True)
+        self.assertEqual((figures["decode_seconds"], figures["decode_memory_kb"]), (1.5, 2100), "the larger of the two, whichever it is")
+        killed, other = {"signal": 9, "wall_s": 1.0}, "another message"
+        for name, ends, said, alone in (
+                ("the first fails", {2: {"code": 126}}, r"^the candidate's first decoding: exit status 126", 2),
+                ("the second fails", {3: killed}, r"^the candidate's second decoding: ended by signal 9", 3),
+                ("both fail", {2: killed, 3: {"code": 3}}, r"^the candidate's first decoding: ended by signal 9", 2),
+                ("the second gives other data", {3: other}, r"^the candidate's second decoding does not give the data back", 3),
+                ("both give other data", {2: other, 3: other}, r"^the candidate's first decoding does not give the data back", 3)):
+            for at_once in (False, True):
+                with self.subTest(name, at_once=at_once):
+                    error, log, started = self.judge_with({"decode": ends}, candidate=True, at_once=at_once)
+                    self.assertIs(type(error), Refusal, error)
+                    self.assertRegex(str(error), said)
+                    self.assertNotIn(relay.ONCE_MORE, log)
+                    self.assertEqual(started, {"build": 2, "encode": 4, "decode": 3 if at_once else alone})
+        # the machine's failure of the one is the judgement's, as it was: no refusal
+        clock = {"signal": 9, "user_s": 0.1, "wall_s": relay.wall_of(MANIFEST["decode_seconds"])}
+        for at_once in (False, True):
+            error, _, _ = self.judge_with({"decode": {3: clock}}, candidate=True, at_once=at_once)
+            self.assertIsInstance(error, JudgeError, error)
+            self.assertNotIsInstance(error, relay.TipFault)
+
+    def test_what_a_right_decoding_gave_back_is_let_go_at_once(self):
+        """Another decoder may still be running when one ends: of a right answer, which is the data, only that it was
+        right is kept."""
+        judgement = object.__new__(relay.Judgement)
+        judgement.manifest, judgement.work, judgement.launcher, judgement.count, judgement.runs = {"memory_mb": 64}, str(self.root), {}, 0, 0
+        data, gave, seen = b"the data", iter([b"the data", b"other data"]), []
+
+        def decode(program, message, size, cpu_most, blame, what, root=None):
+            seen.append((what, root))
+            return next(gave), {"user_s": 1.0}
+
+        judgement.decode = decode
+        with mock.patch.object(relay, "two_fit", return_value=True) as asked:
+            ended = judgement.decodings(b"program", b"message", len(data), hashlib.sha256(data).hexdigest(), 5, Refusal, ["one", "two"])
+        self.assertEqual(sorted(str(wrong) for wrong, _ in ended), ["None", "b'other data'"])
+        self.assertEqual(sorted(seen), [("one", str(self.root / "001-phase")), ("two", str(self.root / "002-phase"))], "a folder each, in order")
+        self.assertEqual(judgement.runs, 2)
+        self.assertGreater(asked.call_args.args[0], 64, "asked for the memory bound and the phase's file system")
+
+    def test_two_phases_fit_where_four_processors_and_the_memory_of_both_are_free(self):
+        table = self.root / "meminfo"
+        for processors, free, each, fits in ((4, 2 * 2148 + 1024, 2148, True), (4, 2 * 2148 + 1023, 2148, False), (3, 60000, 64, False), (64, 60000, 8192, True)):
+            with self.subTest(processors=processors, free=free, each=each), \
+                    mock.patch.object(relay.os, "sched_getaffinity", return_value=set(range(processors)), create=True):
+                table.write_text(f"MemTotal:       99999999 kB\nMemFree:         1 kB\nMemAvailable:   {free * 1024} kB\n")
+                self.assertIs(relay.two_fit(each, str(table)), fits)
+        for text in ("", "MemTotal: 1 kB\n", "MemAvailable:\n", "MemAvailable: many kB\n"):
+            table.write_text(text)
+            self.assertIs(relay.two_fit(1, str(table)), False, "what cannot be read is no room")
+        self.assertIs(relay.two_fit(1, str(self.root / "none")), False)
+
+    def test_a_judge_told_to_stop_ends_both_phases_before_it_goes(self):
+        """SIGTERM while two phases run at once: the judgement's containers are removed, again until each thread has ended
+        (here the second starts its own only after the first removal), and the stop goes on once both gave back their
+        folders. What the two raise then replaces nothing."""
+        removed, running, ended, late = [], [threading.Event(), threading.Event()], [], threading.Event()
+
+        def step(number):
+            if number == 1:
+                late.wait(20)  # (its container is not there yet at the first removal)
+            running[number].clear()
+            try:
+                if not running[number].wait(20):
+                    raise AssertionError("never stopped")
+                raise MachineFailure("its container is gone")
+            finally:
+                ended.append(number)
+
+        def remove():
+            removed.append(len(ended))
+            running[0].set()
+            if late.is_set():
+                running[1].set()
+            late.set()
+
+        before = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        signal.signal(signal.SIGTERM, relay.stopped)
+        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        with mock.patch.object(relay, "remove_running", remove), self.assertRaises(SystemExit) as raised:
+            relay.together([lambda: step(0), lambda: step(1)])
+        self.assertEqual((raised.exception.code, sorted(ended)), (2, [0, 1]))
+        self.assertGreaterEqual(len(removed), 2, "asked again while a phase was left")
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN, "a second word to stop cuts nothing short")
 
     def test_a_retried_encoding_is_compared_with_the_other_one(self):
         """The tip's two encodings are each a step of their own: the one run once more gives the message the other is
@@ -1450,6 +1558,35 @@ class TestTheJudgeInContainers(Base):
         code, other, err = self.judge(self.candidate({"codec/codec.c": elsewhere, "codec/zz.c": table}, accepted), tip=accepted)
         self.assertEqual((code, other["message_bytes"], other["sure_total_bytes"]), (0, 0, 0), err)
         self.assertLess(abs(other["program_bytes"] - report["program_bytes"]), 512)
+
+    def test_a_judge_told_to_stop_leaves_no_container_and_no_folder(self):
+        """The judge itself, told to stop (SIGTERM) while the candidate's decodings run: code 2, and neither a container,
+        nor a memory file system, nor its work folder is left. Two at once where this machine has room (a hosted runner)."""
+        candidate, work = write_tree(self.root / "slow", {"codec/codec.c": NEVER_DECODES}), self.root / "stopped"
+        manifest = relay.check_manifest(MANIFEST)
+        wanted, label = (2 if relay.two_fit(manifest["memory_mb"] + 64) else 1), "%032x" % random.getrandbits(128)
+
+        def containers():
+            listed = subprocess.run(["docker", "ps", "-q", "--filter", "label=bee.judge=" + label], capture_output=True, text=True, timeout=60)
+            return len(listed.stdout.split())
+
+        judge = subprocess.Popen([sys.executable, "-I", relay.__file__, "--tip", str(TOY), "--candidate", str(candidate), "--workdir", str(work),
+                                  "--json", str(self.root / "stopped.json")], stderr=subprocess.PIPE, text=True,
+                                 env={**os.environ, "BEE_JUDGE_LABEL": label})
+        self.addCleanup(judge.kill)
+        said = []
+        reader = threading.Thread(target=lambda: said.extend(judge.stderr), daemon=True)
+        reader.start()
+        # (the decodings are the first phases that last: one alone is seen for less than a second each before them)
+        until, seen = time.monotonic() + 300, 0
+        while seen < 4 and judge.poll() is None and time.monotonic() < until:
+            seen = seen + 1 if containers() == wanted else 0
+            time.sleep(0.4)
+        self.assertEqual((seen, judge.poll()), (4, None), "".join(said))
+        judge.terminate()
+        self.assertEqual(judge.wait(60), 2, "".join(said))
+        self.assertEqual((containers(), list(work.iterdir())), (0, []), "".join(said))
+        self.assertNotIn(str(work), Path("/proc/mounts").read_text())
 
     def test_a_candidate_is_the_tips_tree_but_for_the_program(self):
         """R2. Nothing but the program's files may differ: not the build, the frame, the manifest, the data, a new path."""
