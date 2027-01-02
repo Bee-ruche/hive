@@ -44,7 +44,7 @@
 #   10 READY (call again with --merge), CLOSED (the cut is to be made again), PERSON (a person decides: why in state=);
 #   11 WAIT (checks running, the window closed, the published branch moved, GitHub not answering: the next call goes on);
 #   2  REFUSED (a command line it does not read, a file it does not take) or CANNOT (Docker, gh, git, GitHub's refusal);
-#   3  a clone in the container failed; 4 the container ran out of its time and was killed.
+#   3  a clone in the container failed; 4 the container ran out of its time and was killed, or this call was stopped (no line).
 #
 # Needs bash (3.2 or later: Git Bash on Windows, not WSL's unless HIVE_IN_WSL=yes, never Cygwin's; Terminal on macOS; Linux),
 # git, Docker, and, for publish and merge, gh signed in as the architect's account: git pushes with gh's own credential

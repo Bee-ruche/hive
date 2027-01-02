@@ -44702,7 +44702,7 @@ sys.exit(int(mode("code", "0")))
                     time.sleep(1)
                     with contextlib.suppress(ProcessLookupError, PermissionError):
                         os.killpg(ran.pid, signal.SIGKILL)
-                self.assertTrue(until(lambda: not (cutter / "lock").exists()), "its lock given back")
+                self.assertTrue(until(lambda: not (cutter / "lock").exists(), within=120), "its lock given back")  # (60 rounds of two programs each: slow on Windows)
                 calls = [json.loads(line) for line in log.read_text().splitlines()]
                 did = ["did"] if how == "killed" else []
                 if name:
