@@ -43817,6 +43817,10 @@ fake = os.environ["FAKE"]
 args = sys.argv[1:]
 with open(os.path.join(fake, "docker.log"), "a") as log:
     log.write(json.dumps(args) + "\n")
+if os.path.exists(os.path.join(fake, "slow")):  # (a machine slow to start programs)
+    time.sleep(1.5)
+    with open(os.path.join(fake, "docker.log"), "a") as log:
+        log.write(json.dumps(["did", *args]) + "\n")
 if args[:1] == [os.environ.get("FAKE_HANG")]:  # (a Docker that does not answer, nor its plug-in, a child that ignores TERM)
     child = os.fork()
     if child == 0:
@@ -44656,6 +44660,46 @@ sys.exit(int(mode("code", "0")))
         self.assertIn(json.dumps(["kill", name]), log)
         self.assertIn(json.dumps(["rm", "-f", name]), log)
         self.assertEqual([n for n in os.listdir(self.home / ".hive/cutter/bee-ruche__toy") if n.startswith(".work")], [], "its files removed")
+
+    @unittest.skipIf(sys.platform == "win32", "a process group of bash's own (MSYS2, Cygwin)")
+    def test_stopped_it_stops_its_container_and_gives_its_lock_back_even_killed_meanwhile(self):
+        """Run by the controller's session itself (merge), it is in the session's process group: TERM to all of it, KILL a
+        second later, which is sooner than a slow machine starts docker twice. What it stops it stops from a process group
+        of its own: the container, then the lock, which left behind would hold the project's cuts for two hours."""
+        self.world()
+        cutter, log = self.home / ".hive/cutter/bee-ruche__toy", self.tmp / "docker.log"
+        env = {"PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(self.home), "FAKE": str(self.tmp), "FAKE_SLEEP": "60"}
+        def until(test, within=30):
+            deadline = time.monotonic() + within
+            while not test() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            return test()
+        for how in (signal.SIGTERM, signal.SIGHUP, "killed"):
+            with self.subTest(how=how):
+                log.unlink(missing_ok=True)
+                (self.tmp / "slow").unlink(missing_ok=True)
+                ran = subprocess.Popen([shutil.which("bash"), str(self.hive / "tools/hive/cutter.sh"), "check", "--project", self.P, "--proposal", str(self.proposal)],
+                                       env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                self.addCleanup(ran.wait)
+                self.assertTrue(until(lambda: self.docker_runs()), "the container started")
+                self.assertTrue((cutter / "lock/owner").is_file())
+                name = self.docker_runs()[-1]
+                name = name[name.index("--name") + 1]
+                if how == "killed":
+                    (self.tmp / "slow").touch()
+                with contextlib.suppress(ProcessLookupError):  # (MSYS2 says so too where one of the group ended meanwhile)
+                    os.killpg(ran.pid, signal.SIGTERM if how == "killed" else how)
+                if how == "killed":
+                    time.sleep(1)
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(ran.pid, signal.SIGKILL)
+                self.assertTrue(until(lambda: not (cutter / "lock").exists()), "its lock given back")
+                calls = [json.loads(line) for line in log.read_text().splitlines()]
+                did = ["did"] if how == "killed" else []
+                self.assertIn([*did, "kill", name], calls)
+                self.assertIn([*did, "rm", "-f", name], calls)
+                self.assertTrue(until(lambda: not [n for n in os.listdir(cutter) if n.startswith(".work")]), "its files removed")
+                self.assertIn(ran.wait(30), (4, -signal.SIGKILL) if how == "killed" else (4,))
 
     def test_merge_waits_when_github_does_not_answer_and_cannot_only_when_it_refuses(self):
         """The session tells a CANNOT as failed, for good until the hive's commit changes: a question GitHub does not answer
@@ -47184,6 +47228,7 @@ class TestTheRoles(unittest.TestCase):
         sh("git", "commit", "--quiet", "-m", "the hive", cwd=self.hive_dir)
         (self.bin / "docker").write_text(
             "#!/usr/bin/env python3\nimport json, os, sys, time\n"
+            "if os.path.exists(os.path.join(os.environ['FAKE'], 'slow')):\n    time.sleep(1.5)\n"  # (a machine slow to start programs)
             "open(os.path.join(os.environ['FAKE'], 'docker.log'), 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
             "if sys.argv[1:3] == ['image', 'inspect']:\n    sys.exit(1 if os.environ.get('FAKE_NO_IMAGE') else 0)\n"
             "if sys.argv[1:2] == ['run']:\n"
@@ -47676,7 +47721,8 @@ if [ "$1" != read ]; then
   printf '%s\n' "$HIVE_ROLE_PROJECT" "$HIVE_ROLE_WORK" "${HIVE_IN_WSL:-unset}" "$(cat "$HOME/.hive/cutter/$p/role-running")" > "$FAKE/call-$n/words"
   cp "$HIVE_ROLE_WORK"/*.jsonl "$HIVE_ROLE_WORK"/message.txt "$FAKE/call-$n/" 2> /dev/null
   find "$HOME/.hive/cutter/$p/role-running" -mmin +60 > "$FAKE/call-$n/old-mark"
-  if [ "${FAKE_HANGS:-}" = "$1" ]; then trap 'echo stopped > "$FAKE/cutter-stopped"; exit 4' TERM; echo "$$" > "$FAKE/cutter-pid"; sleep 60 & wait; fi
+  # (stopped, it stops its own container, then gives its lock back: role.sh, which knows neither, leaves it the time)
+  if [ "${FAKE_HANGS:-}" = "$1" ]; then trap 'docker kill its-own; docker rm -f its-own; rm "$FAKE/cutter-lock"; exit 4' TERM; touch "$FAKE/cutter-lock"; echo "$$" > "$FAKE/cutter-pid"; sleep 60 & wait; fi
   says="$FAKE/$1"; [ -f "$says" ] || says="$FAKE/$1-$n"
   if [ -f "$says" ]; then tail -n +2 "$says"; exit "$(head -n 1 "$says")"; fi
   case "$1" in
@@ -47975,6 +48021,7 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
         for how in ("group", signal.SIGTERM, signal.SIGHUP):
             with self.subTest(how=how):
                 (self.tmp / "ai-pids").unlink(missing_ok=True)
+                shutil.rmtree(roles / "last-pin-reader", True)
                 ran = start(pin)
                 self.assertTrue(until(lambda: (self.tmp / "ai-pids").exists() and (self.tmp / "ai-pids").read_text().strip()), "the AI started")
                 pids = [int(p) for p in (self.tmp / "ai-pids").read_text().split()]
@@ -48009,17 +48056,21 @@ sys.exit(int(os.environ.get("FAKE_AI_EXIT", "0")))
                 (self.tmp / "slow").unlink(missing_ok=True)
         # (the cutter's cut at the gate: cutter.sh sent TERM, on which it kills its container; nothing published after it)
         (self.bin / "ai").write_text(self.ANSWERS)
-        for how in ("group", signal.SIGTERM):
-            with self.subTest(cutter=how):
+        for how, slow in (("group", False), (signal.SIGTERM, False), ("group", True)):
+            with self.subTest(cutter=how, slow=slow):
                 self.fresh()
-                for name in ("cutter-pid", "cutter-stopped"):
+                for name in ("cutter-pid", "cutter-lock", "docker.log"):
                     (self.tmp / name).unlink(missing_ok=True)
                 ran = start(self.CUT, more={"FAKE_HANGS": "check", "FAKE_SAID": self.answer(), "FAKE_PROPOSAL": '{"id": "toy-0001"}\n'})
                 self.assertTrue(until(lambda: (self.tmp / "cutter-pid").exists() and (self.tmp / "cutter-pid").read_text().strip()), "cutter.sh check started")
+                if slow:
+                    (self.tmp / "slow").touch()
                 self.assertEqual(stop(ran, how).strip(), said.format("cutter"))
-                self.assertTrue(until(lambda: (self.tmp / "cutter-stopped").exists(), within=20), "cutter.sh was sent TERM")
+                self.assertTrue(until(lambda: not (self.tmp / "cutter-lock").exists(), within=20), "cutter.sh gave its lock back")
+                self.assertEqual([c for c in self.docker_calls() if c[-1] == "its-own"], [["kill", "its-own"], ["rm", "-f", "its-own"]], "its container first")
                 self.assertEqual([c for c, _, _ in self.calls()], ["check"])
-                self.assertFalse((self.home / ".hive/cutter/bee-ruche__toy/role-running").exists(), "its mark taken away")
+                self.assertTrue(until(lambda: not (self.home / ".hive/cutter/bee-ruche__toy/role-running").exists()), "its mark taken away")
+                (self.tmp / "slow").unlink(missing_ok=True)
 
     def test_cutter_sh_run_as_the_role_takes_its_project_and_its_work_folders_files_alone(self):
         """Whatever the cutter's session was told: cutter.sh, under role.sh's HIVE_ROLE_PROJECT and HIVE_ROLE_WORK, refuses

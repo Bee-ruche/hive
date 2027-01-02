@@ -252,6 +252,16 @@ still_ours() {
 printf '%s\n' "$token" > "$lock/owner" || { rm -rf "$lock"; line CANNOT "" "$lock could not be written" 2; }
 work="$(mktemp -d "$notes/.work.XXXXXX")" || { give_back; line CANNOT "" "no room for this call's files in $notes" 2; }
 trap 'rm -rf "$work"; give_back 2>/dev/null' EXIT
+stopped() {  # stopped NAME: this call sent TERM, INT or HUP while its container NAME runs. The container stopped, then the
+  # call's files and its lock, in a process group of its own, so that it is done even if this call is killed meanwhile: a
+  # session's KILL comes a second after its TERM, and a slow machine takes longer than that to start docker twice
+  trap '' TERM INT HUP
+  set -m
+  { "$docker" kill "$1"; "$docker" rm -f "$1"; rm -rf "$work"; give_back; } < /dev/null > /dev/null 2>&1 &
+  set +m
+  wait "$!"
+  exit 4
+}
 
 digest() {  # digest FILE: its SHA-256, 64 lower-case hexadecimal digits (sha256sum, or shasum on macOS)
   local said
@@ -305,7 +315,7 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
   local environment=()
   while [ $# -gt 0 ]; do environment+=(-e "$1"); shift; done
   name="hive-cutter-$$-$RANDOM$RANDOM"
-  trap '"$docker" kill '"$name"' > /dev/null 2>&1; "$docker" rm -f '"$name"' > /dev/null 2>&1; rm -rf "$work"; exit 4' TERM INT
+  trap 'stopped '"$name" TERM INT HUP
   MSYS_NO_PATHCONV=1 "$docker" run --pull=never --rm -i --init --name "$name" --read-only --tmpfs /tmp:rw,exec,size=1g \
     --pids-limit 4096 --cpus "$cpus" --memory "$memory" --memory-swap "$memory" --user 65534:65534 --cap-drop ALL \
     --security-opt no-new-privileges -e HOME=/tmp -e PROJECT="$project" -e HIVE_REPOSITORY="$HIVE_REPOSITORY" -e HIVE_COMMIT="$hive_commit" -e LIMIT="$seconds" \
@@ -326,7 +336,7 @@ tool() {  # tool SCRIPT OUT ERR [NAME=VALUE…]: the script and $work/in's files
     line CANNOT "" "the container ran out of its $seconds seconds and was killed" 4
   fi
   wait "$pid"; code=$?
-  trap - TERM INT
+  trap - TERM INT HUP
   case "$code" in
     13) line CANNOT "" "a clone in the container failed (what it said: $err)" 3 ;;
     14) line CANNOT "" "a step in the container ran out of its time" 4 ;;

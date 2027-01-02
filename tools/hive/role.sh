@@ -239,9 +239,16 @@ held_group() {  # held_group SECONDS COMMAND…: bounded_group, the process grou
   running_=""
   return "$code_"
 }
-stop_them() {  # stop_them GROUP CONTAINER: the group killed whole, the container by its name (each one where it is given)
-  [ -z "$1" ] || kill_group "$1"
-  [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1
+stop_them() {  # stop_them GROUP CONTAINER: the container killed by its name at once; the group, sent TERM already, given 20
+  # seconds to end by itself (cutter.sh stops its own container, whose name is its own, and gives its lock back), then
+  # killed whole (each one where it is given)
+  local n_=0
+  [ -z "$2" ] || { docker kill "$2"; docker rm -f "$2"; } > /dev/null 2>&1 &
+  if [ -n "$1" ]; then
+    while kill -0 -- "-$1" 2> /dev/null && [ "$n_" -lt 20 ]; do sleep 1; n_=$((n_ + 1)); done
+    kill_group "$1"
+  fi
+  wait
 }
 after_the_stop() {  # after_the_stop GROUP CONTAINER: stop_them at once, 60 seconds at most; meanwhile the marks taken away
   # and the inputs kept; then the folder (last: on Windows a program still running holds it)
