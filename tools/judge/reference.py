@@ -918,11 +918,14 @@ def judge(args, work):
     STATE["step"] = 5  # only now: no build of the candidate's has seen the seed, the cases or their order
     seed = bytes.fromhex(args.seed) if args.seed else draw_seed()
     STATE["seed"], STATE["seed_origin"] = seed.hex(), "given" if args.seed else "drawn"
-    cases = parse_cases(judgement.generate(reference, args.unit, unit["cases"], seed), unit)
+    drawn = judgement.generate(reference, args.unit, unit["cases"], seed)
+    STATE["cases_bytes"] = len(drawn)
+    cases = parse_cases(drawn, unit)
     written = judgement.answers(["/ref/reference", args.unit], reference, "/ref", frame_cases(cases), STREAM_BYTES,
                                 manifest["reference_seconds"], JudgeError, "the reference's run", processes=manifest["build_processes"])
     if written is None:
         raise JudgeError("the reference's run left no /answers/answers")
+    STATE["answers_bytes"] = len(written)
     expected = parse_answers(written, unit)
 
     STATE["step"] = 6
@@ -1007,13 +1010,15 @@ def main(argv=None):
             shutil.rmtree(work, ignore_errors=True)
     write_report(args.json, {"kind": "reference", "code": 0, "unit": args.unit, **STATE, **figures})
     log(f"correct: {figures}")
-    say_shared()
+    say_after()
     return 0
 
 
-def say_shared():
-    """The manifest's reference paths a candidate's build also gets, said after the outcome whatever it is (a stop's reason
-    stays the first line): so that the project's architect sees each one at every judgement."""
+def say_after():
+    """Said after the outcome whatever it is (a stop's reason stays the first line), so that the project's architect sees it at
+    every judgement: what the draw weighed beside its bound, and the manifest's reference paths a candidate's build also gets."""
+    if "answers_bytes" in STATE:
+        log(f"note: the cases drawn weigh {STATE['cases_bytes']} bytes, the reference's answers {STATE['answers_bytes']}, of {STREAM_BYTES} at most each")
     if SHARED:
         log("note: the manifest's reference paths also in a candidate's build (the skeleton), visible to it, each to be meant: "
             + ", ".join(SHARED))
@@ -1023,7 +1028,7 @@ def stop(code, message, json_path, fault=None):
     """The judge stops (1 refused, 2 failure to judge): the reason on the error output, and in the report."""
     message = plain(message, 4000)  # (one line, no mention, no link: whatever the reason quotes)
     print(message, file=sys.stderr)
-    say_shared()
+    say_after()
     try:
         write_report(json_path, {"kind": "reference", "code": code, "reason": message, **({"fault": fault} if fault else {}), **STATE})
     except (OSError, ValueError):
@@ -1045,5 +1050,5 @@ if __name__ == "__main__":
         sys.exit(stop(2, "judge: internal error: " + clean(traceback.format_exc(), 3000), where))
     except SystemExit as ended:  # (told to stop: SIGTERM, code 2; main said it already after a judgement it completed)
         if ended.code not in (0, None):
-            say_shared()
+            say_after()
         raise

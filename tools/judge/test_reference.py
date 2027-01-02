@@ -808,7 +808,8 @@ class TestWhatFailsOnTheTipsSide(Base):
         """Docker's launch, played: the n-th container of a step (« reference », « unit », « driver », « generate »,
         counted from 1 over the judgement) ends as `ends` says: {step: {n: an exit status, « clock » (stopped at its
         time), « machine » (Docker's own failure), « same » (a build that ignores its nonce), « says » (a driver that
-        writes), « no generate », « heavy » (a file of cases past its bound)}}; the others leave what the toy's would."""
+        writes), « no generate », « heavy » (a file of cases, or of the
+        reference's answers, past its bound)}}; the others leave what the toy's would."""
         def launch(docker, command, mounts, pids=2, entry=None, timeout_seconds=3600):
             words = command[4:]  # (after « timeout -s KILL <seconds> »)
             if words[0] == "sh":
@@ -832,6 +833,10 @@ class TestWhatFailsOnTheTipsSide(Base):
                 Path(folders["/out"], "driver").write_bytes(b"\x7fELF driver " + (b"" if end == "same" else entry))
             elif step == "generate" and end == "heavy":
                 Path(folders["/cases"], "cases").write_bytes(bytes(reference.STREAM_BYTES + 1))
+            elif step == "generate":  # (as many cases as asked for, of three digits each)
+                Path(folders["/cases"], "cases").write_bytes(reference.frame_cases([b"%03d" % n for n in range(int(words[2]))]))
+            elif step == "answers" and end == "heavy":
+                Path(folders["/answers"], "answers").write_bytes(bytes(reference.STREAM_BYTES + 1))
             elif step == "driver" and end == "says":
                 Path(folders["/answers"], "answers").write_bytes(b"x")
             return subprocess.CompletedProcess(command, 0, b"", b"")
@@ -900,6 +905,10 @@ class TestWhatFailsOnTheTipsSide(Base):
             error, started = self.judge_with({"generate": {1: "heavy"}})
         self.assertIs(type(error), JudgeError, "a draw past the file's bound: nobody's refusal")
         self.assertIn("the generator: /cases/cases: output too large", str(error))
+        with mock.patch.object(reference, "STREAM_BYTES", 7 * MANIFEST["units"]["upper"]["cases"]):
+            error, started = self.judge_with({"answers": {1: "heavy"}})
+        self.assertIs(type(error), JudgeError, "nor are the reference's own answers past theirs")
+        self.assertIn("the reference's run: /answers/answers: output too large", str(error))
         # and in the judgement's own text: TipFault is named in steps 2 and 3 alone, before the candidate's build
         source = textwrap.dedent(inspect.getsource(reference.judge))
         tree = ast.parse(source)
@@ -937,6 +946,11 @@ class TestWhatFailsOnTheTipsSide(Base):
                 # whatever the outcome, the paths the candidate's build also gets are named after the reason
                 self.assertEqual(err.getvalue().splitlines()[-1], "judge: note: the manifest's reference paths also in a candidate's "
                                  "build (the skeleton), visible to it, each to be meant: bee/reference, harness")
+
+    def test_what_a_draw_weighed_is_said_after_the_outcome(self):
+        with mock.patch.dict(reference.STATE, {"cases_bytes": 2100, "answers_bytes": 3000}), contextlib.redirect_stderr(io.StringIO()) as said:
+            reference.say_after()
+        self.assertTrue(said.getvalue().startswith(f"judge: note: the cases drawn weigh 2100 bytes, the reference's answers 3000, of {64 << 20} at most each\n"), said.getvalue())
 
 
 class TestToldToStop(Base):
@@ -1019,6 +1033,25 @@ class Program:
 class TestTheAlteredInputs(unittest.TestCase):
     """tools/hive/altered.py without a container: the inputs it makes, the files it reads, and what it takes for a
     difference (hive.py measure --small-errors)."""
+
+    def test_a_draw_past_its_bound_ends_the_search_and_keeps_what_the_rounds_before_it_showed(self):
+        unit = MANIFEST["units"]["upper"]
+        drawn = reference.frame_cases([b"%05d" % n for n in range(unit["cases"])])
+        args = mock.Mock(tip=str(TOY), unit="upper", errors=None, seed=None, inputs=10 ** 6, seconds=3600)
+        played = {"build_reference": mock.Mock(return_value="ref"), "build_unit": mock.Mock(return_value=("own", "print")),
+                  "ask_reference": lambda search, folder, inputs: ([(inputs, b"answers")], len(inputs), len(inputs)),
+                  "ask_tip": lambda search, own, answered: (answered, [], [])}
+        for draws, rounds in (([drawn, drawn, JudgeError("past its bound")], 2), ([JudgeError("past its bound")], 0), ([drawn, MachineFailure("Docker")], 0)):
+            with self.subTest(rounds=rounds), tempfile.TemporaryDirectory() as work, contextlib.redirect_stderr(io.StringIO()) as said, \
+                    mock.patch.object(reference, "image_of", return_value="no-image"), \
+                    mock.patch.multiple(altered.Search, generate=mock.Mock(side_effect=draws), **played):
+                if not rounds:  # (the first: nothing was shown; or the machine's own failure, which is said as one)
+                    self.assertRaises(JudgeError, altered.search_unit, args, work)
+                    continue
+                report = altered.search_unit(args, work)
+                self.assertEqual((report["differ"], report["answered"]), (0, report["same"]))
+                self.assertGreater(report["same"], altered.FIRST, "more than one round's")
+                self.assertIn("round 3 drew no cases: past its bound", said.getvalue())
 
     CASES = [b"", b"a", b"abc", b"Hello, World", bytes(range(60))]
 
@@ -1231,6 +1264,7 @@ class TestTheJudgeInContainers(Base):
         self.assertEqual((code, report["cases_compared"], report["builds"], report["runs"], report["seed_origin"], report["step"]),
                          (0, 300 * 2 * 2, 2, 4, "drawn", 8), err)
         code, other, err = self.judge(self.candidate({"port/squeeze.c": SQUEEZE}), unit="squeeze")
+        self.assertTrue(4 * 300 < report["cases_bytes"] <= 68 * 300 and 9 * 300 < report["answers_bytes"] <= 73 * 300, report)  # (what the draw weighed)
         self.assertEqual((code, other["cases_compared"]), (0, 1200), err)
         self.assertNotEqual(report["seed"], other["seed"], "each judgement draws its own")
         # the tip against itself: its unit is not written, and nothing is asked of it

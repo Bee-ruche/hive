@@ -143,9 +143,11 @@ in another order, so this number, with the way the generator draws, says how rar
 drawn input in N passes N cases 37 times in 100, three times as many 5 times in 100, ten times as many once in 20,000.
 More cases cost the time their answers take, and are the cheapest way to see more: where a judgement is short, ask thousands.
 Two bounds: the file of cases one draw writes, and the file of the reference's answers, are 64 MiB at most each, as they are
-written (a case takes its bytes and 4, an answer its bytes and 9). A draw that passes it is a failure to judge, at no
-member's cost but their time, so let an ordinary draw weigh half of that at most; what `case_bytes` and `answer_bytes` allow
-bounds one case, not the sum. And a unit whose run passes `run_seconds` is refused, however right it is, so keep a run far under it. Measure a
+written (a case takes its bytes and 4, an answer its bytes and 9). A draw that passes one is a failure to judge: the
+run judges nothing more, and its candidates wait for the next one, none charged. So let an ordinary draw weigh half of
+that at most: every judgement's log says what its own weighed (`cases_bytes` and `answers_bytes` in the report). What
+`case_bytes` and `answer_bytes` allow bounds one case, not the sum. Both files are in memory, and count in `memory_mb`
+with what the program that writes them uses. And a unit whose run passes `run_seconds` is refused, however right it is, so keep a run far under it. Measure a
 judgement before and after (`hive.py measure`). `refuses`: whether the unit refuses some inputs
 (the cases drawn must then hold a refusal and an answer). `variants`: builds per candidate; `runs`: runs per build; both at least 2. A unit's file is a plain
 file, never a path of `reference` or `skeleton`, never under `bee/`, never another unit's; a blank file is never

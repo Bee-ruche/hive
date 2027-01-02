@@ -386,7 +386,13 @@ def search_unit(args, work):
     rounds_until = began + args.seconds * (0.5 if errors else 0.9)
     while drawn < args.inputs and (number == 0 or time.monotonic() < rounds_until):
         start, wanted = time.monotonic(), min(size, args.inputs - drawn)
-        cases = reference.parse_cases(search.generate(folder, args.unit, unit["cases"], hashlib.sha256(seed + f"/cases/{number}".encode()).digest()), unit)
+        try:
+            cases = reference.parse_cases(search.generate(folder, args.unit, unit["cases"], hashlib.sha256(seed + f"/cases/{number}".encode()).digest()), unit)
+        except JudgeError as error:  # (one draw past its bound, say: what the rounds before it showed stands)
+            if not number or isinstance(error, reference.MachineFailure):
+                raise
+            print(f"round {number + 1} drew no cases: {plain(str(error), 400)}: the search ends with the rounds before it", file=sys.stderr)
+            break
         inputs = altered_inputs(cases, wanted, hashlib.sha256(seed + f"/altered/{number}".encode()).digest(), unit["case_bytes"])
         number, drawn = number + 1, drawn + wanted
         answered, count, asked = search.ask_reference(folder, inputs)
